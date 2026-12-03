@@ -64,6 +64,29 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 - **About.** Methods described plainly and scientifically; no test results, no casual wording.
 - **Help.** Short.
 
+## Site design (decided in discussion)
+
+**One job:** answer "what is coming, and when" quickly. The map is the home page.
+
+- **Default view.** First-time visitors see the whole United States with the newest radar frame, because no location is known. Nothing requests location permission on load. A "Use my location" button and a search box are visible; either one zooms to the user's area. The chosen location is stored only in the browser (`localStorage`), never on the server, and used on return visits. A "National view" control returns to the default.
+- **Headline.** One line generated from the data. With a location: "Rain reaches you in about 25 minutes, lasting about 40." Without one, a summary of the current view (active areas and direction of motion, or "quiet").
+- **Timeline.** Past hour to the left of a "now" marker, forecast to 2 hours on the right. Forecast frames look different from observed frames so they are never mistaken for measurements.
+- **Level of detail.** Zooming out omits data and becomes less specific; zooming in gives finer, more accurate data. Large-scale features are more predictable than single cells, so the vaguer national view is also the more honest one.
+
+| Zoom | Radar grid | Forecast | Extras |
+|---|---|---|---|
+| National | Coarse (about 9 to 18 km), smoothed | Broad areas and direction of motion | State-level alerts, summary headline, sparse motion arrows, lightning as density |
+| Regional | 4.4 km | Cells, blur grows with lead time | Alert polygons |
+| Local | 2.2 km | Arrival range at a point | Stations, point panel, individual lightning |
+
+  The pipeline publishes one set of grids per cycle at these resolutions. The browser fetches only the level it needs. Thresholds for switching levels are chosen by how the images look.
+- **Global map, regional data.** The basemap is global (no world wrap). Radar exists only where there is coverage, and the edge is visible. "No rain" and "no data" must not look the same, so the covered area has a faint permanent boundary taken from the valid-data mask of the grid, and a legend entry ("Radar coverage: contiguous US", expandable). Headline and alerts describe covered areas only; a view outside coverage says so. The radar overlay is placed in Web Mercator correctly (the grid is latitude/longitude).
+- **Coverage list.** Data is a list of coverage areas, each with its own grid and update schedule, so new regions are added without changing the page. The MRMS CONUS domain extends into southern Canada, northern Mexico and nearby ocean. Alaska, Hawaii, Puerto Rico and Guam appear to have separate MRMS domains in the same bucket (not yet checked).
+- **Alerts.** NWS warnings are always shown as the official source, as thin outlines (not filled) at national zoom, above anything we compute. The nowcast never competes with them.
+- **Left out at launch.** Daily and weekly forecasts (link to the NWS), temperature grids, news, ads, accounts.
+- **Speed budget.** Radar visible in under one second on mobile; palette-compressed images; no tile servers or heavy frameworks.
+- **Options not yet decided.** Basemap style (proposal: minimal), colour theme (proposal: follow the system), radar palette (proposal: standard palette by default, a colour-blind-safe option), header name, whether the national headline names regions or only counts and direction.
+
 ## Phases
 
 | Phase | Content |
@@ -80,5 +103,5 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 - Public or private repository (public gives free Actions minutes), and the licence.
 - Where the published files are served from (Worker cache, R2, or a data branch).
 - How to handle location: browser geolocation only, or also search.
-- Alaska, Hawaii and Canada.
+- Alaska, Hawaii and Canada (see the coverage list under Site design).
 - Terms of use for every data source before launch; some free services allow non-commercial use only.
