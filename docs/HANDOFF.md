@@ -17,12 +17,12 @@ Written so a new session can continue without the earlier conversation. Date of 
 | Site | Live at https://weatherwatcher.net (valid certificate, `www` redirects to the root). The map is the home page (`site/index.html`); About is at `/about/`. `/app/` redirects to the root. |
 | Pages | Source is **GitHub Actions**. Workflow `.github/workflows/pages.yml` ("Deploy site") deploys `site/`. |
 | DNS | Cloudflare. Four GitHub A records for the root plus a `www` CNAME to `bobothehutt.github.io`. |
-| Worker | **Deployed by the owner** from the dashboard (pasted code, not connected to the repository) at `api.weatherwatcher.net`, with secret `GH_TOKEN` and a `*/5 * * * *` cron. Later changes to `worker/index.js` must be pasted into the Worker again. Tests: `node worker/test.mjs`. |
+| Worker | **Deployed by the owner** from the dashboard (pasted code, not connected to the repository) at `api.weatherwatcher.net`, with secret `GH_TOKEN` and a `*/5 * * * *` cron. Later changes to `worker/index.js` must be pasted into the Worker again. **The version that reads files by commit id (the commit after `6f86a2e`) must be pasted by the owner; until then the live Worker serves branch paths and the radar can be up to about 10 minutes old.** Tests: `node worker/test.mjs`. |
 | Pipeline | **Running.** `pipeline/nowcast.py`, workflow `nowcast.yml`, started every 5 minutes by the Worker (about 8 s per run); publishes to the `data` branch. |
 | Map | **Live as the home page** (MapLibre; tested in a headless browser against the live API). Failed frame requests are retried. |
 | Research | Done and documented. Results files are in `research/results/` (see below). |
 
-Things the owner had not confirmed when this was written: whether "Enforce HTTPS" is ticked in Settings, the licence, and where published files should be served from.
+Things the owner had not confirmed when this was written: whether "Enforce HTTPS" is ticked in Settings, the license, and where published files should be served from.
 
 ## State of EarthTracker (separate repository, for context)
 
@@ -83,12 +83,15 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 - `deploy-pages` can fail once with "No artifacts named ... were found" right after upload; the artifact exists a moment later. A re-run fixes that kind of failure; the 404 "Ensure GitHub Pages has been enabled" error means the Pages setting.
 - 1-minute ASOS wind data contains sensor spikes (109 to 125 kt next to a 15 to 20 kt gust). Drop wind more than 8 kt above the gust, then apply a 3-minute median. Without this the first analysis scored glitches as storms.
 - The first stand-alone surface-array test compared the wrong things. The question is what a sensor adds to a radar baseline.
-- Pixel-level CSI overstates gains compared with neighbourhood FSS. A model tuned to maximise CSI over-forecasts (area bias 1.30 for `hgb`). Always report bias, FAR and FSS next to CSI.
+- Pixel-level CSI overstates gains compared with neighborhood FSS. A model tuned to maximize CSI over-forecasts (area bias 1.30 for `hgb`). Always report bias, FAR and FSS next to CSI.
 - Do not tune on held-out dates. Say which dates were used for what.
 - The `sleep` command is blocked in this environment; wait with the Monitor tool and an until-loop. Background commands that exit non-zero (such as `grep -c` with no matches) make a Monitor report "failed".
 - `python -I` ignores the script directory, which breaks local imports. The research scripts are trusted code; run them without `-I`, but pass untrusted downloads only as data.
 - Commit identity: set the repository's local identity to the owner's account. The clone's default `Claude <noreply@anthropic.com>` credits commits to an unrelated GitHub account.
 - Do not edit when the owner is only discussing. Do not paste a result from memory when it can be run. Report failures plainly. The owner reads closely.
+- **raw.githubusercontent.com ignores the query string for caching.** A changing `?cb=` does not bypass its 5-minute cache (tested: different values returned the same cached object). Read files by commit id instead (see DESIGN.md, Decisions). Verify cache assumptions with `curl -D -` and the `x-cache` and `source-age` headers before building on them.
+- Check the owner's browser console output when they report a problem. `ERR_NAME_NOT_RESOLVED` for the API host meant their resolver had cached the missing name before the record existed; it cleared on its own. The owner's ad blocker blocks some third-party requests (harmless).
+- Use American English spelling.
 - Never put the owner's tokens, account identifiers, location or email addresses in files or requests. The commit email already visible in this repository's history is the owner's own, kept for consistency with EarthTracker.
 
 ## Environment notes
@@ -102,7 +105,7 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 
 ## Open questions for the owner
 
-1. Licence (none chosen).
+1. License (none chosen).
 2. Where published nowcast files are served from.
 3. Location handling (browser geolocation, search, or both).
 4. Alaska, Hawaii and Canada.

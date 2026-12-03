@@ -24,7 +24,7 @@ Observation-first weather for the United States, at [weatherwatcher.net](https:/
 ## Where it stands
 
 A radar-only nowcast was tested on 36 dates across 2025 (24 for development, 12 held out). Motion tracking clearly beats "no motion", and a small learned correction improved it further on the held-out dates.
-The gains in neighbourhood skill are smaller than the gains in exact-pixel skill, and the learned model has only been trained on one time-of-day window, so the next step is broader training and supplementary sensors. See `docs/RESEARCH.md`.
+The gains in neighborhood skill are smaller than the gains in exact-pixel skill, and the learned model has only been trained on one time-of-day window, so the next step is broader training and supplementary sensors. See `docs/RESEARCH.md`.
 
 ## Running the research code
 

@@ -22,7 +22,7 @@ about 1.5 MB gzipped, native 0.01 degree grid of 7000 x 3500 cells). Decoding on
 Each date uses frames from 20:50 UTC onward at 5-minute spacing. Forecasts are issued at 21:00, 21:30, 22:00 (and 22:30 on the held-out
 dates) from the last two or three frames, for leads of 15, 30, 60 and 90 minutes, and scored against the real frame at that time on
 the whole US, pooled. Scores: CSI (critical success index) at 20, 30 and 40 dBZ, plus FSS (fractions skill score) with a 5-cell (about 22 km)
-neighbourhood, POD, FAR and area bias. Intervals are bootstrap resamples over dates, so one large storm day cannot carry a result.
+neighborhood, POD, FAR and area bias. Intervals are bootstrap resamples over dates, so one large storm day cannot carry a result.
 
 **Methods.**
 
@@ -34,7 +34,7 @@ neighbourhood, POD, FAR and area bias. Intervals are bootstrap resamples over da
 | `dis2` | DIS at 2.2 km | 1.0 s |
 | `tr` | backward trajectory tracing through the motion field in 5-minute steps, one remap of the radar | 0.25 s |
 | `trpm` | `tr` plus a lead-dependent Gaussian blur (sigma = 0.04 x lead in cells) and probability matching back to the unblurred intensity distribution | 0.33 s |
-| `hgb` | gradient-boosted classifier (scikit-learn) that predicts the chance the later frame exceeds a threshold from the advected value, blurred neighbourhoods, the 10-minute trend along the path, motion speed and location; one model per lead and threshold | 3.2 s |
+| `hgb` | gradient-boosted classifier (scikit-learn) that predicts the chance the later frame exceeds a threshold from the advected value, blurred neighborhoods, the 10-minute trend along the path, motion speed and location; one model per lead and threshold | 3.2 s |
 | `sprog` | pysteps S-PROG with Lucas-Kanade motion (established open-source tool) | 20.2 s |
 
 **Findings from the development dates.**
@@ -75,9 +75,9 @@ trpm 0.256 and 0.191, hgb 0.283 and 0.218. Regional intervals were not computed.
 
 **Caveats (all of these matter).**
 
-- **Pixel CSI overstates the gain.** Neighbourhood skill (FSS) moves much less than CSI: at 60 minutes and 30 dBZ, 0.693 for `dis4s` against 0.710 for `hgb`. A good part of the CSI gain
+- **Pixel CSI overstates the gain.** Neighborhood skill (FSS) moves much less than CSI: at 60 minutes and 30 dBZ, 0.693 for `dis4s` against 0.710 for `hgb`. A good part of the CSI gain
   is better exact-pixel placement.
-- **`hgb` over-forecasts.** Area bias is 1.30 and FAR 0.53 at 60 minutes and 30 dBZ (POD 0.61), because its cutoffs were chosen to maximise CSI on validation dates. Re-tune toward bias near 1
+- **`hgb` over-forecasts.** Area bias is 1.30 and FAR 0.53 at 60 minutes and 30 dBZ (POD 0.61), because its cutoffs were chosen to maximize CSI on validation dates. Re-tune toward bias near 1
   before showing it.
 - **Narrow training.** `hgb` was trained on 18 development dates, all in one 21:00 to 22:30 UTC window, with the cutoffs set on the other 6. Hours of day and seasons outside that window are untested.
 - **Truth is radar.** Scoring is against the same radar product, not rain gauges or arrival time at a point. Beam blockage, clutter and the mosaic's blind spots are in both forecast and truth.

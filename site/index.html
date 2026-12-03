@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>WeatherWatcher</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6bcb'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='white' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='white'/%3E%3C/svg%3E">
 <meta name="description" content="Live radar and a 90 minute radar extrapolation for the contiguous United States, with no ads or accounts.">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <style>
@@ -88,7 +89,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="more">
       <button class="btn" id="home" type="button">National view</button>
       <button class="btn" id="arrows" type="button" aria-pressed="true">Motion</button>
-      <button class="btn" id="palette" type="button" aria-pressed="false" title="Colour-vision-safe radar colours">Alt colours</button>
+      <button class="btn" id="palette" type="button" aria-pressed="false" title="Color-vision-safe radar colors">Alt colors</button>
       <button class="btn" id="theme" type="button">Theme</button>
     </div>
   </div>
@@ -137,7 +138,7 @@ const REGIONS = [  // [name, south, north, west, east], first match wins; coarse
 const PALETTES = {
   standard: ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'],
   safe: ['#4b6fc4', '#3d7fc0', '#2f8fbb', '#26a0ad', '#22ad98', '#2db984', '#52c56a', '#7fd04f', '#a9d93a', '#d0df2b', '#f3e21c', '#ffc92a', '#ffffff'],
-};   // 13 colours for 10, 15, ... 70+ dBZ
+};   // 13 colors for 10, 15, ... 70+ dBZ
 
 // ---- small helpers ----------------------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
@@ -163,8 +164,10 @@ function applyTheme() {
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.themePref === 'auto') { applyTheme(); restyle(); } });
 
-// ---- radar images: fetch, colour, cache ------------------------------------------------------------------
-function frameUrl(level, name) { return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(S.meta.issued)}`; }
+// ---- radar images: fetch, color, cache ------------------------------------------------------------------
+// meta.rev is the commit the Worker read the files from; with it all files come from one cycle. Without it (older Worker) the issue time is used.
+const version = () => S.meta.rev || S.meta.issued;
+function frameUrl(level, name) { return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(version())}`; }
 function blobFor(level, name) {
   const k = level + '/' + name;
   if (!S.blobs[k]) {
@@ -193,7 +196,7 @@ async function decode(level, name) {
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0);
   return { canvas: c, ctx: x, w: bmp.width, h: bmp.height };
 }
-async function colouredUrl(level, name) {
+async function coloredUrl(level, name) {
   const k = [level, name, S.palette, S.theme].join('/');
   if (!S.urls[k]) S.urls[k] = (async () => {
     const d = await decode(level, name), img = d.ctx.getImageData(0, 0, d.w, d.h), L = lut(), p = img.data;
@@ -215,6 +218,7 @@ function startMap() {
     dragRotate: false, pitchWithRotate: false,
   });
   map.touchZoomRotate.disableRotation();
+  map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });   // some basemap icons are not in the style
   map.on('load', () => { S.mapReady = true; addLayers(); if (S.meta) showFrame(); });
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
@@ -238,7 +242,7 @@ function putRadar(url) {
   map.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.82, 'raster-fade-duration': 0 } }, first);
   if (map.getLayer('motion')) map.moveLayer('motion');
 }
-function restyle() {     // theme change: new basemap style, re-add radar layers, recolour frames
+function restyle() {     // theme change: new basemap style, re-add radar layers, recolor frames
   if (!map) return;
   clearUrls();
   map.setStyle(STYLES[S.theme]);
@@ -260,7 +264,7 @@ async function showFrame() {
   const f = S.frames[S.idx], level = S.level, tok = ++S.token;
   updateLabels(f);
   try {
-    const url = await colouredUrl(level, f.name);
+    const url = await coloredUrl(level, f.name);
     if (tok !== S.token) return;
     putRadar(url);
     if (S.frameErr) { S.frameErr = false; notice(''); }
@@ -279,7 +283,7 @@ function updateLabels(f) {
 function preload() {   // newest first, then forecast, then older frames
   const order = S.frames.map((f, i) => [Math.abs(f.minutes) + (f.minutes < 0 ? 1000 : 0), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const level = S.level; let i = 0;
-  const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await colouredUrl(level, f.name); } catch (e) {} } };
+  const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await coloredUrl(level, f.name); } catch (e) {} } };
   next(); next();
 }
 function setPlaying(on) {
@@ -357,14 +361,14 @@ async function load(first) {
   try {
     const r = await fetch(`${API}/v1/meta.json`); if (!r.ok) throw new Error('meta ' + r.status);
     const meta = await r.json();
-    if (S.meta && meta.issued === S.meta.issued) return;
+    if (S.meta && (meta.rev || meta.issued) === version()) return;
     const keep = S.frames[S.idx] && S.frames[S.idx].name;
     S.meta = meta; S.blobs = {}; clearUrls();
     S.frames = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
     const slider = $('slider'); slider.max = S.frames.length - 1;
     S.idx = Math.max(0, S.frames.findIndex((f) => f.name === (first ? 'o0' : keep)));
     notice('');
-    fetch(`${API}/v1/motion.json?v=${encodeURIComponent(meta.issued)}`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); refreshHeadline(); }).catch(() => {});
+    fetch(`${API}/v1/motion.json?v=${encodeURIComponent(version())}`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); refreshHeadline(); }).catch(() => {});
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
     if (first && !reduceMotion) setTimeout(() => setPlaying(true), 1500);

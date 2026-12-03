@@ -8,7 +8,7 @@ Status: planning. This describes what we intend to build and why. The evidence b
 2. **Say how much to trust it.** Every nowcast carries an honest range; a forecast that is likely to be wrong should look different from one that is likely to be right.
 3. **Fast and plain.** One map, quick to load, no ads, no clutter.
 4. **Official warnings stay official.** The site points to the National Weather Service for warnings and never presents its own estimates as a replacement.
-5. **A component ships only if it earns its place.** It must beat the baseline on held-out data, with an interval that excludes zero, and neighbourhood skill and bias are reported next to CSI.
+5. **A component ships only if it earns its place.** It must beat the baseline on held-out data, with an interval that excludes zero, and neighborhood skill and bias are reported next to CSI.
 
 ## Scope
 
@@ -88,7 +88,7 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 - **Visual decisions** (made against common practice for map and weather interfaces):
   - *Basemap:* minimal vector basemap (OpenFreeMap "positron" and "dark" styles, free with attribution, no key) drawn by MapLibre GL. Few labels, so the radar is the focus. Light and dark styles follow the theme. MapLibre is about 230 KB compressed; that is the cost of correct projection and a real vector basemap. Fallback if the provider fails: a bundled outline of states and coastlines.
   - *Theme:* follow the system setting, with a manual toggle remembered in the browser. Both themes are designed, not inverted.
-  - *Radar palette:* the conventional reflectivity scale (greens, yellow, orange, red, magenta) by default, because users already read it. A colour-vision-safe scale (blue to yellow to purple, lightness increasing with intensity) is selectable. Images carry reflectivity values, not colours, so both palettes use the same data. Values below 10 dBZ are not drawn. Palette meaning is always shown in a legend.
+  - *Radar palette:* the conventional reflectivity scale (greens, yellow, orange, red, magenta) by default, because users already read it. A color-vision-safe scale (blue to yellow to purple, lightness increasing with intensity) is selectable. Images carry reflectivity values, not colors, so both palettes use the same data. Values below 10 dBZ are not drawn. Palette meaning is always shown in a legend.
   - *Header:* the full name "WeatherWatcher" as a plain wordmark, no logo yet. Header is one line on mobile.
   - *National headline:* names broad regions ("southern Plains", "Great Lakes") from a small region table, with the count and direction as a fallback when a cell group spans regions. Plain wording, no urgency language; warnings are the NWS's to issue.
   - *Motion:* animation loops with a visible play/pause control and respects "reduce motion" (starts paused).
@@ -107,13 +107,13 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 
 ## Decisions on earlier open questions
 
-- **Serving:** the pipeline publishes to a `data` branch (single overwritten commit, as in EarthTracker). Browsers never read GitHub directly; the Worker at `api.weatherwatcher.net` serves the files with a short edge cache. R2 is the upgrade if the branch approach becomes a limit.
+- **Serving:** the pipeline publishes to a `data` branch (single overwritten commit, as in EarthTracker). Browsers never read GitHub directly; the Worker at `api.weatherwatcher.net` serves the files. raw.githubusercontent.com caches a branch path for 5 minutes and ignores the query string, so the Worker looks up the commit the `data` branch points to (cached 20 seconds), reads every file from that commit and returns it as `rev` in `meta.json`; the page puts `rev` in every file URL. Commit URLs are immutable, so they are cached for a day, and every file in a view comes from the same cycle. R2 is the upgrade if the branch approach becomes a limit.
 - **Location:** browser geolocation on request, plus place search; stored only in the browser.
 - **Forecast horizon:** published to 90 minutes. Verification covers 15 to 90 minutes only; 2 hours is added once checked.
 - **Grids in phase 1:** national (about 18 km) and regional (4.4 km). The 2.2 km local level is added later, once a forecast at that resolution has been verified.
 
 ## Open questions
 
-- Public or private repository (public gives free Actions minutes), and the licence.
+- Public or private repository (public gives free Actions minutes), and the license.
 - Alaska, Hawaii and Canada (see the coverage list under Site design).
 - Terms of use for every data source before launch; some free services allow non-commercial use only.

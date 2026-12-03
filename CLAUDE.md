@@ -11,6 +11,7 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 - When the owner is discussing or asking a question, answer it. Do not edit files until they say to.
 - Wait for a go-ahead before changing a workflow, the Worker, or the site.
 - After the owner says a step on their side is finished (DNS, deploys, secrets, schedules), do not check at once. These take minutes: wait for their go-ahead or state a realistic wait before checking, and do not spend requests polling early.
+- Use American English spelling (color, neighborhood, license, analyze) in everything written for the owner and in the repository.
 - Run things and report what happened, including failures and skipped steps, in plain terms. The owner checks details and has caught inconsistencies; state what was done and what was not.
 
 ## Site copy
@@ -23,7 +24,7 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 
 ## Engineering rules
 
-- A component ships only if it beats the baseline on held-out data with a bootstrap interval that excludes zero. Report neighbourhood skill (FSS), POD, FAR and bias next to CSI.
+- A component ships only if it beats the baseline on held-out data with a bootstrap interval that excludes zero. Report neighborhood skill (FSS), POD, FAR and bias next to CSI.
 - Never tune on the held-out dates (the 15th of each month in 2025). Development dates are the 8th and 22nd.
 - Public-sensor data needs quality control. 1-minute ASOS wind data contains spikes of 109 to 125 kt next to a 15 to 20 kt gust; drop wind more than 8 kt above the gust, then apply a 3-minute median.
 - GitHub's `schedule:` trigger is not reliable here (see `docs/DESIGN.md`). Start pipelines from the Cloudflare Worker with `workflow_dispatch`. The Worker's `GH_TOKEN` expires; remind the owner.
