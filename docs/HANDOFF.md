@@ -2,6 +2,8 @@
 
 Written so a new session can continue without the earlier conversation. Date of writing: 2026-12-03. Read this first, then `CLAUDE.md`, `DESIGN.md`, `RESEARCH.md` and `IDEAS.md`.
 
+**Update 2026-12-03 (later):** steps 1 and 2 below (study EarthTracker, survey Cloudflare) are done and the proposal for step 3 is in `AUDIT.md`. It ends with the decisions the owner must make before building. Nothing was built.
+
 ## Read this first: what the owner said, and what must happen before any more building
 
 The owner wants the best weather site there is, with no half measures. Their criticism of the first build, in their words and mine:
