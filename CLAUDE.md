@@ -1,10 +1,16 @@
 # WeatherWatcher: notes for Claude sessions
 
-Read `docs/DESIGN.md` and `docs/RESEARCH.md` first. They hold the decisions and the evidence.
+Read `docs/HANDOFF.md` first (it starts with what must happen before more building), then `docs/DESIGN.md` and `docs/RESEARCH.md`. They hold the decisions and the evidence.
 
 ## Project
 
 A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that publish small files, triggered by a Cloudflare Worker. The first product is a radar-based nowcast built from NOAA MRMS. Sibling project: EarthTracker (BobotheHutt/EarthTracker), whose Worker-to-Actions pattern this repository reuses.
+
+## How to approach this project
+
+- The goal is the best weather site there is, with no half measures. Do not take the convenient default. For each part, find the best option, say what it is and why, and say plainly when something is only a stopgap.
+- Before designing, read the sibling project (EarthTracker) end to end and use the good ideas there: it combines GitHub (builds, heavy jobs) and Cloudflare (Worker logic, state, relay, edge caching) and each does what it is good at. Do not reuse only the familiar part.
+- Check premises with a test before building on them (cache behavior, limits, what a service really does).
 
 ## Working preferences (from earlier sessions on EarthTracker and this project)
 

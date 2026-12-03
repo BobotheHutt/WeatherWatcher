@@ -2,6 +2,22 @@
 
 Written so a new session can continue without the earlier conversation. Date of writing: 2026-12-03. Read this first, then `CLAUDE.md`, `DESIGN.md`, `RESEARCH.md` and `IDEAS.md`.
 
+## Read this first: what the owner said, and what must happen before any more building
+
+The owner wants the best weather site there is, with no half measures. Their criticism of the first build, in their words and mine:
+
+- EarthTracker combines GitHub **and** Cloudflare, using each for what it is good at. In this project the Cloudflare half was barely used: the Worker only starts a workflow and proxies files, and everything that should live on Cloudflare (storing and serving images, state, logic near the user) was put on GitHub (a force-pushed `data` branch read through raw.githubusercontent.com).
+- The first session did not study EarthTracker end to end. It read the Worker's dispatch code and routing and reused them. It did not study how EarthTracker's Worker uses KV, its per-minute fast lane, the live buoy relay or its event detection, nor what else is in that repository, so most of what is there was not used.
+- The default (GitHub) was chosen for convenience and speed of setup, not because it fit. R2 was named as an "open decision" and the cheap path was built first. The owner has to do extra work now because of that.
+- The map looks soft and blocky when zoomed in, although the design promised more detail as you zoom. MRMS is about 1 km; the build pooled it to 4.4 km and draws that one image at every zoom.
+
+**Do this before writing more code (the owner agreed this is the plan):**
+
+1. **Study EarthTracker properly.** Read `worker/index.js`, `worker/wrangler.toml`, every workflow, the site code that consumes the data, and its docs. List each Cloudflare feature it uses (KV, cron, relay, rate rules, caching) and each good idea, and say which ones apply here.
+2. **Survey the Cloudflare platform for this workload** from current documentation, not memory: R2 with a public bucket on a custom domain, KV, Durable Objects, Queues, Cron Triggers and the limits of the free plan (requests per day, CPU time), Python or container options. Decide what can run on Cloudflare and what needs real compute (GRIB decoding and optical flow need native libraries, so GitHub Actions or a container).
+3. **Propose one complete architecture to the owner, get approval, then build it.** The direction already discussed: all frames and tiles in an R2 bucket served from a custom domain such as `data.weatherwatcher.net` (so browsers never go through the Worker or GitHub for data), tiled 1 km observations for real detail at local zoom, forecast frames kept smooth at 4.4 km, the Worker only for scheduling and light logic, Actions for the numerics. Measure Actions queue delay and report it.
+4. Keep the owner's time in mind: they set up the Worker, DNS and secrets by hand in the Cloudflare dashboard. Give exact steps, and where the session already has a Cloudflare connection (see the environment notes) say what it can do itself, and ask before doing it.
+
 ## The owner and the two projects
 
 - The owner is the GitHub user BobotheHutt. Two repositories matter:
@@ -13,16 +29,16 @@ Written so a new session can continue without the earlier conversation. Date of 
 
 | Item | State |
 |---|---|
-| Repository | Public, branch `main`. Initial commit `2b9ab03` plus the commit that adds this note. |
+| Repository | Public, branch `main`. |
 | Site | Live at https://weatherwatcher.net (valid certificate, `www` redirects to the root). The map is the home page (`site/index.html`); About is at `/about/`. `/app/` redirects to the root. |
 | Pages | Source is **GitHub Actions**. Workflow `.github/workflows/pages.yml` ("Deploy site") deploys `site/`. |
 | DNS | Cloudflare. Four GitHub A records for the root plus a `www` CNAME to `bobothehutt.github.io`. |
-| Worker | **Deployed by the owner** from the dashboard (pasted code, not connected to the repository) at `api.weatherwatcher.net`, with secret `GH_TOKEN` and a `*/5 * * * *` cron. Later changes to `worker/index.js` must be pasted into the Worker again. **The version that reads files by commit id (the commit after `6f86a2e`) must be pasted by the owner; until then the live Worker serves branch paths and the radar can be up to about 10 minutes old.** Tests: `node worker/test.mjs`. |
-| Pipeline | **Running.** `pipeline/nowcast.py`, workflow `nowcast.yml`, started every 5 minutes by the Worker (about 8 s per run); publishes to the `data` branch. |
-| Map | **Live as the home page** (MapLibre; tested in a headless browser against the live API). Failed frame requests are retried. |
+| Worker | **Deployed by the owner** from the dashboard (pasted code, not connected to the repository) at `api.weatherwatcher.net`, with secret `GH_TOKEN` and a `*/5 * * * *` cron. Later changes to `worker/index.js` must be pasted into the Worker again. The owner reported pasting the new version that reads files by commit id; this was not verified (check that `https://api.weatherwatcher.net/v1/meta.json` contains a `rev` field). Tests: `node worker/test.mjs`. |
+| Pipeline | **Running.** `pipeline/nowcast.py`, workflow `nowcast.yml`, started every 5 minutes by the Worker (about 8 s per run); publishes to the `data` branch. **This storage choice is under review (see the top of this note).** |
+| Map | **Live as the home page** (MapLibre, vector basemap from OpenFreeMap). Radar images are 4.4 km (regional) and 17.6 km (national), so it is soft when zoomed in. Labels are outlined for legibility; the area outside the MRMS rectangle is tinted; coverage gaps inside the rectangle are not shown (owner's choice). Tested in a headless browser against real data; not yet checked on real phones. |
 | Research | Done and documented. Results files are in `research/results/` (see below). |
 
-Things the owner had not confirmed when this was written: whether "Enforce HTTPS" is ticked in Settings, the license, and where published files should be served from.
+Not confirmed by the owner: whether "Enforce HTTPS" is ticked in the Pages settings, and the license.
 
 ## State of EarthTracker (separate repository, for context)
 
@@ -44,28 +60,19 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 - **Method:** the default nowcast is the tracing + light blur + probability-matching method (`trpm`, c = 0.04): comparable to the pysteps S-PROG tool and about 60 times faster. The gradient-boosted correction (`hgb`) is the upgrade path, after training on all hours and about two years of data and re-tuning to bias near 1.
 - **Supplements** (surface stations, lightning, satellite, terrain, GPS water vapour) are tested as ablations on top of the radar baseline, one at a time, not as stand-alone detectors. The first stand-alone test (surface pressure array) was the wrong framing; see `RESEARCH.md` section 2.
 - **Pipelines are triggered by the Cloudflare Worker**, not by GitHub `schedule:`.
+- **Superseded:** the earlier decision to serve files from a `data` branch through the Worker. Replace it with R2 after the architecture review above.
+- **Map design (owner decisions):** the whole US is the first-visit view; zooming out omits data and zooming in adds detail (the in-detail part is not built yet); the area outside the radar rectangle is tinted and gaps inside it are not shown; American English spelling; plain site copy with no defensive statements about what the site does not do (no privacy or no-ads claims); no test results on the site.
+- **Forecast frames** stay smooth at 4.4 km; only observations get the 1 km tiles.
 - **Evaluation rule:** development dates are the 8th and 22nd of each month in 2025; the 15th is held out and must not be used for tuning. Report CSI with FSS, POD, FAR and bias, with bootstrap intervals over dates.
 - **Site copy:** plain, scientific, no test results on the public site, disclaimer matches the README.
 
 ## Next steps (in order)
 
-**Done in session 2 (phase 1 build):** items 1, 2 (code only) and 4 below. What remains for phase 1 is in the next list.
-
-**To finish phase 1:**
-
-1. ~~Token and Worker deploy~~ (done by the owner; the API and page were verified live). Remember the token's expiry date.
-2. **Storage decision before real traffic.** Each cycle publishes about 1.9 MB as a force-pushed orphan commit (31 frames, two levels). At one run per 5 minutes that is roughly 550 MB per day of unreferenced Git objects until GitHub collects them. It works, but R2 is the better home: Actions uploads with S3 keys kept as repository secrets, the Worker reads the bucket. Switching changes the publish step and the Worker's upstream only.
-3. ~~Move the map to the root and add About~~ (done). Still to do: look at the page on real phones and fix what is found.
-4. Known rough edges: motion arrows come from the raw smoothed flow and look noisy at the edges of echoes; the national level is a block maximum and may want a gentler look; horizon is 90 minutes because verification covers 15 to 90; the 2.2 km local level is not built; the pipeline re-downloads 13 frames each cycle (cheap, but a cache would halve the time).
-
-**Original list (kept for reference):**
-
-1. **Phase 1, pipeline.** Write `pipeline/nowcast.py`: list the newest file under `CONUS/MergedReflectivityQCComposite_00.50/<date>/` in `noaa-mrms-pds`, download, decode with pygrib (about 0.4 s), pool 4x4, compute the `trpm` forecast for 15 to 120 minutes, write small images plus a JSON description. Needs the frame from 10 minutes earlier for motion, so keep a rolling copy or re-download.
-2. **Worker.** Copy the dispatch pattern from EarthTracker's `worker/index.js` (`dispatchJobs`): a Cloudflare Worker with a per-minute cron, secret `GH_TOKEN`, `POST /repos/BobotheHutt/weatherwatcher/actions/workflows/<file>/dispatches` with `{"ref":"main"}`. Workflow files need `workflow_dispatch:`. The owner creates the token and saves it in Cloudflare; never ask them to paste it in chat.
-3. **Serving decision.** Do not have every browser read `raw.githubusercontent.com` (EarthTracker hit rate limiting). Prefer the Worker with a short cache, or R2.
-4. **Map page.** Leaflet, newest frame first, remaining frames in the background, a canvas overlay for the radar, "rain in N minutes" at the user's location. Geolocation with manual entry as a fallback.
-5. **Improve the model** (phase 2/3): train `hgb` on all hours and about two years; add time of day, month and terrain height; add GOES cloud-top cooling and GLM lightning; keep each only if it beats the baseline on held-out data. Score against rain gauges and arrival time at a point, and against NOAA's own nowcast products in the same bucket (not yet looked at).
-6. Alerts, observed-vs-forecast, trust indicators (phases 4 and 5 in `DESIGN.md`).
+1. The architecture review and approval described at the top.
+2. Build the approved storage and serving (R2 or what the review decides), then 1 km tiled observations so detail increases with zoom.
+3. Look at the site on real phones and fix what is found. Known rough edges: motion arrows from the raw smoothed flow are noisy at the edges of echoes; the national level is a block maximum and may want a gentler look; horizon is 90 minutes because verification covers 15 to 90; the pipeline re-downloads 13 frames each cycle; the 2.2 km or 1 km local level is not built.
+4. Model work (phases 2 and 3): train `hgb` on all hours and about two years; add time of day, month and terrain height; add GOES cloud-top cooling and GLM lightning; keep each only if it beats the baseline on held-out data. Score against rain gauges and arrival time at a point, and against NOAA's own nowcast products in the same bucket (`ANC_*`, not yet looked at).
+5. Alerts, observed-vs-forecast and trust indicators (phases 4 and 5 in `DESIGN.md`).
 
 ## Verified-reachable data (from this container)
 
@@ -92,6 +99,13 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 - **raw.githubusercontent.com ignores the query string for caching.** A changing `?cb=` does not bypass its 5-minute cache (tested: different values returned the same cached object). Read files by commit id instead (see DESIGN.md, Decisions). Verify cache assumptions with `curl -D -` and the `x-cache` and `source-age` headers before building on them.
 - Check the owner's browser console output when they report a problem. `ERR_NAME_NOT_RESOLVED` for the API host meant their resolver had cached the missing name before the record existed; it cleared on its own. The owner's ad blocker blocks some third-party requests (harmless).
 - Use American English spelling.
+- **Study the sibling project before designing.** Reusing one part of EarthTracker because it was familiar (and not understanding the rest) led to the wrong architecture. Read it end to end, then choose the best tool for each job, and say when a default is only a convenience.
+- **Do not build on an untested premise.** The branch-path cache assumption (query strings bypass the cache) was wrong; test with headers first.
+- **After the owner finishes a step on their side (DNS, deploys, secrets, schedules), wait.** Do not poll straight away; the owner called this out. State a realistic wait or wait for their go-ahead.
+- **Owner feedback on site copy:** statements about what the site does not do (no tracking, no ads, privacy reassurances) read worse than silence and were removed. Do not add them.
+- **Brave Shields (Aggressive by default for this owner)** can look like a broken site. In this case the failure was a stale DNS lookup in the browser that cleared when Shields was toggled; the site was not at fault. Ask for the Network-tab error before changing code.
+- **Privacy hook:** a command that names the owner's email address is refused. The repository's local git identity is already the owner's; commit without `-c user.email`.
+- The sandbox proxy port can change when a session resumes (it was 35329, then 32901); read `HTTPS_PROXY` from the environment before launching a browser with a proxy.
 - Never put the owner's tokens, account identifiers, location or email addresses in files or requests. The commit email already visible in this repository's history is the owner's own, kept for consistency with EarthTracker.
 
 ## Environment notes
@@ -101,13 +115,13 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 - Check the held-out table without downloading anything: `WW_DATA=research/results python3 research/compare.py resultsA.json,resultsAown.json,resultsAhgb.json,resultsAsprog.json dis4s 'sprog;trpm@{"c":0.04};hgb;persist'`.
 - The previous session's full transcript was at `/root/.claude/projects/-home-user-EarthTracker/33592205-ff9c-5530-97ef-75b7d9528b1f.jsonl` inside that container; do not rely on it being there.
 - Tools used and installed in the session: Python 3.13, numpy, pandas, scipy, pillow, opencv-python-headless, pygrib, scikit-learn, pysteps, netCDF4. Four cores and 15 GB of memory were enough.
-- Cloudflare R2 credentials may be injected by the session proxy for hosts such as `api.cloudflare.com`; check the session's own instructions for what is allowed. Do not commit account identifiers.
+- The session proxy may inject Cloudflare credentials limited to the R2 API path of the owner's account (see the session's own instructions for what is allowed). That could create a bucket or attach a custom domain, but not Workers bindings or the S3-style access keys the pipeline would need; ask the owner before using it. Do not commit account identifiers.
 
 ## Open questions for the owner
 
 1. License (none chosen).
-2. Where published nowcast files are served from.
-3. Location handling (browser geolocation, search, or both).
+2. Approval of the architecture the review produces.
+3. Location handling beyond browser geolocation and place search.
 4. Alaska, Hawaii and Canada.
 5. Terms of use for every data source before launch.
-6. The expiry date of EarthTracker's `GH_TOKEN`, and a calendar reminder.
+6. The expiry date of the `GH_TOKEN` secrets (EarthTracker and WeatherWatcher), and calendar reminders.

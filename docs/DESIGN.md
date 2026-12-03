@@ -17,20 +17,20 @@ rely on forecasts and satellite rain estimates only.
 
 ## Architecture
 
-The same pattern as EarthTracker, with one change forced by experience there.
+> **Under review.** The first build reused one part of EarthTracker's pattern (Actions plus a data branch plus a Worker that only starts jobs and proxies files) and left most of Cloudflare unused. The owner's direction is to use GitHub and Cloudflare each for what they do best, and to study EarthTracker end to end first. The text below describes what is built today, not the intended end state. See the top of `HANDOFF.md` for the review that comes before any more building.
+
+Built today:
 
 ```
-NOAA MRMS (open data on AWS) --> GitHub Action "nowcast" --> small files --> site
+NOAA MRMS (open data on AWS) --> GitHub Action "nowcast" --> `data` branch --> Worker --> site
                                         ^
-Cloudflare Worker (cron every minute) --+   starts the Action through workflow_dispatch
+Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_dispatch
 ```
 
-- **Static site** on GitHub Pages at weatherwatcher.net. Vanilla ES modules, Leaflet for the map.
-- **Pipelines** are GitHub Actions workflows that read public data and publish small files.
-- **Triggers come from the Cloudflare Worker, not GitHub's `schedule:`.** On EarthTracker, GitHub never started a scheduled run (zero in over a day, including a bare-minimum test workflow), and a second repository's 15-minute cron fired
-  only every few hours. The Worker's cron was reliable and its dispatches started on time. `schedule:` lines may stay as a backup only.
-  The Worker needs a secret `GH_TOKEN` (fine-grained token, this repository only, Actions read and write). **It expires; put the date in a calendar.**
-- **Serving.** Browsers should not each read `raw.githubusercontent.com`; EarthTracker's fallback traffic tripped its rate-limit rule. Preferred: the Worker (or R2) serves the published files with a short cache. Decision open.
+- **Static site** on GitHub Pages at weatherwatcher.net. Plain HTML and JavaScript; MapLibre GL for the map with an OpenFreeMap vector basemap.
+- **Pipeline** is a GitHub Actions workflow that reads MRMS, computes the nowcast and publishes small files.
+- **Triggers come from the Cloudflare Worker, not GitHub's `schedule:`.** On EarthTracker, GitHub never started a scheduled run (zero in over a day, including a bare-minimum test workflow), and a second repository's 15-minute cron fired only every few hours. The Worker's cron was reliable and its dispatches started on time. `schedule:` lines may stay as a backup only. The Worker needs a secret `GH_TOKEN` (fine-grained token, this repository only, Actions read and write). **It expires; put the date in a calendar.**
+- **Serving today.** The Worker reads the files from the commit the `data` branch points to (see Decisions below). This is a stopgap: a force-pushed branch is the wrong store for images and tiles, and serving everything through the Worker counts against the free plan's request limit. Intended replacement: R2 with a public custom domain, to be confirmed in the review.
 
 ## Nowcast pipeline (phase 1)
 
@@ -99,7 +99,7 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 | Phase | Content |
 |---|---|
 | 0 | Repository, research code, design, placeholder site and deploy workflow (this commit) |
-| 1 | Nowcast pipeline, Worker dispatch, map with forecast animation, location panel (built; waiting on the Worker deploy, see HANDOFF.md) |
+| 1 | Nowcast pipeline, Worker dispatch, map with forecast animation, location panel (built and live; storage and serving to be redone after the architecture review; the 1 km local level for detail at zoom is not built) |
 | 2 | Learned correction on broader training data; calibration |
 | 3 | Sensor supplements by ablation |
 | 4 | NWS alerts; observed vs forecast |

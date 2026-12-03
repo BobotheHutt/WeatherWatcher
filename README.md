@@ -2,7 +2,7 @@
 
 Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). A map-first site with a short-range radar forecast built from NOAA's national radar mosaic, honest about how far it can be trusted, with no ads.
 
-**Status: early development.** The map is live at the site root with a 90 minute radar forecast, and there is an About page. The design and the research behind it are in `docs/`.
+**Status: early development.** The map is live at the site root with a 90 minute radar forecast, and there is an About page. Storage and serving are being redesigned. `docs/HANDOFF.md` has the current state and what comes next; the design and the research are in `docs/`.
 
 ## What is in this repository
 
