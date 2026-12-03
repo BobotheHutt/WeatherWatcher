@@ -99,7 +99,7 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 | Phase | Content |
 |---|---|
 | 0 | Repository, research code, design, placeholder site and deploy workflow (this commit) |
-| 1 | Nowcast pipeline, Worker dispatch, map with forecast animation, location panel |
+| 1 | Nowcast pipeline, Worker dispatch, map with forecast animation, location panel (built; waiting on the Worker deploy, see HANDOFF.md) |
 | 2 | Learned correction on broader training data; calibration |
 | 3 | Sensor supplements by ablation |
 | 4 | NWS alerts; observed vs forecast |

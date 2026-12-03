@@ -2,7 +2,7 @@
 
 Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). A map-first site with a short-range radar forecast built from NOAA's national radar mosaic, honest about how far it can be trusted, with no ads.
 
-**Status: early development.** The site is a placeholder. The design and the research behind it are in `docs/`.
+**Status: early development.** The public page is still a placeholder. The first version of the map is in `site/app/` and is not linked yet. The design and the research behind it are in `docs/`.
 
 ## What is in this repository
 
@@ -14,6 +14,10 @@ Observation-first weather for the United States, at [weatherwatcher.net](https:/
 | `docs/HANDOFF.md` | Current state, decisions, next steps and pitfalls, for a new session |
 | `research/results/` | Small result files that reproduce the tables in RESEARCH.md |
 | `research/` | The scripts behind that research (Python) |
+| `pipeline/` | The nowcast pipeline (Python): MRMS in, small images and JSON out |
+| `worker/` | The Cloudflare Worker: starts the pipeline every 5 minutes and serves its files |
+| `site/` | The static site: the placeholder page at the root and the map in `app/` |
+| `.github/workflows/` | Site deploy and the nowcast job |
 | `site/` | The static site (GitHub Pages) |
 | `.github/workflows/pages.yml` | Deploys `site/` |
 

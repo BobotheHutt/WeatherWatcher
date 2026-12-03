@@ -17,8 +17,9 @@ Written so a new session can continue without the earlier conversation. Date of 
 | Site | Placeholder page only (`site/index.html`), live at https://weatherwatcher.net (valid Let's Encrypt certificate, `www` redirects to the root). No data, no map. |
 | Pages | Source is **GitHub Actions**. Workflow `.github/workflows/pages.yml` ("Deploy site") deploys `site/`. |
 | DNS | Cloudflare. Four GitHub A records for the root plus a `www` CNAME to `bobothehutt.github.io`. |
-| Worker | **None yet.** The Cloudflare Worker that triggers pipelines is phase 1. |
-| Pipeline | **None yet.** The nowcast code exists only as research scripts in `research/`. |
+| Worker | **Written, not deployed.** `worker/index.js` and `wrangler.toml` (tests: `node worker/test.mjs`). Needs the owner to deploy it and add the `GH_TOKEN` secret. |
+| Pipeline | **Built and working.** `pipeline/nowcast.py`, workflow `nowcast.yml`. Ran successfully on GitHub's runners (about 8 s); publishes to the `data` branch. Not yet started on a schedule other than GitHub's slow backup cron. |
+| Map | **Built, not linked.** `site/app/index.html` (MapLibre, tested in a headless browser against real data). Lives at `/app/` with `noindex`; the root page is still the placeholder. |
 | Research | Done and documented. Results files are in `research/results/` (see below). |
 
 Things the owner had not confirmed when this was written: whether "Enforce HTTPS" is ticked in Settings, the licence, and where published files should be served from.
@@ -47,6 +48,17 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 - **Site copy:** plain, scientific, no test results on the public site, disclaimer matches the README.
 
 ## Next steps (in order)
+
+**Done in session 2 (phase 1 build):** items 1, 2 (code only) and 4 below. What remains for phase 1 is in the next list.
+
+**To finish phase 1:**
+
+1. Owner: create a fine-grained token for this repository only (Actions: read and write, with an expiry date), deploy the Worker (`worker/`, custom domain `api.weatherwatcher.net`, secret `GH_TOKEN`), and tell the session when done. Then check `https://api.weatherwatcher.net/v1/meta.json` and `https://weatherwatcher.net/app/`.
+2. **Storage decision before real traffic.** Each cycle publishes about 1.9 MB as a force-pushed orphan commit (31 frames, two levels). At one run per 5 minutes that is roughly 550 MB per day of unreferenced Git objects until GitHub collects them. It works, but R2 is the better home: Actions uploads with S3 keys kept as repository secrets, the Worker reads the bucket. Switching changes the publish step and the Worker's upstream only.
+3. Check the page on a phone, fix what is found, then move `site/app/` to the root and add the About page.
+4. Known rough edges: motion arrows come from the raw smoothed flow and look noisy at the edges of echoes; the national level is a block maximum and may want a gentler look; horizon is 90 minutes because verification covers 15 to 90; the 2.2 km local level is not built; the pipeline re-downloads 13 frames each cycle (cheap, but a cache would halve the time).
+
+**Original list (kept for reference):**
 
 1. **Phase 1, pipeline.** Write `pipeline/nowcast.py`: list the newest file under `CONUS/MergedReflectivityQCComposite_00.50/<date>/` in `noaa-mrms-pds`, download, decode with pygrib (about 0.4 s), pool 4x4, compute the `trpm` forecast for 15 to 120 minutes, write small images plus a JSON description. Needs the frame from 10 minutes earlier for motion, so keep a rolling copy or re-download.
 2. **Worker.** Copy the dispatch pattern from EarthTracker's `worker/index.js` (`dispatchJobs`): a Cloudflare Worker with a per-minute cron, secret `GH_TOKEN`, `POST /repos/BobotheHutt/weatherwatcher/actions/workflows/<file>/dispatches` with `{"ref":"main"}`. Workflow files need `workflow_dispatch:`. The owner creates the token and saves it in Cloudflare; never ask them to paste it in chat.
