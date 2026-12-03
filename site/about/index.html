@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About - WeatherWatcher</title>
+<meta name="description" content="What WeatherWatcher shows, where the data comes from, how the short-range radar forecast is made, and its limits.">
+<link rel="canonical" href="https://weatherwatcher.net/about/">
+<style>
+:root { --bg: #f4f6f8; --text: #14202b; --muted: #55646f; --line: #cfd7de; --accent: #0b6bcb; --card: #fff; }
+:root[data-theme="dark"] { --bg: #0f151b; --text: #e6edf3; --muted: #9aa8b4; --line: #2c3946; --accent: #4aa3ff; --card: #151d25; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header, main, footer { max-width: 720px; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 22px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+header a.brand { color: var(--text); font-weight: 650; font-size: 18px; text-decoration: none; }
+header a.back { color: var(--accent); }
+h1 { font-size: 28px; line-height: 1.2; margin: 28px 0 6px; }
+h2 { font-size: 19px; margin: 32px 0 6px; }
+p, li { margin: 8px 0; }
+ul { padding-left: 22px; }
+a { color: var(--accent); }
+.lede { color: var(--muted); font-size: 17px; margin-top: 4px; }
+.note { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 20px 0; }
+.scale { display: flex; height: 12px; max-width: 360px; border-radius: 3px; overflow: hidden; margin: 10px 0 4px; }
+.scale i { flex: 1; }
+.scalelabels { display: flex; justify-content: space-between; max-width: 360px; font-size: 13px; color: var(--muted); }
+footer { padding: 28px 16px 40px; color: var(--muted); font-size: 14px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>
+<script>
+try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || p === 'auto') && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = d ? 'dark' : 'light'; } catch (e) {}
+</script>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">WeatherWatcher</a>
+  <a class="back" href="/">Back to the map</a>
+</header>
+<main>
+  <h1>About</h1>
+  <p class="lede">A radar map of the contiguous United States with a short-range forecast of where the precipitation is moving. There is no advertising and there are no accounts.</p>
+
+  <div class="note"><strong>Informational and educational use only.</strong> WeatherWatcher is experimental and is not an official source. For forecasts and warnings, see the <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Do not use it to make decisions about safety or property.</div>
+
+  <h2>What the map shows</h2>
+  <p>The colours show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale below is in dBZ. Values under 10 dBZ are not drawn. Shaded areas of the map have no radar data.</p>
+  <div class="scale" aria-hidden="true" id="scale"></div>
+  <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
+  <p>The timeline covers the past hour of observations and a forecast out to 90 minutes. Forecast frames carry a "Forecast" label. The arrows show the estimated direction and speed of motion where there is precipitation.</p>
+
+  <h2>Where the data comes from</h2>
+  <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid, about every two minutes. The data are published openly by NOAA. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
+
+  <h2>How the forecast is made</h2>
+  <p>The forecast is an extrapolation, not a weather model. It does not simulate the atmosphere.</p>
+  <ul>
+    <li>The motion of the precipitation is estimated from the most recent radar images with an optical-flow method, which finds how the pattern moved between two images ten minutes apart. The resulting motion field is smoothed so that it describes the movement of larger areas, not of single pixels.</li>
+    <li>The latest observation is then carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
+    <li>Prediction becomes less certain with time, so the forecast is progressively smoothed, and its intensities are adjusted so that the distribution of values stays realistic and does not wash out. Fine detail in later frames is therefore less reliable than in early ones.</li>
+  </ul>
+  <p>The images are produced on a grid of about 4.4 km, and a coarser, smoothed version of about 18 km is used when the map is zoomed out. At the national scale the map is deliberately less specific: large features are more predictable than individual cells.</p>
+
+  <h2>Limits</h2>
+  <ul>
+    <li>Extrapolation moves what already exists. It does not predict the growth of new storms, the decay of existing ones, or changes in their direction and speed. These are the main sources of error, and they matter most for small and fast-changing cells.</li>
+    <li>Radar detects precipitation, not clouds. Radar coverage is limited near the ground at long range, in mountainous terrain, and near the edges of the national grid. Light precipitation and precipitation below the lowest radar beam may be missed.</li>
+    <li>Reflectivity is not rainfall rate. The relationship depends on the kind of precipitation, and strong echoes can include hail or non-weather targets that were not fully removed.</li>
+    <li>If the data are delayed the page says how old they are. If the radar service has no recent data, the map shows the last available images.</li>
+  </ul>
+
+  <h2>Privacy</h2>
+  <p>There are no accounts, advertising or tracking cookies. The radar images cover the whole country, so your location is not needed to load them. If you choose "Use my location", the position is kept in your browser's local storage and is used to write the headline for your area; it is not sent to WeatherWatcher. A place search sends the text you type to OpenStreetMap's Nominatim service. Your browser also requests map tiles from OpenFreeMap, and the Cloudflare network that serves the radar files may keep ordinary request logs. You can clear the stored location by clearing this site's data in your browser.</p>
+
+  <h2>Credits</h2>
+  <ul>
+    <li>Radar data: NOAA MRMS, available through NOAA's open data program.</li>
+    <li>Base map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. Drawn with <a href="https://maplibre.org" rel="noopener">MapLibre GL JS</a>.</li>
+    <li>Place search: <a href="https://nominatim.org" rel="noopener">Nominatim</a>.</li>
+  </ul>
+
+  <h2>Project</h2>
+  <p>WeatherWatcher is an independent, experimental project. The source code, design notes and research notes are public at <a href="https://github.com/BobotheHutt/WeatherWatcher" rel="noopener">github.com/BobotheHutt/WeatherWatcher</a>.</p>
+</main>
+<footer><a href="/">Back to the map</a></footer>
+<script>
+var c = ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'];
+document.getElementById('scale').innerHTML = c.map(function (x) { return '<i style="background:' + x + '"></i>'; }).join('');
+</script>
+</body>
+</html>

@@ -10,6 +10,7 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 
 - When the owner is discussing or asking a question, answer it. Do not edit files until they say to.
 - Wait for a go-ahead before changing a workflow, the Worker, or the site.
+- After the owner says a step on their side is finished (DNS, deploys, secrets, schedules), do not check at once. These take minutes: wait for their go-ahead or state a realistic wait before checking, and do not spend requests polling early.
 - Run things and report what happened, including failures and skipped steps, in plain terms. The owner checks details and has caught inconsistencies; state what was done and what was not.
 
 ## Site copy

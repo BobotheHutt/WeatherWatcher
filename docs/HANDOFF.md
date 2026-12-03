@@ -14,12 +14,12 @@ Written so a new session can continue without the earlier conversation. Date of 
 | Item | State |
 |---|---|
 | Repository | Public, branch `main`. Initial commit `2b9ab03` plus the commit that adds this note. |
-| Site | Placeholder page only (`site/index.html`), live at https://weatherwatcher.net (valid Let's Encrypt certificate, `www` redirects to the root). No data, no map. |
+| Site | Live at https://weatherwatcher.net (valid certificate, `www` redirects to the root). The map is the home page (`site/index.html`); About is at `/about/`. `/app/` redirects to the root. |
 | Pages | Source is **GitHub Actions**. Workflow `.github/workflows/pages.yml` ("Deploy site") deploys `site/`. |
 | DNS | Cloudflare. Four GitHub A records for the root plus a `www` CNAME to `bobothehutt.github.io`. |
-| Worker | **Written, not deployed.** `worker/index.js` and `wrangler.toml` (tests: `node worker/test.mjs`). Needs the owner to deploy it and add the `GH_TOKEN` secret. |
-| Pipeline | **Built and working.** `pipeline/nowcast.py`, workflow `nowcast.yml`. Ran successfully on GitHub's runners (about 8 s); publishes to the `data` branch. Not yet started on a schedule other than GitHub's slow backup cron. |
-| Map | **Built, not linked.** `site/app/index.html` (MapLibre, tested in a headless browser against real data). Lives at `/app/` with `noindex`; the root page is still the placeholder. |
+| Worker | **Deployed by the owner** from the dashboard (pasted code, not connected to the repository) at `api.weatherwatcher.net`, with secret `GH_TOKEN` and a `*/5 * * * *` cron. Later changes to `worker/index.js` must be pasted into the Worker again. Tests: `node worker/test.mjs`. |
+| Pipeline | **Running.** `pipeline/nowcast.py`, workflow `nowcast.yml`, started every 5 minutes by the Worker (about 8 s per run); publishes to the `data` branch. |
+| Map | **Live as the home page** (MapLibre; tested in a headless browser against the live API). Failed frame requests are retried. |
 | Research | Done and documented. Results files are in `research/results/` (see below). |
 
 Things the owner had not confirmed when this was written: whether "Enforce HTTPS" is ticked in Settings, the licence, and where published files should be served from.
@@ -53,9 +53,9 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 
 **To finish phase 1:**
 
-1. Owner: create a fine-grained token for this repository only (Actions: read and write, with an expiry date), deploy the Worker (`worker/`, custom domain `api.weatherwatcher.net`, secret `GH_TOKEN`), and tell the session when done. Then check `https://api.weatherwatcher.net/v1/meta.json` and `https://weatherwatcher.net/app/`.
+1. ~~Token and Worker deploy~~ (done by the owner; the API and page were verified live). Remember the token's expiry date.
 2. **Storage decision before real traffic.** Each cycle publishes about 1.9 MB as a force-pushed orphan commit (31 frames, two levels). At one run per 5 minutes that is roughly 550 MB per day of unreferenced Git objects until GitHub collects them. It works, but R2 is the better home: Actions uploads with S3 keys kept as repository secrets, the Worker reads the bucket. Switching changes the publish step and the Worker's upstream only.
-3. Check the page on a phone, fix what is found, then move `site/app/` to the root and add the About page.
+3. ~~Move the map to the root and add About~~ (done). Still to do: look at the page on real phones and fix what is found.
 4. Known rough edges: motion arrows come from the raw smoothed flow and look noisy at the edges of echoes; the national level is a block maximum and may want a gentler look; horizon is 90 minutes because verification covers 15 to 90; the 2.2 km local level is not built; the pipeline re-downloads 13 frames each cycle (cheap, but a cache would halve the time).
 
 **Original list (kept for reference):**
