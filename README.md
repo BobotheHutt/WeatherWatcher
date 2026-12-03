@@ -10,6 +10,9 @@ Observation-first weather for the United States, at [weatherwatcher.net](https:/
 |---|---|
 | `docs/DESIGN.md` | Architecture, pipeline, planned site structure, phases |
 | `docs/RESEARCH.md` | Experiments done so far, with numbers and caveats |
+| `docs/IDEAS.md` | Catalogue of ideas considered, with how well each is supported |
+| `docs/HANDOFF.md` | Current state, decisions, next steps and pitfalls, for a new session |
+| `research/results/` | Small result files that reproduce the tables in RESEARCH.md |
 | `research/` | The scripts behind that research (Python) |
 | `site/` | The static site (GitHub Pages) |
 | `.github/workflows/pages.yml` | Deploys `site/` |

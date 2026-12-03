@@ -1,0 +1,212 @@
+{
+ "ALW": {
+  "name": "WALLA WALLA RGN",
+  "lon": -118.289,
+  "lat": 46.0948,
+  "elev": 367.0
+ },
+ "BFI": {
+  "name": "SEATTLE/BOEING FLD",
+  "lon": -122.3,
+  "lat": 47.53,
+  "elev": 5.0
+ },
+ "BLI": {
+  "name": "BELLINGHAM INTL",
+  "lon": -122.5375,
+  "lat": 48.7927,
+  "elev": 48.0
+ },
+ "CLS": {
+  "name": "Chehalis",
+  "lon": -122.9827,
+  "lat": 46.677,
+  "elev": 54.0
+ },
+ "EAT": {
+  "name": "WENATCHEE/PANGBORN",
+  "lon": -120.207,
+  "lat": 47.399,
+  "elev": 379.0
+ },
+ "ELN": {
+  "name": "ELLENSBURG/BOWERS",
+  "lon": -120.5307,
+  "lat": 47.033,
+  "elev": 538.0
+ },
+ "EPH": {
+  "name": "EPHRATA MUNICIPAL",
+  "lon": -119.5147,
+  "lat": 47.3081,
+  "elev": 388.0
+ },
+ "GEG": {
+  "name": "SPOKANE INTL ARPT",
+  "lon": -117.528,
+  "lat": 47.6216,
+  "elev": 721.0
+ },
+ "GRF": {
+  "name": "FORT LEWIS/GRAY AAF",
+  "lon": -122.58,
+  "lat": 47.08,
+  "elev": 92.0
+ },
+ "HQM": {
+  "name": "HOQUIAM/BOWERMAN",
+  "lon": -123.9366,
+  "lat": 46.9712,
+  "elev": 4.0
+ },
+ "KLS": {
+  "name": "KELSO-LONGVEIW AWOS",
+  "lon": -122.9,
+  "lat": 46.12,
+  "elev": 5.0
+ },
+ "MWH": {
+  "name": "MOSES LAKE/GRANT CO",
+  "lon": -119.3191,
+  "lat": 47.2086,
+  "elev": 361.0
+ },
+ "OLM": {
+  "name": "OLYMPIA",
+  "lon": -122.9033,
+  "lat": 46.9733,
+  "elev": 61.0
+ },
+ "PSC": {
+  "name": "PASCO/TRI-CITIES",
+  "lon": -119.119,
+  "lat": 46.2647,
+  "elev": 124.0
+ },
+ "PUW": {
+  "name": "PULLMAN/MOSCOW RGNL",
+  "lon": -117.1096,
+  "lat": 46.7439,
+  "elev": 778.0
+ },
+ "PWT": {
+  "name": "BREMERTON NTNL AWOS",
+  "lon": -122.7648,
+  "lat": 47.4902,
+  "elev": 147.0
+ },
+ "SEA": {
+  "name": "SEATTLE-TACOMA INTL",
+  "lon": -122.3144,
+  "lat": 47.4447,
+  "elev": 137.0
+ },
+ "TIW": {
+  "name": "TACOMA NARROWS",
+  "lon": -122.5761,
+  "lat": 47.2675,
+  "elev": 89.0
+ },
+ "YKM": {
+  "name": "YAKIMA AIR TERMINAL",
+  "lon": -120.5441,
+  "lat": 46.5682,
+  "elev": 325.0
+ },
+ "BKE": {
+  "name": "BAKER MUNICIPAL",
+  "lon": -117.8091,
+  "lat": 44.8374,
+  "elev": 1027.0
+ },
+ "BNO": {
+  "name": "BURNS MUNI (AMO",
+  "lon": -118.9564,
+  "lat": 43.595,
+  "elev": 1271.0
+ },
+ "EUG": {
+  "name": "EUGENE/MAHLON SWEET",
+  "lon": -123.212,
+  "lat": 44.1246,
+  "elev": 114.0
+ },
+ "HIO": {
+  "name": "Portland - Hillsboro",
+  "lon": -122.9557,
+  "lat": 45.5476,
+  "elev": 60.0
+ },
+ "LGD": {
+  "name": "LA GRANDE (AWOS)",
+  "lon": -118.0071,
+  "lat": 45.2902,
+  "elev": 827.0
+ },
+ "MFR": {
+  "name": "MEDFORD/JACKSON CO.",
+  "lon": -122.8722,
+  "lat": 42.3811,
+  "elev": 405.0
+ },
+ "OTH": {
+  "name": "North Bend",
+  "lon": -124.2437,
+  "lat": 43.4195,
+  "elev": 2.1607084
+ },
+ "PDT": {
+  "name": "PENDLETON MUNICIPAL",
+  "lon": -118.8414,
+  "lat": 45.6951,
+  "elev": 456.0
+ },
+ "PDX": {
+  "name": "PORTLAND INTL ARPT",
+  "lon": -122.6003,
+  "lat": 45.5908,
+  "elev": 12.0
+ },
+ "RDM": {
+  "name": "REDMOND (AWOS)",
+  "lon": -121.15,
+  "lat": 44.2539,
+  "elev": 938.0
+ },
+ "SLE": {
+  "name": "SALEM/MCNARY",
+  "lon": -123.0025,
+  "lat": 44.9095,
+  "elev": 61.0
+ },
+ "UAO": {
+  "name": "AURORA STATE",
+  "lon": -122.77,
+  "lat": 45.25,
+  "elev": 60.0
+ },
+ "BOI": {
+  "name": "BOISE MUNICIPAL",
+  "lon": -116.2406,
+  "lat": 43.5667,
+  "elev": 874.0
+ },
+ "LWS": {
+  "name": "Lewiston",
+  "lon": -117.0154,
+  "lat": 46.3745,
+  "elev": 438.0
+ },
+ "MYL": {
+  "name": "MC CALL",
+  "lon": -116.1017,
+  "lat": 44.8889,
+  "elev": 1531.0
+ },
+ "SMN": {
+  "name": "SALMON/LEMHI (AWOS)",
+  "lon": -113.8813,
+  "lat": 45.1238,
+  "elev": 1233.0
+ }
+}
