@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""WeatherWatcher radar nowcast pipeline (phase 1).
+
+Reads the newest NOAA MRMS merged reflectivity composites from the public AWS bucket,
+computes a motion field, extrapolates it to 90 minutes with the tracing + probability
+matching method described in docs/RESEARCH.md, and writes small images and JSON files.
+
+    python pipeline/nowcast.py OUT_DIR [--at YYYYmmddHHMM]
+
+Output (all Web Mercator, so the browser can place the images without reprojection):
+    meta.json            frame list, extent, sizes, timing
+    motion.json          sparse motion vectors for the arrow layer
+    regional/*.png       4.4 km grid, one 8-bit image per frame
+    national/*.png       about 18 km grid, smoothed
+
+Pixel values: 0 = no radar coverage, otherwise 1 + reflectivity in dBZ (0, then 10 to 95 in steps of 5, rounded down).
+Frame names: o0.png (newest observation), o-5.png ... o-60.png, f5.png ... f90.png.
+If the newest observation is more than 30 minutes old nothing is written.
+"""
+import sys, os, re, io, gzip, json, time, datetime as dt, urllib.request, urllib.parse
+import xml.etree.ElementTree as ET
+import multiprocessing as mp
+import numpy as np, cv2
+from PIL import Image
+
+BASE = 'https://noaa-mrms-pds.s3.amazonaws.com'
+PFX = 'CONUS/MergedReflectivityQCComposite_00.50/'
+NS = {'s': 'http://s3.amazonaws.com/doc/2006-03-01/'}
+LAT_TOP, LAT_BOT, LON_W, LON_E = 55.0, 20.0, -130.0, -60.0
+CELL = 0.04                                   # degrees, after 4 x 4 max pooling of the 0.01 degree grid
+N_PAST = 12                                   # observed frames before the newest, 5 minutes apart
+LEADS = tuple(range(5, 91, 5))                # forecast lead times in minutes
+C_BLUR = 0.04                                 # probability matching blur: sigma = C_BLUR * lead (cells)
+SIG_FLOW = 4.0                                # smoothing of the motion field (cells)
+MAX_AGE_MIN = 30
+R_EARTH = 6378137.0
+cv2.setNumThreads(2)
+
+
+def http(url, tries=3):
+    for k in range(tries):
+        try:
+            return urllib.request.urlopen(url, timeout=60).read()
+        except Exception:
+            if k == tries - 1:
+                raise
+            time.sleep(1 + k)
+
+
+def list_day(day):
+    keys, tok = [], None
+    while True:
+        u = f"{BASE}/?list-type=2&prefix={PFX}{day:%Y%m%d}/&max-keys=1000"
+        if tok:
+            u += '&continuation-token=' + urllib.parse.quote(tok)
+        r = ET.fromstring(http(u))
+        keys += [c.find('s:Key', NS).text for c in r.findall('s:Contents', NS)]
+        t = r.find('s:NextContinuationToken', NS)
+        if t is None:
+            break
+        tok = t.text
+    return keys
+
+
+def key_time(k):
+    m = re.search(r'_(\d{8})-(\d{6})\.grib2', k)
+    return dt.datetime.strptime(m.group(1) + m.group(2), '%Y%m%d%H%M%S') if m else None
+
+
+def decode(key):
+    """download one composite and reduce it to the 4.4 km working grid: (dBZ uint8, coverage uint8)"""
+    import pygrib
+    raw = gzip.decompress(http(f'{BASE}/{key}'))
+    v = np.asarray(pygrib.fromstring(raw).values, dtype=np.float32)
+    cov = (v > -998).reshape(875, 4, 1750, 4).max(axis=(1, 3))          # -999 = outside radar coverage
+    z = np.clip(v, 0, 95)                                              # -99 (no echo) and below -> 0
+    z = np.rint(z.reshape(875, 4, 1750, 4).max(axis=(1, 3))).astype(np.uint8)
+    return z, cov.astype(np.uint8)
+
+
+# ---- motion and extrapolation (see docs/RESEARCH.md) -------------------------------------------------
+def img8(v):
+    v = np.where(v < 10, 0, v)
+    return (np.clip(v, 0, 70) / 70 * 255).astype(np.uint8)
+
+
+def smooth_flow(prev, cur):
+    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+    fl = dis.calc(img8(prev), img8(cur), None)                          # pixels per 10 minutes
+    return cv2.GaussianBlur(fl, (0, 0), SIG_FLOW)
+
+
+def trace_maps(flow, leads, dt_sub=5.0, step=10.0):
+    """backward trajectory tracing through the smoothed flow, re-sampled at the moving position each step"""
+    h, w = flow.shape[:2]
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    px, py = gx.copy(), gy.copy()
+    out, k = {}, dt_sub / step
+    for i in range(1, int(max(leads) / dt_sub) + 1):
+        u = cv2.remap(flow[..., 0], px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        v = cv2.remap(flow[..., 1], px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        px = px - u * k
+        py = py - v * k
+        if int(round(i * dt_sub)) in leads:
+            out[int(round(i * dt_sub))] = (px.copy(), py.copy())
+    return out
+
+
+def prob_match(b, f):
+    """keep the spatial pattern of b (blurred), take the value distribution of f"""
+    m = (b > 0.5) | (f > 0.5)
+    if not m.any():
+        return f
+    bv, fv = b[m], np.sort(f[m])
+    order = np.argsort(bv, kind='stable')
+    out, tmp = np.zeros_like(f), np.empty_like(bv)
+    tmp[order] = fv
+    out[m] = tmp
+    return out
+
+
+def forecast(prev, cur, leads):
+    flow = smooth_flow(prev, cur)
+    maps = trace_maps(flow, leads)
+    out = {}
+    for L in leads:
+        px, py = maps[L]
+        f = cv2.remap(cur, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        s = C_BLUR * L
+        out[L] = prob_match(cv2.GaussianBlur(f, (0, 0), s), f) if s > 0.3 else f
+    return out, flow
+
+
+# ---- Web Mercator output grid -----------------------------------------------------------------------
+def merc_y(lat):
+    return R_EARTH * np.log(np.tan(np.pi / 4 + np.radians(lat) / 2))
+
+
+def merc_lat(y):
+    return np.degrees(2 * np.arctan(np.exp(y / R_EARTH)) - np.pi / 2)
+
+
+def mercator_maps(w_src=1750, h_src=875):
+    """cv2.remap coordinates that resample the lat/lon working grid onto a uniform Web Mercator grid"""
+    W = w_src
+    dx = R_EARTH * np.radians(LON_E - LON_W) / W
+    y0, y1 = merc_y(LAT_BOT), merc_y(LAT_TOP)
+    H = int(round((y1 - y0) / dx))
+    ys = y1 - (np.arange(H) + 0.5) * (y1 - y0) / H
+    lat = merc_lat(ys)
+    lon = LON_W + (np.arange(W) + 0.5) * (LON_E - LON_W) / W
+    mx = ((lon - LON_W) / CELL - 0.5).astype(np.float32)
+    my = ((LAT_TOP - lat) / CELL - 0.5).astype(np.float32)
+    return np.tile(mx, (H, 1)), np.tile(my[:, None], (1, W)), H, W
+
+
+def to_mercator(z, cov, maps):
+    mx, my, H, W = maps
+    zz = cv2.remap(z.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    cc = cv2.remap(cov, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    zq = np.clip(np.rint(zz), 0, 95)
+    zq = np.where(zq < 10, 0, np.floor(zq / 5) * 5)                 # 5 dBZ steps, rounded down; below 10 dBZ is not drawn
+    out = 1 + zq.astype(np.uint8)
+    out[cc == 0] = 0
+    return out
+
+
+def national(img):
+    """provisional coarse level: 4 x 4 block maximum of the reflectivity, lightly smoothed; coverage kept"""
+    H, W = img.shape
+    h, w = H // 4, W // 4
+    a = img[:h * 4, :w * 4].reshape(h, 4, w, 4)
+    covered = (a > 0).any(axis=(1, 3))
+    z = np.where(a > 0, a.astype(np.int16) - 1, 0).max(axis=(1, 3)).astype(np.float32)
+    z = cv2.GaussianBlur(z, (0, 0), 0.8)
+    out = 1 + np.clip(np.rint(z), 0, 95).astype(np.uint8)
+    out[~covered] = 0
+    return out
+
+
+def save_png(path, arr):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    Image.fromarray(arr, 'L').save(path, optimize=True, compress_level=9)
+
+
+def motion_vectors(flow, cur, spacing=24):
+    """one vector per block where there is echo; flow is pixels per 10 min on the lat/lon working grid"""
+    h, w = cur.shape
+    vec = []
+    for r in range(spacing // 2, h, spacing):
+        for c in range(spacing // 2, w, spacing):
+            blk = cur[max(0, r - spacing // 2):r + spacing // 2, max(0, c - spacing // 2):c + spacing // 2]
+            if blk.max() < 25:
+                continue
+            lat = LAT_TOP - (r + 0.5) * CELL
+            lon = LON_W + (c + 0.5) * CELL
+            dx_km = flow[r, c, 0] * CELL * 111.32 * np.cos(np.radians(lat))
+            dy_km = -flow[r, c, 1] * CELL * 111.2                         # image rows grow southward
+            u, v = dx_km * 1000 / 600, dy_km * 1000 / 600                  # m/s east, north
+            vec.append([round(lon, 2), round(lat, 2), round(float(u), 1), round(float(v), 1)])
+    return vec
+
+
+def pick_frames(keys_by_time, t0):
+    marks = [t0 - dt.timedelta(minutes=5 * k) for k in range(N_PAST + 1)]
+    stamps = sorted(keys_by_time)
+    times = np.array([t.timestamp() for t in stamps])
+    chosen = []
+    for k, m in enumerate(marks):
+        j = int(np.argmin(np.abs(times - m.timestamp())))
+        if abs(times[j] - m.timestamp()) <= 150:
+            chosen.append((-5 * k, stamps[j]))
+    return chosen
+
+
+def main():
+    out_dir = sys.argv[1]
+    at = None
+    if '--at' in sys.argv:
+        at = dt.datetime.strptime(sys.argv[sys.argv.index('--at') + 1], '%Y%m%d%H%M')
+    now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    days = [now.date()] + ([now.date() - dt.timedelta(days=1)] if now.hour < 2 else [])
+    keys = {}
+    for d in days:
+        for k in list_day(d):
+            t = key_time(k)
+            if t and t <= now:
+                keys[t] = k
+    if not keys:
+        print('no files found'); return 0
+    t0 = max(keys)
+    age = (now - t0).total_seconds() / 60
+    if age > MAX_AGE_MIN:
+        print(f'newest file is {age:.0f} min old; nothing written'); return 0
+    chosen = pick_frames(keys, t0)
+    have = dict(chosen)
+    if 0 not in have or -10 not in have:
+        print('missing the newest frame or the one 10 minutes earlier; nothing written'); return 0
+    t_start = time.time()
+    with mp.Pool(min(4, len(chosen))) as pool:
+        decoded = pool.map(decode, [keys[t] for _, t in chosen])
+    frames = {off: d for (off, _), d in zip(chosen, decoded)}
+    t_dl = time.time() - t_start
+    cur = frames[0][0].astype(np.float32)
+    prev = frames[-10][0].astype(np.float32)
+    fc, flow = forecast(prev, cur, LEADS)
+    cov0 = frames[0][1]
+    maps = mercator_maps()
+    H, W = maps[2], maps[3]
+    os.makedirs(out_dir, exist_ok=True)
+    listing = []
+    def emit(name, lead, kind, when, z, cov):
+        img = to_mercator(z, cov, maps)
+        save_png(f'{out_dir}/regional/{name}.png', img)
+        save_png(f'{out_dir}/national/{name}.png', national(img))
+        listing.append({'name': name, 'minutes': lead, 'kind': kind, 'time': when.isoformat() + 'Z'})
+    for off in sorted(frames):
+        z, cov = frames[off]
+        emit(f'o{off}', off, 'obs', t0 + dt.timedelta(minutes=off), z, cov)
+    for L in LEADS:
+        emit(f'f{L}', L, 'fcst', t0 + dt.timedelta(minutes=L), fc[L], cov0)
+    listing.sort(key=lambda f: f['minutes'])
+    nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
+    meta = {
+        'version': 1,
+        'issued': t0.isoformat() + 'Z',
+        'generated': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'source': 'NOAA MRMS MergedReflectivityQCComposite 00.50',
+        'method': 'optical-flow trajectory tracing with probability-matched smoothing',
+        'horizon_minutes': max(LEADS),
+        'encoding': '0 = no radar coverage; otherwise 1 + reflectivity in dBZ (0, or 10 to 95 in steps of 5, rounded down)',
+        'bounds': {'west': LON_W, 'east': LON_E, 'south': LAT_BOT, 'north': LAT_TOP, 'projection': 'EPSG:3857'},
+        'levels': {'regional': {'width': W, 'height': H, 'cell_km': 4.4}, 'national': {'width': nat_w, 'height': nat_h, 'cell_km': 17.6}},
+        'frames': listing,
+        'motion': 'motion.json',
+        'seconds': {'download_decode': round(t_dl, 1), 'total': round(time.time() - t_start, 1)},
+    }
+    json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
+    json.dump({'issued': meta['issued'], 'units': 'm/s', 'vectors': motion_vectors(flow, cur)},
+              open(f'{out_dir}/motion.json', 'w'), separators=(',', ':'))
+    print(f"issued {meta['issued']}  frames {len(listing)}  {meta['seconds']}")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

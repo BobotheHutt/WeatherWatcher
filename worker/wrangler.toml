@@ -1,0 +1,8 @@
+name = "weatherwatcher-api"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+routes = [{ pattern = "api.weatherwatcher.net", custom_domain = true }]
+
+[triggers]
+crons = ["*/5 * * * *"]

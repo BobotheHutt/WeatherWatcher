@@ -85,7 +85,14 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 - **Alerts.** NWS warnings are always shown as the official source, as thin outlines (not filled) at national zoom, above anything we compute. The nowcast never competes with them.
 - **Left out at launch.** Daily and weekly forecasts (link to the NWS), temperature grids, news, ads, accounts.
 - **Speed budget.** Radar visible in under one second on mobile; palette-compressed images; no tile servers or heavy frameworks.
-- **Options not yet decided.** Basemap style (proposal: minimal), colour theme (proposal: follow the system), radar palette (proposal: standard palette by default, a colour-blind-safe option), header name, whether the national headline names regions or only counts and direction.
+- **Visual decisions** (made against common practice for map and weather interfaces):
+  - *Basemap:* minimal vector basemap (OpenFreeMap "positron" and "dark" styles, free with attribution, no key) drawn by MapLibre GL. Few labels, so the radar is the focus. Light and dark styles follow the theme. MapLibre is about 230 KB compressed; that is the cost of correct projection and a real vector basemap. Fallback if the provider fails: a bundled outline of states and coastlines.
+  - *Theme:* follow the system setting, with a manual toggle remembered in the browser. Both themes are designed, not inverted.
+  - *Radar palette:* the conventional reflectivity scale (greens, yellow, orange, red, magenta) by default, because users already read it. A colour-vision-safe scale (blue to yellow to purple, lightness increasing with intensity) is selectable. Images carry reflectivity values, not colours, so both palettes use the same data. Values below 10 dBZ are not drawn. Palette meaning is always shown in a legend.
+  - *Header:* the full name "WeatherWatcher" as a plain wordmark, no logo yet. Header is one line on mobile.
+  - *National headline:* names broad regions ("southern Plains", "Great Lakes") from a small region table, with the count and direction as a fallback when a cell group spans regions. Plain wording, no urgency language; warnings are the NWS's to issue.
+  - *Motion:* animation loops with a visible play/pause control and respects "reduce motion" (starts paused).
+  - *Accessibility:* text alternative for the headline, controls reachable by keyboard, contrast checked in both themes.
 
 ## Phases
 
@@ -98,10 +105,15 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 | 4 | NWS alerts; observed vs forecast |
 | 5 | Trust indicators; probabilities |
 
+## Decisions on earlier open questions
+
+- **Serving:** the pipeline publishes to a `data` branch (single overwritten commit, as in EarthTracker). Browsers never read GitHub directly; the Worker at `api.weatherwatcher.net` serves the files with a short edge cache. R2 is the upgrade if the branch approach becomes a limit.
+- **Location:** browser geolocation on request, plus place search; stored only in the browser.
+- **Forecast horizon:** published to 90 minutes. Verification covers 15 to 90 minutes only; 2 hours is added once checked.
+- **Grids in phase 1:** national (about 18 km) and regional (4.4 km). The 2.2 km local level is added later, once a forecast at that resolution has been verified.
+
 ## Open questions
 
 - Public or private repository (public gives free Actions minutes), and the licence.
-- Where the published files are served from (Worker cache, R2, or a data branch).
-- How to handle location: browser geolocation only, or also search.
 - Alaska, Hawaii and Canada (see the coverage list under Site design).
 - Terms of use for every data source before launch; some free services allow non-commercial use only.

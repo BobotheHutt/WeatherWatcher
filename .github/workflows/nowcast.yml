@@ -1,0 +1,43 @@
+name: Nowcast
+
+# Reads the newest NOAA MRMS radar composites, computes a 90 minute extrapolation and publishes small images and JSON
+# files to the "data" branch (one commit, overwritten each time). The Cloudflare Worker starts this workflow every
+# 5 minutes through workflow_dispatch; GitHub's own schedule is only a slow backup, because scheduled runs are not
+# reliable on this account.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nowcast
+  cancel-in-progress: false
+
+jobs:
+  nowcast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -r pipeline/requirements.txt
+      - name: Compute nowcast
+        run: python pipeline/nowcast.py "$RUNNER_TEMP/out"
+      - name: Publish to the data branch
+        run: |
+          set -e
+          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then echo "nothing to publish"; exit 0; fi
+          cd "$RUNNER_TEMP/out"
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "nowcast $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data:data
