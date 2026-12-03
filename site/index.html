@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WeatherWatcher</title>
+  <meta name="description" content="Observation-first weather for the United States, with a short-range radar forecast. In development.">
+  <link rel="canonical" href="https://weatherwatcher.net/">
+  <style>
+    :root { --bg: #0f172a; --fg: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --line: #1e293b; }
+    @media (prefers-color-scheme: light) { :root { --bg: #f8fafc; --fg: #0f172a; --muted: #475569; --accent: #0369a1; --line: #e2e8f0; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem 16px; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 34rem; text-align: center; }
+    h1 { margin: 0 0 .25rem; font-size: 2rem; letter-spacing: -.01em; }
+    h1 span { color: var(--accent); }
+    .tag { margin: 0 0 1.5rem; color: var(--muted); }
+    .status { display: inline-block; margin-bottom: 1.5rem; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .85rem; }
+    p { margin: 0 0 1rem; }
+    footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Weather<span>Watcher</span></h1>
+    <p class="tag">Observation-first weather for the United States.</p>
+    <div class="status">In development</div>
+    <p>A map-first site with a short-range radar forecast built from NOAA's national radar mosaic, showing how far each forecast can be trusted. No ads.</p>
+    <footer>
+      Informational and educational use only. WeatherWatcher is experimental and is not an official source. For forecasts and warnings, see the
+      <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Do not use it to make decisions about safety or property.
+    </footer>
+  </main>
+</body>
+</html>

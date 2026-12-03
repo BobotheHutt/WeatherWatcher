@@ -1,0 +1,36 @@
+# WeatherWatcher: notes for Claude sessions
+
+Read `docs/DESIGN.md` and `docs/RESEARCH.md` first. They hold the decisions and the evidence.
+
+## Project
+
+A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that publish small files, triggered by a Cloudflare Worker. The first product is a radar-based nowcast built from NOAA MRMS. Sibling project: EarthTracker (BobotheHutt/EarthTracker), whose Worker-to-Actions pattern this repository reuses.
+
+## Working preferences (from earlier sessions on EarthTracker and this project)
+
+- When the owner is discussing or asking a question, answer it. Do not edit files until they say to.
+- Wait for a go-ahead before changing a workflow, the Worker, or the site.
+- Run things and report what happened, including failures and skipped steps, in plain terms. The owner checks details and has caught inconsistencies; state what was done and what was not.
+
+## Site copy
+
+- Plain, scientific wording. Do not use casual phrasing or slang.
+- Welcome text is short. About is descriptive and explains the methods in correct terms, without pasting the whole algorithm.
+- Do not put test results or "tested on N cases" on the public site. Results belong in `docs/RESEARCH.md`.
+- Do not describe an experimental component as proven. Keep the disclaimer consistent between the site and the README.
+- Do not add instructions about how to use tabs or similar filler.
+
+## Engineering rules
+
+- A component ships only if it beats the baseline on held-out data with a bootstrap interval that excludes zero. Report neighbourhood skill (FSS), POD, FAR and bias next to CSI.
+- Never tune on the held-out dates (the 15th of each month in 2025). Development dates are the 8th and 22nd.
+- Public-sensor data needs quality control. 1-minute ASOS wind data contains spikes of 109 to 125 kt next to a 15 to 20 kt gust; drop wind more than 8 kt above the gust, then apply a 3-minute median.
+- GitHub's `schedule:` trigger is not reliable here (see `docs/DESIGN.md`). Start pipelines from the Cloudflare Worker with `workflow_dispatch`. The Worker's `GH_TOKEN` expires; remind the owner.
+- Use the current action versions (`checkout@v5`, `setup-node@v5`, `upload-pages-artifact@v5`, `deploy-pages@v5`); older ones run on Node 20.
+- Commit identity is the owner's account. Do not leave the default `Claude <noreply@anthropic.com>`, which GitHub credits to an unrelated account.
+- Do not create pull requests unless asked.
+- Do not commit downloaded data, model files or `.env` files. Scripts re-fetch from public sources.
+
+## Running the research code
+
+`export WW_DATA=$PWD/data` and run the scripts from `research/` (see the end of `docs/RESEARCH.md`). Four cores and about 15 GB of memory are enough; frames need about 8 GB of disk.

@@ -1,0 +1,38 @@
+# WeatherWatcher
+
+Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). A map-first site with a short-range radar forecast built from NOAA's national radar mosaic, honest about how far it can be trusted, with no ads.
+
+**Status: early development.** The site is a placeholder. The design and the research behind it are in `docs/`.
+
+## What is in this repository
+
+| Path | Contents |
+|---|---|
+| `docs/DESIGN.md` | Architecture, pipeline, planned site structure, phases |
+| `docs/RESEARCH.md` | Experiments done so far, with numbers and caveats |
+| `research/` | The scripts behind that research (Python) |
+| `site/` | The static site (GitHub Pages) |
+| `.github/workflows/pages.yml` | Deploys `site/` |
+
+## Where it stands
+
+A radar-only nowcast was tested on 36 dates across 2025 (24 for development, 12 held out). Motion tracking clearly beats "no motion", and a small learned correction improved it further on the held-out dates.
+The gains in neighbourhood skill are smaller than the gains in exact-pixel skill, and the learned model has only been trained on one time-of-day window, so the next step is broader training and supplementary sensors. See `docs/RESEARCH.md`.
+
+## Running the research code
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+export WW_DATA=$PWD/data
+cd research && python3 fetch_mrms.py dev
+```
+
+Reproduction steps are at the end of `docs/RESEARCH.md`. Downloads are about 8 GB and are not committed.
+
+## Data
+
+NOAA MRMS radar mosaic (open data on AWS), NOAA/NWS observations and alerts, Iowa Environmental Mesonet archives. Check each source's terms before relying on it commercially.
+
+## Disclaimer
+
+Informational and educational use only. WeatherWatcher is experimental and is not an official source. For forecasts and warnings, see the [National Weather Service](https://www.weather.gov). Do not use it to make decisions about safety or property.
