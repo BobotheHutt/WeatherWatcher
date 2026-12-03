@@ -45,7 +45,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <div class="note"><strong>Informational and educational use only.</strong> WeatherWatcher is experimental and is not an official source. For forecasts and warnings, see the <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Do not use it to make decisions about safety or property.</div>
 
   <h2>What the map shows</h2>
-  <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale below is in dBZ. Values under 10 dBZ are not drawn. Shaded areas of the map have no radar data.</p>
+  <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale below is in dBZ. Values under 10 dBZ are not drawn. The shaded part of the map is outside the radar area.</p>
   <div class="scale" aria-hidden="true" id="scale"></div>
   <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
   <p>The timeline covers the past hour of observations and a forecast out to 90 minutes. Forecast frames carry a "Forecast" label. The arrows show the estimated direction and speed of motion where there is precipitation.</p>

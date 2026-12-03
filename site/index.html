@@ -102,7 +102,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div>Radar reflectivity (dBZ)</div>
     <div id="scale" aria-hidden="true"></div>
     <div id="scalelabels"><span>10</span><span>30</span><span>50</span><span>70</span></div>
-    <div id="covernote">Shaded areas: no radar data.</div>
+    <div id="covernote">Shaded: outside the radar area.</div>
   </div>
   <div id="timeline" class="panel">
     <button class="btn" id="play" type="button" aria-label="Play or pause">&#9654;</button>
@@ -181,9 +181,8 @@ function blobFor(level, name) {
 }
 function lut() {
   const out = new Uint8ClampedArray(256 * 4), cols = PALETTES[S.palette].map(hex);
-  const veil = S.theme === 'dark' ? [255, 255, 255, 22] : [70, 80, 100, 46];
   for (let v = 0; v < 256; v++) {
-    if (v === 0) { out.set(veil, 0); continue; }
+    if (v === 0) continue;                                           // no radar data inside the area: left clear
     const dbz = v - 1; if (dbz < 10) continue;                       // transparent
     const c = cols[Math.min(12, Math.floor((dbz - 10) / 5))];
     out.set([c[0], c[1], c[2], 215], v * 4);
@@ -225,6 +224,14 @@ function startMap() {
 }
 function addLayers() {
   if (map.getSource('motion')) return;
+  // everything outside the radar rectangle is tinted, so the covered area reads as one clean block
+  const B = S.meta ? S.meta.bounds : { west: -130, east: -60, south: 20, north: 55 };
+  const veil = S.theme === 'dark' ? 'rgba(255,255,255,0.09)' : 'rgba(70,80,100,0.16)';
+  const firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
+  map.addSource('outside', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [
+    [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]],
+    [[B.west, B.north], [B.west, B.south], [B.east, B.south], [B.east, B.north], [B.west, B.north]]] } } });
+  map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': veil, 'fill-antialias': false } }, firstSym);
   map.addSource('motion', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   if (!map.hasImage('arrow')) {
     const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
