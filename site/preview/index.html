@@ -268,8 +268,6 @@ footer a { color: inherit; }
 #mhead { padding: 8px 12px; max-width: 420px; }
 #mhead b { font-size: 14px; }
 #sub { font-size: 12.5px; color: var(--muted); margin-left: 6px; }
-#headline { margin: 6px 0 0; font-size: 14px; }
-#headline:empty { display: none; }
 #mhead #scalelabels { font-size: 11.5px; color: var(--muted); }
 #mtools { display: flex; gap: 6px; margin-left: auto; }
 .mb { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: var(--shadow); }
@@ -379,7 +377,6 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
           <div><b>Radar reflectivity</b><span id="sub"></span></div>
           <div id="scale" aria-hidden="true"></div>
           <div id="scalelabels" aria-hidden="true"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
-          <p id="headline" role="status" aria-live="polite"></p>
         </div>
         <div id="mtools">
           <button class="mb" id="home" type="button" aria-label="National view" title="National view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
@@ -826,6 +823,12 @@ function renderAlerts(d) {
     + `<p>${esc(a.description)}</p>${a.instruction ? `<p><strong>What to do:</strong> ${esc(a.instruction)}</p>` : ''}</details>`).join('');
 }
 function compass16(dg) { return dg == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(dg / 22.5) % 16]; }
+// what is ahead: the radar at this place first, when it shows precipitation here or approaching; then the forecast's changes
+function renderAhead() {
+  const d = F.data; if (!d) return;
+  const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && x.near >= RAIN_DBZ) ? ['Radar: ' + pointSentence(S.series)] : [];
+  $('ahead').innerHTML = [...r, ...ahead(d)].slice(0, 4).map((s) => `<li>${s}</li>`).join('');
+}
 function renderNow(d) {
   const h0 = d.hours.find((h) => !h.past) || d.hours[0], o = d.obs, td = d.days[0];
   const cur = o ? { temp: o.temp, text: o.text, feels: o.feels ?? o.temp, wind: o.wind, gust: o.gust, wdir: o.wdir, rh: o.rh, dpt: o.dpt, pres: o.pres, vis: o.vis }
@@ -839,7 +842,7 @@ function renderNow(d) {
   const wind = cur.wind == null ? '–' : (U.w(cur.wind) === 0 ? 'Calm' : `${compass16(cur.wdir)} ${U.w(cur.wind)} ${U.wu()}`) + (cur.gust ? `, gusts ${U.w(cur.gust)}` : '');
   $('nowRain').innerHTML = `<small>Precipitation, rest of today</small><b>${rain}</b>`;
   $('nowWind').innerHTML = `<small>Wind</small><b>${wind}</b>`;
-  $('ahead').innerHTML = ahead(d).map((s) => `<li>${s}</li>`).join('');
+  renderAhead();
   const sun = td && td.sun, facts = [
     ['Precipitation, rest of today', rain, 'ph'], ['Wind', wind, 'ph'],
     ['Humidity', cur.rh == null ? '–' : Math.round(cur.rh) + '%'], ['Dew point', deg(cur.dpt)], ['Pressure', cur.pres ? U.pr(cur.pres) : '–'],
@@ -1279,6 +1282,7 @@ async function loadSoon() {
   if (loc !== S.loc || ver !== version()) return;
   $('soonText').textContent = text; $('soonChart').innerHTML = chart; $('soon').hidden = wide() || !chart;
   $('openRadar').hidden = wide();
+  renderAhead();
   if (S.mapReady) refreshHeadline();
 }
 
@@ -1301,7 +1305,7 @@ function startMap() {
   map.touchZoomRotate.disableRotation();
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
-  map.on('zoom', arrowsVis); map.on('resize', arrowsVis);
+  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState);
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
 }
@@ -1510,7 +1514,6 @@ function setPlaying(on) {
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
 async function refreshHeadline() {
   if (!S.meta) return;
-  $('headline').textContent = S.loc && S.series ? pointSentence(S.series) : '';
   const issued = new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
@@ -1625,7 +1628,17 @@ $('infoBtn').onclick = (e) => { e.stopPropagation(); const o = $('info').hidden;
 document.addEventListener('click', (e) => { if (!$('info').hidden && !e.target.closest('#info')) { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); closeSettings(); if (document.body.classList.contains('mapfull')) fullState(false); } });
 $('tabbar').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
-$('home').onclick = () => { if (map) map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
+// one button: out to the national view, and back to the place
+const ICON_US = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+const ICON_PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></svg>';
+const homeBack = () => !!(map && S.loc && map.getZoom() < 5);
+function homeState() {
+  const back = homeBack(), b = $('home'), lab = back ? `Back to ${S.loc.name || 'your place'}` : 'National view';
+  if (b.dataset.mode === String(back)) return;
+  b.dataset.mode = back; b.innerHTML = back ? ICON_PIN : ICON_US; b.title = lab; b.setAttribute('aria-label', lab);
+}
+$('home').onclick = () => { if (!map) return;
+  if (homeBack()) map.flyTo({ center: [S.loc.lon, S.loc.lat], zoom: 7.5 }); else map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
 $('play').onclick = () => setPlaying(!S.playing);
 $('slider').oninput = (e) => { setPlaying(false); S.idx = +e.target.value; showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || (!wide() && S.view !== 'radar')) return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
