@@ -37,12 +37,24 @@ def log(*a):
     print(f'[{time.strftime("%H:%M:%S")}]', *a, flush=True)
 
 
+def patient(fun, url, names, wait_s=900):
+    """messages of a file that may not be published yet: the HRRR's last hours reach the bucket up to about 15 minutes after T"""
+    t0 = time.time()
+    while True:
+        try:
+            return fun(url, names)
+        except RuntimeError as e:
+            if '404' not in str(e) or time.time() - t0 > wait_s:
+                raise
+            time.sleep(30)
+
+
 def fetch_models(T):
     """NBM (T-2h) and HRRR (T-1h) messages for leads 0..12, fetched in parallel"""
     ni, hi = T - dt.timedelta(hours=C.NLAG), T - dt.timedelta(hours=C.HLAG)
-    with ThreadPoolExecutor(8) as ex:
-        n = list(ex.map(lambda L: C.messages(C.nbm_url(ni, L), C.NBM_NAMES), C.LEADS))
-        h = list(ex.map(lambda L: C.messages(C.hrrr_url(hi, L), C.HRRR_NAMES), C.LEADS))
+    with ThreadPoolExecutor(13) as ex:
+        n = list(ex.map(lambda L: patient(C.messages, C.nbm_url(ni, L), C.NBM_NAMES), C.LEADS))
+        h = list(ex.map(lambda L: patient(C.messages, C.hrrr_url(hi, L), C.HRRR_NAMES), C.LEADS))
     return ni, hi, n, h
 
 

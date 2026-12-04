@@ -37,7 +37,7 @@ def http(url, rng=None, tries=6, timeout=180):
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
             return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
         except Exception as e:
-            if k == tries - 1:
+            if k == tries - 1 or (isinstance(e, urllib.error.HTTPError) and e.code == 404):     # a missing file is reported at once
                 raise RuntimeError(f'{url[:100]}: {e}')
             time.sleep(2 * (k + 1))
 
