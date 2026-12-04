@@ -213,25 +213,23 @@ const COORDS = [[-130, 55], [-60, 55], [-60, 20], [-130, 20]];
 function startMap() {
   map = new maplibregl.Map({
     container: 'map', style: STYLES[S.theme], center: S.loc ? [S.loc.lon, S.loc.lat] : US_VIEW.center, zoom: S.loc ? 7 : US_VIEW.zoom,
-    minZoom: 1.5, maxZoom: 10, renderWorldCopies: false, attributionControl: false,
+    minZoom: 1.5, maxZoom: 10, renderWorldCopies: true, attributionControl: false,
     dragRotate: false, pitchWithRotate: false,
   });
   map.touchZoomRotate.disableRotation();
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });   // some basemap icons are not in the style
   map.on('load', () => { S.mapReady = true; addLayers(); if (S.meta) showFrame(); });
+  map.on('zoom', arrowsVis); map.on('resize', arrowsVis);
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
 }
 function addLayers() {
   if (map.getSource('motion')) return;
   // everything outside the radar rectangle is tinted, so the covered area reads as one clean block
-  const B = S.meta ? S.meta.bounds : { west: -130, east: -60, south: 20, north: 55 };
-  const veil = S.theme === 'dark' ? 'rgba(255,255,255,0.09)' : 'rgba(70,80,100,0.16)';
+  OVERLAY.veil = S.theme === 'dark' ? [255, 255, 255, 0.09] : [70, 80, 100, 0.16];
   const firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-  map.addSource('outside', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [
-    [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]],
-    [[B.west, B.north], [B.west, B.south], [B.east, B.south], [B.east, B.north], [B.west, B.north]]] } } });
-  map.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': veil, 'fill-antialias': false } }, firstSym);
+  if (!map.getLayer('overlay')) map.addLayer(OVERLAY, firstSym);   // radar and the tint outside the radar area, under place labels
+  else map.triggerRepaint();
   map.addSource('motion', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   if (!map.hasImage('arrow')) {
     const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
@@ -239,7 +237,8 @@ function addLayers() {
     x.beginPath(); x.moveTo(24, 3); x.lineTo(37, 22); x.lineTo(28, 22); x.lineTo(28, 45); x.lineTo(20, 45); x.lineTo(20, 22); x.lineTo(11, 22); x.closePath(); x.stroke(); x.fill();
     map.addImage('arrow', x.getImageData(0, 0, 48, 48));
   }
-  map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': $('arrows').getAttribute('aria-pressed') === 'true' ? 'visible' : 'none' }, paint: { 'icon-opacity': 1 } });
+  map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 1 } });
+  arrowsVis();
   if (S.motion) setMotion();
   styleLabels();
 }
@@ -263,12 +262,72 @@ function styleLabels() {   // readable names on top of the radar: strong outline
     } catch (e) { /* keep the original size */ }
   }
 }
-function putRadar(url) {
-  if (map.getSource('radar')) { map.getSource('radar').updateImage({ url, coordinates: COORDS }); return; }
-  map.addSource('radar', { type: 'image', url, coordinates: COORDS });
-  const first = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;   // radar under place labels
-  map.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.82, 9, 0.6], 'raster-fade-duration': 0 } }, first);
-  if (map.getLayer('motion')) map.moveLayer('motion');
+function putRadar(url) { OVERLAY.setImage(url); }
+// The map scrolls around the world without end, but our data exists once, as in EarthTracker (js/map/wrap.js): it is drawn at the copy of the
+// world nearest the middle of the view. MapLibre repeats ordinary layers in every world copy, so the radar image and the tint outside the
+// radar area are drawn by this small WebGL layer instead. The radar images are in Web Mercator rows, so a straight quad places them exactly.
+const OVERLAY = {
+  id: 'overlay', type: 'custom', renderingMode: '2d', url: null, img: null, veil: [0, 0, 0, 0],
+  onAdd(m, gl) {
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    this.prog = gl.createProgram();
+    gl.attachShader(this.prog, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
+      + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
+    gl.attachShader(this.prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v_t; uniform sampler2D u_s; uniform vec4 u_c; uniform float u_tex;'
+      + 'void main() { gl_FragColor = u_tex > 0.5 ? texture2D(u_s, v_t) * u_c.a : u_c; }'));
+    gl.linkProgram(this.prog);
+    const C = COORDS.map(([lon, lat]) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat }));
+    const x0 = C[0].x, x1 = C[1].x, y0 = C[0].y, y1 = C[2].y, W = 4;   // the tint reaches 4 world widths each way
+    const quad = (a, b, c, d) => [a, c, 0, 0, b, c, 1, 0, a, d, 0, 1, b, c, 1, 0, b, d, 1, 1, a, d, 0, 1];
+    this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([].concat(quad(x0, x1, y0, y1),          // radar (first 6 vertices)
+      quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
+    this.tex = gl.createTexture(); this.gl = gl; this.map = m; this.has = false;
+    if (this.img) this.upload();
+  },
+  setImage(url) {
+    if (url === this.url) return;
+    this.url = url; const img = new Image();
+    img.onload = () => { if (this.url !== url) return; this.img = img; if (this.gl) this.upload(); };
+    img.src = url;
+  },
+  upload() {
+    const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.img);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    this.has = true; this.map.triggerRepaint();
+  },
+  render(gl, matrix) {
+    const P = this.prog, z = this.map.getZoom(), mid = (COORDS[0][0] + COORDS[1][0]) / 2;
+    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
+    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
+    gl.uniformMatrix4fv(gl.getUniformLocation(P, 'u_m'), false, matrix);
+    gl.uniform1f(gl.getUniformLocation(P, 'u_dx'), Math.round((this.map.getCenter().lng - mid) / 360));   // the copy nearest the view
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const [r, g, b, a] = this.veil;
+    gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 0);
+    gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
+    gl.drawArrays(gl.TRIANGLES, 6, 24);
+    if (!this.has) return;
+    const op = z <= 5 ? 0.82 : z >= 9 ? 0.6 : 0.82 - (z - 5) / 4 * 0.22;      // radar a little more transparent when zoomed in
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.uniform1i(gl.getUniformLocation(P, 'u_s'), 0); gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 1);
+    gl.uniform4f(gl.getUniformLocation(P, 'u_c'), 0, 0, 0, op);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  },
+  onRemove() { this.gl = null; this.has = false; },
+};
+// Motion arrows are an ordinary layer, which MapLibre would repeat in every world copy; they are shown only when one copy of the
+// radar area fits the screen (at the national view and closer), so no arrow is ever seen twice.
+function arrowsVis() {
+  if (!map || !map.getLayer('motion')) return;
+  const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
+  const on = $('arrows').getAttribute('aria-pressed') === 'true' && world * (1 - span) >= map.getCanvas().clientWidth;
+  map.setLayoutProperty('motion', 'visibility', on ? 'visible' : 'none');
 }
 function restyle() {     // theme change: new basemap style, re-add radar layers, recolor frames
   if (!map) return;
@@ -425,7 +484,7 @@ $('search').onsubmit = async (e) => {
   } catch (err) { notice('Place search is not available right now.'); setTimeout(() => notice(''), 3000); }
 };
 $('home').onclick = () => { map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
-$('arrows').onclick = (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); if (map.getLayer('motion')) map.setLayoutProperty('motion', 'visibility', on ? 'visible' : 'none'); };
+$('arrows').onclick = (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); arrowsVis(); };
 $('palette').onclick = (e) => { S.palette = S.palette === 'safe' ? 'standard' : 'safe'; store.set('ww.palette', S.palette); e.currentTarget.setAttribute('aria-pressed', S.palette === 'safe'); drawScale(); showFrame(); };
 $('theme').onclick = () => { S.themePref = { auto: 'light', light: 'dark', dark: 'auto' }[S.themePref]; store.set('ww.theme', S.themePref); applyTheme(); restyle(); };
 $('moreBtn').onclick = (e) => { const o = $('more').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', o); };

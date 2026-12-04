@@ -117,7 +117,7 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 | Local | 2.2 km | Arrival range at a point | Stations, point panel, individual lightning |
 
   The pipeline publishes one set of grids per cycle at these resolutions. The browser fetches only the level it needs. Thresholds for switching levels are chosen by how the images look.
-- **Global map, regional data.** The basemap is global (no world wrap). Radar exists only inside one rectangle (the MRMS grid), and the area outside it is tinted so the covered area reads as one block. Gaps in radar coverage inside the rectangle (between radars, offshore, parts of Canada and Mexico) are deliberately not shown on the map, by the owner's choice; the headline says "No radar data at your location" when the point has none. Headline and alerts describe covered areas only; a view outside coverage says so. The radar overlay is placed in Web Mercator correctly (the grid is latitude/longitude).
+- **Global map, regional data.** The map scrolls east and west without end, as in EarthTracker, and our data exists once: it is drawn at the copy of the world nearest the middle of the view (EarthTracker's `js/map/wrap.js` rule). MapLibre repeats ordinary layers in every world copy (tested), so the radar image and the tint outside the radar area are drawn by a small WebGL layer of our own; the location marker is drawn once by MapLibre already; motion arrows (an ordinary layer) are shown only when one copy of the radar area fits the screen. Radar exists only inside one rectangle (the MRMS grid), and the area outside it is tinted so the covered area reads as one block. Gaps in radar coverage inside the rectangle (between radars, offshore, parts of Canada and Mexico) are deliberately not shown on the map, by the owner's choice; the headline says "No radar data at your location" when the point has none. Headline and alerts describe covered areas only; a view outside coverage says so. The radar overlay is placed in Web Mercator correctly (the grid is latitude/longitude).
 - **Coverage list.** Data is a list of coverage areas, each with its own grid and update schedule, so new regions are added without changing the page. The MRMS CONUS domain extends into southern Canada, northern Mexico and nearby ocean. Alaska, Hawaii, Puerto Rico and Guam appear to have separate MRMS domains in the same bucket (not yet checked).
 - **Alerts.** NWS warnings are always shown as the official source, as thin outlines (not filled) at national zoom, above anything we compute. The nowcast never competes with them.
 - **Left out at launch.** News, ads, accounts. (Daily and weekly forecasts were left out in the first design; they are now in scope, see "What we compute and what we take from NOAA". Their layout is not decided.)
@@ -130,6 +130,22 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
   - *National headline:* names broad regions ("southern Plains", "Great Lakes") from a small region table, with the count and direction as a fallback when a cell group spans regions. Plain wording, no urgency language; warnings are the NWS's to issue.
   - *Motion:* animation loops with a visible play/pause control and respects "reduce motion" (starts paused).
   - *Accessibility:* text alternative for the headline, controls reachable by keyboard, contrast checked in both themes.
+
+## Today, Tomorrow, Week (decided 2026-12-04)
+
+The site is organized around the three questions visitors ask. With a place chosen, three tabs at the top: **Today**, **Tomorrow**, **Week**.
+Each tab has a short plain answer at the top, its detail, and **its own map** (the map is on every tab, showing what that tab is about):
+
+| Tab | Answer and detail | Map |
+|---|---|---|
+| Today | One line ("Rain from about 3 to 5 pm, then clearing; high 61"); hourly strip for the next 12 to 18 hours: temperature, chance of rain, wind | Radar, the 0 to 2 hour nowcast and the 3 to 12 hour hand-over |
+| Tomorrow | One line with ranges ("High 58 to 63"); hourly strip | Tomorrow's forecast maps: chance of rain, temperature, wind |
+| Week | One row per day: range bar for temperature, chance of rain, a confidence mark from how much the models agree; a day opens its hourly detail | The forecast map of the selected day |
+
+- **Large screens:** the map fills the screen and the tab content is a wide panel over it, not a narrow sidebar.
+- **Phones:** the answer and detail first, the map directly below (open question: whether the phone opens on the answer or on the map).
+- **No place chosen:** the national map with the national headline, as today; choosing a place opens the tabs.
+- Not built: it needs the forecast pipeline for tomorrow and the week, and the next-12-hours corrections (RESEARCH.md sections 5 to 8).
 
 ## Phases
 
