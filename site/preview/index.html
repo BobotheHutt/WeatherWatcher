@@ -53,25 +53,59 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
   #fullBtn { display: none; }
 }
 
-/* header */
-#hdr { padding-top: 12px; padding-bottom: 4px; }
-#hdrrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-#hdrrow h1 { margin: 0 12px 0 0; font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+/* header: frozen at the top; on phones it slides away while scrolling down and returns on any scroll up */
+#hdr { position: sticky; top: 0; z-index: 45; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid transparent; transition: transform .22s ease, border-color .2s; }
+#hdr.scrolled { border-bottom-color: var(--line2); }
+#hdr.away { transform: translateY(-100%); }
+#hdrrow { display: flex; align-items: center; gap: 12px; height: 54px; }
+#brand { font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--text); text-decoration: none; white-space: nowrap; }
+#placeBtn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; background: none; border: 0; padding: 6px 8px; border-radius: 8px; font-size: 17px; font-weight: 650; }
+#placeBtn:hover { background: var(--sel); }
+#placeBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#placeBtn svg { flex: none; width: 12px; height: 12px; color: var(--muted); }
+#brand + #placeBtn::before { content: ''; width: 1px; height: 20px; background: var(--line2); margin: 0 6px 0 -6px; }
+#mini { display: inline-flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .2s; white-space: nowrap; }
+#mini.on { opacity: 1; }
+#mini:not(.on) { width: 0; overflow: hidden; margin-right: -12px; }
+#secnav[hidden] { display: none; }
+@media (min-width: 1000px) { #secnav[hidden] ~ .hdrbtns { margin-left: auto; } }
+#mini .ic { width: 26px; height: 26px; }
+#hAlert { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--a); color: var(--a); background: var(--card); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 650; min-width: 0; }
+#hAlert i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--a); transform: rotate(45deg); }
+#hAlert span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#secnav { display: flex; gap: 2px; margin-left: auto; }
+#secnav a { padding: 7px 11px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
+#secnav a:hover { color: var(--text); background: var(--sel); }
+#secnav a.on { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 8px 8px 0 0; }
 .tbtn { background: var(--card); border: 1px solid var(--line2); border-radius: 8px; padding: 4px 10px; min-height: 34px; font-size: 13.5px; }
 .tbtn:hover { border-color: var(--accent); }
-#search { display: flex; gap: 8px; flex: 1 1 420px; max-width: 640px; }
+.hdrbtns { display: flex; gap: 8px; }
+#searchIc { display: none; width: 38px; padding: 0; }
+#searchIc svg { width: 17px; height: 17px; vertical-align: -3px; }
+#searchbar { padding-bottom: 10px; }
+#search { display: flex; gap: 8px; max-width: 720px; }
 #search input { flex: 1; min-width: 0; border: 1px solid var(--line2); background: var(--card); border-radius: 10px; padding: 8px 12px; min-height: 42px; }
 #search .tbtn { min-height: 42px; border-radius: 10px; }
-.hdrbtns { display: flex; gap: 8px; margin-left: auto; }
-@media (max-width: 999px) { #search { order: 3; flex-basis: 100%; max-width: none; } #hdrrow h1 { flex: 1; } }
+section, #top { scroll-margin-top: 66px; }
+@media (max-width: 999px) {
+  #hdrrow { gap: 8px; height: 50px; }
+  #brand, #secnav, #units, #theme { display: none; }
+  #placeBtn { padding-left: 0; font-size: 16.5px; }
+  #mini { margin-left: auto; }
+  #hAlert span { display: none; } #hAlert { padding: 6px 8px; }
+  #searchIc { display: inline-block; }
+  .hdrbtns { margin-left: 0; }
+  #mini:not(.on) { margin-right: -8px; } #mini:not(.on) + #hAlert, #mini:not(.on) + #hAlert[hidden] ~ .hdrbtns { margin-left: auto; }
+  #phonebtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+}
+#phonebtns { display: none; }
+body.radar #hdr { display: none; }
 
 /* cards */
 .card { background: var(--card); border-radius: 14px; margin: 12px 0; padding: 14px 16px; }
 .card h2 { margin: 0 0 10px; font-size: 12.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .note { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
-#placebar { padding: 8px 2px 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-#place { margin: 0; font-size: 22px; font-weight: 700; }
-#updated { font-size: 12.5px; color: var(--muted); }
 #msg { padding: 4px 2px; color: var(--muted); }
 
 /* alerts */
@@ -247,21 +281,28 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
   </defs>
 </svg>
 
-<header id="hdr" class="wrap">
-  <div id="hdrrow">
-    <h1>WeatherWatcher</h1>
-    <form id="search" role="search">
-      <input id="q" type="search" placeholder="City, address or ZIP code" aria-label="Search a place" autocomplete="off">
-      <button class="tbtn" id="loc" type="button">Use my location</button>
-    </form>
+<header id="hdr">
+  <div id="hdrrow" class="wrap">
+    <a id="brand" href="./">WeatherWatcher</a>
+    <button id="placeBtn" type="button" aria-expanded="false" aria-controls="searchbar" title="Change the place"><span id="place">Choose a place</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+    <span id="mini" aria-hidden="true"><svg class="ic" id="miniIc"><use href="#i-cloud"/></svg><b id="miniT"></b></span>
+    <button id="hAlert" type="button" hidden></button>
+    <nav id="secnav" aria-label="Sections"><a href="#top" data-s="top">Now</a><a href="#hourscard" data-s="hourscard">Hours</a><a href="#weekcard" data-s="weekcard">Week</a><a href="#mapview" data-s="map">Radar</a></nav>
     <div class="hdrbtns">
+      <button class="tbtn" id="searchIc" type="button" aria-label="Search a place" aria-controls="searchbar"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       <button class="tbtn" id="units" type="button" title="Units">&deg;F</button>
       <button class="tbtn" id="theme" type="button" title="Color theme">Auto</button>
     </div>
   </div>
+  <div id="searchbar" class="wrap" hidden>
+    <form id="search" role="search">
+      <input id="q" type="search" placeholder="City, address or ZIP code" aria-label="Search a place" autocomplete="off">
+      <button class="tbtn" id="loc" type="button">Use my location</button>
+    </form>
+    <div id="phonebtns"><button class="tbtn" id="units2" type="button">Units: &deg;F</button><button class="tbtn" id="theme2" type="button">Theme: Auto</button></div>
+  </div>
 </header>
 <main class="wrap">
-  <div id="placebar" hidden><h2 id="place"></h2><span id="updated"></span></div>
   <p id="msg" hidden></p>
   <div id="alerts"></div>
 
@@ -709,10 +750,14 @@ function ahead(d) {
 function renderAll() {
   const d = F.data; if (!d) return;
   $('intro').hidden = true;
-  $('placebar').hidden = false;
+  $('secnav').hidden = false;
   $('place').textContent = S.loc.name || (d.rel ? `${d.rel.city}, ${d.rel.state}` : '');
-  $('updated').textContent = `Forecast updated ${clock(d.updated)}`;
+  const z = d.hz.find((x) => x.alert && x.a <= Date.now()) || d.hz.find((x) => x.alert);
+  $('hAlert').hidden = !z;
+  if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
+    $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   renderAlerts(d); renderNow(d); renderWeek(d);
+  onPageScroll();
 }
 function renderAlerts(d) {
   const col = (e) => /warning/i.test(e) ? '#d0202e' : /watch/i.test(e) ? '#e07800' : /advisory/i.test(e) ? '#c59a00' : '#6b7a88';
@@ -739,7 +784,8 @@ function renderNow(d) {
     ['Sunrise, sunset', sun && sun.rise ? `${clock(sun.rise)}<br>${clock(sun.set)}` : '–'],
   ];
   $('nowFacts').innerHTML = facts.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
-  $('nowNote').textContent = o ? `Observed ${clock(o.t)} at ${o.station}.` : 'No recent station report nearby; values are the forecast for this hour.';
+  $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
+  $('miniT').innerHTML = deg(cur.temp); $('miniIc').innerHTML = `<use href="#i-${iconFromText(cur.text || h0.text, h0.day)}"/>`;
 }
 
 // The hours: one strip from now to the end of the week, with day chips above it and the details of the day in view below it.
@@ -1008,7 +1054,7 @@ function hourChart(d, hrs, rows) {
 
 // ---- loading the forecast ----------------------------------------------------------------------------------------
 async function loadForecast() {
-  if (!S.loc) { $('intro').hidden = false; for (const id of ['placebar', 'now', 'hourscard', 'weekcard']) $(id).hidden = true; $('alerts').innerHTML = ''; return; }
+  if (!S.loc) { $('intro').hidden = false; for (const id of ['now', 'hourscard', 'weekcard', 'secnav', 'hAlert']) $(id).hidden = true; openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc;
   $('intro').hidden = true;
   if (!F.data) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
@@ -1392,7 +1438,7 @@ function setView(v) {
 function setLocation(lat, lon, name) {
   S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
   store.set('ww.loc', JSON.stringify(S.loc)); S.day = null; F.data = null; S.series = null;
-  $('place').textContent = name || ''; $('q').value = ''; $('q').blur();
+  $('place').textContent = name || 'Your location'; $('q').value = ''; $('q').blur(); openSearch(false);
   if (map) { setMarker(); map.flyTo({ center: [lon, lat], zoom: 7.5, essential: false }); }
   if (!wide()) setView('forecast');
   loadForecast(); loadSoon();
@@ -1413,6 +1459,36 @@ $('search').onsubmit = async (e) => {
 };
 $('units').onclick = () => { S.units = S.units === 'us' ? 'si' : 'us'; store.set('ww.units', S.units); $('units').innerHTML = S.units === 'us' ? '&deg;F' : '&deg;C'; renderAll(); };
 $('units').innerHTML = S.units === 'us' ? '&deg;F' : '&deg;C';
+// the frozen header: search opens under it; the current temperature appears once the Now card is out of view; the section in view is marked
+function openSearch(on, focus = true) {
+  if (!on && !S.loc) on = true;
+  $('searchbar').hidden = !on; $('placeBtn').setAttribute('aria-expanded', on);
+  if (on && focus) { $('hdr').classList.remove('away'); $('q').focus(); }
+}
+$('placeBtn').onclick = $('searchIc').onclick = () => openSearch($('searchbar').hidden);
+$('units2').onclick = () => $('units').click(); $('theme2').onclick = () => $('theme').click();
+const syncPhoneBtns = () => { $('units2').innerHTML = 'Units: ' + (S.units === 'us' ? '&deg;F' : '&deg;C'); $('theme2').textContent = 'Theme: ' + $('theme').textContent; };
+$('units').addEventListener('click', syncPhoneBtns); $('theme').addEventListener('click', syncPhoneBtns);
+$('hAlert').onclick = () => { const el = document.querySelector(`#alerts details[data-id="${CSS.escape($('hAlert').dataset.alert || '')}"]`);
+  if (el) { el.open = true; el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } };
+$('secnav').onclick = (e) => { const a = e.target.closest('a'); if (!a) return; e.preventDefault();
+  (a.dataset.s === 'map' ? $('top') : $(a.dataset.s)).scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); };
+let lastY = scrollY;
+function onPageScroll() {
+  const y = scrollY, hdr = $('hdr'), hh = hdr.offsetHeight;
+  hdr.classList.toggle('scrolled', y > 4);
+  if (!wide() && $('searchbar').hidden) { if (y > lastY + 6 && y > 120) hdr.classList.add('away'); else if (y < lastY - 6 || y < 120) hdr.classList.remove('away'); }
+  else hdr.classList.remove('away');
+  lastY = y;
+  const nowR = $('now').getBoundingClientRect();
+  $('mini').classList.toggle('on', !$('now').hidden && nowR.bottom < hh + 8);
+  let cur = 'top';
+  for (const id of ['hourscard', 'weekcard']) { const el = $(id); if (!el.hidden && el.getBoundingClientRect().top < hh + innerHeight * 0.3) cur = id; }
+  if (innerHeight + y >= document.documentElement.scrollHeight - 4 && !$('weekcard').hidden) cur = 'weekcard';
+  document.querySelectorAll('#secnav a').forEach((a) => a.classList.toggle('on', a.dataset.s === cur));
+}
+addEventListener('scroll', onPageScroll, { passive: true });
+syncPhoneBtns();
 $('theme').onclick = () => { S.themePref = { auto: 'light', light: 'dark', dark: 'auto' }[S.themePref]; store.set('ww.theme', S.themePref); applyTheme(); restyle(); };
 $('fullBtn').onclick = () => { const on = !document.body.classList.contains('mapfull'); document.body.classList.toggle('mapfull', on); $('fullBtn').setAttribute('aria-pressed', on);
   $('fullBtn').textContent = on ? 'Exit full screen' : 'Full screen'; if (map) map.resize(); };
