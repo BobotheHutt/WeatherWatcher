@@ -103,6 +103,16 @@ def scores(f, t):
 
 
 def case(d):
+    cache = os.path.join(os.environ.get('WW_DATA', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')), 'morph', f'{d}.json')
+    if os.path.exists(cache):
+        return json.load(open(cache))
+    res = case_run(d)
+    os.makedirs(os.path.dirname(cache), exist_ok=True)
+    json.dump(res, open(cache, 'w'))
+    return res
+
+
+def case_run(d):
     cv2.setNumThreads(1)
     keys = {ktime(k): k for k in list_day(d)}
     ts = sorted(keys)
