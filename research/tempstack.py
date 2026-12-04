@@ -208,7 +208,7 @@ if __name__ == '__main__':
     keep = has_own; Xa, ya, da = Xa[keep], ya[keep], da[keep]
     res = {}
     snow = 'snow' in opts
-    if VAR != 'temp' or (HOLD == 'B' and not snow):      # section 8 (and the second-year check): the section 6 methods plus cloud cover (section 7), no snow
+    if VAR != 'temp' or ((HOLD != 'A' or TRAIN != 'dev') and not snow):      # section 8 (and the second-year check): the section 6 methods plus cloud cover (section 7), no snow
         GBM_SNOW = {'between-gbm+cloud': GBM['between-gbm'] + CLOUDF, 'station-gbm+cloud': BASEF + CLOUDF,
                     'between-gbm-nogeo+cloud': NOGEO + CLOUDF}
     subs = subsets(Xa) if snow else None
@@ -216,7 +216,7 @@ if __name__ == '__main__':
     res.update(scores('nbm', np.zeros(len(ya)), Xa, ya, da, subs))
     for name, names in ({} if snow else LIN).items():
         res.update(scores(name, pred_linear(fit_linear(Xd, yd, names), Xa, names), Xa, ya, da)); print('done', name, flush=True)
-    for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD == 'B' else GBM).items():
+    for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD != 'A' or TRAIN != 'dev' else GBM).items():
         g = HistGradientBoostingRegressor(max_iter=300, learning_rate=0.08, max_leaf_nodes=63, min_samples_leaf=200,
                                           l2_regularization=1.0, random_state=0)
         g.fit(col(Xd, names), yd)

@@ -81,7 +81,7 @@ def issue_job(args):
 
 if __name__ == '__main__':
     if sys.argv[1] == 'obs':
-        for m in range(1, 13):                      # sequential: the IEM archive rate-limits
+        for m in (range(5, 12) if FT.YEAR == 2026 else range(1, 13)):                      # sequential: the IEM archive rate-limits
             if not os.path.exists(f'{OUT}/obsv_{FT.YEAR}{m:02d}.npz'):
                 print('obs month', *obs_month(m), flush=True)
         sys.exit()

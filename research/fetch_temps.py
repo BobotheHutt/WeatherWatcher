@@ -27,7 +27,7 @@ ISSUES, LEADS = (3, 9, 15, 21), tuple(range(0, 13))
 WIND_LEADS = (0, 3, 6, 9, 12)
 HLAG, NLAG = 1, 2
 YEAR = int(os.environ.get('WW_YEAR', 2025))   # observations: the year to download (2024 for the second-year check)
-DAYS = (7, 25) if YEAR == 2025 else (14, 17)  # 2024: only the days around the 15th are needed
+DAYS = (14, 17) if YEAR == 2024 else (7, 25)  # 2024: only the days around the 15th are needed
 WLAT = 55 - np.arange(141) * 0.25          # wind grid, north to south
 WLON = -130 + np.arange(281) * 0.25
 
@@ -49,6 +49,10 @@ def http(url, rng=None, tries=6, timeout=180):
 def dates(which):
     if which == 'B':            # second-year check: the 15th of each month in 2024, scored only (models trained on 2025)
         return [dt.date(2024, m, 15) for m in range(1, 13)]
+    if which == 'C':            # NBM version 5 (operational from late April 2026): the 15th of May to November 2026, scored only
+        return [dt.date(2026, m, 15) for m in range(5, 12)]
+    if which == 'devC':         # NBM version 5 era training days: the 8th and 22nd of May to November 2026
+        return [dt.date(2026, m, d) for m in range(5, 12) for d in (8, 22)]
     if which == 'dev2':         # extra training days, at least 4 days from the held-out 15th
         return [dt.date(2025, m, d) for m in range(1, 13) for d in (11, 19)]
     return [dt.date(2025, m, d) for m in range(1, 13) for d in ((8, 22) if which == 'dev' else (15,))]
@@ -157,7 +161,7 @@ if __name__ == '__main__':
     if what == 'stations':
         stations()
     elif what == 'obs':
-        for m in range(1, 13):                # sequential: the IEM archive allows few concurrent requests
+        for m in (range(5, 12) if YEAR == 2026 else range(1, 13)):                # sequential: the IEM archive allows few concurrent requests
             if os.path.exists(f'{OUT}/obs_{YEAR}{m:02d}.npz'):
                 continue
             print('obs month', *obs_month(m), flush=True)
