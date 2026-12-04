@@ -278,12 +278,15 @@ footer a { color: inherit; }
 #scale { display: flex; height: 9px; width: 240px; max-width: 100%; border-radius: 3px; overflow: hidden; margin: 4px 0; }
 #scale i { flex: 1; }
 #scalelabels { display: flex; justify-content: space-between; width: 240px; max-width: 100%; }
-#timeline { padding: 7px 12px; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; max-width: 820px; width: 100%; align-self: center; }
+#timeline { padding: 7px 12px; display: grid; grid-template-columns: auto auto 1fr auto; gap: 10px; align-items: center; max-width: 820px; width: 100%; align-self: center; }
 #play { width: 40px; height: 34px; padding: 0; }
-#time { text-align: right; min-width: 120px; font-variant-numeric: tabular-nums; }
-#time b { display: block; font-size: 14px; }
-#time span { font-size: 12px; color: var(--muted); }
-#tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; background: var(--fcst-bg); color: var(--fcst); margin-left: 6px; }
+#time { text-align: right; width: 140px; font-variant-numeric: tabular-nums; }
+#time b { display: block; font-size: 14px; line-height: 18px; }
+#time span { display: block; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; }
+#time span.fc { color: var(--fcst); font-weight: 600; }
+#toNow { height: 34px; padding: 0 10px; font-size: 13px; font-weight: 600; }
+#toNow:disabled { opacity: .4; cursor: default; border-color: var(--line2); }
+#tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; background: var(--fcst-bg); color: var(--fcst); }
 input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
 #mcredit { align-self: center; font-size: 11px; color: var(--muted); text-align: center; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 #mcredit a { color: inherit; }
@@ -293,7 +296,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 #notice { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 12px 16px; max-width: 90%; text-align: center; }
 @media (max-width: 999px) {
   #mhead { flex: 1; max-width: none; }
-  #time { min-width: 92px; }
+  #time { width: 128px; }
 }
 @media (max-width: 380px) { .wd .ic { width: 26px; height: 26px; } .wd .wn { font-size: 13px; } .facts { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1000px) { #soon { display: none; } }
@@ -393,8 +396,9 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <div id="mbottom">
         <div id="timeline" class="panel">
           <button class="btn" id="play" type="button" aria-label="Play or pause">&#9654;</button>
+          <button class="btn" id="toNow" type="button">Now</button>
           <input id="slider" type="range" min="-60" max="90" value="0" step="0.1" aria-label="Time">
-          <div id="time"><b id="tlabel">-</b><span id="tclock"></span><span id="tag" hidden>Forecast</span></div>
+          <div id="time"><b id="tlabel">-</b><span id="tclock"></span></div>
         </div>
         <div id="mcredit">Radar: NOAA MRMS. <span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
       </div>
@@ -1592,7 +1596,7 @@ function loadTile(file, ix, k, gl) {
 // Data: one file per scan and one per forecast run (pipeline/fine.py). Each file starts with an index; the page reads only the tiles on screen,
 // keeps their compressed PNGs (small), and turns into textures only those of the frames being drawn and the next ones.
 const DETAIL_Z = 6, FT_SIZE = 544, FT_AP = 16;
-const FN = { frames: [], blob: new Map(), tex: new Map(), dec: {}, flowTex: new Map(), flowLoading: {}, empty: null, rect: null };
+const FN = { frames: [], blob: new Map(), tex: new Map(), dec: {}, flowTex: new Map(), flowLoading: {}, empty: null, rect: null, cap: 160, held: 0 };
 function fineSetup() {
   const fm = S.meta && S.meta.fine; FN.frames = [];
   if (!fm) return;
@@ -1655,7 +1659,7 @@ function makeTex(fr, k) {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     FN.tex.set(key, t);
-    while (FN.tex.size > 160) { const [k0, t0] = FN.tex.entries().next().value; gl.deleteTexture(t0); FN.tex.delete(k0); }   // about 95 MB at most
+    while (FN.tex.size > FN.cap) { const [k0, t0] = FN.tex.entries().next().value; gl.deleteTexture(t0); FN.tex.delete(k0); }   // see canAdvance
     map.triggerRepaint();
   }).finally(() => { delete FN.dec[key]; }));
 }
@@ -1776,9 +1780,10 @@ function nearestFrame(T) { let b = 0; S.frames.forEach((f, i) => { if (Math.abs(
 function updateLabels() {
   if (document.activeElement !== $('slider')) $('slider').value = S.T;
   const T = S.T, m = Math.round(T), t = new Date(Date.parse(S.meta.issued) + T * 60000);
-  $('tlabel').textContent = m === 0 ? 'Latest observation' : (m < 0 ? `${-m} min ago` : `In ${m} min`);
-  $('tclock').textContent = m === 0 ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });   // the latest time is in the panel above
-  $('tag').hidden = m <= 0;
+  // two lines in every state, so the box never changes size: the clock time, then what the frame is
+  $('tlabel').textContent = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('tclock').textContent = m === 0 ? 'Latest observation' : (m < 0 ? `Observed ${-m} min ago` : `Forecast, in ${m} min`);
+  $('tclock').classList.toggle('fc', m > 0); $('toNow').disabled = Math.abs(T) < 0.05;
   const p = (0 - S.Tmin) / (S.Tmax - S.Tmin) * 100;
   $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% 100%)`;
 }
@@ -1806,10 +1811,16 @@ function setPlaying(on) {
 function canAdvance(T) {
   if (!map || !S.meta || !S.meta.fine || map.getZoom() < DETAIL_MIN || !FN.frames.length) return true;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T); if (!p) return true;
+  // textures: the frames on screen and up to six ahead (scans come every 2 minutes, a new one about six times a second), within a budget of
+  // about 96 MB (160 tiles); zoomed out, with many tiles on screen, fewer frames are prepared ahead, so the frames being drawn are never evicted
+  const nt = Math.max(1, fineTiles(p.A, p.B, dx).length), ahead = Math.max(0, Math.min(6, Math.floor(160 / nt) - 3));
+  FN.cap = Math.max(160, nt * 4);
   const ok = fineReady(p.A, p.B, dx, true);
-  const i = FN.frames.indexOf(p.B);       // the next frames, ahead of time: scans come every 2 minutes, a new one about six times a second
-  for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + 6); j++) fineReady(FN.frames[j], FN.frames[j + 1], dx, true);
-  return ok;
+  const i = FN.frames.indexOf(p.B);
+  for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + ahead); j++) fineReady(FN.frames[j], FN.frames[j + 1], dx, true);
+  if (ok) { FN.held = 0; return true; }
+  if (!FN.held) FN.held = performance.now();
+  return performance.now() - FN.held > 1500;     // after 1.5 s the clock moves on (the 4.4 km image is shown where 1 km is not ready)
 }
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
 async function refreshHeadline() {
@@ -1943,6 +1954,7 @@ function homeState() {
 $('home').onclick = () => { if (!map) return;
   if (homeBack()) map.flyTo({ center: [S.loc.lon, S.loc.lat], zoom: 7.5 }); else map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
 $('play').onclick = () => setPlaying(!S.playing);
+$('toNow').onclick = () => { setPlaying(false); S.T = 0; showFrame(); };
 $('slider').oninput = (e) => { setPlaying(false); S.T = +e.target.value; showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || (!wide() && S.view !== 'radar')) return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
 function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); }
