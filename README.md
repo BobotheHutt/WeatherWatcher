@@ -42,4 +42,4 @@ NOAA MRMS radar mosaic (open data on AWS), NOAA/NWS observations and alerts, Iow
 
 ## Disclaimer
 
-**Informational & Educational Use Only:** WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is **not** an official forecast or warning service. Its own analysis (the hourly correction, the radar extrapolation and the rain arrival times for the next 90 minutes) is experimental. For life-safety decisions, rely on the National Weather Service ([weather.gov](https://www.weather.gov)), its warnings, and your local emergency management.
+**Informational & Educational Use Only:** WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is **not** an official forecast or warning service. For life-safety decisions, rely on the National Weather Service ([weather.gov](https://www.weather.gov)), its warnings, and your local emergency management.
