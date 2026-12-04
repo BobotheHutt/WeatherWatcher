@@ -325,7 +325,10 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
   .wrow .gw { display: none; } .wrow .wdl { font-size: 10.5px; } .wrow svg.sym { width: 44px; height: 16px; } .wrow svg.sym[height="30"] { width: 44px; height: 21px; } .wrow .wlv { font-size: 11px; }
 }
 
-footer { padding: 6px 2px 18px; font-size: 12px; color: var(--muted); }
+footer { padding: 6px 0 18px; font-size: 12px; color: var(--muted); } footer .credits { margin: 10px 2px 0; }
+.disc { --dbg: #fff8e6; display: flex; gap: 10px; align-items: flex-start; background: var(--dbg); border: 1px solid #e8b54a; border-radius: 12px; padding: 12px 16px; font-size: 13.5px; line-height: 1.5; color: #4a3a12; }
+.disc svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: #c98a00; } .disc p { margin: 0; } .disc b { color: #6b4b00; } .disc a { color: #6b4b00; text-decoration: underline; }
+:root[data-theme="dark"] .disc { --dbg: #1f1a0e; border-color: #8a6a1c; color: #f0d58a; } :root[data-theme="dark"] .disc svg { color: #f2b632; } :root[data-theme="dark"] .disc b, :root[data-theme="dark"] .disc a { color: #ffd25e; }
 footer a { color: inherit; }
 
 /* map view */
@@ -509,8 +512,8 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
   </section>
 
   <footer>
-    <a href="/about/">About</a> &middot; Informational and educational use only. Experimental, not an official source. For forecasts and warnings see the
-    <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Forecast data: National Weather Service. Radar: NOAA MRMS.
+    <div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. Its own analysis (the hourly correction, the radar extrapolation and the rain arrival times for the next 90 minutes) is experimental. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div>
+    <p class="credits"><a href="/about/">About</a> &middot; Forecast data: National Weather Service. Radar: NOAA MRMS.</p>
   </footer>
 </main>
 <nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button></nav>
