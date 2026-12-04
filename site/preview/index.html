@@ -361,16 +361,6 @@ const LEVEL_ZOOM = 4.8;                 // below this zoom the coarse national i
 const RAIN_DBZ = 20;                    // threshold used in the verification work
 const STALE_MIN = 25;
 const KT_MPH = 1.150779, KMH_MPH = 1 / 1.609344;
-const REGIONS = [  // [name, south, north, west, east], first match wins; coarse and approximate
-  ['the Pacific Northwest', 42, 49.5, -125, -116.5], ['California and Nevada', 32, 42, -125, -114],
-  ['the Northern Rockies', 42, 49.5, -116.5, -104], ['the Central Rockies', 37, 42, -114, -104],
-  ['the Southwest', 25, 37, -114, -103], ['the Northern Plains', 43, 49.5, -104, -97],
-  ['the Upper Midwest', 41, 49.5, -97, -87], ['the Great Lakes', 41, 49.5, -87, -76],
-  ['the Central Plains', 37, 43, -104, -94], ['the Southern Plains', 25, 37, -103, -94],
-  ['the Midwest', 36, 43, -94, -80], ['the Mid-South', 32, 36, -94, -85],
-  ['the Gulf Coast', 25, 32, -94, -85], ['the Southeast', 25, 36, -85, -75],
-  ['the Mid-Atlantic', 36, 41, -80, -74], ['the Northeast', 41, 48, -80, -66],
-];
 const PALETTES = {
   standard: ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'],
   safe: ['#4b6fc4', '#3d7fc0', '#2f8fbb', '#26a0ad', '#22ad98', '#2db984', '#52c56a', '#7fd04f', '#a9d93a', '#d0df2b', '#f3e21c', '#ffc92a', '#ffffff'],
@@ -1117,21 +1107,6 @@ function pointSentence(s) {
   if (a && a.minutes !== e.minutes) return `Precipitation may arrive in ${e.minutes} to ${a.minutes} minutes.`;
   return `Precipitation may arrive in about ${e.minutes} minutes.`;
 }
-async function nationalSentence() {
-  const lv = S.meta.levels.national, b = S.meta.bounds, d = await decode('national', 'o0'), p = d.ctx.getImageData(0, 0, d.w, d.h).data;
-  const counts = new Map(); let total = 0;
-  const gx = (i) => b.west + (i + 0.5) / lv.width * (b.east - b.west);
-  const gy = (j) => { const yN = mercY(b.north), yS = mercY(b.south), y = yN - (j + 0.5) / lv.height * (yN - yS); return 360 / Math.PI * Math.atan(Math.exp(y)) - 90; };
-  for (let j = 0; j < lv.height; j++) { const lat = gy(j); for (let i = 0; i < lv.width; i++) {
-    const v = p[(j * lv.width + i) * 4]; if (v - 1 < 30 || v === 0) continue; total++;
-    const lon = gx(i), r = REGIONS.find((r) => lat >= r[1] && lat < r[2] && lon >= r[3] && lon < r[4]);
-    const nm = r ? r[0] : 'other areas'; counts.set(nm, (counts.get(nm) || 0) + 1);
-  } }
-  if (total < 6) return 'Quiet across the radar area: no strong echoes.';
-  const named = [...counts.entries()].sort((a, b) => b[1] - a[1]).filter((e) => e[1] >= Math.max(4, total * 0.12)).slice(0, 3).map((e) => e[0]).filter((n) => n !== 'other areas');
-  if (!named.length) return 'Showers and storms in several areas.';
-  return `Strongest activity: ${named.length > 1 ? named.slice(0, -1).join(', ') + ' and ' + named[named.length - 1] : named[0]}.`;
-}
 // the radar card: a cheap check on the national images first; the detailed images only when something is near
 async function loadSoon() {
   try { await getMeta(); } catch (e) { $('soon').hidden = true; return; }
@@ -1386,7 +1361,7 @@ function setPlaying(on) {
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
 async function refreshHeadline() {
   if (!S.meta) return;
-  $('headline').textContent = S.loc ? (S.series ? pointSentence(S.series) : '') : await nationalSentence().catch(() => '');
+  $('headline').textContent = S.loc && S.series ? pointSentence(S.series) : '';
   const issued = new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
