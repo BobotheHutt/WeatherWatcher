@@ -96,6 +96,31 @@ def decode(key, full=False):
     return z, cov.astype(np.uint8), c
 
 
+def raw(key):
+    """one composite at full resolution: float32 values as stored (-999 = no coverage, -99 = no echo)"""
+    import pygrib
+    return np.asarray(pygrib.fromstring(gzip.decompress(http(f'{BASE}/{key}'))).values, dtype=np.float32)
+
+
+def pooled(v):
+    return np.rint(np.clip(v, 0, 95).reshape(875, 4, 1750, 4).max(axis=(1, 3))).astype(np.float32)
+
+
+def scan_job(key, key_prev, path, when):
+    """version 2 detail of one scan (see fine.py), written to path; the motion comes from the scan about 10 minutes earlier"""
+    import fine
+    cv2.setNumThreads(1)
+    v = raw(key)
+    if key_prev:
+        flow = smooth_flow(pooled(raw(key_prev)), pooled(v))
+    else:
+        flow = np.zeros((875, 1750, 2), np.float32)
+    blob, n = fine.scan_file(v, flow, mercator_maps(), when)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(blob)
+    return len(blob), n
+
+
 # ---- motion and extrapolation (see docs/RESEARCH.md) -------------------------------------------------
 def img8(v):
     v = np.where(v < 10, 0, v)
@@ -146,7 +171,7 @@ def forecast(prev, cur, leads):
         f = cv2.remap(cur, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         s = C_BLUR * L
         out[L] = prob_match(cv2.GaussianBlur(f, (0, 0), s), f) if s > 0.3 else f
-    return out, flow
+    return out, flow, maps
 
 
 # ---- 1 km detail: Web Mercator tiles of the full grid ---------------------------------------------------
@@ -280,6 +305,38 @@ def pick_frames(keys_by_time, t0):
     return chosen
 
 
+FINE_PAST_MIN = 60                            # scans kept in the version 2 loop
+
+
+def fine_outputs(fdir, keys, t0, tmaps, flow, maps):
+    """version 2 detail: one file per scan of the last hour (written once) and one forecast file per run; returns the meta entry"""
+    import fine
+    have = set()
+    if '--fine-have' in sys.argv:
+        have = set(re.findall(r'(\d{14})\.bin', open(sys.argv[sys.argv.index('--fine-have') + 1]).read()))
+    stamps = sorted(t for t in keys if t >= t0 - dt.timedelta(minutes=FINE_PAST_MIN))
+    allt = sorted(keys)
+    def prev_of(t):                                                 # the scan nearest 10 minutes earlier, within 3 minutes
+        m = t - dt.timedelta(minutes=10)
+        c = min(allt, key=lambda x: abs((x - m).total_seconds()))
+        return keys[c] if abs((c - m).total_seconds()) <= 180 else None
+    name = lambda t: f'radar/v2/scan/{t:%Y%m%d%H%M%S}.bin'
+    jobs = [(keys[t], prev_of(t), f'{fdir}/{name(t)}', t.isoformat() + 'Z') for t in stamps if f'{t:%Y%m%d%H%M%S}' not in have]
+    if jobs:
+        with mp.get_context('spawn').Pool(min(4, len(jobs))) as pool:     # not fork: OpenCV's threads in this process can deadlock a forked child
+            for (k, _, pth, _), (nb, nt) in zip(jobs, pool.starmap(scan_job, jobs)):
+                print(f'scan {os.path.basename(pth)}: {nt} tiles, {nb / 1e6:.2f} MB')
+    issued = t0.isoformat() + 'Z'
+    fname = f'radar/v2/fcst/{t0:%Y%m%d%H%M%S}.bin'
+    blob, n = fine.forecast_file(raw(keys[t0]), flow, tmaps, maps, issued, C_BLUR, None)
+    os.makedirs(f'{fdir}/radar/v2/fcst', exist_ok=True)
+    open(f'{fdir}/{fname}', 'wb').write(blob)
+    print(f'forecast {fname}: {n} tiles, {blob.__len__() / 1e6:.2f} MB')
+    return {'version': 2, 'zoom': fine.DZ, 'tile': fine.DSIZE, 'apron': fine.APRON,
+            'scans': [{'time': t.isoformat() + 'Z', 'file': name(t)} for t in stamps],
+            'forecast': {'issued': issued, 'file': fname, 'leads': list(LEADS)}}
+
+
 def main():
     out_dir = sys.argv[1]
     at = None
@@ -328,7 +385,7 @@ def main():
     t_detail = time.time() - t_start - t_dl
     cur = frames[0][0].astype(np.float32)
     prev = frames[-10][0].astype(np.float32)
-    fc, flow = forecast(prev, cur, LEADS)
+    fc, flow, tmaps = forecast(prev, cur, LEADS)
     cov0 = frames[0][1]
     maps = mercator_maps()
     H, W = maps[2], maps[3]
@@ -346,6 +403,13 @@ def main():
         emit(f'f{L}', L, 'fcst', t0 + dt.timedelta(minutes=L), fc[L], cov0)
     listing.sort(key=lambda f: f['minutes'])
     nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
+    fine_meta, t_fine = None, time.time()
+    if '--fine' in sys.argv:
+        try:                                                        # the version 2 files only feed the preview page; never block the radar
+            fine_meta = fine_outputs(sys.argv[sys.argv.index('--fine') + 1], keys, t0, tmaps, flow, maps)
+        except Exception as e:
+            print('version 2 detail failed:', repr(e))
+    t_fine = time.time() - t_fine
     meta = {
         'version': 1,
         'issued': t0.isoformat() + 'Z',
@@ -359,7 +423,8 @@ def main():
         'frames': listing,
         'motion': 'motion.json',
         **({'detail': {'zoom': DZ, 'tile': DSIZE, 'cell_km': 1.1}} if detail else {}),
-        'seconds': {'download_decode': round(t_dl, 1), 'detail': round(t_detail, 1), 'total': round(time.time() - t_start, 1)},
+        **({'fine': fine_meta} if fine_meta else {}),
+        'seconds': {'download_decode': round(t_dl, 1), 'detail': round(t_detail, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
     }
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
     json.dump({'issued': meta['issued'], 'units': 'm/s', 'vectors': motion_vectors(flow, cur)},
