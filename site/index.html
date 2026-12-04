@@ -12,13 +12,13 @@
 :root {
   --bg: #eef1f4; --card: #ffffff; --text: #132029; --muted: #56636d; --faint: #8b97a1; --line: #e2e7eb; --line2: #cdd5dc;
   --accent: #0b6bcb; --accent-ink: #fff; --rain: #2f7fd6; --snow: #7f8fe0; --night: rgba(60,80,120,.07); --sel: rgba(11,107,203,.08);
-  --cloud: #c4ccd5; --cloud2: #9eaab6; --wind: #5f86ad; --off: #d5dce3; --rain1: #8fc0ef; --rain3: #1d4f9c; --sun: #f2ac1e; --moon: #b4c1d6; --bolt: #f2c21e;
+  --cloud: #c4ccd5; --cloud2: #9eaab6; --wind: #5f86ad; --teal: #129484; --violet: #7a5bd3; --slate: #4f6f93; --off: #d5dce3; --rain1: #8fc0ef; --rain3: #1d4f9c; --sun: #f2ac1e; --moon: #b4c1d6; --bolt: #f2c21e;
   --fcst: #8a5a00; --fcst-bg: #fff3d6; --shadow: 0 2px 10px rgba(10,25,40,.18); --panel: rgba(255,255,255,.94);
 }
 :root[data-theme="dark"] {
   --bg: #0d1318; --card: #161f27; --text: #e6edf3; --muted: #9eacb8; --faint: #6f7d89; --line: #24303a; --line2: #33414d;
   --accent: #4aa3ff; --accent-ink: #06121f; --rain: #5aa9ff; --snow: #a3b0ff; --night: rgba(0,0,0,.28); --sel: rgba(74,163,255,.12);
-  --cloud: #7d8a97; --cloud2: #5f6b77; --wind: #7fa6cc; --off: #2c3843; --rain1: #3f6f9e; --rain3: #a9d2ff; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
+  --cloud: #7d8a97; --cloud2: #5f6b77; --wind: #7fa6cc; --teal: #4fd0be; --violet: #ab8fff; --slate: #8fb0d4; --off: #2c3843; --rain1: #3f6f9e; --rain3: #a9d2ff; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
   --fcst: #ffd27a; --fcst-bg: #3a2d10; --shadow: 0 2px 12px rgba(0,0,0,.5); --panel: rgba(21,29,37,.94);
 }
 :root { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
@@ -45,7 +45,9 @@ a { color: var(--accent); }
 #top { margin-top: 12px; }
 #top > .card { margin: 0 0 12px; }
 #mapview { position: relative; min-width: 0; overflow: hidden; background: var(--card); }
-/* three views, one at a time: Today, Radar (the map fills the window under the header), Week */
+/* four views, one at a time: Today, Radar (the map fills the window under the header), Week, Almanac */
+body:not([data-view="almanac"]) #almanac { display: none; }
+body[data-view="almanac"] :is(#alerts, #top, #next, #mapview, #weekcard, #weekrows, #hourscard) { display: none; }
 body[data-view="today"] :is(#mapview, #weekcard, #weekrows, #hourscard) { display: none; }
 .wr-on #weekcard { display: none !important; }
 body[data-view="week"] :is(#alerts, #top, #next, #mapview) { display: none; }
@@ -64,7 +66,7 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
   #top > .card { margin: 10px 0; }
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   body[data-view="radar"] #mapview { bottom: calc(56px + env(safe-area-inset-bottom)); }
-  #tabbar { display: grid; grid-template-columns: 1fr 1fr 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card);
+  #tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card);
     border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
   #tabbar button { background: none; border: 0; height: 56px; font-weight: 600; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
   #tabbar svg { width: 22px; height: 22px; }
@@ -73,12 +75,21 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
 }
 
 /* header: frozen at the top; on phones it slides away while scrolling down and returns on any scroll up */
-#hdr { position: sticky; top: 0; z-index: 45; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+/* the sky at the place: condition, or the time of day for clear and partly cloudy skies */
+:root { --skyA: #cfe2f5; } :root[data-sky="sun"] { --skyA: #bcdaf6; } :root[data-sky="dusk"] { --skyA: #f8c7a3; } :root[data-sky="night"] { --skyA: #c6c8ec; }
+:root[data-sky="cloud"] { --skyA: #d2dae3; } :root[data-sky="fog"] { --skyA: #dadde2; } :root[data-sky="rain"] { --skyA: #b9cbe2; } :root[data-sky="storm"] { --skyA: #cdc2e6; } :root[data-sky="snow"] { --skyA: #d8e6f5; }
+:root[data-theme="dark"] { --skyA: #172a40; } :root[data-theme="dark"][data-sky="sun"] { --skyA: #16324f; } :root[data-theme="dark"][data-sky="dusk"] { --skyA: #42291f; }
+:root[data-theme="dark"][data-sky="night"] { --skyA: #191d47; } :root[data-theme="dark"][data-sky="cloud"] { --skyA: #212b36; } :root[data-theme="dark"][data-sky="fog"] { --skyA: #252a31; }
+:root[data-theme="dark"][data-sky="rain"] { --skyA: #132a46; } :root[data-theme="dark"][data-sky="storm"] { --skyA: #2a1f46; } :root[data-theme="dark"][data-sky="snow"] { --skyA: #1b2c41; }
+:root { --skyB: color-mix(in srgb, var(--skyA) 45%, var(--bg)); }
+body { background: linear-gradient(180deg, var(--skyB) var(--hh, 120px), var(--bg) calc(var(--hh, 120px) + 280px)) no-repeat, var(--bg); }
+#hdr { position: sticky; top: 0; z-index: 45; background: linear-gradient(180deg, var(--skyA), var(--skyB)); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid transparent; transition: transform .22s ease, border-color .2s; }
 #hdr.scrolled { border-bottom-color: var(--line2); }
 #hdr.away { transform: translateY(-100%); }
 #hdrrow { display: flex; align-items: center; gap: 12px; height: 64px; }
-#brand { font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--text); text-decoration: none; white-space: nowrap; }
+#brand { display: inline-flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--text); text-decoration: none; white-space: nowrap; }
+#brand .logo { width: 28px; height: 28px; flex: none; }
 #placeBtn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; background: none; border: 0; padding: 6px 8px; border-radius: 8px; font-size: 17px; font-weight: 650; }
 #placeBtn:hover { background: var(--sel); }
 #placeBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -157,10 +168,10 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #hero { display: flex; align-items: center; gap: 16px; }
 #now { background: linear-gradient(125deg, var(--sky, var(--card)) 0%, var(--card) 60%); }
 #now[data-sky="sun"] { --sky: #ffe1a1; } #now[data-sky="cloud"] { --sky: #d8e1eb; } #now[data-sky="fog"] { --sky: #e0e3e7; } #now[data-sky="rain"] { --sky: #c3d8f3; }
-#now[data-sky="storm"] { --sky: #d9cdef; } #now[data-sky="snow"] { --sky: #dceafa; } #now[data-sky="night"] { --sky: #cfd3f1; }
+#now[data-sky="storm"] { --sky: #d9cdef; } #now[data-sky="dusk"] { --sky: #fbd2b0; } #now[data-sky="snow"] { --sky: #dceafa; } #now[data-sky="night"] { --sky: #cfd3f1; }
 :root[data-theme="dark"] #now[data-sky="sun"] { --sky: #3d2f0f; } :root[data-theme="dark"] #now[data-sky="cloud"] { --sky: #232e3a; } :root[data-theme="dark"] #now[data-sky="fog"] { --sky: #282d33; }
 :root[data-theme="dark"] #now[data-sky="rain"] { --sky: #0f2a4a; } :root[data-theme="dark"] #now[data-sky="storm"] { --sky: #2c2145; } :root[data-theme="dark"] #now[data-sky="snow"] { --sky: #1b2d42; }
-:root[data-theme="dark"] #now[data-sky="night"] { --sky: #1b1f4a; }
+:root[data-theme="dark"] #now[data-sky="night"] { --sky: #1b1f4a; } :root[data-theme="dark"] #now[data-sky="dusk"] { --sky: #452a1e; }
 #heroIc { width: 72px; height: 72px; }
 #heroT { font-size: 76px; font-weight: 300; line-height: .9; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
 #heroA { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -168,6 +179,53 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #heroHL { display: grid; grid-template-columns: auto auto; column-gap: 22px; row-gap: 1px; margin-top: 5px; font-size: 15.5px; justify-content: start; }
 #heroHL span { color: var(--muted); } #heroHL b { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
 #headline { margin: 16px 0 0; font-size: 18px; line-height: 1.4; font-weight: 550; }
+#recFlag { display: inline-flex; align-items: center; gap: 8px; margin: 14px 0 0; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 650;
+  background: color-mix(in srgb, var(--rc) 14%, var(--card)); color: color-mix(in srgb, var(--rc) 70%, var(--text)); border: 1px solid color-mix(in srgb, var(--rc) 45%, transparent); }
+#recFlag[hidden] { display: none; } #recFlag svg { width: 16px; height: 16px; flex: none; }
+#recFlag + #headline { margin-top: 12px; }
+#clim h2 { margin-bottom: 4px; } #clim .since { margin: 0 0 12px; font-size: 14.5px; }
+.therm { display: grid; gap: 6px; margin: 4px 0 14px; }
+.th { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: center; }
+.th-l { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; }
+.th-l .cic { grid-row: 1 / 3; width: 26px; height: 26px; stroke: var(--cc); }
+.th-l b { font-size: 16px; } .th-l span { font-size: 13px; color: var(--muted); }
+.th-t { position: relative; padding-right: 4px; }
+.th-top, .th-lbl { position: relative; } .th-top { height: 22px; } .th-lbl { height: 40px; }
+.th-top span, .th-lbl span { position: absolute; top: 2px; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; }
+.th-top span { font-size: 13.5px; font-weight: 700; }
+.th-lbl span b { display: block; font-size: 16px; } .th-lbl small { display: block; font-size: 11.5px; color: var(--muted); }
+.th-lbl .nm { font-size: 13px; color: var(--muted); font-weight: 650; padding-top: 1px; }
+.th-tube { position: relative; height: 12px; border-radius: 6px; background: var(--line); }
+.th-tube i { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+.th-tube em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); opacity: .55; border-radius: 1px; }
+.th-tube b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid var(--card); box-shadow: 0 0 0 1px var(--line2); }
+.cic { fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.cgrid small .cic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; stroke: var(--cc); }
+@media (max-width: 640px) { .rc .rc-c .ll { display: none; } .rc .rc-c .sl { display: inline; } .rc { gap: 1px; } .rc-p em { font-size: 10px; letter-spacing: -.3px; } .th { grid-template-columns: 1fr; gap: 2px; } .th + .th { margin-top: 8px; } }
+.cgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+#almanac { margin-top: 12px; } #almanac > .card { position: relative; } #almMsg { margin: 12px 0; }
+#almanac .cgrid b { font-size: 19px; } #almanac .cgrid span { line-height: 1.4; }
+.rc { display: grid; gap: 3px; margin: 6px 0 14px; }
+.rc-c { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.rc-p { position: relative; width: 100%; height: 150px; }
+.rc-p i { position: absolute; left: 0; right: 0; background: var(--line); opacity: .8; }
+.rc-p b { position: absolute; left: 50%; width: 12px; margin-left: -6px; border-radius: 6px; }
+.rc.dense .rc-p b { width: 70%; max-width: 12px; left: 15%; margin-left: 0; } .rc.dense .rc-p { height: 130px; }
+.rc-c.fc .rc-p b { opacity: .45; }
+.rc-p em { position: absolute; left: 0; right: 0; text-align: center; font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 1; }
+.rc-c small { margin-top: 5px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.rc-c.now small { color: var(--text); font-weight: 700; }
+.rc.dense small { font-size: 11px; } .rc .sl { display: none; }
+.rc-c.now .rc-p::before { content: ''; position: absolute; inset: -20px -2px -4px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.rc:not(.dense) .rc-p { margin: 16px 0; }
+.rc.dense .rc-p { margin-top: 12px; } .rc.dense .rc-c.now .rc-p::before { inset: -8px -1px -4px; }
+#almanac .nexthead { margin-bottom: 4px; }
+.cgrid > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+.cgrid small { display: block; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.cgrid b { display: block; font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.cgrid span { display: block; font-size: 13px; color: var(--muted); }
+#clim .note { margin: 12px 0 0; }
+@media (max-width: 900px) { .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #nowText { margin-top: 12px; font-size: 14.5px; }
 #nowText summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; }
 #nowTextBody { display: grid; gap: 10px; margin-top: 10px; }
@@ -189,7 +247,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #nowFacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tile { position: relative; background: var(--bg); border-radius: 10px; padding: 10px 12px; min-width: 0; }
 .tile small .tic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.t-pop .tic { stroke: var(--rain); } .t-sun .tic { stroke: var(--sun); } .t-wind .tic { stroke: var(--accent); }
+.t-pop .tic { stroke: var(--rain); } .t-sun .tic { stroke: var(--sun); } .t-wind .tic { stroke: var(--wind); }
+.t-rh .tic, .t-dpt .tic { stroke: var(--teal); } .t-pres .tic { stroke: var(--violet); } .t-vis .tic { stroke: var(--slate); } .t-sky .tic { stroke: var(--cloud2); }
 .tile .lv { display: flex; align-items: center; gap: 6px; margin: 3px 0 1px; } .tile .lv i { font-style: normal; font-size: 13px; font-weight: 650; }
 .tile .lv svg { width: 44px; height: 16px; } .tile .lv svg[height="30"] { width: 40px; height: 19px; }
 .tile .trend { width: 14px; height: 14px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -209,7 +268,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .facts .ph { display: none; }
 @media (max-width: 999px) {
   #now { display: flex; flex-direction: column; align-items: stretch; padding: 14px 16px; } #nowMain { display: contents; }
-  #hero { order: 0; } #headline { order: 1; } #rainStrip { order: 2; } #nowFacts { order: 3; margin-top: 14px; } #ahead { order: 4; } #nowText { order: 5; } #now .note { order: 6; }
+  #hero { order: 0; } #recFlag, #headline { order: 1; } #rainStrip { order: 2; } #nowFacts { order: 3; margin-top: 14px; } #ahead { order: 4; } #nowText { order: 5; } #now .note { order: 6; }
   #heroIc { width: 56px; height: 56px; } #heroT { font-size: 60px; } #heroCond { font-size: 18px; } #heroHL { font-size: 14.5px; column-gap: 16px; } #headline { font-size: 16.5px; margin-top: 12px; }
   .tile { padding: 8px 12px; }
 }
@@ -414,7 +473,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 
 <header id="hdr">
   <div id="hdrrow" class="wrap">
-    <a id="brand" href="/">WeatherWatcher</a>
+    <a id="brand" href="/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b6bcb"/><stop offset="1" stop-color="#14a89a"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="16" r="2.6" fill="#fff"/><path d="M16 16L22.4 9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>WeatherWatcher</a>
     <button id="placeBtn" type="button" aria-expanded="false" aria-controls="searchbar" title="Change the place"><span id="place">Choose a place</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
     <button id="hAlert" type="button" hidden></button>
     <div id="today" hidden aria-label="Current conditions">
@@ -436,7 +495,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <label class="tog">Color-vision-safe radar colors <input type="checkbox" id="setPalette"></label>
     </div>
   </div>
-  <nav id="secnav" class="wrap" aria-label="Views"><a href="#" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></a><a href="#radar" data-view="radar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></a><a href="#week" data-view="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></a></nav>
+  <nav id="secnav" class="wrap" aria-label="Views"><a href="#" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></a><a href="#radar" data-view="radar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></a><a href="#week" data-view="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></a><a href="#almanac" data-view="almanac"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></a></nav>
   <div id="searchbar" class="wrap" hidden>
     <form id="search" role="search">
       <input id="q" type="search" placeholder="City, address or ZIP code" aria-label="Search a place" autocomplete="off">
@@ -455,6 +514,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <section id="now" class="card" hidden aria-label="Today">
       <div id="nowMain">
         <div id="hero"><svg id="heroIc" class="ic" aria-hidden="true"></svg><span id="heroT"></span><div id="heroA"><b id="heroCond"></b><div id="heroHL"></div></div></div>
+        <p id="recFlag" hidden></p>
         <p id="headline"></p>
         <div id="rainStrip" hidden></div>
         <ul id="ahead"></ul>
@@ -471,6 +531,15 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="infoNext" class="pop" hidden></div>
     <div id="nextStrip"><div id="nextLabels" aria-hidden="true"></div><div id="nextHours"></div></div>
   </section>
+  <div id="almanac">
+    <p id="almMsg" class="card" hidden></p>
+    <section id="clim" class="card" hidden aria-label="Records for this date"></section>
+    <section id="alWeek" class="card" hidden aria-label="This week"></section>
+    <section id="alMonth" class="card" hidden aria-label="This month"></section>
+    <section id="alYear" class="card" hidden aria-label="This year"></section>
+    <section id="alStreak" class="card" hidden aria-label="Streaks"></section>
+    <p class="note" id="almNote"></p>
+  </div>
   <section id="mapview" aria-label="Radar map">
     <div id="map" role="application" aria-label="Radar map"></div>
     <div id="mapwait">Loading the radar map</div>
@@ -524,10 +593,10 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 
   <footer>
     <div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div>
-    <p class="credits"><a href="/about/">About</a> &middot; Forecast data: National Weather Service. Radar: NOAA MRMS.</p>
+    <p class="credits"><a href="/about/">About</a> &middot; Forecast data: National Weather Service. Radar: NOAA MRMS. Climate records: NOAA ACIS.</p>
   </footer>
 </main>
-<nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button></nav>
+<nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button><button type="button" data-view="almanac" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></button></nav>
 
 <noscript><p style="text-align:center">WeatherWatcher needs JavaScript.</p></noscript>
 <script>
@@ -945,7 +1014,7 @@ function renderAll() {
   if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   showFoot();
-  renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d);
+  renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d); if (S.view === 'almanac') loadAlmanac(d);
   onPageScroll();
 }
 // Today: the next 24 hours, from the current hour, in the same rows as the week's hours
@@ -1097,13 +1166,281 @@ function renderNow(d) {
   const tb = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`;
   $('heroHL').innerHTML = (feels ? `<span>Feels like</span>${tb(cur.feels)}` : '') + `<span>High</span>${tb(td.hi)}<span>Low tonight</span>${tb(td.lo)}`;
   // the card behind the current conditions takes the color of the sky: sun, cloud, rain, storm, snow, fog or night
-  const ik = iconFromText(cur.text || h0.text, h0.day);
-  $('now').dataset.sky = { sun: 'sun', pday: 'sun', moon: 'night', pnight: 'night', mnight: 'night', mday: 'cloud', cloud: 'cloud', wind: 'cloud', fog: 'fog', rain: 'rain', drizzle: 'rain', thunder: 'storm', snow: 'snow', mix: 'snow' }[ik] || 'cloud';
+  const ik = iconFromText(cur.text || h0.text, h0.day), sn = td.sun || {}, nowT = Date.now();
+  const twi = [sn.rise, sn.set].some((t) => t && Math.abs(nowT - t) < 45 * 60e3);   // within 45 minutes of sunrise or sunset
+  let sky = { mday: 'cloud', cloud: 'cloud', wind: 'cloud', fog: 'fog', rain: 'rain', drizzle: 'rain', thunder: 'storm', snow: 'snow', mix: 'snow' }[ik];
+  if (!sky) sky = twi ? 'dusk' : h0.day ? 'sun' : 'night';
+  if (sky === 'cloud' && !h0.day && !twi) sky = 'night';
+  $('now').dataset.sky = document.documentElement.dataset.sky = sky;
   $('nowTextBody').innerHTML = [td.dayP, td.nightP].filter(Boolean).map((p) => `<p><b>${esc(p.name)}</b>${esc(p.text)}</p>`).join('');
   $('nowText').hidden = !(td.dayP || td.nightP);
   $('nowFacts').innerHTML = tiles(d, cur, h0, td);
   $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'elev' ? 'No station nearby at a similar elevation; values are the forecast for this hour.' : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
   setHH();
+}
+
+// ---- climate: normals and records for today's date, from NOAA's Applied Climate Information System (ACIS) ---------------------
+// The station: the nearest NWS threaded record ("<city> area", the city's official record joined across its past sites) within 60 km;
+// otherwise, within about 60 km, the station with 50 or more years of daily data and a report in the last 10 days that has the longest
+// record, less half a year for each km of distance.
+const ACIS = 'https://data.rcc-acis.org/';
+async function acis(svc, q, tries = 3) {
+  for (let k = 1; ; k++) {
+    try {
+      const r = await fetch(ACIS + svc, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(q) });
+      if (!r.ok) throw new Error('acis ' + r.status); const j = await r.json(); if (j.error) throw new Error(j.error); return j;
+    } catch (e) { if (k >= tries) throw e; await new Promise((ok) => setTimeout(ok, 700 * k)); }
+  }
+}
+const isoDay = (k) => { const [m, d, y] = k.split('/'); return `${y}-${m}-${d}`; };   // dayKey (MM/DD/YYYY) to YYYY-MM-DD
+const addDays = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const titleCase = (t) => t.split(' ').map((w) => /\d/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
+let THR = null;
+async function climStation(lat, lon, today) {
+  const ck = `ww.clst.${lat.toFixed(2)},${lon.toFixed(2)}`, c = store.get(ck);
+  if (c) { try { const v = JSON.parse(c); if (Date.now() - v.at < 30 * 864e5) return v.st; } catch (e) {} }
+  if (!THR) THR = await (await fetch('/climate/threaded.json')).json();
+  let best = null;
+  for (const [sid, name, la, lo] of THR) { const k = kmBetween(lat, lon, la, lo); if (k <= 60 && (!best || k < best.km)) best = { sid, name: name + ' area', km: k, thr: true }; }
+  if (best) { const m = await acis('StnMeta', { sids: best.sid, meta: 'valid_daterange', elems: 'maxt' }); best.since = +((m.meta[0] || {}).valid_daterange || [[]])[0][0]?.slice(0, 4) || null; }
+  else {
+    const m = await acis('StnMeta', { bbox: [lon - 0.75, lat - 0.55, lon + 0.75, lat + 0.55].map((x) => x.toFixed(2)).join(','), elems: 'maxt', meta: 'name,sids,ll,valid_daterange' });
+    const y0 = +today.slice(0, 4) - 50, fresh = addDays(today, -10);
+    for (const x of m.meta) {
+      const r = (x.valid_daterange || [])[0]; if (!r || !r[0] || !x.ll || r[0].slice(0, 4) > y0 || r[1] < fresh) continue;
+      const k = kmBetween(lat, lon, x.ll[1], x.ll[0]), score = (+today.slice(0, 4) - +r[0].slice(0, 4)) - 0.5 * k; if (k > 60 || (best && score <= best.score)) continue;
+      const sid = (x.sids.find((q) => / 2$/.test(q)) || x.sids[0]).split(' ')[0];
+      best = { sid, name: titleCase(x.name), km: k, score, since: +r[0].slice(0, 4) };
+    }
+  }
+  store.set(ck, JSON.stringify({ at: Date.now(), st: best }));
+  return best;
+}
+// for each calendar date, the value of every year: [[year, value], ...]; T (trace) counts as 0.001, M (missing) is left out
+const yearly = (rows, i) => rows.map((r) => [+r[0], r[i + 1][0]]).filter((x) => x[1] !== 'M' && x[1] != null).map(([y, v]) => [y, v === 'T' ? 0.001 : +v]).filter((x) => isFinite(x[1]));
+function extreme(list, hi) {     // the record and its most recent year
+  if (!list.length) return null;
+  let v = list[0][1]; for (const x of list) if (hi ? x[1] > v : x[1] < v) v = x[1];
+  return { v, y: Math.max(...list.filter((x) => x[1] === v).map((x) => x[0])) };
+}
+async function loadClimate(d) {
+  const tk = d.days[0] && d.days[0].k; if (!tk || !S.loc) return;
+  const today = isoDay(tk), tomorrow = addDays(today, 1), md = today.slice(5), md2 = tomorrow.slice(5);
+  try {
+    const st = await climStation(S.loc.lat, S.loc.lon, today); if (!st) { $('clim').hidden = true; almNone(); return; }
+    const key = `ww.clim2.${st.sid}.${today}`; let c = null;
+    try { c = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
+    if (!c) {
+      const g = (m) => ({ groupby: ['year', m, m] });
+      const season = today.slice(5) >= '07-01' ? today.slice(0, 4) + '-07-01' : (+today.slice(0, 4) - 1) + '-07-01';
+      const [rec, nor] = await Promise.all([
+        acis('StnData', { sid: st.sid, sdate: 'por', edate: addDays(today, -1), elems: [{ name: 'maxt', ...g(md) }, { name: 'mint', ...g(md) }, { name: 'pcpn', ...g(md) }, { name: 'snow', ...g(md) }, { name: 'mint', ...g(md2) }, { name: 'maxt', ...g(md2) }, { name: 'snwd', ...g(md) }] }),
+        acis('StnData', { sid: st.sid, sdate: season, edate: today, elems: [{ name: 'pcpn' }, { name: 'snow' }, { name: 'pcpn', normal: '1' }, { name: 'snow', normal: '1' }, { name: 'maxt', normal: '1' }, { name: 'mint', normal: '1' }] }),
+      ]);
+      const R = rec.data || [], N = nor.data || [], last = N[N.length - 1] || [];
+      const hiY = yearly(R, 0), loY = yearly(R, 1), loY2 = yearly(R, 4);
+      // month and season to date: through the last day with a report, against the normals for the same days
+      const num = (v) => v === 'T' ? 0.001 : +v, upto = (i) => { let k = N.length - 1; while (k >= 0 && (N[k][i] === 'M' || N[k][i] == null)) k--; return k; };
+      const sumTo = (i, from, to) => { let s = 0, miss = 0; for (let k = from; k <= to; k++) { const v = N[k][i]; if (v === 'M' || v == null) miss++; else s += num(v); } return { s, miss, n: to - from + 1 }; };
+      const m0 = N.findIndex((r) => r[0].slice(0, 7) === today.slice(0, 7)), pk = upto(1), sk = upto(2);
+      const mtd = m0 >= 0 && pk >= m0 ? { obs: sumTo(1, m0, pk), nor: sumTo(3, m0, pk).s, through: N[pk][0] } : null;
+      const std = sk >= 0 ? { obs: sumTo(2, 0, sk), nor: sumTo(4, 0, sk).s, through: N[sk][0] } : null;
+      c = { st, years: hiY.length, first: Math.min(...hiY.map((x) => x[0])),
+        nHi: +last[5], nLo: +last[6], recHi: extreme(hiY, true), recLo: extreme(loY, false), coldHi: extreme(hiY, false), warmLo: extreme(loY, true),
+        wetP: extreme(yearly(R, 2), true), snowP: extreme(yearly(R, 3), true), recLo2: extreme(loY2, false), warmLo2: extreme(loY2, true), recHi2: extreme(yearly(R, 5), true), snwdP: extreme(yearly(R, 6), true),
+        hiY, loY2, mtd, std };
+      try { sessionStorage.setItem(key, JSON.stringify(c)); } catch (e) {}
+    }
+    if (F.data !== d) return;
+    renderClimate(d, c);
+  } catch (e) { $('clim').hidden = true; }
+}
+// ---- the Almanac: the week, the month and the year so far against normal, with ranks and streaks ------------------------------
+// One request for every day from July 1 of last year to 6 days ahead (observations and the 1991-2020 normals), and one for this month
+// and this year so far in every year on record (the ranks). Most stations report once a day, so "so far" runs through yesterday.
+function almNone() { $('almMsg').hidden = false; $('almMsg').textContent = 'No long-term weather station with daily records near this place.'; for (const id of ['alWeek', 'alMonth', 'alYear', 'alStreak']) $(id).hidden = true; $('almNote').textContent = ''; }
+const ddeg = (x) => Math.round(S.units === 'si' ? x / 1.8 : x);      // a temperature difference
+const signed = (x, what = '') => { const v = ddeg(x); return v === 0 ? `at normal${what}` : `${Math.abs(v)}&deg; ${v > 0 ? 'above' : 'below'} normal${what}`; };
+const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+let ALM = { key: null, busy: null };
+async function loadAlmanac(d) {
+  const tk = d.days[0] && d.days[0].k; if (!tk || !S.loc) return;
+  const today = isoDay(tk), ref = addDays(today, -1);
+  try {
+    const st = await climStation(S.loc.lat, S.loc.lon, today); if (!st) { almNone(); return; }
+    $('almMsg').hidden = true;
+    const key = `ww.alm.${st.sid}.${today}`;
+    let a = null; try { a = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
+    if (!a) {
+      if (ALM.key === key && ALM.busy) a = await ALM.busy;
+      else {
+        const dom = +ref.slice(8), doy = Math.round((Date.parse(ref) - Date.parse(ref.slice(0, 4) + '-01-01')) / 864e5) + 1;
+        const mm = Math.max(1, Math.floor(dom / 10)), ym = Math.max(3, Math.floor(doy / 10));
+        ALM.key = key; ALM.busy = Promise.all([
+          acis('StnData', { sid: st.sid, sdate: (+ref.slice(0, 4) - 1) + '-07-01', edate: addDays(today, 6), elems: [{ name: 'maxt' }, { name: 'mint' }, { name: 'pcpn' }, { name: 'snow' },
+            { name: 'maxt', normal: '1' }, { name: 'mint', normal: '1' }, { name: 'pcpn', normal: '1' }, { name: 'snow', normal: '1' }] }),
+          acis('StnData', { sid: st.sid, sdate: '1850-' + ref.slice(5), edate: ref, elems: [
+            { name: 'avgt', interval: [1, 0, 0], duration: 'mtd', reduce: 'mean', maxmissing: mm }, { name: 'pcpn', interval: [1, 0, 0], duration: 'mtd', reduce: 'sum', maxmissing: mm },
+            { name: 'avgt', interval: [1, 0, 0], duration: 'ytd', reduce: 'mean', maxmissing: ym }, { name: 'pcpn', interval: [1, 0, 0], duration: 'ytd', reduce: 'sum', maxmissing: ym }] }),
+        ]).then(([D, R]) => ({ st, ref, days: (D.data || []).map((r) => r.map((v, i) => i === 0 ? v : v === 'M' || v == null ? null : v === 'T' ? 0.001 : +v)),
+          ranks: (R.data || []).map((r) => [+r[0].slice(0, 4), ...r.slice(1).map((v) => v === 'M' || v == null ? null : +v)]) }));
+        a = await ALM.busy; ALM.busy = null;
+      }
+      try { sessionStorage.setItem(key, JSON.stringify(a)); } catch (e) {}
+    }
+    if (F.data !== d) return;
+    renderAlmanac(d, a);
+  } catch (e) { ALM.busy = null; $('almMsg').hidden = false; $('almMsg').textContent = 'The climate records could not be loaded right now.'; }
+}
+// a rank among the years on record: 1 = highest; shown when it is in the top or bottom ten
+function rankLine(list, i, yr, hiWord, loWord) {
+  const v = list.filter((r) => r[i] != null), me = v.find((r) => r[0] === yr); if (!me || v.length < 30) return '';
+  const hi = 1 + v.filter((r) => r[i] > me[i]).length, lo = 1 + v.filter((r) => r[i] < me[i]).length, ties = v.filter((r) => r[i] === me[i]).length - 1;
+  if (ties > 2) return '';                                   // a value shared by many years (often no precipitation at all) is no ranking
+  const tie = ties ? 'Tied for ' : '', say = (n, w) => `${tie}${n === 1 ? (tie ? '' : '') + w : ord(n) + ' ' + w} of ${v.length} years on record`;
+  const line = hi <= 10 ? say(hi, hiWord) : lo <= 10 ? say(lo, loWord) : '';
+  return line && !tie ? line[0].toUpperCase() + line.slice(1) : line;
+}
+// highs and lows per day as bars against the normal range (gray band); forecast days lighter
+function rangeChart(cols) {
+  const vals = cols.flatMap((c) => [c.hi, c.lo, c.nhi, c.nlo]).filter((v) => v != null); if (!vals.length) return '';
+  const lo = Math.min(...vals) - 3, hi = Math.max(...vals) + 3, P = (v) => ((v - lo) / (hi - lo) * 100).toFixed(1), nums = cols.length <= 16;
+  return `<div class="rc${nums ? '' : ' dense'}" style="grid-template-columns:repeat(${cols.length},minmax(0,1fr))">` + cols.map((c) => {
+    const band = c.nhi != null && c.nlo != null ? `<i style="bottom:${P(c.nlo)}%;height:${(P(c.nhi) - P(c.nlo)).toFixed(1)}%"></i>` : '';
+    const bar = c.hi != null && c.lo != null ? `<b style="bottom:${P(c.lo)}%;height:${Math.max(1.5, P(c.hi) - P(c.lo)).toFixed(1)}%;background:linear-gradient(0deg,${tcolor(c.lo)},${tcolor(c.hi)})"></b>`
+      + (nums ? `<em class="tc" style="bottom:calc(${P(c.hi)}% + 2px);${tvars(c.hi)}">${U.t(c.hi)}</em><em class="tc lo" style="top:calc(${(100 - P(c.lo)).toFixed(1)}% + 2px);${tvars(c.lo)}">${U.t(c.lo)}</em>` : '') : '';
+    const tip = `${c.title}: ${c.hi != null ? `high ${deg(c.hi)}, low ${deg(c.lo)}` : 'no report'}${c.nhi != null ? `; normal ${deg(c.nhi)} and ${deg(c.nlo)}` : ''}${c.fc ? ' (forecast)' : ''}`;
+    return `<div class="rc-c${c.fc ? ' fc' : ''}${c.now ? ' now' : ''}" title="${tip.replace(/&deg;/g, '°')}"><div class="rc-p">${band}${bar}</div><small>${c.sl ? `<span class="ll">${c.lab}</span><span class="sl">${c.sl}</span>` : c.lab || '&nbsp;'}</small></div>`;
+  }).join('') + '</div>';
+}
+function renderAlmanac(d, a) {
+  const rows = a.days.map((r) => ({ date: r[0], hi: r[1], lo: r[2], p: r[3], sn: r[4], nhi: r[5], nlo: r[6], np: r[7], nsn: r[8] }));
+  const by = Object.fromEntries(rows.map((r) => [r.date, r])), ref = a.ref, today = addDays(ref, 1), yr = +ref.slice(0, 4);
+  const past = rows.filter((r) => r.date <= ref), has = (r) => r.hi != null && r.lo != null;
+  let end = past.length - 1; while (end >= 0 && !has(past[end]) && past[end].p == null) end--;
+  if (end < 0) { almNone(); return; }
+  const through = past[end].date, thr = `through ${shortDate(through)}`;
+  const tile = (label, val, sub, ic = '') => `<div><small>${ic}${label}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  const avg = (r) => (r.hi + r.lo) / 2, navg = (r) => (r.nhi + r.nlo) / 2;
+  const tsum = (list) => { const t = list.filter(has); return t.length ? { n: t.length, a: t.reduce((s, r) => s + avg(r), 0) / t.length, na: t.reduce((s, r) => s + navg(r), 0) / t.length } : null; };
+  const psum = (list, k = 'p', nk = 'np') => { const t = list.filter((r) => r[k] != null); return { n: t.length, of: list.length, s: t.reduce((s, r) => s + r[k], 0), ns: list.reduce((s, r) => s + (r[nk] || 0), 0) }; };
+  const ok = (x) => x && x.n >= x.of * 0.9;
+  const ext = (list, k, max) => { const t = list.filter((r) => r[k] != null); if (!t.length) return null; return t.reduce((b, r) => (max ? r[k] > b[k] : r[k] < b[k]) ? r : b); };
+  const info = (id, text) => `<button class="infob" type="button" data-pop="${id}" aria-expanded="false" aria-controls="${id}" aria-label="About this chart">i</button></span></div><div id="${id}" class="pop" hidden><p>${text}</p></div>`;
+  const CH = 'Bars: the low to the high of each day; lighter bars are the forecast. Gray band: the normal range for the date (1991 to 2020).';
+  // the week: the past 7 days as observed and the next 7 from the forecast
+  const fcBy = Object.fromEntries(d.days.map((x) => [isoDay(x.k), x]));
+  const wk = []; for (let k = -7; k <= 6; k++) { const dt = addDays(today, k), r = by[dt] || {}, f = k >= 0 ? fcBy[dt] : null;
+    wk.push({ title: shortDate(dt), lab: k === 0 ? 'Today' : new Date(dt + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }), sl: k === 0 ? 'Now' : new Date(dt + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'narrow', timeZone: 'UTC' }), hi: f ? f.hi : r.hi, lo: f ? f.lo : r.lo, nhi: r.nhi, nlo: r.nlo, fc: !!f, now: k === 0 }); }
+  const pw = rows.filter((r) => r.date > addDays(ref, -7) && r.date <= ref), pT = tsum(pw), pP = psum(pw);
+  const nf = wk.filter((c) => c.fc && c.hi != null && c.lo != null && c.nhi != null), nT = nf.length ? nf.reduce((s, c) => s + (c.hi + c.lo) / 2 - (c.nhi + c.nlo) / 2, 0) / nf.length : null;
+  const wT = [];
+  if (pT && pT.n >= 5) wT.push(tile('Past 7 days', `${deg(pT.a)} average`, signed(pT.a - pT.na)));
+  if (ok(pP)) wT.push(tile('Past 7 days, precipitation', amtIn(pP.s), `normal ${amtIn(pP.ns)}`));
+  const wh = ext(pw, 'hi', true); if (wh) wT.push(tile('Warmest day', deg(wh.hi), shortDate(wh.date)));
+  if (nT != null) wT.push(tile('Next 7 days', signed(nT), 'forecast, on average'));
+  $('alWeek').innerHTML = `<div class="nexthead"><span class="nh"><h2>This week records</h2>${info('infoAW', CH)}${rangeChart(wk)}<div class="cgrid">${wT.join('')}</div>`;
+  $('alWeek').hidden = false;
+  // the month: the month of yesterday, so far
+  const mk = ref.slice(0, 7), mName = new Date(ref + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const mRows = rows.filter((r) => r.date.slice(0, 7) === mk && r.date <= ref);
+  const mDays = []; { let dt = mk + '-01'; while (dt.slice(0, 7) === mk) { const r = by[dt] || {}, f = dt >= today ? fcBy[dt] : null;
+    const dn = +dt.slice(8), td = dt.slice(0, 7) === today.slice(0, 7) ? +today.slice(8) : 0;
+    mDays.push({ title: shortDate(dt), lab: dn === td || (dn % 7 === 1 && Math.abs(dn - td) > 2) ? dn : '', hi: f ? f.hi : dt <= ref ? r.hi : null, lo: f ? f.lo : dt <= ref ? r.lo : null, nhi: r.nhi, nlo: r.nlo, fc: !!f, now: dt === today }); dt = addDays(dt, 1); } }
+  const mT = tsum(mRows), mP = psum(mRows), mS = psum(mRows, 'sn', 'nsn'), mt = [];
+  if (mT && mT.n >= Math.max(1, mRows.length * 0.9)) { const rk = mRows.length >= 7 ? rankLine(a.ranks, 1, yr, 'warmest', 'coldest') : ''; mt.push(tile('Average temperature', deg(mT.a), signed(mT.a - mT.na) + (rk ? `<br>${rk}` : ''))); }
+  if (ok(mP)) { const rk = mRows.length >= 7 ? rankLine(a.ranks, 2, yr, 'wettest', 'driest') : ''; mt.push(tile('Precipitation', amtIn(mP.s), `normal ${amtIn(mP.ns)}` + (rk ? `<br>${rk}` : ''))); }
+  if (ok(mS) && (mS.s >= 0.05 || mS.ns >= 0.1)) mt.push(tile('Snowfall', snowIn(mS.s), `normal ${snowIn(mS.ns)}`));
+  const mh = ext(mRows, 'hi', true), ml = ext(mRows, 'lo', false);
+  if (mh) mt.push(tile('Warmest day', deg(mh.hi), shortDate(mh.date)));
+  if (ml) mt.push(tile('Coldest night', deg(ml.lo), shortDate(ml.date)));
+  $('alMonth').innerHTML = `<div class="nexthead"><span class="nh"><h2>${mName} so far</h2>${info('infoAM', CH)}${rangeChart(mDays)}<div class="cgrid">${mt.join('')}</div>`;
+  $('alMonth').hidden = !mRows.length;
+  // the year so far, and the snow season from July 1
+  const yRows = rows.filter((r) => r.date.slice(0, 4) === String(yr) && r.date <= ref), yT = tsum(yRows), yP = psum(yRows), yt = [];
+  if (yT && yT.n >= yRows.length * 0.9) { const rk = rankLine(a.ranks, 3, yr, 'warmest', 'coldest'); yt.push(tile('Average temperature', deg(yT.a), signed(yT.a - yT.na) + (rk ? `<br>${rk}` : ''))); }
+  if (ok(yP)) { const rk = rankLine(a.ranks, 4, yr, 'wettest', 'driest'); yt.push(tile('Precipitation', amtIn(yP.s), `normal ${amtIn(yP.ns)}` + (rk ? `<br>${rk}` : ''))); }
+  const sStart = (+ref.slice(5, 7) >= 7 ? yr : yr - 1) + '-07-01', sRows = rows.filter((r) => r.date >= sStart && r.date <= ref), sS = psum(sRows, 'sn', 'nsn');
+  if (ok(sS) && (sS.s >= 0.05 || sS.ns >= 0.1)) yt.push(tile('Snow this season', snowIn(sS.s), `normal ${snowIn(sS.ns)}, since July 1`));
+  const yh = ext(yRows, 'hi', true), yl = ext(yRows, 'lo', false);
+  if (yh) yt.push(tile('Warmest day', deg(yh.hi), shortDate(yh.date)));
+  if (yl) yt.push(tile('Coldest night', deg(yl.lo), shortDate(yl.date)));
+  const hot = yRows.filter((r) => r.hi != null && r.hi >= 90).length, frz = yRows.filter((r) => r.lo != null && r.lo <= 32).length;
+  if (yT) { yt.push(tile(`Days at ${deg(90)} or above`, String(hot), '')); yt.push(tile(`Nights at ${deg(32)} or below`, String(frz), '')); }
+  const spring = yRows.filter((r) => r.date.slice(5) < '07-01' && r.lo != null && r.lo <= 32).pop(), fall = yRows.find((r) => r.date.slice(5) >= '07-01' && r.lo != null && r.lo <= 32);
+  if (spring) yt.push(tile('Last spring freeze', shortDate(spring.date), `low ${deg(spring.lo)}`));
+  if (spring || fall) yt.push(tile('First fall freeze', fall ? shortDate(fall.date) : 'not yet', fall ? `low ${deg(fall.lo)}` : ''));
+  $('alYear').innerHTML = `<h2>${yr} so far</h2><div class="cgrid">${yt.join('')}</div>`;
+  $('alYear').hidden = !yt.length;
+  // streaks, ending on the last day with a report
+  const streak = (test) => { let n = 0, k = end; while (k >= 0 && test(past[k])) { n++; k--; } return { n, before: k >= 0 ? past[k] : null }; };
+  const st = [];
+  const dry = streak((r) => r.p != null && r.p < 0.01), wet = streak((r) => r.p != null && r.p >= 0.01);
+  if (dry.n) st.push(tile('Dry days in a row', String(dry.n), dry.before && dry.before.p != null ? `last measurable precipitation ${shortDate(dry.before.date)}, ${amtIn(dry.before.p)}` : ''));
+  else if (wet.n) st.push(tile('Days with precipitation in a row', String(wet.n), `${amtIn(past.slice(end - wet.n + 1, end + 1).reduce((s, r) => s + r.p, 0))} in that time`));
+  const sgn = (r) => has(r) && r.nhi != null ? Math.sign(avg(r) - navg(r)) : null, s0 = sgn(past[end]);
+  if (s0) { const w = streak((r) => sgn(r) === s0); if (w.n >= 2) st.push(tile(`Days ${s0 > 0 ? 'warmer' : 'colder'} than normal in a row`, String(w.n), '')); }
+  const fz = streak((r) => r.lo != null && r.lo <= 32); if (fz.n >= 2) st.push(tile(`Nights at ${deg(32)} or below in a row`, String(fz.n), ''));
+  const h9 = streak((r) => r.hi != null && r.hi >= 90); if (h9.n >= 2) st.push(tile(`Days at ${deg(90)} or above in a row`, String(h9.n), ''));
+  $('alStreak').innerHTML = `<h2>Streaks</h2><div class="cgrid">${st.join('')}</div>`;
+  $('alStreak').hidden = !st.length;
+  $('almNote').innerHTML = $('almNote').innerHTML.replace(/ Observations through [^.]*\.$/, '') + ` Observations ${thr}.`;
+}
+const dateName = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+const amtIn = (v) => v <= 0 ? (S.units === 'si' ? '0 mm' : '0 in') : v < 0.005 ? 'trace' : U.p(v);
+const snowIn = (v) => v <= 0 ? (S.units === 'si' ? '0 cm' : '0 in') : v < 0.05 ? 'trace' : U.sn(v);
+function renderClimate(d, c) {
+  const td = d.days[0], today = isoDay(td.k), nm = dateName(today), nm2 = dateName(addDays(today, 1)), yr = +today.slice(0, 4);
+  if (!c.recHi || !c.years || c.years < 30) { $('clim').hidden = true; $('recFlag').hidden = true; return; }
+  const tc = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`, Y = (r) => `in ${r.y}`;
+  const diff = td.hi != null && isFinite(c.nHi) ? U.t(td.hi) - U.t(c.nHi) : null;
+  // a sentence when the forecast high would be the warmest for the date in 10 or more years, or tonight's low the coldest
+  let lead = '';
+  if (td.hi != null) { const prev = c.hiY.filter((x) => x[0] < yr && x[1] >= td.hi).map((x) => x[0]); const y = prev.length ? Math.max(...prev) : null;
+    if (y && yr - y >= 10) lead = `A high of ${deg(td.hi)} would be the warmest ${nm} since ${y}.`; }
+  if (!lead && td.lo != null) { const prev = c.loY2.filter((x) => x[0] < yr && x[1] <= td.lo).map((x) => x[0]); const y = prev.length ? Math.max(...prev) : null;
+    if (y && yr - y >= 10) lead = `A low of ${deg(td.lo)} tonight would be the coldest ${nm2} morning since ${y}.`; }
+  // temperatures: two thermometers on one scale, the day's highs and its lows over the years, from the lowest to the highest,
+  // with the normal marked, and today's forecast high on the highs
+  const smin = Math.min(c.recLo.v, td.lo ?? c.recLo.v) - 2, smax = Math.max(c.recHi.v, td.hi ?? c.recHi.v) + 2, P = (v) => (v - smin) / (smax - smin) * 100;
+  const at = (v) => { const x = P(v); return `left:${x.toFixed(1)}%;transform:translateX(${x < 7 ? 0 : x > 93 ? -100 : -50}%)`; };
+  const TH = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5V5.5a2 2 0 0 1 4 0v8a4 4 0 1 1-4 0z"/><path d="M12 9v6.5"/></svg>';
+  const therm = (label, col, sub, lo, hi, nv, loWord, hiWord, mark) => {
+    const far = Math.min(Math.abs(P(nv) - P(lo.v)), Math.abs(P(hi.v) - P(nv))) >= 11;
+    return `<div class="th" style="--cc:${col}"><div class="th-l">${TH}<b>${label}</b><span>${sub}</span></div><div class="th-t">`
+      + `<div class="th-top">${mark ? `<span class="tc" style="${at(mark.v)};${tvars(mark.v)}">${mark.label} ${deg(mark.v)}</span>` : ''}</div>`
+      + `<div class="th-tube"><i style="left:${P(lo.v).toFixed(1)}%;right:${(100 - P(hi.v)).toFixed(1)}%;background:linear-gradient(90deg,${tcolor(lo.v)},${tcolor(hi.v)})"></i>`
+      + `<em style="left:${P(nv).toFixed(1)}%" title="Normal ${deg(nv)}"></em>${mark ? `<b style="left:${P(mark.v).toFixed(1)}%;background:${tcolor(mark.v)}"></b>` : ''}</div>`
+      + `<div class="th-lbl"><span style="${at(lo.v)}">${tc(lo.v)}<small>${loWord}${lo.y}</small></span>`
+      + (far ? `<span class="nm" style="${at(nv)}">${deg(nv)}<small>normal</small></span>` : '')
+      + `<span style="${at(hi.v)}">${tc(hi.v)}<small>${hiWord}${hi.y}</small></span></div></div></div>`;
+  };
+  const above = diff == null ? '' : diff === 0 ? '<br>today at normal' : `<br>today ${Math.abs(diff)}&deg; ${diff > 0 ? 'above' : 'below'}`;
+  const temps = therm('Highs', '#e0592a', `normal ${deg(c.nHi)}${above}`, c.coldHi, c.recHi, c.nHi, 'lowest, ', 'record, ', td.hi != null ? { v: td.hi, label: 'Today' } : null)
+    + therm('Lows', '#2d6fd6', `normal ${deg(c.nLo)}`, c.recLo, c.warmLo, c.nLo, 'record, ', 'highest, ', null);
+  // precipitation: the records for the date, the month so far and the season's snow
+  const DROP = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5s5.5 6.4 5.5 10.2a5.5 5.5 0 0 1-11 0C6.5 9.9 12 3.5 12 3.5z"/></svg>';
+  const FLAKE = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/></svg>';
+  const SNOWD = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16.5c2-1.5 4-1.5 7 0s5 1.5 7 0M12 3v8M8.5 5l7 4M8.5 9l7-4"/></svg>';
+  const tile = (ic, col, label, val, sub) => `<div style="--cc:${col}"><small>${ic}${label}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  const cells = [];
+  if (c.wetP && c.wetP.v >= 0.01) cells.push(tile(DROP, 'var(--rain)', 'Most precipitation', amtIn(c.wetP.v), `record, ${c.wetP.y}`));
+  if (c.snowP && c.snowP.v >= 0.1) cells.push(tile(FLAKE, 'var(--snow)', 'Most snow', U.sn(c.snowP.v), `record, ${c.snowP.y}`));
+  if (c.snwdP && c.snwdP.v >= 1) cells.push(tile(SNOWD, 'var(--snow)', 'Deepest snow on the ground', U.sn(c.snwdP.v), `record, ${c.snwdP.y}`));
+  $('clim').innerHTML = `<h2>${nm} records</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="therm">${temps}</div>`
+    + (cells.length ? `<div class="cgrid">${cells.join('')}</div>` : '');
+  $('almNote').innerHTML = `Records and observations for ${esc(c.st.name)} since ${c.first}, from NOAA's Applied Climate Information System; normals for 1991 to 2020.`;
+  $('clim').hidden = false;
+  // the flag at the top of Today: a forecast within 3 degrees of a record, or near a record amount
+  const near = [];
+  if (td.hi != null && td.hi >= c.recHi.v - 3) near.push(['#e0592a', td.hi > c.recHi.v ? `Record high possible: forecast ${deg(td.hi)}, record ${deg(c.recHi.v)} (${c.recHi.y})` : `Near-record warmth: forecast high ${deg(td.hi)}, record ${deg(c.recHi.v)} (${c.recHi.y})`]);
+  if (td.lo != null && c.recLo2 && td.lo <= c.recLo2.v + 3) near.push(['#2d6fd6', td.lo < c.recLo2.v ? `Record low possible tonight: forecast ${deg(td.lo)}, record ${deg(c.recLo2.v)} (${c.recLo2.y})` : `Near-record cold tonight: forecast low ${deg(td.lo)}, record ${deg(c.recLo2.v)} (${c.recLo2.y})`]);
+  if (td.lo != null && c.warmLo2 && td.lo >= c.warmLo2.v - 2) near.push(['#e0592a', `Near-record warm night: forecast low ${deg(td.lo)}, record warmest ${deg(c.warmLo2.v)} (${c.warmLo2.y})`]);
+  if (td.qpf >= 0.5 && c.wetP && c.wetP.v >= 0.25 && td.qpf >= c.wetP.v * 0.8) near.push(['#2f7fd6', `Near-record rain: forecast ${U.p(td.qpf)}, record ${U.p(c.wetP.v)} (${c.wetP.y})`]);
+  if (td.snow >= 1 && c.snowP && c.snowP.v >= 0.5 && td.snow >= c.snowP.v * 0.8) near.push(['#6f7fe0', `Near-record snow: forecast ${U.sn(td.snow)}, record ${U.sn(c.snowP.v)} (${c.snowP.y})`]);
+  const f = near[0], el = $('recFlag'); el.hidden = !f;
+  if (f) { el.style.setProperty('--rc', f[0]); el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor"/></svg>${f[1]}`; }
 }
 
 // The hours: one strip from now to the end of the week, with day chips above it and the details of the day in view below it.
@@ -2025,7 +2362,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
 
 // ---- controls -------------------------------------------------------------------------------------------------------------
 // Three views, one shown at a time, each with its own address (#radar, #week; Today has none), so the back button and links work.
-const VIEWS = ['today', 'radar', 'week'];
+const VIEWS = ['today', 'radar', 'week', 'almanac'];
 const viewFromHash = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : 'today'; };
 function setView(v, push = true) {
   if (!VIEWS.includes(v)) v = 'today';
@@ -2037,6 +2374,7 @@ function setView(v, push = true) {
   if (v === 'radar') { loadMap(); if (map) map.resize(); } else { if (S.playing) setPlaying(false); window.scrollTo(0, 0); }
   if (v === 'week' && F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); }
   if (v === 'today' && F.data) renderNext(F.data);
+  if (v === 'almanac' && F.data) loadAlmanac(F.data);
 }
 addEventListener('popstate', () => setView(viewFromHash(), false));
 function setLocation(lat, lon, name) {
