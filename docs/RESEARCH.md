@@ -705,8 +705,6 @@ python3 tempstack.py train48_tempA.json var=temp train=dev+dev2
 python3 fetch_ecmwf.py dev && python3 fetch_ecmwf.py A
 python3 tempstack.py ec_tempA.json var=temp ec
 python3 tempstack.py summary ec_tempA.json between-gbm+cloud 'between-gbm+cloud+ec'
-```
-
 WW_YEAR=2026 python3 fetch_vars.py obs && WW_YEAR=2026 python3 fetch_temps.py obs
 for s in C devC; do python3 fetch_temps.py models $s && python3 fetch_vars.py models $s && python3 fetch_snow.py $s; done
 python3 fetch_ndfd.py C
