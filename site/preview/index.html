@@ -227,6 +227,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #clim .note { margin: 12px 0 0; }
 @media (max-width: 900px) { .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #nowText { margin-top: 12px; font-size: 14.5px; }
+#almSrc { margin: 0 2px 12px; font-size: 14px; } #almSrc summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+#almSrc ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); line-height: 1.5; } #almSrc li + li { margin-top: 4px; }
 #nowText summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; }
 #nowTextBody { display: grid; gap: 10px; margin-top: 10px; }
 #nowTextBody p { margin: 0; } #nowTextBody b { display: block; font-size: 13px; }
@@ -532,13 +534,13 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="nextStrip"><div id="nextLabels" aria-hidden="true"></div><div id="nextHours"></div></div>
   </section>
   <div id="almv">
+    <details id="almSrc" hidden><summary></summary><ul></ul></details>
     <p id="almMsg" class="card" hidden></p>
     <section id="clim" class="card" hidden aria-label="Records for this date"></section>
     <section id="alWeek" class="card" hidden aria-label="This week"></section>
     <section id="alMonth" class="card" hidden aria-label="This month"></section>
     <section id="alYear" class="card" hidden aria-label="This year"></section>
     <section id="alStreak" class="card" hidden aria-label="Streaks"></section>
-    <p class="note" id="almNote"></p>
   </div>
   <section id="mapview" aria-label="Radar map">
     <div id="map" role="application" aria-label="Radar map"></div>
@@ -1258,7 +1260,16 @@ async function loadClimate(d) {
 // ---- the Almanac: the week, the month and the year so far against normal, with ranks and streaks ------------------------------
 // One request for every day from July 1 of last year to 6 days ahead (observations and the 1991-2020 normals), and one for this month
 // and this year so far in every year on record (the ranks). Most stations report once a day, so "so far" runs through yesterday.
-function almNone() { $('almMsg').hidden = false; $('almMsg').textContent = 'No long-term weather station with daily records near this place.'; for (const id of ['alWeek', 'alMonth', 'alYear', 'alStreak']) $(id).hidden = true; $('almNote').textContent = ''; }
+const ALMSRC = {};
+function almSrc(o) {
+  Object.assign(ALMSRC, o); const a = ALMSRC; if (!a.name) return;
+  const dist = a.km == null ? '' : S.units === 'si' ? `, ${Math.round(a.km)} km away` : `, ${Math.round(a.km / 1.609)} mi away`;
+  $('almSrc').querySelector('summary').textContent = `${a.name} weather station${a.first ? `, records since ${a.first}` : ''}`;
+  $('almSrc').querySelector('ul').innerHTML = `<li>Records, daily observations and 1991 to 2020 normals come from NOAA's Applied Climate Information System, for the long-term station nearest this place${dist}.</li>`
+    + `<li>Most of these stations report once a day, so the figures run through ${a.thr ? shortDate(a.thr) : 'yesterday'}. Rankings compare against every year with nearly complete records at this station.</li>`;
+  $('almSrc').hidden = false;
+}
+function almNone() { $('almSrc').hidden = true; $('almMsg').hidden = false; $('almMsg').textContent = 'No long-term weather station with daily records near this place.'; for (const id of ['alWeek', 'alMonth', 'alYear', 'alStreak']) $(id).hidden = true; }
 const ddeg = (x) => Math.round(S.units === 'si' ? x / 1.8 : x);      // a temperature difference
 const signed = (x, what = '') => { const v = ddeg(x); return v === 0 ? `at normal${what}` : `${Math.abs(v)}&deg; ${v > 0 ? 'above' : 'below'} normal${what}`; };
 const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -1377,15 +1388,17 @@ function renderAlmanac(d, a) {
   const streak = (test) => { let n = 0, k = end; while (k >= 0 && test(past[k])) { n++; k--; } return { n, before: k >= 0 ? past[k] : null }; };
   const st = [];
   const dry = streak((r) => r.p != null && r.p < 0.01), wet = streak((r) => r.p != null && r.p >= 0.01);
-  if (dry.n) st.push(tile('Dry days in a row', String(dry.n), dry.before && dry.before.p != null ? `last measurable precipitation ${shortDate(dry.before.date)}, ${amtIn(dry.before.p)}` : ''));
-  else if (wet.n) st.push(tile('Days with precipitation in a row', String(wet.n), `${amtIn(past.slice(end - wet.n + 1, end + 1).reduce((s, r) => s + r.p, 0))} in that time`));
+  const lastP = wet.n ? past[end] : dry.before && dry.before.p != null ? dry.before : null;
+  if (dry.n >= 2) st.push(tile('Dry days in a row', String(dry.n), lastP ? `last measurable precipitation ${shortDate(lastP.date)}, ${amtIn(lastP.p)}` : ''));
+  else if (wet.n >= 2) st.push(tile('Days with precipitation in a row', String(wet.n), `${amtIn(past.slice(end - wet.n + 1, end + 1).reduce((s, r) => s + r.p, 0))} total`));
+  else if (lastP) st.push(tile('Last measurable precipitation', shortDate(lastP.date), amtIn(lastP.p)));
   const sgn = (r) => has(r) && r.nhi != null ? Math.sign(avg(r) - navg(r)) : null, s0 = sgn(past[end]);
   if (s0) { const w = streak((r) => sgn(r) === s0); if (w.n >= 2) st.push(tile(`Days ${s0 > 0 ? 'warmer' : 'colder'} than normal in a row`, String(w.n), '')); }
   const fz = streak((r) => r.lo != null && r.lo <= 32); if (fz.n >= 2) st.push(tile(`Nights at ${deg(32)} or below in a row`, String(fz.n), ''));
   const h9 = streak((r) => r.hi != null && r.hi >= 90); if (h9.n >= 2) st.push(tile(`Days at ${deg(90)} or above in a row`, String(h9.n), ''));
   $('alStreak').innerHTML = `<h2>Streaks</h2><div class="cgrid">${st.join('')}</div>`;
   $('alStreak').hidden = !st.length;
-  $('almNote').innerHTML = $('almNote').innerHTML.replace(/ Observations through [^.]*\.$/, '') + ` Observations ${thr}.`;
+  almSrc({ thr: through });
 }
 const dateName = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const amtIn = (v) => v <= 0 ? (S.units === 'si' ? '0 mm' : '0 in') : v < 0.005 ? 'trace' : U.p(v);
@@ -1430,7 +1443,7 @@ function renderClimate(d, c) {
   if (c.snwdP && c.snwdP.v >= 1) cells.push(tile(SNOWD, 'var(--snow)', 'Deepest snow on the ground', U.sn(c.snwdP.v), `record, ${c.snwdP.y}`));
   $('clim').innerHTML = `<h2>${nm} records</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="therm">${temps}</div>`
     + (cells.length ? `<div class="cgrid">${cells.join('')}</div>` : '');
-  $('almNote').innerHTML = `Records and observations for ${esc(c.st.name)} since ${c.first}, from NOAA's Applied Climate Information System; normals for 1991 to 2020.`;
+  almSrc({ name: c.st.name, first: c.first, km: c.st.km });
   $('clim').hidden = false;
   // the flag at the top of Today: a forecast within 3 degrees of a record, or near a record amount
   const near = [];
