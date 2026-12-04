@@ -5,13 +5,21 @@ Reads the newest NOAA MRMS merged reflectivity composites from the public AWS bu
 computes a motion field, extrapolates it to 90 minutes with the tracing + probability
 matching method described in docs/RESEARCH.md, and writes small images and JSON files.
 
-    python pipeline/nowcast.py OUT_DIR [--at YYYYmmddHHMM]
+    python pipeline/nowcast.py OUT_DIR [--at YYYYmmddHHMM] [--detail DETAIL_DIR --have LISTING]
 
 Output (all Web Mercator, so the browser can place the images without reprojection):
     meta.json            frame list, extent, sizes, timing
     motion.json          sparse motion vectors for the arrow layer
     regional/*.png       4.4 km grid, one 8-bit image per frame
     national/*.png       about 18 km grid, smoothed
+
+With --detail, each observed frame also gets the full 0.01 degree (about 1 km) grid as Web Mercator tiles, all tiles of one
+frame in one file DETAIL_DIR/radar/detail/YYYYmmddHHMM.bin (for the R2 bucket), so the browser reads only the tiles on screen
+with range requests and one frame costs one write. LISTING is the output of `aws s3 ls` of that prefix: frames already
+stored are not written again. File layout: 8 ASCII digits giving the length of a JSON index, the index
+{"z", "size", "tiles": {"x/y": [offset, length]}}, then one grayscale PNG per tile with the same pixel values as below.
+Tiles with no echo and no gap in coverage are left out. Forecast frames stay at 4.4 km: detail they do not have would be
+misleading.
 
 Pixel values: 0 = no radar coverage, otherwise 1 + reflectivity in dBZ (0, then 10 to 95 in steps of 5, rounded down).
 Frame names: o0.png (newest observation), o-5.png ... o-60.png, f5.png ... f90.png.
@@ -67,15 +75,25 @@ def key_time(k):
     return dt.datetime.strptime(m.group(1) + m.group(2), '%Y%m%d%H%M%S') if m else None
 
 
-def decode(key):
-    """download one composite and reduce it to the 4.4 km working grid: (dBZ uint8, coverage uint8)"""
+def code(z):
+    """pixel values: 1 + reflectivity in 5 dBZ steps rounded down, 1 below 10 dBZ"""
+    zq = np.clip(np.rint(z), 0, 95)
+    return (1 + np.where(zq < 10, 0, np.floor(zq / 5) * 5)).astype(np.uint8)
+
+
+def decode(key, full=False):
+    """download one composite and reduce it to the 4.4 km working grid: (dBZ uint8, coverage uint8[, full-resolution codes])"""
     import pygrib
     raw = gzip.decompress(http(f'{BASE}/{key}'))
     v = np.asarray(pygrib.fromstring(raw).values, dtype=np.float32)
-    cov = (v > -998).reshape(875, 4, 1750, 4).max(axis=(1, 3))          # -999 = outside radar coverage
-    z = np.clip(v, 0, 95)                                              # -99 (no echo) and below -> 0
-    z = np.rint(z.reshape(875, 4, 1750, 4).max(axis=(1, 3))).astype(np.uint8)
-    return z, cov.astype(np.uint8)
+    covf = v > -998                                                    # -999 = outside radar coverage
+    cov = covf.reshape(875, 4, 1750, 4).max(axis=(1, 3))
+    zf = np.clip(v, 0, 95)                                             # -99 (no echo) and below -> 0
+    z = np.rint(zf.reshape(875, 4, 1750, 4).max(axis=(1, 3))).astype(np.uint8)
+    if not full:
+        return z, cov.astype(np.uint8)
+    c = code(zf); c[~covf] = 0
+    return z, cov.astype(np.uint8), c
 
 
 # ---- motion and extrapolation (see docs/RESEARCH.md) -------------------------------------------------
@@ -129,6 +147,55 @@ def forecast(prev, cur, leads):
         s = C_BLUR * L
         out[L] = prob_match(cv2.GaussianBlur(f, (0, 0), s), f) if s > 0.3 else f
     return out, flow
+
+
+# ---- 1 km detail: Web Mercator tiles of the full grid ---------------------------------------------------
+DZ, DSIZE = 6, 512                            # tile zoom and size: about 1 km per pixel over the United States, the MRMS spacing
+FULL = 0.01                                   # degrees, the MRMS grid
+_dmaps = None
+
+
+def detail_maps():
+    """nearest-cell lookups from the Web Mercator pixels of the tiles covering the grid to the 0.01 degree grid"""
+    global _dmaps
+    if _dmaps is None:
+        n = DSIZE * 2 ** DZ
+        gx = lambda lon: (lon + 180) / 360 * n
+        gy = lambda lat: (1 - np.log(np.tan(np.pi / 4 + np.radians(lat) / 2)) / np.pi) / 2 * n
+        tx0, tx1 = int(gx(LON_W) // DSIZE), int((gx(LON_E) - 1e-6) // DSIZE)
+        ty0, ty1 = int(gy(LAT_TOP) // DSIZE), int((gy(LAT_BOT) - 1e-6) // DSIZE)
+        px = np.arange(tx0 * DSIZE, (tx1 + 1) * DSIZE) + 0.5
+        py = np.arange(ty0 * DSIZE, (ty1 + 1) * DSIZE) + 0.5
+        lon = px / n * 360 - 180
+        lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * py / n))))
+        mx = np.floor((lon - LON_W) / FULL).astype(np.float32)
+        my = np.floor((LAT_TOP - lat) / FULL).astype(np.float32)
+        _dmaps = (np.tile(mx, (len(py), 1)), np.tile(my[:, None], (1, len(px))), tx0, ty0, tx1 - tx0 + 1, ty1 - ty0 + 1)
+    return _dmaps
+
+
+def detail_file(c):
+    """one frame's tiles in one file: index length, JSON index, PNGs"""
+    mx, my, tx0, ty0, nx, ny = detail_maps()
+    mos = cv2.remap(c, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    tiles, blobs, off = {}, [], 0
+    for j in range(ny):
+        for i in range(nx):
+            t = mos[j * DSIZE:(j + 1) * DSIZE, i * DSIZE:(i + 1) * DSIZE]
+            if t.max() <= 1:                                            # no echo (gaps in coverage are not drawn)
+                continue
+            b = io.BytesIO(); Image.fromarray(t, 'L').save(b, 'PNG', compress_level=6); b = b.getvalue()
+            tiles[f'{tx0 + i}/{ty0 + j}'] = [off, len(b)]; blobs.append(b); off += len(b)
+    # offsets are made absolute once the index length is known; the digits of the offsets change that length, so repeat until stable
+    rel = {k: v[0] for k, v in tiles.items()}
+    base = 0
+    while True:
+        idx = {k: [rel[k] + base, tiles[k][1]] for k in tiles}
+        head = json.dumps({'z': DZ, 'size': DSIZE, 'tiles': idx}, separators=(',', ':')).encode()
+        if 8 + len(head) == base:
+            break
+        base = 8 + len(head)
+    return b'%08d' % len(head) + head + b''.join(blobs), len(tiles)
 
 
 # ---- Web Mercator output grid -----------------------------------------------------------------------
@@ -236,11 +303,29 @@ def main():
     have = dict(chosen)
     if 0 not in have or -10 not in have:
         print('missing the newest frame or the one 10 minutes earlier; nothing written'); return 0
+    # 1 km detail: frames already in the bucket are not written again
+    ddir = sys.argv[sys.argv.index('--detail') + 1] if '--detail' in sys.argv else None
+    have = set()
+    if ddir and '--have' in sys.argv:
+        have = set(re.findall(r'(\d{12})\.bin', open(sys.argv[sys.argv.index('--have') + 1]).read()))
+    dname = lambda t: f'{t:%Y%m%d%H%M}'
+    need = {off for off, t in chosen if ddir and dname(t) not in have}
     t_start = time.time()
     with mp.Pool(min(4, len(chosen))) as pool:
-        decoded = pool.map(decode, [keys[t] for _, t in chosen])
-    frames = {off: d for (off, _), d in zip(chosen, decoded)}
+        decoded = pool.starmap(decode, [(keys[t], off in need) for off, t in chosen])
+    frames = {off: d[:2] for (off, _), d in zip(chosen, decoded)}
     t_dl = time.time() - t_start
+    detail, d_bytes = {}, 0
+    for (off, t), d in zip(chosen, decoded):
+        if off in need:
+            blob, n = detail_file(d[2])
+            os.makedirs(f'{ddir}/radar/detail', exist_ok=True)
+            open(f'{ddir}/radar/detail/{dname(t)}.bin', 'wb').write(blob)
+            d_bytes += len(blob); print(f'detail {dname(t)}: {n} tiles, {len(blob) / 1e6:.2f} MB')
+        if ddir:
+            detail[off] = f'radar/detail/{dname(t)}.bin'
+    del decoded
+    t_detail = time.time() - t_start - t_dl
     cur = frames[0][0].astype(np.float32)
     prev = frames[-10][0].astype(np.float32)
     fc, flow = forecast(prev, cur, LEADS)
@@ -253,7 +338,7 @@ def main():
         img = to_mercator(z, cov, maps)
         save_png(f'{out_dir}/regional/{name}.png', img)
         save_png(f'{out_dir}/national/{name}.png', national(img))
-        listing.append({'name': name, 'minutes': lead, 'kind': kind, 'time': when.isoformat() + 'Z'})
+        listing.append({'name': name, 'minutes': lead, 'kind': kind, 'time': when.isoformat() + 'Z', **({'detail': detail[lead]} if kind == 'obs' and lead in detail else {})})
     for off in sorted(frames):
         z, cov = frames[off]
         emit(f'o{off}', off, 'obs', t0 + dt.timedelta(minutes=off), z, cov)
@@ -273,7 +358,8 @@ def main():
         'levels': {'regional': {'width': W, 'height': H, 'cell_km': 4.4}, 'national': {'width': nat_w, 'height': nat_h, 'cell_km': 17.6}},
         'frames': listing,
         'motion': 'motion.json',
-        'seconds': {'download_decode': round(t_dl, 1), 'total': round(time.time() - t_start, 1)},
+        **({'detail': {'zoom': DZ, 'tile': DSIZE, 'cell_km': 1.1}} if detail else {}),
+        'seconds': {'download_decode': round(t_dl, 1), 'detail': round(t_detail, 1), 'total': round(time.time() - t_start, 1)},
     }
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
     json.dump({'issued': meta['issued'], 'units': 'm/s', 'vectors': motion_vectors(flow, cur)},

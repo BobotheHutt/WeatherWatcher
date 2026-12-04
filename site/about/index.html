@@ -71,7 +71,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li>The latest observation is then carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
     <li>Prediction becomes less certain with time, so the forecast is progressively smoothed, and its intensities are adjusted so that the distribution of values stays realistic and does not wash out. Fine detail in later frames is therefore less reliable than in early ones.</li>
   </ul>
-  <p>The images are produced on a grid of about 4.4 km, and a coarser, smoothed version of about 18 km is used when the map is zoomed out. At the national scale the map is deliberately less specific: large features are more predictable than individual cells.</p>
+  <p>Zoomed in, observed frames are drawn from the full MRMS grid of about 1 km; edges between grid cells are interpolated. At regional zoom the images are on a grid of about 4.4 km, and a coarser, smoothed version of about 18 km is used for the national view. Forecast frames are kept at 4.4 km at every zoom: the extrapolation does not have 1 km detail, and showing it would suggest a precision the forecast does not have.</p>
 
   <h2>Limits</h2>
   <ul>

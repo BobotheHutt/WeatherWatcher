@@ -3,7 +3,9 @@ name: Nowcast
 # Reads the newest NOAA MRMS radar composites, computes a 90 minute extrapolation and publishes small images and JSON
 # files to the "data" branch (one commit, overwritten each time). The Cloudflare Worker starts this workflow every
 # 5 minutes through workflow_dispatch; GitHub's own schedule is only a slow backup, because scheduled runs are not
-# reliable on this account.
+# reliable on this account. The 1 km detail tiles of the observed frames go to the R2 bucket ww-data (radar/detail/), one file
+# per frame, written before the data branch names them; files older than three hours are deleted here. Needs the repository
+# secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction); without them no detail is made.
 on:
   schedule:
     - cron: '3-59/10 * * * *'
@@ -11,6 +13,12 @@ on:
 
 permissions:
   contents: write
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2: ${{ secrets.R2_ENDPOINT }}
 
 concurrency:
   group: nowcast
@@ -28,8 +36,29 @@ jobs:
           cache: pip
           cache-dependency-path: pipeline/requirements.txt
       - run: pip install -r pipeline/requirements.txt
+      - name: Detail files already stored
+        id: have
+        run: |
+          if [ -z "$R2" ]; then echo "R2 secrets not set; no detail"; exit 0; fi
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/detail/ > "$RUNNER_TEMP/have.txt" || : > "$RUNNER_TEMP/have.txt"
+          echo "detail=--detail $RUNNER_TEMP/detail --have $RUNNER_TEMP/have.txt" >> "$GITHUB_OUTPUT"
       - name: Compute nowcast
-        run: python pipeline/nowcast.py "$RUNNER_TEMP/out"
+        run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
+      - name: Upload detail (before the data branch names it), and delete files older than three hours
+        if: steps.have.outputs.detail != ''
+        continue-on-error: true      # the page falls back to the 4.4 km images
+        run: |
+          set -e
+          if [ -d "$RUNNER_TEMP/detail/radar/detail" ]; then
+            for f in "$RUNNER_TEMP"/detail/radar/detail/*.bin; do
+              aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/radar/detail/$(basename "$f")" --only-show-errors \
+                --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
+            done
+          fi
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
+          for n in $(grep -oE '[0-9]{12}\.bin' "$RUNNER_TEMP/have.txt"); do
+            if [ "${n%.bin}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/detail/$n" --only-show-errors || true; fi
+          done
       - name: Publish to the data branch
         run: |
           set -e

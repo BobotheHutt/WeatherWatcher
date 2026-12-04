@@ -1311,7 +1311,7 @@ function startMap() {
   map.touchZoomRotate.disableRotation();
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
-  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState);
+  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState); map.on('moveend', prefetchDetail);
   mapWheel();
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
@@ -1433,6 +1433,17 @@ const OVERLAY = {
       + 'void main() { vec4 t = texture2D(u_s, v_t); float k = clamp((t.a - 0.62) / 0.2, 0.0, 1.0);'
       + 'gl_FragColor = u_tex > 0.5 ? t * u_c.a * mix(1.0, mix(0.3, 1.0, k), u_close) : u_c; }'));
     gl.linkProgram(this.prog);
+    // 1 km observation tiles: the tile holds reflectivity codes; the color comes from a 256-entry table, so a palette change costs nothing
+    this.dprog = gl.createProgram();
+    gl.attachShader(this.dprog, sh(gl.VERTEX_SHADER, 'attribute vec2 a_t; uniform mat4 u_m; uniform vec4 u_r; uniform float u_dx; varying vec2 v_t;'
+      + 'void main() { v_t = a_t; gl_Position = u_m * vec4(mix(u_r.x, u_r.z, a_t.x) + u_dx, mix(u_r.y, u_r.w, a_t.y), 0.0, 1.0); }'));
+    gl.attachShader(this.dprog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v_t; uniform sampler2D u_s; uniform sampler2D u_lut; uniform float u_op; uniform float u_close;'
+      + 'void main() { float v = floor(texture2D(u_s, v_t).r * 255.0 + 0.5); vec4 c = texture2D(u_lut, vec2((v + 0.5) / 256.0, 0.5));'
+      + 'float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0); float a = c.a * u_op * mix(1.0, mix(0.3, 1.0, k), u_close); gl_FragColor = vec4(c.rgb * a, a); }'));
+    gl.linkProgram(this.dprog);
+    this.ubuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.ubuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]), gl.STATIC_DRAW);
+    this.lutTex = gl.createTexture(); this.lutKey = null; DT.tex.clear();
     const C = COORDS.map(([lon, lat]) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat }));
     const x0 = C[0].x, x1 = C[1].x, y0 = C[0].y, y1 = C[2].y, W = 4;
     const quad = (a, b, c, d) => [a, c, 0, 0, b, c, 1, 0, a, d, 0, 1, b, c, 1, 0, b, d, 1, 1, a, d, 0, 1];
@@ -1469,17 +1480,89 @@ const OVERLAY = {
     gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 0);
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
-    if (!this.has) return;
     // more transparent when zoomed in: 0.82 at national view, 0.6 at zoom 9, 0.4 from zoom 15
     const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
+    if (this.renderDetail(gl, matrix, z, op)) return;
+    if (!this.has) return;
+    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(gl.getUniformLocation(P, 'u_s'), 0); gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 1);
     gl.uniform1f(gl.getUniformLocation(P, 'u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), 0, 0, 0, op);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   },
-  onRemove() { this.gl = null; this.has = false; },
+  // the 1 km tiles on screen, when the frame is an observation with detail and every tile on screen is ready; otherwise false (the 4.4 km image is drawn)
+  renderDetail(gl, matrix, z, op) {
+    const f = this.frame; if (!f || !f.detail || z < DETAIL_MIN) return false;
+    const ix = DT.ready[f.detail]; if (!ix) { detailIndex(f.detail).then(() => this.map.triggerRepaint()).catch(() => {}); return false; }
+    const dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), want = visibleTiles(ix, dx);
+    const missing = want.filter((k) => !DT.tex.has(f.detail + '|' + k));
+    if (missing.length) { for (const k of missing) loadTile(f.detail, ix, k, gl).then(() => this.map.triggerRepaint()).catch(() => {}); return false; }
+    const L = lut(), lk = S.palette; if (this.lutKey !== lk) { gl.bindTexture(gl.TEXTURE_2D, this.lutTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(L.buffer));
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); this.lutKey = lk; }
+    const P = this.dprog; gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.ubuf);
+    const at = gl.getAttribLocation(P, 'a_t'); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 8, 0);
+    gl.uniformMatrix4fv(gl.getUniformLocation(P, 'u_m'), false, matrix); gl.uniform1f(gl.getUniformLocation(P, 'u_dx'), dx);
+    gl.uniform1f(gl.getUniformLocation(P, 'u_op'), op); gl.uniform1f(gl.getUniformLocation(P, 'u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lutTex); gl.uniform1i(gl.getUniformLocation(P, 'u_lut'), 1);
+    gl.activeTexture(gl.TEXTURE0); gl.uniform1i(gl.getUniformLocation(P, 'u_s'), 0);
+    const n = 2 ** ix.z, ur = gl.getUniformLocation(P, 'u_r');
+    for (const k of want) {
+      const t = DT.tex.get(f.detail + '|' + k); if (!t) continue; DT.tex.delete(f.detail + '|' + k); DT.tex.set(f.detail + '|' + k, t);   // most recently used last
+      const [x, y] = k.split('/').map(Number); gl.uniform4f(ur, x / n, y / n, (x + 1) / n, (y + 1) / n);
+      gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+    return true;
+  },
+  onRemove() { this.gl = null; this.has = false; DT.tex.clear(); },
 };
+// ---- 1 km observation tiles: one file per frame in the R2 bucket; the index first, then only the tiles on screen, by range requests ----
+const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
+const DT = { idx: {}, ready: {}, tex: new Map(), loading: {} };
+function detailIndex(file) {
+  if (!DT.idx[file]) DT.idx[file] = (async () => {
+    const get = async (n) => new Uint8Array(await (await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=0-${n - 1}` } })).arrayBuffer());
+    let b = await get(16384); const n = +new TextDecoder().decode(b.subarray(0, 8));
+    if (!(n > 0)) throw new Error('detail index');
+    if (b.length < 8 + n) b = await get(8 + n);
+    return (DT.ready[file] = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n))));
+  })().catch((e) => { delete DT.idx[file]; throw e; });
+  return DT.idx[file];
+}
+function visibleTiles(ix, dx) {     // tiles of the index on screen, in the world copy the view is centered on
+  const b = map.getBounds(), n = 2 ** ix.z, out = [];
+  const tx = (lon) => Math.floor(((lon - dx * 360) + 180) / 360 * n);
+  const ty = (lat) => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) / Math.PI) / 2 * n);
+  for (let x = tx(b.getWest()); x <= tx(b.getEast()); x++) for (let y = ty(b.getNorth()); y <= ty(b.getSouth()); y++) if (ix.tiles[`${x}/${y}`]) out.push(`${x}/${y}`);
+  return out;
+}
+function loadTile(file, ix, k, gl) {
+  const key = file + '|' + k;
+  if (!DT.loading[key]) DT.loading[key] = (async () => {
+    const [off, len] = ix.tiles[k];
+    const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
+    let blob = await r.blob();
+    if (r.status === 200 && blob.size !== len) blob = blob.slice(off, off + len);      // a server that ignores ranges sends the whole file
+    const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    if (!OVERLAY.gl) return;
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, bmp); bmp.close();
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    // linear between the codes: echo edges become smooth contours between 1 km cells instead of squares
+    for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+    DT.tex.set(key, t);
+    while (DT.tex.size > 160) { const [k0, t0] = DT.tex.entries().next().value; gl.deleteTexture(t0); DT.tex.delete(k0); }   // about 40 MB at most
+  })().finally(() => { delete DT.loading[key]; });
+  return DT.loading[key];
+}
+// while the view rests at detail zoom, fetch the tiles on screen for every observed frame, so playing the loop stays sharp
+function prefetchDetail() {
+  if (!map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !S.frames) return;
+  const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
+  for (const f of S.frames) if (f.detail) detailIndex(f.detail).then((ix) => { for (const k of visibleTiles(ix, dx)) if (!DT.tex.has(f.detail + '|' + k)) loadTile(f.detail, ix, k, OVERLAY.gl).catch(() => {}); }).catch(() => {});
+}
 function arrowsVis() {
   if (!map || !map.getLayer('motion')) return;
   const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
@@ -1506,7 +1589,7 @@ function setMarker() {
 async function showFrame() {
   if (!S.meta || !S.mapReady) return;
   const f = S.frames[S.idx], level = S.level, tok = ++S.token;
-  updateLabels(f);
+  updateLabels(f); OVERLAY.frame = f; if (map) map.triggerRepaint();
   try {
     const url = await coloredUrl(level, f.name);
     if (tok !== S.token) return;
