@@ -7,6 +7,8 @@ forecast for T + L at a point is the model plus a correction that fades as exp(-
            (weight sum / (weight sum + 0.5)); with "loo": 1 the station being scored is left out, which is what any place without a
            station would get; with "k" > 0 the field is read at the point the air came from: a backward trajectory over L hours
            through the HRRR 10 m wind multiplied by k (10 m wind is slower than the air mass above it)
+  ...@{"fit": 1}  instead of exp(-L / tau), a weight per issue hour and lead fitted by least squares on the development dates
+           (future error regressed on the correction term); for held-out dates learned from development dates only
   static   the station's mean error at each lead over the development dates (an ordinary fixed bias correction; for held-out dates
            learned from development dates only)
 Base models: hrrr (run started T-1h) and nbm (run started T-2h); see fetch_temps.py.
@@ -25,7 +27,7 @@ ISSUES, LEADS, WIND_LEADS = (3, 9, 15, 21), tuple(range(0, 13)), (0, 3, 6, 9, 12
 QC_MAX = 20.0
 LON105 = -105.0
 
-ST = OBS = STATIC = None
+ST = OBS = STATIC = FIT = None
 
 
 def load_common():
@@ -80,6 +82,46 @@ def field_corr(plat, plon, slat, slon, err, sig, loo):
     return out
 
 
+def corr_term(base, name, p, L, err, cache, slat, slon, u, v):
+    if name == 'own':
+        return np.nan_to_num(err[base])
+    k, sig, loo = p.get('k', 0), p.get('sig', 75), p.get('loo', 1)
+    key = (base, L if k else 0, k, sig, loo)
+    if key not in cache:
+        pl, po = upstream(slat, slon, u, v, L, k) if k else (slat, slon)
+        cache[key] = field_corr(pl, po, slat, slon, err[base], sig, loo)
+    return cache[key]
+
+
+def fit_key(spec):
+    base, name, p = parse(spec)
+    return json.dumps([base, name, {a: b for a, b in p.items() if a not in ('fit', 'tau')}])
+
+
+def build_fit(specs):
+    """least-squares weight per issue hour and lead: future error ~ weight * correction term, development dates only"""
+    keys = {fit_key(s): s for s in specs if parse(s)[2].get('fit')}
+    num = {k: collections.defaultdict(float) for k in keys}; den = {k: collections.defaultdict(float) for k in keys}
+    slat = np.array([s['lat'] for s in ST]); slon = np.array([s['lon'] for s in ST])
+    for day in dates('dev'):
+        for hr in ISSUES:
+            T = dt.datetime(day.year, day.month, day.day, hr); fn = f'{D}/{T:%Y%m%d%H}.npz'
+            o0 = obs_at(T)
+            if not os.path.exists(fn) or o0 is None:
+                continue
+            z = np.load(fn); M = {'hrrr': z['hrrr'], 'nbm': z['nbm']}
+            err = {b: np.where(np.abs(o0 - M[b][0]) <= QC_MAX, o0 - M[b][0], np.nan) for b in M}
+            cache = {}
+            for k, spec in keys.items():
+                base, name, p = parse(spec)
+                for L in LEADS:
+                    oL = obs_at(T + dt.timedelta(hours=L))
+                    c0 = corr_term(base, name, p, L, err, cache, slat, slon, z['u'], z['v'])
+                    e = oL - M[base][L]; ok = np.isfinite(e) & (np.abs(e) <= QC_MAX)
+                    num[k][(hr, L)] += float((c0[ok] * e[ok]).sum()); den[k][(hr, L)] += float((c0[ok] ** 2).sum())
+    return {k: {hr: [num[k][(hr, L)] / den[k][(hr, L)] if den[k][(hr, L)] else 0.0 for L in LEADS] for hr in ISSUES} for k in keys}
+
+
 def parse(spec):
     base, _, rest = spec.partition(':')
     name, _, p = rest.partition('@')
@@ -107,15 +149,10 @@ def run_issue(day, hr, specs):
             if oL is None:
                 continue
             f = M[base][L].copy()
-            if name == 'own':
-                f += np.nan_to_num(err[base]) * math.exp(-L / tau)
-            elif name == 'field':
-                k, sig, loo = p.get('k', 0), p.get('sig', 75), p.get('loo', 1)
-                key = (base, L if k else 0, k, sig, loo)
-                if key not in cache:
-                    pl, po = upstream(slat, slon, u, v, L, k) if k else (slat, slon)
-                    cache[key] = field_corr(pl, po, slat, slon, err[base], sig, loo)
-                f += cache[key] * math.exp(-L / tau)
+            if name in ('own', 'field'):
+                c0 = corr_term(base, name, p, L, err, cache, slat, slon, u, v)
+                wgt = FIT[fit_key(spec)][hr][L] if p.get('fit') else math.exp(-L / tau)
+                f += c0 * wgt
             elif name == 'static':
                 f -= np.nan_to_num(STATIC[base][L])
             elif name != 'raw':
@@ -196,6 +233,9 @@ if __name__ == '__main__':
     load_common()
     if any(':static' in s for s in specs):
         STATIC = build_static()
+    if any('"fit"' in s for s in specs):
+        FIT = build_fit(specs)
+        json.dump(FIT, open(outf.replace('.json', '_fit.json'), 'w'), indent=0)
     res = {}
     with mp.Pool(4) as pool:
         for day, r in pool.imap_unordered(run_day, [(d, specs) for d in dates(which)]):

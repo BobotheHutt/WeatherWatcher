@@ -209,6 +209,84 @@ at 3 h, +0.003 [-0.000, +0.006] at 6 h, +0.004 [+0.001, +0.006] at 12 h. The fre
 displacement gain shrinks there (from +11% to +7% relative) but remains, with intervals that exclude zero at 1 to 3 hours. The blend's gain at 3 hours
 is unchanged (+0.047 [+0.038, +0.061]).
 
+## 5. Correcting temperature forecasts with the error stations show now
+
+**Question.** If stations show that the forecast for "now" is off (for example 4 deg F too cold), does adding that error to the next 12
+hours improve the temperature forecast, at stations and at places between them? And does carrying the error downstream with the wind
+add anything?
+
+**Data.** Hourly 2 m temperature from about 2,400 ASOS and AWOS stations in the contiguous US (Iowa Environmental Mesonet, routine METARs,
+the report nearest each whole hour within 15 minutes; values outside -60 to 130 deg F dropped). Models at the nearest grid point: the NBM
+(National Blend of Models, NOAA's calibrated multi-model blend that NWS forecasts start from), run started at T-2h, the freshest complete at T
+(runs reach the bucket 70 to 90 minutes after they start); and the HRRR, run started at T-1h (slightly optimistic, see section 4). Same dates and
+issue times as section 4 (03, 09, 15, 21 UTC; development the 8th and 22nd, held out the 15th). Errors at T larger than 20 deg F are treated as bad
+readings and not used. Score: mean absolute error (MAE) and RMSE in deg F at all stations with an observation, by lead.
+
+**Methods** (each added to the model's forecast):
+
+| Name | Correction |
+|---|---|
+| `static` | Minus the station's mean error at that lead over the development dates (an ordinary fixed bias correction) |
+| `own` | The station's own error at T, fading as exp(-L / 6 h); `own fit`: instead of the fixed fade, a weight per issue hour and lead fitted by least squares on the development dates |
+| `field` | A Gaussian-weighted mean (sigma 50 km) of the errors at nearby stations, **leaving out the station being scored**, which is what a place without a station gets; shrunk toward zero where stations are sparse; same fades |
+| `field, k=1` | The same, read at the point the air came from (backward trajectory through the HRRR 10 m wind) |
+
+On the development dates: sigma 50 km beat 25, 100 and 200 km; a 6-hour fade beat 3, 12 and 24 hours (with 24 hours the correction made
+6- to 12-hour forecasts worse); trajectories with 1x and 2x the 10 m wind made no difference and 4x made the forecast worse.
+
+**Held-out result** (12 dates, 48 issue times, about 2,200 stations each hour). MAE in deg F:
+
+| Method | 1 h | 2 h | 3 h | 6 h | 9 h | 12 h |
+|---|---|---|---|---|---|---|
+| NBM | 2.00 | 2.04 | 2.04 | 2.09 | 2.15 | 2.16 |
+| NBM + static | 1.98 | 2.02 | 2.02 | 2.07 | 2.13 | 2.15 |
+| NBM + own fit (at a station) | 1.14 | 1.46 | 1.65 | 1.97 | 2.10 | 2.15 |
+| NBM + field fit (between stations) | 1.53 | 1.66 | 1.78 | 2.01 | 2.11 | 2.15 |
+| HRRR | 2.00 | 2.14 | 2.27 | 2.46 | 2.60 | 2.65 |
+| HRRR + own fit | 1.22 | 1.61 | 1.89 | 2.33 | 2.53 | 2.62 |
+| HRRR + field fit | 1.77 | 1.94 | 2.11 | 2.40 | 2.57 | 2.64 |
+
+Change in MAE against the NBM, median [95% interval over dates]:
+
+| Method | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| static | -0.026 [-0.039, -0.013] | -0.024 [-0.039, -0.011] | -0.019 [-0.031, -0.007] | -0.013 [-0.028, +0.002] |
+| own, 6 h fade | -0.860 [-0.965, -0.763] | -0.382 [-0.446, -0.320] | -0.104 [-0.136, -0.075] | -0.015 [-0.027, -0.005] |
+| own fit | -0.860 [-0.960, -0.766] | -0.388 [-0.450, -0.327] | -0.116 [-0.146, -0.089] | -0.015 [-0.028, -0.004] |
+| field, 6 h fade | -0.427 [-0.511, -0.357] | -0.230 [-0.277, -0.188] | -0.070 [-0.089, -0.052] | -0.007 [-0.014, -0.001] |
+| field fit | -0.468 [-0.565, -0.389] | -0.264 [-0.323, -0.213] | -0.080 [-0.105, -0.058] | -0.007 [-0.016, +0.002] |
+| field, k=1 (wind) | -0.431 [-0.518, -0.360] | -0.243 [-0.292, -0.198] | -0.081 [-0.104, -0.060] | -0.010 [-0.019, -0.002] |
+
+By region (NBM, field fit, 3 hours): east of 105 W 1.99 to 1.70 (15% lower); west of 105 W 2.24 to 2.07 (8% lower), where stations are farther
+apart and terrain makes errors more local.
+
+The fitted weights follow the day: errors at 03 UTC (evening in the US) persist longest (weight 0.68 after 3 hours, 0.21 after 12); errors at
+09 UTC (before dawn) vanish after sunrise (0.71 after 3 hours, 0.20 after 7).
+
+**Findings.**
+
+- **Today's error is the strongest signal tested so far.** Adding the error stations show now to NOAA's own calibrated blend cuts its error by
+  43% at 1 hour, 19% at 3 hours and 6% at 6 hours at stations, and by 23%, 13% and 4% at places between stations. All intervals exclude zero up to
+  6 hours. A fixed bias correction gains about 1%; the NBM is already calibrated, and the gain comes from today's information.
+- **The idea is not new.** Forecasters do this by eye, and adjusting a forecast with the latest observations is a known technique. What
+  matters for the site: no public forecast we know of updates every hour between model runs in this way. That is from memory and has not been checked.
+- **Carrying the error downstream with the wind did not help.** On the development dates it made no difference at 1x and 2x the 10 m wind and made
+  the forecast worse at 4x. On the held-out dates the 1x version was within noise of the plain field. Surface temperature errors here are mostly
+  local (terrain, cloud, snow cover, the daily cycle), not carried by the air mass over 12 hours. Fronts are the case where carrying should matter;
+  they were not examined separately.
+- **The NBM is the right base.** Corrected, the HRRR is still worse than the corrected NBM at every lead.
+
+**Caveats.**
+
+- **Scored at stations only.** The "between stations" numbers leave out the scored station, which is a fair stand-in for a place without one
+  only where stations are about as dense as at airports. Rural and mountain places are farther from stations than the average airport is
+  from its neighbors.
+- **Small sample** (12 held-out dates). Fade and radius chosen on development dates; held-out dates used once.
+- **Observation timing:** the observation used at T is the report nearest T within 15 minutes. Most are the routine report at about 7 minutes
+  before the hour, but where it is missing a report up to 15 minutes after T is used, which would not exist yet in real time.
+- **Station errors include representativeness** (an airport sensor against a 2.5 to 3 km grid cell); the correction partly learns those, which
+  is useful at the station and less so 50 km away.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -243,5 +321,17 @@ python3 compare_disp.py dispA.json hrrr "extrap;hrrrqm;shift@$S;shiftpm@$S"
 ```
 
 The committed results are `results/dispA.json.gz` (held out) and `results/dispDev.json.gz` (all development runs); `compare_disp.py` reads them directly.
+
+Temperature error (section 5; station observations take about 40 minutes because the IEM archive is read one request at a time):
+
+```bash
+python3 fetch_temps.py stations && python3 fetch_temps.py obs
+python3 fetch_temps.py models dev && python3 fetch_temps.py models A
+python3 tempcorr.py run A 'nbm:raw;nbm:static;nbm:own@{"fit":1};nbm:field@{"sig":50,"k":0,"loo":1,"fit":1}' tempA.json
+python3 tempcorr.py summary tempA.json nbm:raw 'nbm:static;nbm:own@{"fit":1};nbm:field@{"sig":50,"k":0,"loo":1,"fit":1}'
+```
+
+Committed results: `results/tempA.json.gz` (held out), `results/tempDev.json.gz` (development runs), `results/tempA_fit.json` (the fitted weights,
+from development dates).
 
 The surface-array experiment is `fetch_asos.py`, `array.py`, `events.py`, `arrivals.py`, `radar.py`, `radar_an.py`.
