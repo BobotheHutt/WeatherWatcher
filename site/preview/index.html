@@ -46,7 +46,7 @@ a { color: var(--accent); }
 #top > .card { margin: 0 0 12px; }
 #mapview { position: relative; min-width: 0; overflow: hidden; background: var(--card); }
 /* four views, one at a time: Today, Radar (the map fills the window under the header), Week, Almanac */
-body:not([data-view="almanac"]) #almanac { display: none; }
+body:not([data-view="almanac"]) #almv { display: none; }
 body[data-view="almanac"] :is(#alerts, #top, #next, #mapview, #weekcard, #weekrows, #hourscard) { display: none; }
 body[data-view="today"] :is(#mapview, #weekcard, #weekrows, #hourscard) { display: none; }
 .wr-on #weekcard { display: none !important; }
@@ -203,8 +203,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .cgrid small .cic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; stroke: var(--cc); }
 @media (max-width: 640px) { .rc .rc-c .ll { display: none; } .rc .rc-c .sl { display: inline; } .rc { gap: 1px; } .rc-p em { font-size: 10px; letter-spacing: -.3px; } .th { grid-template-columns: 1fr; gap: 2px; } .th + .th { margin-top: 8px; } }
 .cgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-#almanac { margin-top: 12px; } #almanac > .card { position: relative; } #almMsg { margin: 12px 0; }
-#almanac .cgrid b { font-size: 19px; } #almanac .cgrid span { line-height: 1.4; }
+#almv { margin-top: 12px; } #almv > .card { position: relative; } #almMsg { margin: 12px 0; }
+#almv .cgrid b { font-size: 19px; } #almv .cgrid span { line-height: 1.4; }
 .rc { display: grid; gap: 3px; margin: 6px 0 14px; }
 .rc-c { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .rc-p { position: relative; width: 100%; height: 150px; }
@@ -219,7 +219,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .rc-c.now .rc-p::before { content: ''; position: absolute; inset: -20px -2px -4px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .rc:not(.dense) .rc-p { margin: 16px 0; }
 .rc.dense .rc-p { margin-top: 12px; } .rc.dense .rc-c.now .rc-p::before { inset: -8px -1px -4px; }
-#almanac .nexthead { margin-bottom: 4px; }
+#almv .nexthead { margin-bottom: 4px; }
 .cgrid > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
 .cgrid small { display: block; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .cgrid b { display: block; font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -531,7 +531,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="infoNext" class="pop" hidden></div>
     <div id="nextStrip"><div id="nextLabels" aria-hidden="true"></div><div id="nextHours"></div></div>
   </section>
-  <div id="almanac">
+  <div id="almv">
     <p id="almMsg" class="card" hidden></p>
     <section id="clim" class="card" hidden aria-label="Records for this date"></section>
     <section id="alWeek" class="card" hidden aria-label="This week"></section>
@@ -572,7 +572,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
   <section id="weekcard" class="card" hidden aria-label="The next 7 days">
     <div class="nexthead"><span class="nh"><h2>Next 7 days</h2><button class="infob" type="button" data-pop="infoWeek" aria-expanded="false" aria-controls="infoWeek" aria-label="About this chart">i</button></span></div>
     <div id="infoWeek" class="pop" hidden></div>
-    <div id="week"></div>
+    <div id="weekgrid"></div>
   </section>
 
   <section id="hourscard" class="card" hidden aria-label="Hour by hour">
@@ -1449,7 +1449,7 @@ const COL = 48, PAD = 16;
 const windArrow = (dg) => dg == null ? '' : `<svg viewBox="-7 -7 14 14" aria-hidden="true"><path d="M0,-6 L4.5,5 L0,2.5 L-4.5,5Z" transform="rotate(${(dg + 180) % 360})" fill="currentColor"/></svg>`;
 const hzSpan = (z) => { const f = (t) => fmt(t, { weekday: 'short', hour: 'numeric' }); return z.a <= Date.now() ? `until ${f(z.b)}` : `${f(z.a)} to ${f(z.b)}`; };
 function renderWeek(d) {
-  const days = d.days, n = days.length, el = $('week');
+  const days = d.days, n = days.length, el = $('weekgrid');
   $('weekcard').hidden = $('hourscard').hidden = !n; if (!n) return;
   if (!S.day || !days.some((x) => x.k === S.day)) S.day = days[0].k;
   const g = `style="grid-template-columns:repeat(${n},minmax(0,1fr))"`;
@@ -1728,7 +1728,7 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
   for (const x of d.days) for (const [t, nm] of [[x.sun.rise, 'Sunrise'], [x.sun.set, 'Sunset']]) {
     const px = t ? xAt(t) : null; if (px == null) continue;
     s += `<line x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${y0.icon + 2}" y2="${y0.temp + rh.temp - 14}" stroke="var(--sun)" stroke-dasharray="3 3" opacity=".8"/>`;
-    s += `<text x="${px.toFixed(1)}" y="${y0.temp + rh.temp - 2}" text-anchor="middle" font-size="11" fill="var(--sun)" font-weight="650" stroke="var(--card)" stroke-width="3" paint-order="stroke">${nm} ${clock(t)}</text>`;
+    s += `<text x="${px.toFixed(1)}" y="${y0.temp + rh.temp - 2}" text-anchor="${px > W - 60 ? 'end' : px < 60 ? 'start' : 'middle'}" font-size="11" fill="var(--sun)" font-weight="650" stroke="var(--card)" stroke-width="3" paint-order="stroke">${nm} ${clock(t)}</text>`;
   }
   hrs.forEach((h, i) => {
     const x0 = PAD + i * C, cx = x0 + C / 2, midn = hourOf(h.t) === 0;
@@ -2361,7 +2361,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
 }
 
 // ---- controls -------------------------------------------------------------------------------------------------------------
-// Three views, one shown at a time, each with its own address (#radar, #week; Today has none), so the back button and links work.
+// Four views, one shown at a time, each with its own address (#radar, #week, #almanac; Today has none; no element may use these as ids, or the browser scrolls to it), so the back button and links work.
 const VIEWS = ['today', 'radar', 'week', 'almanac'];
 const viewFromHash = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : 'today'; };
 function setView(v, push = true) {
