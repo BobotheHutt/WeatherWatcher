@@ -12,13 +12,13 @@
 :root {
   --bg: #eef1f4; --card: #ffffff; --text: #132029; --muted: #56636d; --faint: #8b97a1; --line: #e2e7eb; --line2: #cdd5dc;
   --accent: #0b6bcb; --accent-ink: #fff; --rain: #2f7fd6; --snow: #7f8fe0; --night: rgba(60,80,120,.07); --sel: rgba(11,107,203,.08);
-  --cloud: #c4ccd5; --cloud2: #9eaab6; --wind: #5f86ad; --off: #d5dce3; --rain1: #8fc0ef; --rain3: #1d4f9c; --sun: #f2ac1e; --moon: #b4c1d6; --bolt: #f2c21e;
+  --cloud: #c4ccd5; --cloud2: #9eaab6; --wind: #5f86ad; --teal: #129484; --violet: #7a5bd3; --slate: #4f6f93; --off: #d5dce3; --rain1: #8fc0ef; --rain3: #1d4f9c; --sun: #f2ac1e; --moon: #b4c1d6; --bolt: #f2c21e;
   --fcst: #8a5a00; --fcst-bg: #fff3d6; --shadow: 0 2px 10px rgba(10,25,40,.18); --panel: rgba(255,255,255,.94);
 }
 :root[data-theme="dark"] {
   --bg: #0d1318; --card: #161f27; --text: #e6edf3; --muted: #9eacb8; --faint: #6f7d89; --line: #24303a; --line2: #33414d;
   --accent: #4aa3ff; --accent-ink: #06121f; --rain: #5aa9ff; --snow: #a3b0ff; --night: rgba(0,0,0,.28); --sel: rgba(74,163,255,.12);
-  --cloud: #7d8a97; --cloud2: #5f6b77; --wind: #7fa6cc; --off: #2c3843; --rain1: #3f6f9e; --rain3: #a9d2ff; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
+  --cloud: #7d8a97; --cloud2: #5f6b77; --wind: #7fa6cc; --teal: #4fd0be; --violet: #ab8fff; --slate: #8fb0d4; --off: #2c3843; --rain1: #3f6f9e; --rain3: #a9d2ff; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
   --fcst: #ffd27a; --fcst-bg: #3a2d10; --shadow: 0 2px 12px rgba(0,0,0,.5); --panel: rgba(21,29,37,.94);
 }
 :root { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
@@ -73,12 +73,21 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
 }
 
 /* header: frozen at the top; on phones it slides away while scrolling down and returns on any scroll up */
-#hdr { position: sticky; top: 0; z-index: 45; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+/* the sky at the place: condition, or the time of day for clear and partly cloudy skies */
+:root { --skyA: #cfe2f5; } :root[data-sky="sun"] { --skyA: #bcdaf6; } :root[data-sky="dusk"] { --skyA: #f8c7a3; } :root[data-sky="night"] { --skyA: #c6c8ec; }
+:root[data-sky="cloud"] { --skyA: #d2dae3; } :root[data-sky="fog"] { --skyA: #dadde2; } :root[data-sky="rain"] { --skyA: #b9cbe2; } :root[data-sky="storm"] { --skyA: #cdc2e6; } :root[data-sky="snow"] { --skyA: #d8e6f5; }
+:root[data-theme="dark"] { --skyA: #172a40; } :root[data-theme="dark"][data-sky="sun"] { --skyA: #16324f; } :root[data-theme="dark"][data-sky="dusk"] { --skyA: #42291f; }
+:root[data-theme="dark"][data-sky="night"] { --skyA: #191d47; } :root[data-theme="dark"][data-sky="cloud"] { --skyA: #212b36; } :root[data-theme="dark"][data-sky="fog"] { --skyA: #252a31; }
+:root[data-theme="dark"][data-sky="rain"] { --skyA: #132a46; } :root[data-theme="dark"][data-sky="storm"] { --skyA: #2a1f46; } :root[data-theme="dark"][data-sky="snow"] { --skyA: #1b2c41; }
+:root { --skyB: color-mix(in srgb, var(--skyA) 45%, var(--bg)); }
+body { background: linear-gradient(180deg, var(--skyB) var(--hh, 120px), var(--bg) calc(var(--hh, 120px) + 280px)) no-repeat, var(--bg); }
+#hdr { position: sticky; top: 0; z-index: 45; background: linear-gradient(180deg, var(--skyA), var(--skyB)); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid transparent; transition: transform .22s ease, border-color .2s; }
 #hdr.scrolled { border-bottom-color: var(--line2); }
 #hdr.away { transform: translateY(-100%); }
 #hdrrow { display: flex; align-items: center; gap: 12px; height: 64px; }
-#brand { font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--text); text-decoration: none; white-space: nowrap; }
+#brand { display: inline-flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700; letter-spacing: .2px; color: var(--text); text-decoration: none; white-space: nowrap; }
+#brand .logo { width: 28px; height: 28px; flex: none; }
 #placeBtn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; background: none; border: 0; padding: 6px 8px; border-radius: 8px; font-size: 17px; font-weight: 650; }
 #placeBtn:hover { background: var(--sel); }
 #placeBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -157,10 +166,10 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #hero { display: flex; align-items: center; gap: 16px; }
 #now { background: linear-gradient(125deg, var(--sky, var(--card)) 0%, var(--card) 60%); }
 #now[data-sky="sun"] { --sky: #ffe1a1; } #now[data-sky="cloud"] { --sky: #d8e1eb; } #now[data-sky="fog"] { --sky: #e0e3e7; } #now[data-sky="rain"] { --sky: #c3d8f3; }
-#now[data-sky="storm"] { --sky: #d9cdef; } #now[data-sky="snow"] { --sky: #dceafa; } #now[data-sky="night"] { --sky: #cfd3f1; }
+#now[data-sky="storm"] { --sky: #d9cdef; } #now[data-sky="dusk"] { --sky: #fbd2b0; } #now[data-sky="snow"] { --sky: #dceafa; } #now[data-sky="night"] { --sky: #cfd3f1; }
 :root[data-theme="dark"] #now[data-sky="sun"] { --sky: #3d2f0f; } :root[data-theme="dark"] #now[data-sky="cloud"] { --sky: #232e3a; } :root[data-theme="dark"] #now[data-sky="fog"] { --sky: #282d33; }
 :root[data-theme="dark"] #now[data-sky="rain"] { --sky: #0f2a4a; } :root[data-theme="dark"] #now[data-sky="storm"] { --sky: #2c2145; } :root[data-theme="dark"] #now[data-sky="snow"] { --sky: #1b2d42; }
-:root[data-theme="dark"] #now[data-sky="night"] { --sky: #1b1f4a; }
+:root[data-theme="dark"] #now[data-sky="night"] { --sky: #1b1f4a; } :root[data-theme="dark"] #now[data-sky="dusk"] { --sky: #452a1e; }
 #heroIc { width: 72px; height: 72px; }
 #heroT { font-size: 76px; font-weight: 300; line-height: .9; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
 #heroA { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -189,7 +198,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #nowFacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tile { position: relative; background: var(--bg); border-radius: 10px; padding: 10px 12px; min-width: 0; }
 .tile small .tic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.t-pop .tic { stroke: var(--rain); } .t-sun .tic { stroke: var(--sun); } .t-wind .tic { stroke: var(--accent); }
+.t-pop .tic { stroke: var(--rain); } .t-sun .tic { stroke: var(--sun); } .t-wind .tic { stroke: var(--wind); }
+.t-rh .tic, .t-dpt .tic { stroke: var(--teal); } .t-pres .tic { stroke: var(--violet); } .t-vis .tic { stroke: var(--slate); } .t-sky .tic { stroke: var(--cloud2); }
 .tile .lv { display: flex; align-items: center; gap: 6px; margin: 3px 0 1px; } .tile .lv i { font-style: normal; font-size: 13px; font-weight: 650; }
 .tile .lv svg { width: 44px; height: 16px; } .tile .lv svg[height="30"] { width: 40px; height: 19px; }
 .tile .trend { width: 14px; height: 14px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -413,7 +423,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 
 <header id="hdr">
   <div id="hdrrow" class="wrap">
-    <a id="brand" href="/">WeatherWatcher</a>
+    <a id="brand" href="/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b6bcb"/><stop offset="1" stop-color="#14a89a"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="16" r="2.6" fill="#fff"/><path d="M16 16L22.4 9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>WeatherWatcher</a>
     <button id="placeBtn" type="button" aria-expanded="false" aria-controls="searchbar" title="Change the place"><span id="place">Choose a place</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
     <button id="hAlert" type="button" hidden></button>
     <div id="today" hidden aria-label="Current conditions">
@@ -1092,8 +1102,12 @@ function renderNow(d) {
   const tb = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`;
   $('heroHL').innerHTML = (feels ? `<span>Feels like</span>${tb(cur.feels)}` : '') + `<span>High</span>${tb(td.hi)}<span>Low tonight</span>${tb(td.lo)}`;
   // the card behind the current conditions takes the color of the sky: sun, cloud, rain, storm, snow, fog or night
-  const ik = iconFromText(cur.text || h0.text, h0.day);
-  $('now').dataset.sky = { sun: 'sun', pday: 'sun', moon: 'night', pnight: 'night', mnight: 'night', mday: 'cloud', cloud: 'cloud', wind: 'cloud', fog: 'fog', rain: 'rain', drizzle: 'rain', thunder: 'storm', snow: 'snow', mix: 'snow' }[ik] || 'cloud';
+  const ik = iconFromText(cur.text || h0.text, h0.day), sn = td.sun || {}, nowT = Date.now();
+  const twi = [sn.rise, sn.set].some((t) => t && Math.abs(nowT - t) < 45 * 60e3);   // within 45 minutes of sunrise or sunset
+  let sky = { mday: 'cloud', cloud: 'cloud', wind: 'cloud', fog: 'fog', rain: 'rain', drizzle: 'rain', thunder: 'storm', snow: 'snow', mix: 'snow' }[ik];
+  if (!sky) sky = twi ? 'dusk' : h0.day ? 'sun' : 'night';
+  if (sky === 'cloud' && !h0.day && !twi) sky = 'night';
+  $('now').dataset.sky = document.documentElement.dataset.sky = sky;
   $('nowTextBody').innerHTML = [td.dayP, td.nightP].filter(Boolean).map((p) => `<p><b>${esc(p.name)}</b>${esc(p.text)}</p>`).join('');
   $('nowText').hidden = !(td.dayP || td.nightP);
   $('nowFacts').innerHTML = tiles(d, cur, h0, td);
