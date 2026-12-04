@@ -34,7 +34,7 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 - A component ships only if it beats the baseline on held-out data with a bootstrap interval that excludes zero. Report neighborhood skill (FSS), POD, FAR and bias next to CSI.
 - Never tune on the held-out dates (the 15th of each month in 2025). Development dates are the 8th and 22nd.
 - Public-sensor data needs quality control. 1-minute ASOS wind data contains spikes of 109 to 125 kt next to a 15 to 20 kt gust; drop wind more than 8 kt above the gust, then apply a 3-minute median.
-- GitHub's `schedule:` trigger is not reliable here (see `docs/DESIGN.md`). Start pipelines from the Cloudflare Worker with `workflow_dispatch`. The Worker's `GH_TOKEN` expires; remind the owner.
+- GitHub's `schedule:` trigger is not reliable here (see `docs/DESIGN.md`). Start pipelines from the Cloudflare Worker with `workflow_dispatch`.
 - Use the current action versions (`checkout@v5`, `setup-node@v5`, `upload-pages-artifact@v5`, `deploy-pages@v5`); older ones run on Node 20.
 - Commit identity is the owner's account. Do not leave the default `Claude <noreply@anthropic.com>`, which GitHub credits to an unrelated account.
 - Do not create pull requests unless asked.

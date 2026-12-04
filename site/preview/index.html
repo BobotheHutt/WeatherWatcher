@@ -218,6 +218,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .rc.dense small { font-size: 11px; } .rc .sl { display: none; }
 .rc-c.now .rc-p::before { content: ''; position: absolute; inset: -20px -2px -4px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .rc:not(.dense) .rc-p { margin: 16px 0; }
+.rc.dense .rc-p { margin-top: 12px; } .rc.dense .rc-c.now .rc-p::before { inset: -8px -1px -4px; }
 #almanac .nexthead { margin-bottom: 4px; }
 .cgrid > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
 .cgrid small { display: block; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
@@ -532,7 +533,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
   </section>
   <div id="almanac">
     <p id="almMsg" class="card" hidden></p>
-    <section id="clim" class="card" hidden aria-label="On this date"></section>
+    <section id="clim" class="card" hidden aria-label="Records for this date"></section>
     <section id="alWeek" class="card" hidden aria-label="This week"></section>
     <section id="alMonth" class="card" hidden aria-label="This month"></section>
     <section id="alYear" class="card" hidden aria-label="This year"></section>
@@ -1339,7 +1340,7 @@ function renderAlmanac(d, a) {
   if (ok(pP)) wT.push(tile('Past 7 days, precipitation', amtIn(pP.s), `normal ${amtIn(pP.ns)}`));
   const wh = ext(pw, 'hi', true); if (wh) wT.push(tile('Warmest day', deg(wh.hi), shortDate(wh.date)));
   if (nT != null) wT.push(tile('Next 7 days', signed(nT), 'forecast, on average'));
-  $('alWeek').innerHTML = `<div class="nexthead"><span class="nh"><h2>This week</h2>${info('infoAW', CH)}${rangeChart(wk)}<div class="cgrid">${wT.join('')}</div>`;
+  $('alWeek').innerHTML = `<div class="nexthead"><span class="nh"><h2>This week records</h2>${info('infoAW', CH)}${rangeChart(wk)}<div class="cgrid">${wT.join('')}</div>`;
   $('alWeek').hidden = false;
   // the month: the month of yesterday, so far
   const mk = ref.slice(0, 7), mName = new Date(ref + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
@@ -1427,7 +1428,7 @@ function renderClimate(d, c) {
   if (c.wetP && c.wetP.v >= 0.01) cells.push(tile(DROP, 'var(--rain)', 'Most precipitation', amtIn(c.wetP.v), `record, ${c.wetP.y}`));
   if (c.snowP && c.snowP.v >= 0.1) cells.push(tile(FLAKE, 'var(--snow)', 'Most snow', U.sn(c.snowP.v), `record, ${c.snowP.y}`));
   if (c.snwdP && c.snwdP.v >= 1) cells.push(tile(SNOWD, 'var(--snow)', 'Deepest snow on the ground', U.sn(c.snwdP.v), `record, ${c.snwdP.y}`));
-  $('clim').innerHTML = `<h2>${nm} in history</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="therm">${temps}</div>`
+  $('clim').innerHTML = `<h2>${nm} records</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="therm">${temps}</div>`
     + (cells.length ? `<div class="cgrid">${cells.join('')}</div>` : '');
   $('almNote').innerHTML = `Records and observations for ${esc(c.st.name)} since ${c.first}, from NOAA's Applied Climate Information System; normals for 1991 to 2020.`;
   $('clim').hidden = false;
