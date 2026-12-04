@@ -1655,7 +1655,7 @@ function makeTex(fr, k) {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     FN.tex.set(key, t);
-    while (FN.tex.size > 120) { const [k0, t0] = FN.tex.entries().next().value; gl.deleteTexture(t0); FN.tex.delete(k0); }   // about 70 MB at most
+    while (FN.tex.size > 160) { const [k0, t0] = FN.tex.entries().next().value; gl.deleteTexture(t0); FN.tex.delete(k0); }   // about 95 MB at most
     map.triggerRepaint();
   }).finally(() => { delete FN.dec[key]; }));
 }
@@ -1807,7 +1807,8 @@ function canAdvance(T) {
   if (!map || !S.meta || !S.meta.fine || map.getZoom() < DETAIL_MIN || !FN.frames.length) return true;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T); if (!p) return true;
   const ok = fineReady(p.A, p.B, dx, true);
-  const i = FN.frames.indexOf(p.B); if (i >= 0 && i + 1 < FN.frames.length) fineReady(p.B, FN.frames[i + 1], dx, true);   // the next pair, ahead of time
+  const i = FN.frames.indexOf(p.B);       // the next frames, ahead of time: scans come every 2 minutes, a new one about six times a second
+  for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + 6); j++) fineReady(FN.frames[j], FN.frames[j + 1], dx, true);
   return ok;
 }
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
