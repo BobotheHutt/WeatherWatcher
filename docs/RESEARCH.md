@@ -421,6 +421,58 @@ Change in MAE against `between-gbm`, median [95% interval over dates]:
   NBM's snow, which the NBM does not publish; the NBM blends models whose snow may differ.
 - Snow cover was tested only as an input to the next-12-hours correction, not as a correction for the next days.
 
+## 8. Dew point, wind and gusts
+
+**Question.** Does the method of sections 5 to 7 (the NBM corrected with the current error at stations, both models and nearby stations) also
+improve dew point, wind speed and gusts over the next 12 hours?
+
+**Data.** Same stations, dates, issue times and models as section 5 (`fetch_vars.py`). Observed: dew point, the METAR 2-minute mean wind and the
+reported gust; quality control as described in the script. Forecast: NBM dew point, 10 m wind and 10 m gust (run started at T-2h), HRRR dew point,
+10 m wind and surface gust (T-1h). Same methods and settings as section 6, plus the cloud predictors of section 7; nothing tuned. Errors above
+20 deg F (dew point), 25 kt (wind) and 30 kt (gust) treated as bad readings.
+
+**Held-out result** (12 dates). MAE, dew point in deg F, wind in kt:
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Dew point, NBM | 2.05 | 2.11 | 2.18 | 2.27 |
+| at a station (`station-gbm+cloud`) | 1.09 | 1.57 | 1.86 | 2.10 |
+| between stations, linear (`near+models`) | 1.62 | 1.82 | 2.00 | 2.18 |
+| between stations, trees (`between-gbm+cloud`) | 1.56 | 1.74 | 1.92 | 2.11 |
+| Wind speed, NBM | 2.29 | 2.25 | 2.29 | 2.33 |
+| at a station (`station-gbm+cloud`) | 1.80 | 1.99 | 2.10 | 2.17 |
+| between stations, linear (`near+models`) | 2.06 | 2.11 | 2.20 | 2.28 |
+| between stations, trees (`between-gbm+cloud`) | 2.00 | 2.05 | 2.12 | 2.17 |
+
+Change in MAE against the NBM, median [95% interval over dates]:
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Dew point, `near+models` | -0.423 [-0.512, -0.343] | -0.293 [-0.357, -0.231] | -0.179 [-0.221, -0.141] | -0.096 [-0.116, -0.076] |
+| Dew point, `between-gbm+cloud` | -0.483 [-0.564, -0.406] | -0.363 [-0.425, -0.305] | -0.258 [-0.298, -0.221] | -0.161 [-0.181, -0.138] |
+| Wind, `near+models` | -0.235 [-0.292, -0.197] | -0.131 [-0.174, -0.101] | -0.088 [-0.117, -0.066] | -0.050 [-0.074, -0.028] |
+| Wind, `between-gbm+cloud` | -0.291 [-0.346, -0.253] | -0.199 [-0.240, -0.169] | -0.174 [-0.212, -0.150] | -0.151 [-0.179, -0.125] |
+
+**Findings.**
+
+- **Dew point behaves like temperature.** Between stations, error against the NBM is 24% lower at 1 hour, 17% at 3 hours, 12% at 6 hours and 7% at 12
+  hours (trees); 21%, 14%, 8% and 4% with the linear method. All intervals exclude zero.
+- **Wind gains less.** Between stations: 13% at 1 hour, 9% at 3 hours, 8% at 6 hours, 6% at 12 hours (trees); 10%, 6%, 4%, 2% (linear). Wind at a
+  sensor depends strongly on its exposure (trees, buildings, terrain), so neighbors say less about it than about temperature.
+- **Cloud cover adds little** (at most 0.01 deg F or kt).
+- **Gusts: no valid result.** The NBM forecasts a gust every hour, while a METAR reports one only when gusts are clearly above the mean wind; where none
+  was reported the mean wind was used. Against that target the NBM's gust is 4.0 kt too high on average (dew point -0.4 deg F, wind -0.1 kt), and the
+  corrections mostly learn this difference of definitions: the apparent gain is nearly constant out to 12 hours (1.9 kt), which is the sign of a bias,
+  not of current information. A fair test needs a gust observation every hour (for example the peak wind in the 1-minute ASOS data) or a probability
+  forecast of gusts above a threshold. Gusts stay with the NBM until then.
+
+**Caveats.**
+
+- The trees use latitude, longitude and elevation, and the same stations are in the development and held-out dates, so part of their "between
+  stations" gain can be a learned bias of each station's location (section 6). The linear `near+models` rows do not use location and are the
+  conservative figure for places without a station.
+- Same sample and scoring caveats as section 5.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -479,5 +531,15 @@ python3 tempstack.py summary tempsnowA.json between-gbm@snow 'between-gbm+snow@s
 ```
 
 Committed results: `results/tempstackA.json.gz` and `results/tempsnowA.json.gz` (held out; `summary` reads them directly).
+
+Dew point, wind and gusts (section 8; observations about 40 minutes, models about 20 minutes; each run about 15 minutes):
+
+```bash
+python3 fetch_vars.py obs && python3 fetch_vars.py models dev && python3 fetch_vars.py models A
+python3 tempstack.py var_dptA.json var=dpt          # also var=wind, var=gust
+python3 tempstack.py summary var_dptA.json nbm 'near+models;between-gbm+cloud;station-gbm+cloud'
+```
+
+Committed results: `results/var_dptA.json.gz`, `results/var_windA.json.gz`, `results/var_gustA.json.gz` (held out).
 
 The surface-array experiment is `fetch_asos.py`, `array.py`, `events.py`, `arrivals.py`, `radar.py`, `radar_an.py`.

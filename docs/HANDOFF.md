@@ -11,6 +11,12 @@ learned model (gradient-boosted trees) beats the single-signal corrections at ev
 1 hour, 17% at 3 hours, 9% at 6 hours and 4% at 12 hours. Part of that gain comes from latitude, longitude and elevation, which needs a test on
 another year. Snow cover (SNODAS against HRRR snow) added nothing to the next-12-hours correction; forecast cloud cover added about 1%. Not yet built.
 
+**Update 2026-12-04 (evening):** `RESEARCH.md` section 8: the same correction helps dew point (between stations 17% lower error at 3 hours, 12% at 6)
+and wind (9% and 8%). The gust test is not valid (the observed gust is missing unless gusts are strong, which the NBM's hourly gust does not match);
+gusts stay with the NBM. Site changes the same day: the map scrolls around the world without end with our data drawn once (EarthTracker's rule),
+zooms to street level with house numbers, has a Satellite option (USGS imagery), more contrast up close, blue water, terrain shading, woods and
+parks. `DESIGN.md` records what we compute versus what we take from NOAA, and the Today, Tomorrow, Week layout.
+
 ## Read this first: what the owner said, and what must happen before any more building
 
 The owner wants the best weather site there is, with no half measures. Their criticism of the first build, in their words and mine:

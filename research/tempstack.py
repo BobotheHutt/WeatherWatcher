@@ -175,7 +175,7 @@ def summary(path, base, methods):
         m, L, d = k.split('|'); rows[(m, int(L))][d] = np.array(v)
     mae = lambda r, sel=None: (lambda a: a[0] / a[2])(sum(r[d] for d in (sel if sel is not None else r)))
     show = (1, 2, 3, 6, 9, 12)
-    print(f'MAE deg F by lead (hours), dates {len(rows[(base, 1)])}')
+    print(f'MAE (deg F for temperature and dew point, kt for wind) by lead (hours), dates {len(rows[(base, 1)])}')
     print(f'{"method":20s}' + ''.join(f'{"L" + str(L):>8s}' for L in show))
     for m in [base] + methods:
         print(f'{m:20s}' + ''.join(f'{mae(rows[(m, L)]):8.3f}' for L in show))

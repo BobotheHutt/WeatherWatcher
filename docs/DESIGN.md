@@ -28,12 +28,13 @@ comes from NOAA and is credited. Their product is also the automatic fallback wh
 | Rain and storm location, 0 to 3 hours | MRMS radar | Section 1 |
 | Rain location, 3 to 12 hours (as chance of rain in an area, not exact cells) | Radar plus HRRR, hand-over with position correction | Section 4 |
 | Temperature, next 12 hours, corrected every hour | NBM, current station errors, HRRR, cloud cover | Sections 5 to 7 |
+| Dew point and wind speed, next 12 hours, corrected every hour | NBM, current station errors, HRRR | Section 8 |
 
 **Candidates (ours only if they pass the same test):**
 
 | What | Starts from | Test |
 |---|---|---|
-| Dew point, wind and gusts, next 12 hours | NBM | Same method as temperature (RESEARCH.md section 8) |
+| Gusts, next 12 hours | NBM | The first test was not valid (RESEARCH.md section 8); needs an hourly gust observation |
 | Rain start and end time at a point | Radar, HRRR | Against rain gauges |
 | Temperature ranges, tomorrow to day 7 | NBM plus AI and physics ensembles | Must beat the NBM's own calibrated ranges |
 | Chance of rain, tomorrow to day 7 | NBM | Same; otherwise the NBM's is shown |
