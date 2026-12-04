@@ -6,3 +6,4 @@ opencv-python-headless
 pygrib
 scikit-learn
 pysteps
+pyproj

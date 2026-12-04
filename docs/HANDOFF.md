@@ -4,6 +4,8 @@ Written so a new session can continue without the earlier conversation. Date of 
 
 **Update 2026-12-03 (later):** steps 1 and 2 below (study EarthTracker, survey Cloudflare) are done and the proposal for step 3 is in `AUDIT.md`. It ends with the decisions the owner must make before building. Nothing was built.
 
+**Update 2026-12-04:** the owner redirected the project: the main questions visitors ask are the rest of today, tomorrow and the week, and the aim is better predictions from ideas not yet combined, not a particular platform. The first idea tested is correcting the HRRR's position with radar (`RESEARCH.md` section 4): a small real gain at 1 to 3 hours, and a radar-to-model hand-over that beats both sources from 3 hours on. Next candidate: carrying station-observed temperature error downstream with the wind.
+
 ## Read this first: what the owner said, and what must happen before any more building
 
 The owner wants the best weather site there is, with no half measures. Their criticism of the first build, in their words and mine:

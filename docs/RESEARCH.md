@@ -111,6 +111,88 @@ so no tide-style removal was needed.
 
 For the 5 predicted arrivals above, the radar mosaic showed echoes within 50 km for the whole 3 hours before the wind shift in every case (frontal rain). "First echo" therefore says nothing about when the shift arrives. Some values reached 72 dBZ, which suggests ground clutter or an unverified dBZ conversion. This comparison is not informative; a fair one needs storm-edge tracking.
 
+## 4. Correcting the HRRR's position with radar (model displacement)
+
+**Question.** The HRRR often has a rain area of the right shape in the wrong place. If the offset between the model's field for "now"
+and the radar at "now" is measured, does moving the model's next 12 hours by that offset improve the forecast?
+
+**Data.** HRRR composite reflectivity (`REFC`, the first field of each `wrfsfc` file in `noaa-hrrr-bdp-pds`, read with a byte-range
+request) and the MRMS composite, both put on the 0.04 degree grid as a 4 x 4 block maximum of a 0.01 degree grid. Same dates as
+section 1: development the 8th and 22nd, held out the 15th, all months of 2025. Issue times 03, 09, 15 and 21 UTC (all hours of the
+day, unlike section 1). At issue time T the forecast used is the HRRR run started at T-2h, which is complete in the bucket by T; its
+2-hour field is the model's "now" and its 3- to 14-hour fields are leads of 1 to 12 hours. Scored against MRMS at each whole hour, only
+inside the HRRR domain. FSS is given at 22 km (5 cells) and 92 km (21 cells).
+
+**Methods.**
+
+| Name | What it does |
+|---|---|
+| `hrrr` | The HRRR run unchanged (baseline) |
+| `extrap` | The site's radar extrapolation (section 1, `trpm`) run out to 12 hours, for reference |
+| `hrrrqm` | HRRR with a fixed value mapping learned once from all development dates (an ordinary bias correction) |
+| `shift` | DIS optical flow from the model's "now" field to the radar at "now", computed on a 4x coarser grid, smoothed (sigma 16 cells, about 70 km), capped at 40 cells; the model's field for each lead is moved by the offset times exp(-L / 6 h) |
+| `shiftpm` | `shift`, then the model's values mapped so that its "now" field has the radar's value distribution at "now" |
+| `blend` | `extrap` handed over to `shiftpm` with weight exp(-L / 3 h) on the radar extrapolation, then probability matched to the member with the larger weight |
+
+Settings chosen on the development dates from a small grid (smoothing 8, 16, 32 cells; full or 4x coarser grid; decay none, 3 h, 6 h;
+hand-over 1, 2, 3 h; with and without the value mapping). Without a decay, the shift made 6- to 12-hour forecasts worse; with a 6-hour decay
+it helped at every lead. Plain averaging in the blend lowered the area bias to 0.4 to 0.5 at 30 dBZ (strong cells washed out), which the
+probability matching fixed.
+
+**Held-out result** (12 dates, 48 issue times). CSI at 30 dBZ, with FSS at 92 km in brackets:
+
+| Method | 1 h | 2 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|---|
+| hrrr | 0.149 (0.59) | 0.146 (0.58) | 0.142 (0.57) | 0.139 (0.55) | 0.127 (0.51) |
+| extrap | 0.346 (0.86) | 0.232 (0.67) | 0.167 (0.52) | 0.072 (0.23) | 0.029 (0.10) |
+| hrrrqm | 0.138 (0.61) | 0.135 (0.60) | 0.135 (0.60) | 0.134 (0.59) | 0.122 (0.55) |
+| shift | 0.167 (0.63) | 0.155 (0.60) | 0.148 (0.58) | 0.142 (0.56) | 0.130 (0.52) |
+| shiftpm | 0.173 (0.67) | 0.161 (0.63) | 0.153 (0.61) | 0.145 (0.59) | 0.131 (0.53) |
+| blend | 0.333 (0.84) | 0.230 (0.70) | 0.191 (0.62) | 0.151 (0.58) | 0.131 (0.53) |
+
+Gain over `hrrr` at 30 dBZ, median and 95% bootstrap interval over dates:
+
+| Method | Score | 1 h | 2 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|---|---|
+| shift | CSI | +0.017 [+0.012, +0.021] | +0.009 [+0.004, +0.014] | +0.006 [+0.001, +0.010] | +0.003 [-0.001, +0.006] | +0.003 [-0.000, +0.005] |
+| shift | FSS 92 km | +0.039 [+0.016, +0.057] | +0.020 [+0.005, +0.036] | +0.013 [+0.001, +0.029] | +0.010 [+0.003, +0.018] | +0.009 [+0.003, +0.014] |
+| shiftpm | CSI | +0.023 [+0.015, +0.033] | +0.015 [+0.006, +0.024] | +0.010 [+0.003, +0.021] | +0.005 [-0.002, +0.017] | +0.004 [-0.003, +0.014] |
+| shiftpm | FSS 92 km | +0.075 [+0.040, +0.124] | +0.055 [+0.024, +0.093] | +0.043 [+0.015, +0.080] | +0.037 [+0.005, +0.076] | +0.024 [-0.004, +0.055] |
+| blend | CSI | +0.183 [+0.172, +0.198] | +0.085 [+0.072, +0.102] | +0.048 [+0.036, +0.063] | +0.011 [+0.003, +0.023] | +0.004 [-0.002, +0.015] |
+
+`blend` against `extrap`, CSI at 30 dBZ: -0.013 [-0.018, -0.008] at 1 h, -0.002 [-0.010, +0.007] at 2 h, +0.023 [+0.010, +0.039] at 3 h,
++0.077 [+0.046, +0.113] at 6 h.
+
+POD / FAR / area bias at 30 dBZ, 3 hours: hrrr 0.32 / 0.80 / 1.58; shift 0.32 / 0.79 / 1.50; shiftpm 0.31 / 0.77 / 1.31; blend 0.37 / 0.72 / 1.31;
+extrap 0.27 / 0.69 / 0.87; hrrrqm 0.23 / 0.75 / 0.94. At 40 dBZ the HRRR's area bias is about 2.0 at 3 hours.
+
+West of 105 W there is no gain from `shift` or `shiftpm` (CSI at 30 dBZ, 3 h: hrrr 0.095, shift 0.093, shiftpm 0.086); the HRRR's area bias
+there is 2.5 to 2.9. The blend still helps in the West through the radar extrapolation at short leads.
+
+**Findings.**
+
+- **The displacement correction works, and the gain is small.** Moving the model to where the radar shows the rain improved the HRRR on
+  held-out dates at 1 to 3 hours (CSI +11%, +6% and +4% relative), with intervals that exclude zero; at 6 and 12 hours the CSI gain is not
+  distinguishable from zero, though FSS at 92 km still improves slightly. The development gains replicated (dev: +0.021, +0.011, +0.006).
+- **Using today's radar intensity as well helps more** (`shiftpm`), mostly in neighborhood skill: FSS at 92 km +0.04 at 3 and 6 hours.
+- **The useful product is the hand-over.** Radar extrapolation is far better than the model for the first two hours and far worse after
+  four. The blend is about as good as extrapolation at 1 to 2 hours and better than both from 3 hours on, and it is never worse than the
+  model. This is the "rest of today" forecast the site should show.
+- **A fixed bias correction alone lowers CSI** (it removes the HRRR's over-forecast, which CSI rewards) and raises FSS at 6 to 12 hours. The gains
+  of `shift` and `shiftpm` at short leads therefore come from using the current radar, not from correcting a constant bias.
+
+**Caveats.**
+
+- **Small sample:** 12 held-out dates with 4 issue times each. Regional intervals were not computed.
+- **Settings chosen on development dates** from a small grid; held-out dates were used once.
+- **Model latency assumed at 2 hours.** The run started one hour before T is usually complete for its first hours by T and would be a stronger
+  baseline. The displacement gain at 1 to 2 hours may shrink against it. Not tested.
+- **Reflectivity only.** This corrects where rain is, not temperature or wind. The HRRR's simulated reflectivity and the MRMS composite are
+  different quantities; part of what the value mapping fixes is that difference, not a forecast error.
+- **Area bias remains high** (1.3 at 30 dBZ for `shiftpm` and `blend`), inherited from the HRRR. A bias target near 1 would lower CSI and
+  should be decided by how the forecast is displayed (probabilities rather than a yes/no area).
+- **Truth is radar**, as in section 1.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -133,5 +215,17 @@ python3 hgb.py train && python3 hgb.py eval A resultsAhgb.json
 python3 nowcast.py persist,dis4,dis4s resultsA.json A
 python3 compare.py resultsA.json,resultsAown.json,resultsAhgb.json,resultsAsprog.json dis4s 'sprog;trpm@{"c":0.04};hgb;persist'
 ```
+
+Model displacement (section 4; about 4 GB, 15 minutes to download, 10 to 20 minutes per run on four cores):
+
+```bash
+python3 fetch_hrrr.py dev && python3 fetch_hrrr.py A
+python3 displace.py qm                  # fixed value mapping from the development dates
+S='{"sig":16,"ds":4,"tau":6}'
+python3 displace.py A "persist;extrap;hrrr;hrrrqm;shift@$S;shiftpm@$S;blend@{\"sig\":16,\"ds\":4,\"tau\":6,\"tb\":3,\"amp\":\"now\",\"match\":1}" dispA.json
+python3 compare_disp.py dispA.json hrrr "extrap;hrrrqm;shift@$S;shiftpm@$S"
+```
+
+The committed results are `results/dispA.json.gz` (held out) and `results/dispDev.json.gz` (all development runs); `compare_disp.py` reads them directly.
 
 The surface-array experiment is `fetch_asos.py`, `array.py`, `events.py`, `arrivals.py`, `radar.py`, `radar_an.py`.
