@@ -3,11 +3,10 @@ name: Nowcast
 # Reads the newest NOAA MRMS radar composites, computes a 90 minute extrapolation and publishes small images and JSON
 # files to the "data" branch (one commit, overwritten each time). The Cloudflare Worker starts this workflow every
 # 5 minutes through workflow_dispatch; GitHub's own schedule is only a slow backup, because scheduled runs are not
-# reliable on this account. The 1 km detail tiles of the observed frames go to the R2 bucket ww-data (radar/detail/), one file
-# per frame, written before the data branch names them; files older than three hours are deleted here. Version 2 (the smooth
-# loop on the preview page, pipeline/fine.py): one file per MRMS scan in radar/v2/scan/ (kept three hours) and one forecast file
-# per run in radar/v2/fcst/ (kept one hour). Needs the repository
-# secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction); without them no detail is made.
+# reliable on this account. The 1 km loop of the map (pipeline/fine.py) goes to the R2 bucket ww-data, written before the data
+# branch names it: one file per MRMS scan in radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/
+# (kept one hour). Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly
+# correction); without them the map stays at 4.4 km.
 on:
   schedule:
     - cron: '3-59/10 * * * *'
@@ -38,27 +37,20 @@ jobs:
           cache: pip
           cache-dependency-path: pipeline/requirements.txt
       - run: pip install -r pipeline/requirements.txt
-      - name: Detail files already stored
+      - name: 1 km files already stored
         id: have
         run: |
-          if [ -z "$R2" ]; then echo "R2 secrets not set; no detail"; exit 0; fi
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/detail/ > "$RUNNER_TEMP/have.txt" || : > "$RUNNER_TEMP/have.txt"
+          if [ -z "$R2" ]; then echo "R2 secrets not set; no 1 km files"; exit 0; fi
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/scan/ > "$RUNNER_TEMP/have2.txt" || : > "$RUNNER_TEMP/have2.txt"
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/fcst/ > "$RUNNER_TEMP/havef.txt" || : > "$RUNNER_TEMP/havef.txt"
-          echo "detail=--detail $RUNNER_TEMP/detail --have $RUNNER_TEMP/have.txt --fine $RUNNER_TEMP/detail --fine-have $RUNNER_TEMP/have2.txt" >> "$GITHUB_OUTPUT"
+          echo "detail=--fine $RUNNER_TEMP/detail --fine-have $RUNNER_TEMP/have2.txt" >> "$GITHUB_OUTPUT"
       - name: Compute nowcast
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
-      - name: Upload detail (before the data branch names it), and delete files older than three hours
+      - name: Upload the 1 km files (before the data branch names them), and delete old ones
         if: steps.have.outputs.detail != ''
         continue-on-error: true      # the page falls back to the 4.4 km images
         run: |
           set -e
-          if [ -d "$RUNNER_TEMP/detail/radar/detail" ]; then
-            for f in "$RUNNER_TEMP"/detail/radar/detail/*.bin; do
-              aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/radar/detail/$(basename "$f")" --only-show-errors \
-                --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
-            done
-          fi
           if [ -d "$RUNNER_TEMP/detail/radar/v2" ]; then
             (cd "$RUNNER_TEMP/detail" && for f in $(find radar/v2 -name '*.bin'); do
               aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors \
@@ -71,10 +63,6 @@ jobs:
           done
           for n in $(grep -oE '[0-9]{14}\.bin' "$RUNNER_TEMP/havef.txt"); do
             if [ "${n%.bin}" \< "$oldf" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v2/fcst/$n" --only-show-errors || true; fi
-          done
-          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
-          for n in $(grep -oE '[0-9]{12}\.bin' "$RUNNER_TEMP/have.txt"); do
-            if [ "${n%.bin}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/detail/$n" --only-show-errors || true; fi
           done
       - name: Publish to the data branch
         run: |

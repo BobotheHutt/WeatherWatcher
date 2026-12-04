@@ -59,7 +59,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale below is in dBZ. Values under 10 dBZ are not drawn. The shaded part of the map is outside the radar area.</p>
   <div class="scale" aria-hidden="true" id="scale"></div>
   <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
-  <p>The timeline covers the past hour of observations and a forecast out to 90 minutes. Forecast frames carry a "Forecast" label. The arrows show the estimated direction and speed of motion where there is precipitation.</p>
+  <p>The timeline covers the past hour of observations and a forecast out to 90 minutes. The time shown is the valid time of the image, with a note that says whether it is observed or forecast. The arrows show the estimated direction and speed of motion where there is precipitation.</p>
 
   <h2>Where the radar data comes from</h2>
   <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid, about every two minutes. The data are published openly by NOAA. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
@@ -71,7 +71,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li>The latest observation is then carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
     <li>Prediction becomes less certain with time, so the forecast is progressively smoothed, and its intensities are adjusted so that the distribution of values stays realistic and does not wash out. Fine detail in later frames is therefore less reliable than in early ones.</li>
   </ul>
-  <p>Zoomed in, observed frames are drawn from the full MRMS grid of about 1 km; edges between grid cells are interpolated. At regional zoom the images are on a grid of about 4.4 km, and a coarser, smoothed version of about 18 km is used for the national view. Forecast frames are kept at 4.4 km at every zoom: the extrapolation does not have 1 km detail, and showing it would suggest a precision the forecast does not have.</p>
+  <p>Zoomed in, the map uses the full MRMS grid of about 1 km: every radar scan of the past hour, about two minutes apart, and a forecast made from the newest scan at the same resolution, smoothed more with each step ahead as described above. Values between grid cells are interpolated with a cubic spline.</p>
+  <p>The loop is drawn as continuous motion. An image between two frames is formed from both, each moved part of the way along the estimated motion and then blended. The frames themselves are shown as measured or computed; the images between them are interpolations. Growth and decay between two frames appear as a gradual change in intensity.</p>
+  <p>At regional zoom the images are on a grid of about 4.4 km, and a coarser, smoothed version of about 18 km is used for the national view.</p>
 
   <h2>Limits</h2>
   <ul>
