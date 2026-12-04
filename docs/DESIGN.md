@@ -15,6 +15,43 @@ Status: planning. This describes what we intend to build and why. The evidence b
 United States first. The radar mosaic (MRMS) covers the contiguous US; Alaska, Hawaii and territories use separate domains and are later work. Outside the US there is no equivalent free radar, so a global version would
 rely on forecasts and satellite rain estimates only.
 
+## What we compute and what we take from NOAA (decided 2026-12-04)
+
+Rule: we compute our own version only where we have something the national centers do not use (the newest observations every hour, corrections
+for the exact place, combining sources, an honest display of uncertainty), and it ships only if it beats theirs on held-out dates. Everything else
+comes from NOAA and is credited. Their product is also the automatic fallback whenever ours is missing or stale.
+
+**Ours (tested, beats theirs; evidence in RESEARCH.md):**
+
+| What | Starts from | Evidence |
+|---|---|---|
+| Rain and storm location, 0 to 3 hours | MRMS radar | Section 1 |
+| Rain location, 3 to 12 hours (as chance of rain in an area, not exact cells) | Radar plus HRRR, hand-over with position correction | Section 4 |
+| Temperature, next 12 hours, corrected every hour | NBM, current station errors, HRRR, cloud cover | Sections 5 to 7 |
+
+**Candidates (ours only if they pass the same test):**
+
+| What | Starts from | Test |
+|---|---|---|
+| Dew point, wind and gusts, next 12 hours | NBM | Same method as temperature (RESEARCH.md section 8) |
+| Rain start and end time at a point | Radar, HRRR | Against rain gauges |
+| Temperature ranges, tomorrow to day 7 | NBM plus AI and physics ensembles | Must beat the NBM's own calibrated ranges |
+| Chance of rain, tomorrow to day 7 | NBM | Same; otherwise the NBM's is shown |
+
+**Theirs only:**
+
+| What | Source |
+|---|---|
+| Warnings, watches and advisories (shown unaltered, above anything we compute; we never issue our own) | NWS |
+| Hurricane tracks, severe-storm and winter outlooks | NHC, SPC, WPC |
+| Snowfall and ice amounts | NBM, WPC |
+| Air quality, smoke, UV | AirNow, NOAA |
+| Global models, ensembles, data assimilation | NOAA, ECMWF (we use their output) |
+| Radar and satellite data (drawing them well is ours) | NOAA |
+
+**Entirely ours: the display.** Direct answers to the three questions visitors ask (the rest of today, tomorrow, the week); ranges and confidence
+instead of single numbers; what changed since the last update; hourly updates between model runs.
+
 ## Architecture
 
 > **Under review.** The first build reused one part of EarthTracker's pattern (Actions plus a data branch plus a Worker that only starts jobs and proxies files) and left most of Cloudflare unused. The owner's direction is to use GitHub and Cloudflare each for what they do best, and to study EarthTracker end to end first. The text below describes what is built today, not the intended end state. See the top of `HANDOFF.md` for the review that comes before any more building.
@@ -83,7 +120,7 @@ Each step is judged by the evaluation protocol in RESEARCH.md.
 - **Global map, regional data.** The basemap is global (no world wrap). Radar exists only inside one rectangle (the MRMS grid), and the area outside it is tinted so the covered area reads as one block. Gaps in radar coverage inside the rectangle (between radars, offshore, parts of Canada and Mexico) are deliberately not shown on the map, by the owner's choice; the headline says "No radar data at your location" when the point has none. Headline and alerts describe covered areas only; a view outside coverage says so. The radar overlay is placed in Web Mercator correctly (the grid is latitude/longitude).
 - **Coverage list.** Data is a list of coverage areas, each with its own grid and update schedule, so new regions are added without changing the page. The MRMS CONUS domain extends into southern Canada, northern Mexico and nearby ocean. Alaska, Hawaii, Puerto Rico and Guam appear to have separate MRMS domains in the same bucket (not yet checked).
 - **Alerts.** NWS warnings are always shown as the official source, as thin outlines (not filled) at national zoom, above anything we compute. The nowcast never competes with them.
-- **Left out at launch.** Daily and weekly forecasts (link to the NWS), temperature grids, news, ads, accounts.
+- **Left out at launch.** News, ads, accounts. (Daily and weekly forecasts were left out in the first design; they are now in scope, see "What we compute and what we take from NOAA". Their layout is not decided.)
 - **Speed budget.** Radar visible in under one second on mobile; palette-compressed images; no tile servers or heavy frameworks.
 - **Visual decisions** (made against common practice for map and weather interfaces):
   - *Basemap:* minimal vector basemap (OpenFreeMap "positron" and "dark" styles, free with attribution, no key) drawn by MapLibre GL. Few labels, so the radar is the focus. Light and dark styles follow the theme. MapLibre is about 230 KB compressed; that is the cost of correct projection and a real vector basemap. Fallback if the provider fails: a bundled outline of states and coastlines.

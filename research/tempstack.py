@@ -22,6 +22,8 @@ Corrections compared (each added to the NBM), trained on development dates, scor
 
     python3 tempstack.py OUT.json
     python3 tempstack.py OUT.json snow        (section 7: adds the snow and cloud predictors; scores also on snow rows)
+    python3 tempstack.py OUT.json var=dpt|wind|gust  (section 8: the same for dew point, wind speed or gust, with cloud predictors;
+                                                  data from fetch_vars.py; gust: where no gust is reported the mean wind is used)
     python3 tempstack.py summary FILE BASE 'method;method'
 """
 import os, sys, json, datetime as dt
@@ -65,6 +67,26 @@ def field(slat, slon, err, sig):
     return m, ws
 
 
+VAR = 'temp'
+QC = {'temp': 20.0, 'dpt': 20.0, 'wind': 25.0, 'gust': 30.0}     # errors above this (deg F or kt) are treated as bad readings
+OBSV = {}
+
+
+def var_obs(t):
+    """observed VAR at hour t for all stations (fetch_vars.py), or None"""
+    m = t.month if t.day >= 8 else t.month - 1
+    if m not in OBSV:
+        fn = f'{D}/obsv_2025{m:02d}.npz'
+        if not os.path.exists(fn):
+            return None
+        z = np.load(fn); OBSV[m] = (dt.datetime.fromisoformat(str(z['t0'])), z['dwpf'], z['sknt'], np.fmax(z['gust'], z['sknt']))
+    t0, dp, ws, gs = OBSV[m]
+    h = int((t - t0).total_seconds() // 3600)
+    if not 0 <= h < len(dp):
+        return None
+    return {'dpt': dp, 'wind': ws, 'gust': gs}[VAR][h]
+
+
 def table(which):
     TC.load_common()
     st = TC.ST
@@ -74,12 +96,16 @@ def table(which):
     for di, day in enumerate(TC.dates(which)):
         for hr in TC.ISSUES:
             T = dt.datetime(day.year, day.month, day.day, hr); fn = f'{D}/{T:%Y%m%d%H}.npz'
-            o0 = TC.obs_at(T)
+            obs = TC.obs_at if VAR == 'temp' else var_obs
+            if VAR != 'temp':
+                fn = f'{D}/vars_{T:%Y%m%d%H}.npz'
+            o0 = obs(T)
             if not os.path.exists(fn) or o0 is None:
                 continue
-            z = np.load(fn); N, H = z['nbm'], z['hrrr']
-            en = np.where(np.abs(o0 - N[0]) <= TC.QC_MAX, o0 - N[0], np.nan)
-            eh = np.where(np.abs(o0 - H[0]) <= TC.QC_MAX, o0 - H[0], np.nan)
+            z = np.load(fn); N, H = (z['nbm'], z['hrrr']) if VAR == 'temp' else (z[f'nbm_{VAR}'], z[f'hrrr_{VAR}'])
+            Q = QC[VAR]
+            en = np.where(np.abs(o0 - N[0]) <= Q, o0 - N[0], np.nan)
+            eh = np.where(np.abs(o0 - H[0]) <= Q, o0 - H[0], np.nan)
             f50n, d50 = field(slat, slon, en, 50); f150n, _ = field(slat, slon, en, 150); f50h, _ = field(slat, slon, eh, 50)
             sf = f'{D}/snow_{T:%Y%m%d%H}.npz'
             nan = np.full(len(st), np.nan, np.float32)
@@ -89,9 +115,11 @@ def table(which):
             else:
                 so = sc = sd = mis = nan; tc = np.tile(nan, (len(TC.LEADS), 1))
             for L in TC.LEADS[1:]:
-                oL = TC.obs_at(T + dt.timedelta(hours=L))
+                oL = obs(T + dt.timedelta(hours=L))
+                if oL is None:
+                    continue
                 y = oL - N[L]
-                ok = np.isfinite(y) & (np.abs(y) <= TC.QC_MAX)
+                ok = np.isfinite(y) & (np.abs(y) <= Q)
                 X = np.stack([en, eh, f50n, f150n, f50h, d50, H[L] - N[L], H[0] - N[0], N[L] - N[0],
                               np.full(len(st), hr), np.full(len(st), L), slat, slon, elev, so, sc, sd, mis, tc[L], tc[0]], 1)[ok]
                 rows.append(X.astype(np.float32)); ys.append(y[ok].astype(np.float32)); days.append(np.full(ok.sum(), di, np.int16))
@@ -166,6 +194,8 @@ def summary(path, base, methods):
 if __name__ == '__main__' and sys.argv[1] == 'summary':
     summary(sys.argv[2], sys.argv[3], sys.argv[4].split(';')); sys.exit()
 if __name__ == '__main__':
+    if len(sys.argv) > 2 and sys.argv[2].startswith('var='):
+        VAR = sys.argv[2][4:]
     Xd, yd, dd = table('dev'); Xa, ya, da = table('A')
     has_own = np.isfinite(Xa[:, FEAT.index('own_nbm')])
     print('rows dev', len(yd), 'held out', len(ya), 'held-out rows with own error', has_own.mean().round(3), flush=True)
@@ -173,12 +203,14 @@ if __name__ == '__main__':
     keep = has_own; Xa, ya, da = Xa[keep], ya[keep], da[keep]
     res = {}
     snow = len(sys.argv) > 2 and sys.argv[2] == 'snow'
+    if VAR != 'temp':      # section 8: the section 6 methods plus cloud cover (section 7), no snow
+        GBM_SNOW = {'between-gbm+cloud': GBM['between-gbm'] + CLOUDF, 'station-gbm+cloud': BASEF + CLOUDF}
     subs = subsets(Xa) if snow else None
     print('held-out rows with snow (observed or model)', subs['@snow'].mean().round(3) if snow else '-', flush=True)
     res.update(scores('nbm', np.zeros(len(ya)), Xa, ya, da, subs))
     for name, names in ({} if snow else LIN).items():
         res.update(scores(name, pred_linear(fit_linear(Xd, yd, names), Xa, names), Xa, ya, da)); print('done', name, flush=True)
-    for name, names in ({**GBM, **GBM_SNOW} if snow else GBM).items():
+    for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' else GBM).items():
         g = HistGradientBoostingRegressor(max_iter=300, learning_rate=0.08, max_leaf_nodes=63, min_samples_leaf=200,
                                           l2_regularization=1.0, random_state=0)
         g.fit(col(Xd, names), yd)
