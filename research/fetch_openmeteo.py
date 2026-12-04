@@ -40,7 +40,7 @@ def day_job(day, st):
                 break
             except Exception as e:
                 if '429' in str(e):                         # the free service's per-minute and hourly limits: wait and try again
-                    print('limit', day, a, flush=True); time.sleep(600); continue
+                    print('limit', day, a, flush=True); time.sleep(60); continue
                 k += 1
                 if k == 10:
                     raise
@@ -53,7 +53,7 @@ def day_job(day, st):
                     key = f'{v}_{m}' if f'{v}_{m}' in h else (v if len(MODELS) == 1 else None)
                     if key and key in h:
                         out[f'{m}|{short}'][:, i] = np.array([np.nan if x is None else x for x in h[key]], np.float32)
-        time.sleep(1)
+        time.sleep(6)
     np.savez_compressed(fn, **out)
     return 'ok'
 
