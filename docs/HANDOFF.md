@@ -17,6 +17,14 @@ gusts stay with the NBM. Site changes the same day: the map scrolls around the w
 zooms to street level with house numbers, has a Satellite option (USGS imagery), more contrast up close, blue water, terrain shading, woods and
 parks. `DESIGN.md` records what we compute versus what we take from NOAA, and the Today, Tomorrow, Week layout.
 
+**Update 2026-12-04 (night):** `RESEARCH.md` section 9. The correction beats the official NWS forecast (which is itself slightly worse than
+the NBM) for temperature, dew point and wind at every lead; it holds on 2024 dates never used in development, also without latitude, longitude
+and elevation; 48 training days help slightly over 24; ECMWF adds under 1% and is left out of the next-12-hours correction. The Open-Meteo
+ranking was stopped. Architecture decided (`DESIGN.md`, Architecture): EarthTracker's split, compute on GitHub Actions, scheduling, R2 storage,
+KV and point answers on Cloudflare, target extra cost $0; the forecast frames are to be drawn in the browser from the motion field. Still
+running at the time of writing: the NBM version 5 check on 2026 dates (needs the September to November 2026 observations, then
+`tempstack.py ... set=C` with `train=dev` and `train=devC`, with `ndfd` and `ec`).
+
 ## Read this first: what the owner said, and what must happen before any more building
 
 The owner wants the best weather site there is, with no half measures. Their criticism of the first build, in their words and mine:

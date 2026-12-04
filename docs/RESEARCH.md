@@ -473,6 +473,116 @@ Change in MAE against the NBM, median [95% interval over dates]:
   conservative figure for places without a station.
 - Same sample and scoring caveats as section 5.
 
+## 9. Against the official forecast, a second year, more training days, and ECMWF
+
+Done 2026-12-04. Same stations, issue times, methods and scoring as sections 5 to 8; MAE in deg F (temperature, dew point) and kt (wind); lower
+is better. "Between stations" is `between-gbm+cloud` (for temperature in the first table, `between-gbm`), the figure for a place without its
+own station.
+
+**The official NWS forecast (NDFD).** The gridded forecast behind weather.gov, from the NDFD archive on AWS (`fetch_ndfd.py`). For each issue
+time the file used is the newest one whose name time is at least 10 minutes earlier, so it is the forecast a visitor could have seen. About 16
+stations lie outside its forecast area (fill value 9999, stored as missing); every method is scored on the rows where the official forecast
+exists (97% of held-out rows). 2025 held-out dates:
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, official NWS | 2.17 | 2.22 | 2.24 | 2.31 |
+| NBM | 2.00 | 2.04 | 2.08 | 2.15 |
+| between stations | 1.46 | 1.68 | 1.89 | 2.07 |
+| Dew point, official NWS | 2.24 | 2.28 | 2.33 | 2.41 |
+| NBM | 2.05 | 2.11 | 2.18 | 2.27 |
+| between stations | 1.56 | 1.74 | 1.93 | 2.12 |
+| Wind, official NWS | 2.40 | 2.38 | 2.42 | 2.46 |
+| NBM | 2.29 | 2.25 | 2.29 | 2.33 |
+| between stations | 2.00 | 2.05 | 2.12 | 2.17 |
+
+Change in MAE against the official forecast, median [95% interval over dates]:
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, NBM | -0.166 [-0.188, -0.140] | -0.184 [-0.206, -0.160] | -0.154 [-0.174, -0.135] | -0.163 [-0.181, -0.134] |
+| Temperature, between stations | -0.701 [-0.788, -0.621] | -0.535 [-0.599, -0.468] | -0.347 [-0.382, -0.312] | -0.248 [-0.283, -0.213] |
+| Dew point, NBM | -0.189 [-0.223, -0.165] | -0.170 [-0.206, -0.148] | -0.146 [-0.171, -0.124] | -0.137 [-0.169, -0.110] |
+| Dew point, between stations | -0.669 [-0.760, -0.588] | -0.532 [-0.608, -0.466] | -0.400 [-0.456, -0.355] | -0.296 [-0.330, -0.262] |
+| Wind, NBM | -0.103 [-0.152, -0.071] | -0.130 [-0.188, -0.090] | -0.125 [-0.185, -0.087] | -0.129 [-0.193, -0.090] |
+| Wind, between stations | -0.396 [-0.490, -0.339] | -0.328 [-0.422, -0.269] | -0.300 [-0.394, -0.246] | -0.279 [-0.366, -0.226] |
+
+- The official forecast is slightly worse than the NBM at every lead for all three variables. Forecasters edit the NBM grids by hand every few
+  hours, so between edits the official grid lags newer NBM runs.
+- Against the official forecast, the correction between stations is 32% better at 1 hour and 11% at 12 hours for temperature, 30% and 12% for
+  dew point, 17% and 11% for wind.
+
+**Second year (2024).** Trained on the 2025 development dates as before and scored on the 15th of each month of 2024 (data never used in
+development). `between-gbm-nogeo+cloud` leaves out latitude, longitude and elevation, so it cannot learn a bias tied to a station's location;
+it is the conservative figure for places without a station (the caveat of sections 6 and 8).
+
+| 2024 | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, NBM | 1.98 | 2.01 | 2.06 | 2.11 |
+| between stations | 1.47 | 1.67 | 1.85 | 2.00 |
+| between stations, no location | 1.49 | 1.69 | 1.88 | 2.02 |
+| Dew point, NBM | 1.99 | 2.05 | 2.11 | 2.19 |
+| between stations | 1.57 | 1.73 | 1.91 | 2.07 |
+| between stations, no location | 1.61 | 1.78 | 1.96 | 2.11 |
+| Wind, NBM | 2.36 | 2.35 | 2.40 | 2.44 |
+| between stations | 1.97 | 2.04 | 2.11 | 2.20 |
+| between stations, no location | 2.01 | 2.09 | 2.17 | 2.25 |
+
+Change in MAE against the NBM, no location, median [95% interval over dates]:
+
+| 2024 | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature | -0.481 [-0.561, -0.406] | -0.318 [-0.392, -0.254] | -0.180 [-0.243, -0.130] | -0.086 [-0.122, -0.054] |
+| Dew point | -0.374 [-0.439, -0.319] | -0.271 [-0.324, -0.221] | -0.150 [-0.182, -0.119] | -0.074 [-0.099, -0.046] |
+| Wind | -0.348 [-0.469, -0.246] | -0.261 [-0.373, -0.167] | -0.227 [-0.324, -0.147] | -0.189 [-0.272, -0.116] |
+
+- The gains hold in a year the model never saw, at about the size seen in 2025 (temperature with location: -0.51 at 1 hour in 2024 against
+  -0.54 in 2025; -0.11 against -0.10 at 12 hours).
+- Leaving out location costs a little: no-location error is 24%, 16%, 9% and 4% below the NBM for temperature (1, 3, 6, 12 h), 19%, 13%, 7%, 3%
+  for dew point, 15%, 11%, 9%, 8% for wind. All intervals exclude zero.
+
+**More training days.** Training on 48 development days (the 8th and 22nd as before, plus the 11th and 19th of each month of 2025) instead of 24,
+scored on the same 2025 held-out dates:
+
+| Between stations | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, 24 days / 48 days | 1.462 / 1.453 | 1.683 / 1.670 | 1.887 / 1.868 | 2.064 / 2.046 |
+| Dew point, 24 / 48 | 1.563 / 1.553 | 1.744 / 1.733 | 1.924 / 1.910 | 2.114 / 2.100 |
+| Wind, 24 / 48 | 2.001 / 1.991 | 2.046 / 2.037 | 2.115 / 2.108 | 2.174 / 2.166 |
+
+A small, consistent gain (0.01 to 0.02). The live correction should train on all days collected, but more data is not a large lever.
+
+**ECMWF as a predictor.** ECMWF IFS 0.25 degree from ECMWF open data (Google Cloud copy, 00 and 12 UTC runs only; `fetch_ecmwf.py`). Each issue
+time uses the newest run published by then (run start 9 or 15 hours before, from the publication times on the AWS copy), 3-hourly steps
+interpolated to hours. Added to the trees as ECMWF minus NBM at T+L and at T; scored on the rows with ECMWF (97%).
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, ECMWF alone | 3.07 | 3.00 | 2.97 | 3.04 |
+| Dew point, ECMWF alone | 2.81 | 2.90 | 2.92 | 3.01 |
+| Wind, ECMWF alone | 2.86 | 2.89 | 2.88 | 2.93 |
+
+Change in MAE from adding ECMWF to `between-gbm+cloud`, median [95% interval over dates]:
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature | +0.000 [-0.002, +0.003] | -0.005 [-0.007, -0.002] | -0.010 [-0.017, -0.004] | -0.009 [-0.014, -0.005] |
+| Dew point | +0.000 [-0.003, +0.004] | -0.006 [-0.008, -0.004] | -0.010 [-0.014, -0.007] | -0.017 [-0.024, -0.010] |
+| Wind | +0.004 [+0.002, +0.006] | +0.002 [-0.001, +0.004] | -0.003 [-0.006, -0.000] | +0.001 [-0.003, +0.004] |
+
+- On its own, ECMWF at a station is much worse than the NBM (about 3.0 against 2.0 to 2.3): a 25 km grid point is often at another elevation
+  than the station, and the run is 9 to 15 hours old when published.
+- As a predictor it helps temperature and dew point by under 1% at 3 to 12 hours, growing with lead, and does not help wind. It is left out of
+  the next-12-hours correction. The growth with lead suggests testing it again for Tomorrow and the Week.
+
+**Other models (stopped).** Open-Meteo's archive of past forecasts (ECMWF, GFS with HRRR, ICON, GEM, JMA, Meteo-France, UK Met Office, its own
+blend; `fetch_openmeteo.py`) was to rank those models at a sample of stations. The free service's rate limits and dropped connections allowed
+only 3 of 12 dates in several hours, and a ranking would not change what is built (the NBM already blends most of them, and the useful
+question, whether a model helps as a predictor, is the ECMWF test above). Stopped; not scored.
+
+**Caveats.** Same sample and scoring caveats as section 5. Commercial forecasts (Microsoft, AccuWeather, The Weather Company) publish no
+archive of past forecasts and could not be scored.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -543,3 +653,22 @@ python3 tempstack.py summary var_dptA.json nbm 'near+models;between-gbm+cloud;st
 Committed results: `results/var_dptA.json.gz`, `results/var_windA.json.gz`, `results/var_gustA.json.gz` (held out).
 
 The surface-array experiment is `fetch_asos.py`, `array.py`, `events.py`, `arrivals.py`, `radar.py`, `radar_an.py`.
+
+Section 9 (official forecast, second year, more training days, ECMWF; NDFD about 45 MB per issue time, ECMWF about 12 MB):
+
+```bash
+python3 fetch_ndfd.py A
+python3 tempstack.py nws_tempA.json var=temp ndfd       # also var=dpt, var=wind
+python3 tempstack.py summary nws_tempA.json nws 'nbm;between-gbm;station-gbm'
+WW_YEAR=2024 python3 fetch_vars.py obs && WW_YEAR=2024 python3 fetch_temps.py obs
+python3 fetch_temps.py models B && python3 fetch_vars.py models B && python3 fetch_snow.py B
+python3 tempstack.py year2024_tempB.json var=temp set=B   # also var=dpt, var=wind
+python3 tempstack.py summary year2024_tempB.json nbm 'between-gbm+cloud;between-gbm-nogeo+cloud;station-gbm+cloud'
+python3 fetch_temps.py models dev2 && python3 fetch_vars.py models dev2 && python3 fetch_snow.py dev2
+python3 tempstack.py train48_tempA.json var=temp train=dev+dev2
+python3 fetch_ecmwf.py dev && python3 fetch_ecmwf.py A
+python3 tempstack.py ec_tempA.json var=temp ec
+python3 tempstack.py summary ec_tempA.json between-gbm+cloud 'between-gbm+cloud+ec'
+```
+
+Committed results: `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`.

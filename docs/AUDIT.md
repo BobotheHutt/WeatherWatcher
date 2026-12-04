@@ -151,6 +151,8 @@ Whatever the choice, the pipeline becomes a container image built in Actions, so
 
 ## 9. Decisions needed from the owner
 
+> Decision 1 was made on 2026-12-04: compute stays on GitHub Actions, as in EarthTracker, with Cloudflare Containers as the fallback only. See `DESIGN.md`, Architecture.
+
 1. Compute: B (Cloudflare Containers, Workers Paid, about $10 to $15 a month estimated), C (AWS Lambda, a third account, about $0 to $1), or A as a stopgap.
 2. Whether the session may use its Cloudflare R2 access to create the bucket and attach `data.weatherwatcher.net` (the session can reach the R2 API for the owner's account; it cannot create Workers bindings or the S3-style keys the pipeline needs; those are steps for the owner).
 3. Whether to change the displayed product from composite to low-level reflectivity with precipitation type (needs re-verification first).

@@ -55,9 +55,45 @@ instead of single numbers; what changed since the last update; hourly updates be
 
 ## Architecture
 
-> **Under review.** The first build reused one part of EarthTracker's pattern (Actions plus a data branch plus a Worker that only starts jobs and proxies files) and left most of Cloudflare unused. The owner's direction is to use GitHub and Cloudflare each for what they do best, and to study EarthTracker end to end first. The text below describes what is built today, not the intended end state. See the top of `HANDOFF.md` for the review that comes before any more building.
+### Decided plan (2026-12-04)
 
-Built today:
+EarthTracker's split, used in full: **GitHub does the computing, Cloudflare does what must be fast and near the visitor.** The owner already pays
+for the Cloudflare Workers plan (shared with other sites), and Actions minutes are free in a public repository, so the target extra cost is $0.
+This settles decision 1 of `AUDIT.md` section 9: compute stays on GitHub Actions (option A), not as a stopgap; Cloudflare Containers (option B)
+is the fallback only if GitHub objects to the 24/7 jobs.
+
+```
+NOAA (AWS: MRMS, NBM, HRRR) + station reports --> GitHub Actions --R2 write--> R2 "ww-data" on data.weatherwatcher.net --> browser
+                                                      ^                         (Cloudflare cache, no Worker in the path)
+Cloudflare Worker (cron) -- workflow_dispatch --------+
+   |  KV: latest pointer, pipeline health (written only on change)
+   +-- api.weatherwatcher.net: point answers from the hourly file (cached by rounded location), NWS alert relay, health
+```
+
+| Part | Where | How often | Notes |
+|---|---|---|---|
+| Radar nowcast | Actions | every 2 min (new MRMS composite) | Publishes the latest observed frame and the motion field only; see "Forecast drawn in the browser" |
+| Next-12-hours correction (temperature, dew point, wind) | Actions | hourly | The NBM and the station reports are hourly, so more often gains nothing. Inputs by byte range from the AWS buckets; current station reports from aviationweather.gov's single all-stations file. Output: one small file per hour |
+| Training | Actions | weekly | Development work, clearly within GitHub's terms. Uses as many days as have been collected (48 days beat 24 slightly, RESEARCH.md section 9) |
+| Verification, deploys (site and Worker) | Actions | on change | Worker deployed from the repository with Wrangler, not pasted |
+| Scheduling | Worker cron | every minute | Starts the jobs (GitHub's `schedule:` is unreliable). Watches for the new MRMS file so the job starts when data exists |
+| Storage and serving | R2 on a custom domain | — | One file per frame (PMTiles for the 1 km observed radar, not thousands of small tiles), immutable names by issue time, cached a day; one `latest.json` with a short cache. Lifecycle rule deletes frames after a day |
+| Point answers | Worker | per request | Read from the hourly correction file and the motion field; cached by rounded location, so many visitors in one town cost one calculation |
+
+- **Forecast drawn in the browser.** Instead of 31 forecast images per cycle, the browser moves the latest frame along the published motion
+  field on the GPU, with the same blur growing with lead time. That cuts compute, R2 writes and download size about tenfold and lets frames be
+  drawn at any minute. Before it replaces the server images, it must reproduce the verified server forecast (step 5 of the nowcast pipeline,
+  including probability matching) closely enough to keep its scores; checked on the development dates.
+- **Expected use of the plan's included amounts** (to be confirmed against Cloudflare's current pricing before building): R2 writes about
+  22,000 a month against 1 million included; storage well under 10 GB; Worker requests far under 10 million. These allowances are shared with
+  the owner's other sites; the owner can see current use on the Workers usage page.
+- **Left out because it does not earn its place:** ECMWF as an input to the next-12-hours correction (under 1% better, RESEARCH.md section 9;
+  to be tested again for Tomorrow and the Week), and the Open-Meteo multi-model ranking (stopped).
+- **Free map sources stay:** OpenFreeMap basemap, AWS terrain tiles, USGS imagery; no keys.
+
+### Built today
+
+> The first build reused only part of EarthTracker's pattern (Actions plus a data branch plus a Worker that only starts jobs and proxies files). It is replaced by the plan above.
 
 ```
 NOAA MRMS (open data on AWS) --> GitHub Action "nowcast" --> `data` branch --> Worker --> site
@@ -68,7 +104,7 @@ Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_d
 - **Static site** on GitHub Pages at weatherwatcher.net. Plain HTML and JavaScript; MapLibre GL for the map with an OpenFreeMap vector basemap.
 - **Pipeline** is a GitHub Actions workflow that reads MRMS, computes the nowcast and publishes small files.
 - **Triggers come from the Cloudflare Worker, not GitHub's `schedule:`.** On EarthTracker, GitHub never started a scheduled run (zero in over a day, including a bare-minimum test workflow), and a second repository's 15-minute cron fired only every few hours. The Worker's cron was reliable and its dispatches started on time. `schedule:` lines may stay as a backup only. The Worker needs a secret `GH_TOKEN` (fine-grained token, this repository only, Actions read and write). **It expires; put the date in a calendar.**
-- **Serving today.** The Worker reads the files from the commit the `data` branch points to (see Decisions below). This is a stopgap: a force-pushed branch is the wrong store for images and tiles, and serving everything through the Worker counts against the free plan's request limit. Intended replacement: R2 with a public custom domain, to be confirmed in the review.
+- **Serving today.** The Worker reads the files from the commit the `data` branch points to (see Decisions below). This is a stopgap: a force-pushed branch is the wrong store for images and tiles, and serving everything through the Worker counts against the free plan's request limit. Replacement: R2 with a public custom domain (decided plan above).
 
 ## Nowcast pipeline (phase 1)
 
@@ -161,13 +197,13 @@ Each tab has a short plain answer at the top, its detail, and **its own map** (t
 
 ## Decisions on earlier open questions
 
-- **Serving:** the pipeline publishes to a `data` branch (single overwritten commit, as in EarthTracker). Browsers never read GitHub directly; the Worker at `api.weatherwatcher.net` serves the files. raw.githubusercontent.com caches a branch path for 5 minutes and ignores the query string, so the Worker looks up the commit the `data` branch points to (cached 20 seconds), reads every file from that commit and returns it as `rev` in `meta.json`; the page puts `rev` in every file URL. Commit URLs are immutable, so they are cached for a day, and every file in a view comes from the same cycle. R2 is the upgrade if the branch approach becomes a limit.
+- **Serving:** the pipeline publishes to a `data` branch (single overwritten commit, as in EarthTracker). Browsers never read GitHub directly; the Worker at `api.weatherwatcher.net` serves the files. raw.githubusercontent.com caches a branch path for 5 minutes and ignores the query string, so the Worker looks up the commit the `data` branch points to (cached 20 seconds), reads every file from that commit and returns it as `rev` in `meta.json`; the page puts `rev` in every file URL. Commit URLs are immutable, so they are cached for a day, and every file in a view comes from the same cycle. Superseded on 2026-12-04: data moves to R2 on `data.weatherwatcher.net` (see Architecture).
 - **Location:** browser geolocation on request, plus place search; stored only in the browser.
 - **Forecast horizon:** published to 90 minutes. Verification covers 15 to 90 minutes only; 2 hours is added once checked.
 - **Grids in phase 1:** national (about 18 km) and regional (4.4 km). The 2.2 km local level is added later, once a forecast at that resolution has been verified.
 
 ## Open questions
 
-- Public or private repository (public gives free Actions minutes), and the license.
+- The license (the repository is public, which keeps Actions minutes free).
 - Alaska, Hawaii and Canada (see the coverage list under Site design).
 - Terms of use for every data source before launch; some free services allow non-commercial use only.
