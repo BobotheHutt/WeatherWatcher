@@ -52,7 +52,7 @@ def issue_job(args):
                 for m in pygrib.open(tmp):
                     L = round((m.validDate - T).total_seconds() / 3600)
                     if 1 <= L <= 12 and m.values.size == NPTS:      # same grid as the one the station indices came from
-                        v = m.values.ravel()[IDX]
+                        v = np.ma.filled(np.ma.masked_greater(np.ma.asarray(m.values, np.float64), 9000), np.nan).ravel()[IDX]   # points outside the forecast area carry 9999
                         a[L] = (v - 273.15) * 1.8 + 32 if var in ('temp', 'td') else v * 1.943844
                 os.remove(tmp)
             res[var] = a
