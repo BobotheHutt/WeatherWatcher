@@ -93,13 +93,23 @@ def pooled(v):
     return np.rint(np.clip(v, 0, 95).reshape(875, 4, 1750, 4).max(axis=(1, 3))).astype(np.float32)
 
 
-def scan_job(key, key_prev, path, when):
-    """version 2 detail of one scan (see fine.py), written to path; the motion comes from the scan about 10 minutes earlier"""
+def pair_flow(a, b, minutes):
+    """motion between two scans for the in-between images of the loop: DIS on the 2 km grid (2 x 2 maximum), 4 km smoothing;
+    returned like smooth_flow (4.4 km working-grid cells per 10 minutes). Chosen over smooth_flow's broad field on the development
+    dates and confirmed on the held-out dates (research/morph.py, docs/RESEARCH.md)."""
+    p2 = lambda v: np.clip(v, 0, 95).reshape(1750, 2, 3500, 2).max(axis=(1, 3))
+    f = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(img8(p2(a)), img8(p2(b)), None)
+    f = cv2.GaussianBlur(f, (0, 0), 2.0)
+    return cv2.resize(f, (1750, 875), interpolation=cv2.INTER_AREA) / 2 * (10 / minutes)
+
+
+def scan_job(key, key_prev, path, when, minutes):
+    """version 2 detail of one scan (see fine.py), written to path; the motion comes from the scan about 4 minutes earlier"""
     import fine
     cv2.setNumThreads(1)
     v = raw(key)
     if key_prev:
-        flow = smooth_flow(pooled(raw(key_prev)), pooled(v))
+        flow = pair_flow(raw(key_prev), v, minutes)
     else:
         flow = np.zeros((875, 1750, 2), np.float32)
     blob, n = fine.scan_file(v, flow, mercator_maps(), when)
@@ -254,15 +264,15 @@ def fine_outputs(fdir, keys, t0, tmaps, flow, maps):
         have = set(re.findall(r'(\d{14})\.bin', open(sys.argv[sys.argv.index('--fine-have') + 1]).read()))
     stamps = sorted(t for t in keys if t >= t0 - dt.timedelta(minutes=FINE_PAST_MIN))
     allt = sorted(keys)
-    def prev_of(t):                                                 # the scan nearest 10 minutes earlier, within 3 minutes
-        m = t - dt.timedelta(minutes=10)
+    def prev_of(t):                                                 # the scan nearest 4 minutes earlier, within 90 seconds
+        m = t - dt.timedelta(minutes=4)
         c = min(allt, key=lambda x: abs((x - m).total_seconds()))
-        return keys[c] if abs((c - m).total_seconds()) <= 180 else None
+        return (keys[c], (t - c).total_seconds() / 60) if abs((c - m).total_seconds()) <= 90 else (None, 4.0)
     name = lambda t: f'radar/v2/scan/{t:%Y%m%d%H%M%S}.bin'
-    jobs = [(keys[t], prev_of(t), f'{fdir}/{name(t)}', t.isoformat() + 'Z') for t in stamps if f'{t:%Y%m%d%H%M%S}' not in have]
+    jobs = [(keys[t], *prev_of(t)[:1], f'{fdir}/{name(t)}', t.isoformat() + 'Z', prev_of(t)[1]) for t in stamps if f'{t:%Y%m%d%H%M%S}' not in have]
     if jobs:
         with mp.get_context('spawn').Pool(min(4, len(jobs))) as pool:     # not fork: OpenCV's threads in this process can deadlock a forked child
-            for (k, _, pth, _), (nb, nt) in zip(jobs, pool.starmap(scan_job, jobs)):
+            for (k, _, pth, _, _), (nb, nt) in zip(jobs, pool.starmap(scan_job, jobs)):
                 print(f'scan {os.path.basename(pth)}: {nt} tiles, {nb / 1e6:.2f} MB')
     issued = t0.isoformat() + 'Z'
     fname = f'radar/v2/fcst/{t0:%Y%m%d%H%M%S}.bin'

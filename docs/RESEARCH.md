@@ -619,6 +619,59 @@ question, whether a model helps as a predictor, is the ECMWF test above). Stoppe
 **Caveats.** Same sample and scoring caveats as section 5. Commercial forecasts (Microsoft, AccuWeather, The Weather Company) publish no
 archive of past forecasts and could not be scored.
 
+## 10. The 1 km loop: in-between images and the 1 km forecast
+
+The map's loop (since 2026-12-04) uses every MRMS scan of the last hour at full resolution and a forecast at the same resolution, and
+draws the time between two frames as motion: both frames are moved part of the way along a motion field and blended. Two questions:
+how close are those in-between images to the real radar, and is the 1 km forecast at least as good as the 4.4 km forecast it replaces.
+All scores at full resolution (0.01 degrees, about 1 km), one case per date at 21:00 UTC, development dates (8th and 22nd of 2025)
+for the choice, held-out dates (15th) used once.
+
+**In-between images** (`research/morph.py`). From scans A and B about 4 or 10 minutes apart, make the image at the time of a real scan
+between them and score it against that scan. `near` = the nearer frame (a stepping loop); `fade` = A and B blended; `coarse` = moved
+along the forecast's motion (4 x 4 maximum, 17 km smoothing, from 10 minutes before A); `pair` = moved along motion found between A and
+B on a 2 km grid with 4 km smoothing. Mean absolute error (dBZ) over pixels with 10 dBZ or more in either, CSI at 35 dBZ, and
+sharpness (mean gradient relative to the real scan).
+
+| | gap | near | fade | coarse | pair |
+|---|---|---|---|---|---|
+| development, MAE | 4 min | 2.33 | 1.70 | 2.31 | 2.20 |
+| development, MAE | 10 min | 3.12 | 2.71 | 2.53 | 2.49 |
+| held out, MAE | 4 min | 2.67 | 1.93 | 2.54 | 2.50 |
+| held out, MAE | 10 min | 3.44 | 2.96 | 2.71 | 2.64 |
+| held out, CSI 35 dBZ | 4 min | 0.669 | 0.681 | 0.606 | 0.629 |
+| held out, CSI 35 dBZ | 10 min | 0.577 | 0.547 | 0.580 | 0.598 |
+| held out, sharpness | 10 min | 1.00 | 0.81 | 0.79 | 0.82 |
+
+`pair` minus `coarse`, held out, 95% interval by date: MAE -0.07 (-0.09 to -0.05) at 10 minutes and -0.04 (-0.11 to +0.02) at 4
+minutes; CSI 35 dBZ +0.018 (+0.012 to +0.025) and +0.023 (+0.005 to +0.052). The loop's past frames now use `pair` motion, found
+between each scan and the scan about 4 minutes before it. With scans only 2 to 4 minutes apart, a plain fade is as close to the real
+radar as any motion (MAE +0.57 in favor of `fade` at 4 minutes, held out); motion wins from about 10 minutes. The loop moves along
+the motion anyway because a fade between scans reads as flicker rather than movement; the error of any in-between image at 2-minute
+spacing is small next to the steps between scans. Every blended image is less sharp than a real scan (about 0.82 of its gradient).
+
+**1 km forecast** (`research/fine_fc.py`). Same motion, trajectories, blur and probability matching as the 4.4 km forecast (section
+1, `trpm`), applied to the scan itself instead of its 4 x 4 maximum. The 4.4 km forecast is scored on its 4 x 4 cells. Held out:
+
+| lead | CSI 30 dBZ, 4.4 km | 1 km | difference (95%) | bias 4.4 km | bias 1 km | FSS 30 dBZ 25 km, 4.4 km | 1 km |
+|---|---|---|---|---|---|---|---|
+| 10 min | 0.500 | 0.579 | +0.079 (+0.069 to +0.085) | 1.63 | 0.93 | 0.891 | 0.965 |
+| 30 min | 0.383 | 0.400 | +0.017 (+0.005 to +0.026) | 1.63 | 0.93 | 0.776 | 0.839 |
+| 60 min | 0.300 | 0.299 | -0.001 (-0.012 to +0.008) | 1.58 | 0.90 | 0.644 | 0.682 |
+| 90 min | 0.255 | 0.249 | -0.006 (-0.023 to +0.007) | 1.56 | 0.89 | 0.555 | 0.581 |
+
+At 40 dBZ the 1 km forecast is better at 10 minutes (+0.056) and slightly worse later (-0.011, -0.009, -0.007; only the 90-minute
+interval excludes zero). The development dates gave the same picture. The 1 km forecast replaced the 4.4 km frames when zoomed in.
+
+**What this shows about the 4.4 km images.** Against 1 km truth, the 4 x 4 maximum shows 1.4 to 2.1 times the area that has rain
+(bias at 20 to 40 dBZ). The zoomed-out map still uses these images; a mean or a quantile instead of the maximum is an open item.
+
+**Caveats.** One case per date at one hour (21:00 UTC); 24 development and 12 held-out dates. The `pair` motion was tested with scans
+about 4 and 10 minutes apart, not 2; the loop uses scans about 4 minutes apart to find it.
+
+Reproduce: `cd research && python3 morph.py dev && python3 morph.py A && python3 fine_fc.py dev && python3 fine_fc.py A` (about 30
+minutes each for the development dates; downloads are not kept; per-date results are cached under `$WW_DATA/morph` and `$WW_DATA/finefc`).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
