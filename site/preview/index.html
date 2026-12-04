@@ -259,6 +259,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .pop p { margin: 0 0 8px; } .pop p:last-child { margin: 0; }
 #strip, #nextStrip { display: flex; margin-top: 8px; }
 .nexthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .nexthead h2 { margin: 0; }
+.nh { display: inline-flex; align-items: center; gap: 10px; } #weekcard .nexthead { margin-bottom: 10px; }
+#next, #rainStrip { position: relative; } .rs-note .infob { width: 20px; height: 20px; font-size: 11.5px; margin-left: 4px; vertical-align: -4px; }
 #rowlabels, #nextLabels { flex: none; width: 104px; font-size: 12.5px; color: var(--muted); }
 #rowlabels div, #nextLabels div { display: flex; align-items: center; padding-right: 6px; line-height: 1.1; }
 #rowlabels div.sep { border-top: 1px solid var(--line); }
@@ -451,7 +453,8 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
   </div>
 
   <section id="next" class="card" hidden aria-label="Next 24 hours">
-    <div class="nexthead"><h2>Next 24 hours</h2><button class="tbtn" id="moreBtn2" type="button" aria-pressed="false">More details</button></div>
+    <div class="nexthead"><span class="nh"><h2>Next 24 hours</h2><button class="infob" type="button" data-pop="infoNext" aria-expanded="false" aria-controls="infoNext" aria-label="About this chart">i</button></span><button class="tbtn" id="moreBtn2" type="button" aria-pressed="false">More details</button></div>
+    <div id="infoNext" class="pop" hidden></div>
     <div id="nextStrip"><div id="nextLabels" aria-hidden="true"></div><div id="nextHours"></div></div>
   </section>
   <section id="mapview" aria-label="Radar map">
@@ -484,14 +487,15 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 
   <section id="weekrows" class="card" hidden aria-label="The next 7 days"><h2>Next 7 days</h2><div id="wrows"></div></section>
   <section id="weekcard" class="card" hidden aria-label="The next 7 days">
-    <h2>Next 7 days</h2>
+    <div class="nexthead"><span class="nh"><h2>Next 7 days</h2><button class="infob" type="button" data-pop="infoWeek" aria-expanded="false" aria-controls="infoWeek" aria-label="About this chart">i</button></span></div>
+    <div id="infoWeek" class="pop" hidden></div>
     <div id="week"></div>
   </section>
 
   <section id="hourscard" class="card" hidden aria-label="Hour by hour">
     <div id="chips" role="group" aria-label="Day"></div>
     <div id="striphead"><h3 id="dayTitle" aria-live="polite"></h3>
-      <button class="infob" id="infoBtn" type="button" aria-expanded="false" aria-controls="info" aria-label="How to read the charts">i</button>
+      <button class="infob" type="button" data-pop="info" aria-expanded="false" aria-controls="info" aria-label="About this chart">i</button>
       <span class="sright"><button class="tbtn" id="moreBtn" type="button" aria-pressed="false">More details</button>
       <span class="arrows"><button class="arrow" id="prevH" type="button" aria-label="Earlier hours">&#8249;</button><button class="arrow" id="nextH" type="button" aria-label="Later hours">&#8250;</button></span></span>
     </div>
@@ -1037,7 +1041,8 @@ function renderRainStrip(show) {
     + `<div class="rs-plot">${[30, 40].map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
     + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(x.near, 'u')}${bar(x.at, 's')}</i>`).join('') + '</div>'
     + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`
-    + '<p class="note">Radar now, then the WeatherWatcher extrapolation (experimental). Solid bars: at this place; light bars: within about 10 km.</p>';
+    + '<p class="note rs-note">Radar now, then the WeatherWatcher extrapolation (experimental). <button class="infob" type="button" data-pop="infoRain" aria-expanded="false" aria-controls="infoRain" aria-label="About this chart">i</button></p>'
+    + '<div id="infoRain" class="pop" hidden><p>Solid bars: radar intensity at this place. Light bars: the strongest within about 10 km.</p></div>';
   el.hidden = false;
 }
 function renderNow(d) {
@@ -1086,8 +1091,8 @@ function renderWeek(d) {
   el.innerHTML = `<div class="wgrid" ${g}>${head}</div>`
     + (days.some((x) => x.hz.length) ? `<div class="wgrid wrow" ${g}>${hz}</div>` : '')
     + `<svg class="wchart" id="wchart" role="img" aria-label="Temperature and chance of precipitation through the week"></svg>`
-    + `<div class="wcap">Precipitation: amount (drops or flakes), chance</div><div class="wgrid wrow" ${g}>${pr}</div>`
-    + `<div class="wcap">Wind (${U.wu()}): level, direction and range, gusts</div><div class="wgrid wrow" ${g}>${wind}</div>`;
+    + `<div class="wcap">Precipitation</div><div class="wgrid wrow" ${g}>${pr}</div>`
+    + `<div class="wcap">Wind (${U.wu()})</div><div class="wgrid wrow" ${g}>${wind}</div>`;
   el.querySelectorAll('.wd').forEach((b) => b.onclick = () => goDay(b.dataset.k));
   $('chips').innerHTML = days.map((x) => { const z = x.hz[0];
     return `<button class="chip" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}">${x.k === days[0].k ? 'Today' : `${x.name} ${fmt(x.t0 + 12 * H1, { day: 'numeric' })}`}`
@@ -1201,8 +1206,8 @@ function stripRows(hrs) {
     ...(hrs.some((h) => h.hz) ? [{ k: 'hz', h: 16, l: '', s: '' }] : []),
     { k: 'icon', h: 38, l: '', s: '' },
     { k: 'temp', h: 122, l: 'Temperature', s: 'Temp' },
-    { k: 'pop', h: 72, l: 'Precipitation<small>chance, amount</small>', s: 'Precip' },
-    { k: 'wind', h: 80, l: `Wind (${U.wu()})<small>speed, gusts, direction</small>`, s: `Wind<small>${U.wu()}, gusts</small>` },
+    { k: 'pop', h: 72, l: 'Precipitation', s: 'Precip' },
+    { k: 'wind', h: 80, l: `Wind (${U.wu()})`, s: `Wind<small>${U.wu()}</small>` },
   ];
   if (S.more) rows.push({ k: 'rh', h: 28, l: 'Humidity', s: 'Humid.', sep: true }, { k: 'dpt', h: 28, l: 'Dew point', s: 'Dew pt' }, { k: 'sky', h: 28, l: 'Cloud cover', s: 'Clouds' });
   return rows;
@@ -1215,12 +1220,12 @@ function renderStrip(d) {
   $('moreBtn').setAttribute('aria-pressed', S.more); $('moreBtn').textContent = S.more ? 'Fewer details' : 'More details';
   sc.innerHTML = hourChart(d, F.strip, rows);
   const anyOurs = F.strip.some((h) => h.ours);
-  $('info').innerHTML = '<p><b>The hours.</b> Drag the strip, or use the arrows or the bar under it, to move through the week. A blank means none expected. '
-    + 'Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Precipitation: the chance in the hour, with the amount expected under it (liquid, or snowfall for snow). Drops or flakes, in hours with a chance of 20% or more: the rate if it falls; rain light under 0.10 in per hour, moderate 0.10 to 0.30, heavy above; snow light under 0.5 in per hour, moderate 0.5 to 1, heavy above. '
-    + `Wind: the wind lines show the level (breezy 15 to 19 mph, windy 20 to 29, very windy 30 or more or gusts of 40 or more); under them the sustained speed, then the gust speed in blue when gusts exceed the wind by 5 ${U.wu()} or more. Letters: the direction the wind comes from, every 3 hours. Dashed lines: sunrise and sunset.</p>`
-    + '<p><b>The week.</b> The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line). The bars under it are the chance of precipitation for each hour. '
-    + 'Colored marks: watches, warnings and advisories in effect. Drops: the day\'s rain, light under 0.10 in, moderate 0.10 to 0.50, heavy above; flakes: snowfall, under 1 in, 1 to 4, more. Wind lines: breezy 15 to 19 mph, windy 20 to 29, very windy 30 or more or gusts of 40 or more.</p>'
+  const hoursInfo = '<p>Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Precipitation: the chance in the hour, then the amount expected (liquid, or snowfall for snow). '
+    + `Wind: the sustained speed, then the gust speed in blue when gusts exceed it by 5 ${U.wu()} or more, and every 3 hours the direction the wind comes from. Colored marks: watches, warnings and advisories in effect.</p>`
     + (anyOurs ? '<p>Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.</p>' : '');
+  $('info').innerHTML = $('infoNext').innerHTML = hoursInfo;
+  $('infoWeek').innerHTML = '<p>The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line); the bars under it are the chance of precipitation for each hour. Colored marks: watches, warnings and advisories in effect. '
+    + 'Wind: the direction it comes from and the range of sustained speeds over the day, then the highest gusts.</p>';
   sc.scrollLeft = keep; F.liveDay = null; renderRail(); onStripScroll(true);
 }
 // the day in view: the day of the first hour shown, or the next day when fewer than 3 of its hours are shown
@@ -2071,10 +2076,13 @@ $('zin').onclick = () => map && map.zoomIn(); $('zout').onclick = () => map && m
 $('dayHz').onclick = (e) => { const b = e.target.closest('button[data-alert]'); if (!b) return; setView('today'); const el = document.querySelector(`#alerts details[data-id="${CSS.escape(b.dataset.alert)}"]`);
   if (el) { el.open = true; el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } };
 $('moreBtn').onclick = $('moreBtn2').onclick = () => { S.more = !S.more; store.set('ww.more', S.more ? '1' : '0'); if (F.data) { renderStrip(F.data); renderNext(F.data); } };
-$('infoBtn').onclick = (e) => { e.stopPropagation(); const o = $('info').hidden; $('info').hidden = !o; $('infoBtn').setAttribute('aria-expanded', o);
-  if (o) $('info').style.top = ($('striphead').offsetTop + $('striphead').offsetHeight + 4) + 'px'; };
-document.addEventListener('click', (e) => { if (!$('info').hidden && !e.target.closest('#info')) { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); closeSettings(); if (document.body.classList.contains('mapfull')) fullState(false); } });
+function closePops() { for (const b of document.querySelectorAll('.infob[data-pop]')) { const p = $(b.dataset.pop); if (p) p.hidden = true; b.setAttribute('aria-expanded', false); } }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.infob[data-pop]');
+  if (b) { const p = $(b.dataset.pop), o = p.hidden; closePops(); p.hidden = !o; b.setAttribute('aria-expanded', o); return; }
+  if (!e.target.closest('.pop')) closePops();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePops(); closeSettings(); if (document.body.classList.contains('mapfull')) fullState(false); } });
 $('tabbar').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
 // one button: out to the national view, and back to the place
 const ICON_US = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
