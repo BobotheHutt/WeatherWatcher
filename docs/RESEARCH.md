@@ -287,6 +287,140 @@ The fitted weights follow the day: errors at 03 UTC (evening in the US) persist 
 - **Station errors include representativeness** (an airport sensor against a 2.5 to 3 km grid cell); the correction partly learns those, which
   is useful at the station and less so 50 km away.
 
+## 6. Combining both models and many nearby stations
+
+**Question.** Section 5 used one signal at a time (a station's own error, or a smoothed field of its neighbors' errors, each with the NBM).
+Does using both models (NBM and HRRR) and several groups of nearby stations together, with weights or a learned model, do better?
+
+**Data.** The same as section 5 (dates, issue times, stations, models, the 20 deg F error limit). The target is the NBM's error at T + L. Every
+method is scored on the same rows: those where the station had a usable error at T (97.7% of held-out rows).
+
+**Predictors** (all known at T):
+
+| Name | What it is |
+|---|---|
+| `own_nbm`, `own_hrrr` | The station's own error at T against each model (used only for "at a station") |
+| `f50_nbm`, `f150_nbm` | Gaussian-weighted mean of errors at other stations within about 50 km and 150 km (the station itself left out) |
+| `f50_hrrr` | The same for the HRRR |
+| `dens50` | The sum of the 50 km weights (how many stations are near) |
+| `dmod_L`, `dmod_0` | HRRR minus NBM at T + L and at T (where the two models disagree) |
+| `dnbm` | NBM at T + L minus NBM at T (the forecast change) |
+| hour, lead, latitude, longitude, elevation | |
+
+**Methods** (each added to the NBM). Linear: one least-squares weight per predictor, per issue hour and lead. Learned: gradient-boosted trees
+(scikit-learn `HistGradientBoostingRegressor`, 300 iterations, learning rate 0.08, 63 leaves, at least 200 rows per leaf), one model for all
+hours and leads. All fitted on the development dates only; settings were not tuned.
+
+| Name | Predictors |
+|---|---|
+| `own` | `own_nbm` (section 5's own fit) |
+| `own+near` | `own_nbm`, `f50_nbm`, `f150_nbm` |
+| `own+near+models` | `own_nbm`, `own_hrrr`, `f50_nbm`, `f150_nbm`, `f50_hrrr`, `dmod_L`, `dmod_0` |
+| `station-gbm` | Trees on all predictors |
+| `near` | `f50_nbm` (section 5's field fit) |
+| `near+models` | `f50_nbm`, `f150_nbm`, `f50_hrrr`, `dmod_L`, `dmod_0` |
+| `between-gbm` | Trees on all predictors except `own_*` (what a place without a station gets) |
+
+**Held-out result** (12 dates). MAE in deg F:
+
+| Method | 1 h | 2 h | 3 h | 6 h | 9 h | 12 h |
+|---|---|---|---|---|---|---|
+| NBM | 2.00 | 2.04 | 2.03 | 2.08 | 2.14 | 2.15 |
+| At a station: `own` | 1.12 | 1.44 | 1.64 | 1.96 | 2.09 | 2.13 |
+| `own+near` | 1.08 | 1.39 | 1.60 | 1.95 | 2.08 | 2.14 |
+| `own+near+models` | 1.05 | 1.35 | 1.57 | 1.91 | 2.05 | 2.12 |
+| `station-gbm` | 1.07 | 1.33 | 1.53 | 1.84 | 1.99 | 2.06 |
+| Between stations: `near` | 1.53 | 1.66 | 1.77 | 2.00 | 2.10 | 2.14 |
+| `near+models` | 1.48 | 1.61 | 1.73 | 1.96 | 2.08 | 2.13 |
+| `between-gbm` | 1.46 | 1.57 | 1.68 | 1.89 | 2.01 | 2.06 |
+
+Change in MAE, median [95% interval over dates]:
+
+| Comparison | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| `own+near+models` vs `own` | -0.073 [-0.084, -0.064] | -0.070 [-0.087, -0.052] | -0.049 [-0.066, -0.037] | -0.018 [-0.029, -0.006] |
+| `station-gbm` vs `own` | -0.055 [-0.066, -0.046] | -0.104 [-0.125, -0.084] | -0.120 [-0.142, -0.101] | -0.077 [-0.100, -0.052] |
+| `near+models` vs `near` | -0.044 [-0.052, -0.036] | -0.035 [-0.045, -0.025] | -0.038 [-0.054, -0.024] | -0.018 [-0.030, -0.007] |
+| `between-gbm` vs `near` | -0.066 [-0.073, -0.059] | -0.085 [-0.100, -0.069] | -0.112 [-0.134, -0.095] | -0.080 [-0.100, -0.059] |
+| `between-gbm` vs NBM | -0.530 [-0.634, -0.449] | -0.350 [-0.416, -0.292] | -0.192 [-0.231, -0.156] | -0.087 [-0.113, -0.062] |
+
+**Findings.**
+
+- **Yes, combining helps, and the gain lasts longer.** Against the NBM, the learned model between stations cuts error by 27% at 1 hour, 17% at
+  3 hours, 9% at 6 hours and 4% at 12 hours (section 5's single field: 23%, 13%, 4%, 0%). At a station: 47%, 25%, 12%, 4%. Every interval
+  excludes zero.
+- **Where the HRRR and the NBM disagree is useful information.** Adding the HRRR's error and the HRRR-minus-NBM difference to the linear
+  methods gains about 0.04 to 0.07 deg F at every lead. The two models are not just averaged: the correction learns when to trust which.
+- **A linear fit is best at 1 hour at a station; the trees are best from 3 hours on.** At 1 hour the station's own error almost settles it;
+  later, the corrections depend on hour, lead and place in ways a single weight cannot express.
+
+**Caveats.**
+
+- Part of the trees' gain comes from latitude, longitude and elevation (section 7: without them the gain against the NBM at 6 hours falls from
+  0.19 to 0.16 deg F). The development and held-out dates are in the same months of the same year, so a location-dependent bias that held through
+  2025 can be learned and still score well here. A test on another year is needed before trusting that part.
+- Same sample and scoring caveats as section 5 (12 held-out dates, scored at airports only, observation timing).
+
+## 7. Snow cover and cloud cover
+
+**Question.** Models often err in temperature where their snow cover is wrong (snow keeps the air colder, especially at night and in the
+morning). Does telling the correction where there is snow, and where the model's snow disagrees with the observed snow, reduce the error? And
+does the forecast cloud cover help?
+
+**Data.** Observed snow: snow depth from NOAA NOHRSC SNODAS (daily analysis valid 06 UTC, about 1 km; the latest analysis valid at or before T,
+which is slightly optimistic because SNODAS appears some hours after its valid time). Model snow: HRRR (run started at T-1h) snow cover and
+snow depth at T. Cloud: HRRR total cloud cover at T and at T + L. All at the nearest grid point to each station. Predictors added to section 6:
+
+| Name | What it is |
+|---|---|
+| `snow_obs` | SNODAS snow depth (mm) |
+| `snow_mod_cover`, `snow_mod_depth` | HRRR snow cover (percent) and depth (mm) |
+| `snow_mismatch` | Observed snow (at least 25 mm) minus model snow (cover at least 50%): +1, 0 or -1 |
+| `cloud_L`, `cloud_0` | HRRR total cloud cover at T + L and at T |
+
+Scored on all rows and on two subsets: rows with snow (observed or in the model; 10.9% of held-out rows, on 8 of the 12 held-out dates) and rows
+where the two disagree. Same tree settings as section 6, not tuned.
+
+**Held-out result.** MAE in deg F:
+
+| Method | All 1 h | 3 h | 6 h | 12 h | Snow rows 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|---|---|---|---|
+| NBM | 2.00 | 2.03 | 2.08 | 2.15 | 2.09 | 2.18 | 2.24 | 2.35 |
+| `between-gbm` | 1.46 | 1.68 | 1.89 | 2.06 | 1.51 | 1.75 | 1.99 | 2.22 |
+| `between-gbm` + snow | 1.47 | 1.68 | 1.89 | 2.06 | 1.52 | 1.75 | 2.00 | 2.25 |
+| `between-gbm` + cloud | 1.45 | 1.67 | 1.86 | 2.04 | 1.51 | 1.74 | 1.98 | 2.19 |
+| `between-gbm` + snow + cloud | 1.45 | 1.67 | 1.86 | 2.04 | 1.51 | 1.74 | 1.98 | 2.22 |
+| `between-gbm` without lat, lon, elevation | 1.49 | 1.71 | 1.92 | 2.10 | 1.54 | 1.78 | 2.04 | 2.24 |
+| `station-gbm` | 1.07 | 1.53 | 1.84 | 2.06 | 1.00 | 1.53 | 1.92 | 2.19 |
+| `station-gbm` + snow + cloud | 1.07 | 1.52 | 1.81 | 2.03 | 1.02 | 1.51 | 1.89 | 2.18 |
+
+Change in MAE against `between-gbm`, median [95% interval over dates]:
+
+| Added | Rows | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|---|
+| snow | all | +0.002 [+0.000, +0.004] | -0.001 [-0.003, +0.001] | -0.001 [-0.005, +0.004] | +0.000 [-0.004, +0.008] |
+| snow | snow | +0.008 [+0.000, +0.020] | -0.005 [-0.011, +0.009] | +0.005 [-0.022, +0.041] | +0.034 [-0.009, +0.109] |
+| snow | mismatch | +0.001 [-0.013, +0.016] | -0.002 [-0.016, +0.019] | +0.031 [+0.013, +0.054] | +0.045 [-0.012, +0.155] |
+| cloud | all | -0.010 [-0.014, -0.006] | -0.015 [-0.020, -0.011] | -0.022 [-0.033, -0.012] | -0.024 [-0.034, -0.016] |
+| cloud | snow | -0.005 [-0.019, +0.004] | -0.012 [-0.033, -0.002] | -0.010 [-0.036, +0.014] | -0.026 [-0.044, -0.010] |
+
+**Findings.**
+
+- **Snow cover added nothing.** On all rows and on snow rows the change is within noise; on the rows where model and observed snow disagree it
+  is slightly worse at 6 hours. The likely reason: the station's current error already carries the snow effect. A model that is too warm over
+  unreported snow is too warm at T as well, and sections 5 and 6 already correct for that. Snow would matter more for days 2 to 7, where there
+  is no current error to lean on; that was not tested.
+- **Cloud cover helps a little:** 0.01 to 0.02 deg F (about 1%) at all leads, intervals excluding zero. Small, but consistent.
+- **Location matters to the trees.** Without latitude, longitude and elevation the learned model loses about 0.02 to 0.03 deg F at every lead (see
+  the caveat in section 6).
+
+**Caveats.**
+
+- Only 8 held-out dates had snow, so the snow-row intervals are wide; an effect of a few hundredths of a degree could be missed.
+- SNODAS is an analysis, not an observation at the station, and its timing here is slightly optimistic. The HRRR's snow is a stand-in for the
+  NBM's snow, which the NBM does not publish; the NBM blends models whose snow may differ.
+- Snow cover was tested only as an input to the next-12-hours correction, not as a correction for the next days.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -333,5 +467,17 @@ python3 tempcorr.py summary tempA.json nbm:raw 'nbm:static;nbm:own@{"fit":1};nbm
 
 Committed results: `results/tempA.json.gz` (held out), `results/tempDev.json.gz` (development runs), `results/tempA_fit.json` (the fitted weights,
 from development dates).
+
+Combining models and stations, and snow and cloud (sections 6 and 7; snow data about 30 minutes to download; each run about 15 minutes):
+
+```bash
+python3 fetch_snow.py dev && python3 fetch_snow.py A
+python3 tempstack.py tempstackA.json
+python3 tempstack.py summary tempstackA.json nbm 'own;own+near;own+near+models;station-gbm;near;near+models;between-gbm'
+python3 tempstack.py tempsnowA.json snow
+python3 tempstack.py summary tempsnowA.json between-gbm@snow 'between-gbm+snow@snow;between-gbm+cloud@snow'
+```
+
+Committed results: `results/tempstackA.json.gz` and `results/tempsnowA.json.gz` (held out; `summary` reads them directly).
 
 The surface-array experiment is `fetch_asos.py`, `array.py`, `events.py`, `arrivals.py`, `radar.py`, `radar_an.py`.

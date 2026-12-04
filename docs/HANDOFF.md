@@ -6,6 +6,11 @@ Written so a new session can continue without the earlier conversation. Date of 
 
 **Update 2026-12-04:** the owner redirected the project: the main questions visitors ask are the rest of today, tomorrow and the week, and the aim is better predictions from ideas not yet combined, not a particular platform. The first idea tested is correcting the HRRR's position with radar (`RESEARCH.md` section 4): a small real gain at 1 to 3 hours, and a radar-to-model hand-over that beats both sources from 3 hours on. Checked against the fresher HRRR run: the gain holds. Second idea (section 5): adding the temperature error stations show now to NOAA's National Blend cuts its error by 43% at 1 hour and 19% at 3 hours at stations (23% and 13% between stations); carrying the error with the wind added nothing. Not yet built into the site.
 
+**Update 2026-12-04 (later):** sections 6 and 7 of `RESEARCH.md`. Combining both models (NBM and HRRR) with several groups of nearby stations in a
+learned model (gradient-boosted trees) beats the single-signal corrections at every lead; between stations the error against the NBM is 27% lower at
+1 hour, 17% at 3 hours, 9% at 6 hours and 4% at 12 hours. Part of that gain comes from latitude, longitude and elevation, which needs a test on
+another year. Snow cover (SNODAS against HRRR snow) added nothing to the next-12-hours correction; forecast cloud cover added about 1%. Not yet built.
+
 ## Read this first: what the owner said, and what must happen before any more building
 
 The owner wants the best weather site there is, with no half measures. Their criticism of the first build, in their words and mine:
