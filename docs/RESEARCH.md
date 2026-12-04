@@ -185,13 +185,29 @@ there is 2.5 to 2.9. The blend still helps in the West through the radar extrapo
 
 - **Small sample:** 12 held-out dates with 4 issue times each. Regional intervals were not computed.
 - **Settings chosen on development dates** from a small grid; held-out dates were used once.
-- **Model latency assumed at 2 hours.** The run started one hour before T is usually complete for its first hours by T and would be a stronger
-  baseline. The displacement gain at 1 to 2 hours may shrink against it. Not tested.
+- **Model latency.** The main test used the run started 2 hours before T. The check against the fresher run is below.
 - **Reflectivity only.** This corrects where rain is, not temperature or wind. The HRRR's simulated reflectivity and the MRMS composite are
   different quantities; part of what the value mapping fixes is that difference, not a forecast error.
 - **Area bias remains high** (1.3 at 30 dBZ for `shiftpm` and `blend`), inherited from the HRRR. A bias target near 1 would lower CSI and
   should be decided by how the forecast is displayed (probabilities rather than a yes/no area).
 - **Truth is radar**, as in section 1.
+
+**Check against the fresher HRRR run.** HRRR forecast hours reach the bucket about 52 minutes (hour 0) to 77 minutes (hour 14) after the run
+starts (measured on two dates). At T, the run started at T-1h therefore has only its first 3 or 4 hours; its 13-hour field arrives about
+15 minutes after T. Assuming it is complete at T gives the baseline a small advantage, so this is the harder test. Same frozen settings,
+held-out dates only (`WW_LAG=1`):
+
+| Method | 1 h | 2 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|---|
+| hrrr (run started T-1h) | 0.165 | 0.156 | 0.152 | 0.144 | 0.130 |
+| shift | 0.177 | 0.165 | 0.159 | 0.147 | 0.134 |
+| shiftpm | 0.184 | 0.172 | 0.164 | 0.150 | 0.135 |
+| blend | 0.338 | 0.238 | 0.199 | 0.155 | 0.135 |
+
+CSI at 30 dBZ. Gain of `shift` over this baseline: +0.012 [+0.007, +0.017] at 1 h, +0.009 [+0.005, +0.013] at 2 h, +0.007 [+0.003, +0.012]
+at 3 h, +0.003 [-0.000, +0.006] at 6 h, +0.004 [+0.001, +0.006] at 12 h. The fresher run is better by about 0.016 at 1 hour, and the
+displacement gain shrinks there (from +11% to +7% relative) but remains, with intervals that exclude zero at 1 to 3 hours. The blend's gain at 3 hours
+is unchanged (+0.047 [+0.038, +0.061]).
 
 ## Open questions this research leaves
 

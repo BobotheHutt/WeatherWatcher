@@ -32,7 +32,9 @@ import numpy as np, cv2
 DATA = os.environ.get('WW_DATA', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data'))
 HR, MR = f'{DATA}/hrrr', f'{DATA}/mrms'
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'pipeline'))
-ISSUES, LAG, LEADS, THR = (3, 9, 15, 21), 2, tuple(range(0, 13)), (20, 30, 40)
+ISSUES, LEADS, THR = (3, 9, 15, 21), tuple(range(0, 13)), (20, 30, 40)
+LAG = int(os.environ.get('WW_LAG', 2))   # hours between the HRRR run start and T; 1 assumes the run that started 1 h earlier is
+                                         # complete at T (in fact its 13-hour field arrives about 15 minutes after T)
 OUTSIDE = 255
 W105 = 625   # column of 105W
 

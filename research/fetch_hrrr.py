@@ -21,7 +21,7 @@ MRMS = 'https://noaa-mrms-pds.s3.amazonaws.com'
 PFX = 'CONUS/MergedReflectivityQCComposite_00.50/'
 NS = {'s': 'http://s3.amazonaws.com/doc/2006-03-01/'}
 ISSUES = (3, 9, 15, 21)          # UTC hours
-LAG = 2                          # hours between the HRRR run start and the issue time
+LAG = int(os.environ.get('WW_LAG', 2))   # hours between the HRRR run start and the issue time (WW_LAG=1: the fresher run)
 LEADS = range(0, 13)             # hours after the issue time (0 = the model's "now")
 OUTSIDE = 255
 
