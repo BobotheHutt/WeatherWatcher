@@ -112,7 +112,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
   #hAlert span { display: none; } #hAlert { padding: 6px 8px; }
   #searchIc { display: inline-block; }
   .hdrbtns { margin-left: 0; }
-  #mapview { top: var(--hh, 100px); }
+  #mapview { top: var(--hh, 100px); height: auto; }
 }
 /* settings */
 .ib { width: 38px; padding: 0; display: inline-grid; place-items: center; }
@@ -183,7 +183,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #dayTitle { margin: 0; font-size: 18px; font-weight: 700; }
 .infob { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--muted); background: none; color: var(--muted); font: 700 14px/1 Georgia, serif; padding: 0; }
 .infob:hover, .infob[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
-.arrows { display: inline-flex; gap: 6px; margin-left: auto; }
+.sright { display: inline-flex; gap: 8px; align-items: center; margin-left: auto; }
+.arrows { display: inline-flex; gap: 6px; }
 .arrow { width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--line2); background: var(--card); font-size: 20px; line-height: 1; padding: 0 0 3px; }
 .arrow:hover:not(:disabled) { border-color: var(--accent); }
 .arrow:disabled { opacity: .35; cursor: default; }
@@ -267,14 +268,15 @@ footer a { color: inherit; }
 #mhead { padding: 8px 12px; max-width: 420px; }
 #mhead b { font-size: 14px; }
 #sub { font-size: 12.5px; color: var(--muted); margin-left: 6px; }
-#headline { margin: 3px 0 0; font-size: 14px; }
+#headline { margin: 6px 0 0; font-size: 14px; }
+#headline:empty { display: none; }
+#mhead #scalelabels { font-size: 11.5px; color: var(--muted); }
 #mtools { display: flex; gap: 6px; margin-left: auto; }
 .mb { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: var(--shadow); }
 .mb:hover { border-color: var(--accent); }
 .mb svg { width: 18px; height: 18px; }
 #mbottom { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #mbottom > * { pointer-events: auto; }
-#legend { align-self: flex-start; padding: 7px 10px; font-size: 12px; color: var(--muted); }
 #scale { display: flex; height: 9px; width: 240px; max-width: 100%; border-radius: 3px; overflow: hidden; margin: 4px 0; }
 #scale i { flex: 1; }
 #scalelabels { display: flex; justify-content: space-between; width: 240px; max-width: 100%; }
@@ -290,11 +292,10 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 #notice { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 12px 16px; max-width: 90%; text-align: center; }
 @media (max-width: 999px) {
   #mhead { flex: 1; max-width: none; }
-  #legend { display: none; }
   #time { min-width: 92px; }
 }
 @media (max-width: 380px) { .wd .ic { width: 26px; height: 26px; } .wd .wn { font-size: 13px; } .facts { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1000px) { #soon { display: none; } #legend { max-width: 270px; } }
+@media (min-width: 1000px) { #soon { display: none; } }
 </style>
 </head>
 <body>
@@ -374,7 +375,12 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <div id="map" role="application" aria-label="Radar map"></div>
       <div id="mapwait">Loading the radar map</div>
       <div id="mtop">
-        <div id="mhead" class="panel"><b>Radar</b><span id="sub"></span><p id="headline" role="status" aria-live="polite"></p></div>
+        <div id="mhead" class="panel">
+          <div><b>Radar reflectivity</b><span id="sub"></span></div>
+          <div id="scale" aria-hidden="true"></div>
+          <div id="scalelabels" aria-hidden="true"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
+          <p id="headline" role="status" aria-live="polite"></p>
+        </div>
         <div id="mtools">
           <button class="mb" id="home" type="button" aria-label="National view" title="National view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
           <button class="mb" id="fullBtn" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="fullPath" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -382,12 +388,6 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       </div>
       <div id="notice" class="panel" hidden></div>
       <div id="mbottom">
-        <div id="legend" class="panel">
-          <div>Radar reflectivity (dBZ)</div>
-          <div id="scale" aria-hidden="true"></div>
-          <div id="scalelabels"><span>10</span><span>30</span><span>50</span><span>70</span></div>
-          <div>Shaded: outside the radar area.</div>
-        </div>
         <div id="timeline" class="panel">
           <button class="btn" id="play" type="button" aria-label="Play or pause">&#9654;</button>
           <input id="slider" type="range" min="0" max="0" value="0" step="1" aria-label="Time">
@@ -408,8 +408,8 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="chips" role="group" aria-label="Day"></div>
     <div id="striphead"><h3 id="dayTitle" aria-live="polite"></h3>
       <button class="infob" id="infoBtn" type="button" aria-expanded="false" aria-controls="info" aria-label="How to read the charts">i</button>
-      <button class="tbtn" id="moreBtn" type="button" aria-pressed="false">More details</button>
-      <span class="arrows"><button class="arrow" id="prevH" type="button" aria-label="Earlier hours">&#8249;</button><button class="arrow" id="nextH" type="button" aria-label="Later hours">&#8250;</button></span>
+      <span class="sright"><button class="tbtn" id="moreBtn" type="button" aria-pressed="false">More details</button>
+      <span class="arrows"><button class="arrow" id="prevH" type="button" aria-label="Earlier hours">&#8249;</button><button class="arrow" id="nextH" type="button" aria-label="Later hours">&#8250;</button></span></span>
     </div>
     <div id="info" class="pop" hidden></div>
     <div id="strip">
@@ -1490,7 +1490,7 @@ function updateLabels(f) {
   $('slider').value = S.idx;
   const fc = f.kind === 'fcst', t = new Date(f.time);
   $('tlabel').textContent = f.minutes === 0 ? 'Latest observation' : (f.minutes < 0 ? `${-f.minutes} min ago` : `In ${f.minutes} min`);
-  $('tclock').textContent = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('tclock').textContent = f.minutes === 0 ? '' : t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });   // the latest time is in the panel above
   $('tag').hidden = !fc;
   const nowIdx = S.frames.findIndex((x) => x.minutes === 0), n = S.frames.length - 1, p = (nowIdx / n) * 100;
   $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% 100%)`;
@@ -1512,7 +1512,7 @@ async function refreshHeadline() {
   if (!S.meta) return;
   $('headline').textContent = S.loc && S.series ? pointSentence(S.series) : '';
   const issued = new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
-  $('sub').textContent = `${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
+  $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
 async function radarCycle(first) {      // the map's frames: on first load and when the radar cycle changes
   try {
