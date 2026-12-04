@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>About - WeatherWatcher</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6bcb'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='white' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='white'/%3E%3C/svg%3E">
-<meta name="description" content="What WeatherWatcher shows, where the data comes from, how the short-range radar forecast is made, and its limits.">
+<meta name="description" content="What WeatherWatcher shows, where its forecasts, current conditions and radar come from, how the hourly correction and the radar extrapolation are made, and their limits.">
 <link rel="canonical" href="https://weatherwatcher.net/about/">
 <style>
 :root { --bg: #f4f6f8; --text: #14202b; --muted: #55646f; --line: #cfd7de; --accent: #0b6bcb; --card: #fff; }
@@ -36,25 +36,36 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 <body>
 <header>
   <a class="brand" href="/">WeatherWatcher</a>
-  <a class="back" href="/">Back to the map</a>
+  <a class="back" href="/">Back to the forecast</a>
 </header>
 <main>
   <h1>About</h1>
-  <p class="lede">A radar map of the contiguous United States with a short-range forecast of where the precipitation is moving.</p>
+  <p class="lede">Forecasts for places in the United States: current conditions, the hours ahead, each day of the next week, and live radar with a 90-minute extrapolation.</p>
 
   <div class="note"><strong>Informational and educational use only.</strong> WeatherWatcher is experimental and is not an official source. For forecasts and warnings, see the <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Do not use it to make decisions about safety or property.</div>
 
-  <h2>What the map shows</h2>
+  <h2>The forecast</h2>
+  <p>The forecast comes from the National Weather Service (NWS) through its public data service. For each place it uses the NWS forecast grid, about 2.5 km across, which gives hour by hour the temperature, apparent temperature, dew point, relative humidity, sky cover, wind speed, direction and gusts, the chance of precipitation and of thunder, the expected precipitation and snowfall amounts, and the type of weather. The written forecast for each day and night is the text issued by the local NWS forecast office.</p>
+  <p>Daily highs and lows are the forecast maximum and minimum temperatures. The daily chance of precipitation is the highest hourly chance in the part of the day still ahead, and amounts are summed from the forecast's period totals. Daily wind is the range of hourly speeds, the strongest gust, and the prevailing direction weighted by speed. Feels-like is the apparent temperature: the wind chill when it is cold and windy, the heat index when it is hot and humid. Sunrise and sunset are computed from the position of the Sun.</p>
+  <p>Watches, warnings and advisories come from two NWS sources: the hazards listed in the forecast grid, which give their timing in the days ahead, and the active alerts for the place, which give the official statements.</p>
+
+  <h2>Current conditions</h2>
+  <p>Current conditions are the latest report from a nearby weather station, when one represents the place: within 30 km, within 300 m of the place's elevation, and less than 90 minutes old. In mountains the nearest station can be in a valley far below, so where no station qualifies, the forecast for the current hour is shown instead, and the page says so.</p>
+
+  <h2>The hourly correction (experimental)</h2>
+  <p>For the next 12 hours, the temperature, dew point and wind come from WeatherWatcher's correction where it is available. Each hour, the current errors of two NOAA forecast models, the National Blend of Models (NBM) and the High-Resolution Rapid Refresh (HRRR), are measured at weather stations across the country. A gradient-boosted regression model, trained on past forecasts and station reports and retrained weekly, turns these errors into a correction on a 5 km grid, which is added to the NBM forecast on its 2.5 km grid. Feels-like and humidity are recomputed from the corrected values. Hours that carry corrected values are marked in the hourly forecast. Gusts, precipitation and sky cover are not corrected.</p>
+
+  <h2>The radar map</h2>
   <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale below is in dBZ. Values under 10 dBZ are not drawn. The shaded part of the map is outside the radar area.</p>
   <div class="scale" aria-hidden="true" id="scale"></div>
   <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
   <p>The timeline covers the past hour of observations and a forecast out to 90 minutes. Forecast frames carry a "Forecast" label. The arrows show the estimated direction and speed of motion where there is precipitation.</p>
 
-  <h2>Where the data comes from</h2>
+  <h2>Where the radar data comes from</h2>
   <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid, about every two minutes. The data are published openly by NOAA. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
 
-  <h2>How the forecast is made</h2>
-  <p>The forecast is an extrapolation, not a weather model. It does not simulate the atmosphere.</p>
+  <h2>The radar extrapolation</h2>
+  <p>The 90-minute radar forecast is an extrapolation, not a weather model. It does not simulate the atmosphere.</p>
   <ul>
     <li>The motion of the precipitation is estimated from the most recent radar images with an optical-flow method, which finds how the pattern moved between two images ten minutes apart. The resulting motion field is smoothed so that it describes the movement of larger areas, not of single pixels.</li>
     <li>The latest observation is then carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
@@ -64,6 +75,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 
   <h2>Limits</h2>
   <ul>
+    <li>Forecasts are uncertain, and more so further ahead. A chance of precipitation is a probability for the place, not a statement that it will or will not rain.</li>
     <li>Extrapolation moves what already exists. It does not predict the growth of new storms, the decay of existing ones, or changes in their direction and speed. These are the main sources of error, and they matter most for small and fast-changing cells.</li>
     <li>Radar detects precipitation, not clouds. Radar coverage is limited near the ground at long range, in mountainous terrain, and near the edges of the national grid. Light precipitation and precipitation below the lowest radar beam may be missed.</li>
     <li>Reflectivity is not rainfall rate. The relationship depends on the kind of precipitation, and strong echoes can include hail or non-weather targets that were not fully removed.</li>
@@ -73,6 +85,8 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 
   <h2>Credits</h2>
   <ul>
+    <li>Forecasts, alerts and station reports: <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
+    <li>Model data for the hourly correction: NOAA National Blend of Models and HRRR, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>. Station reports for the correction: <a href="https://aviationweather.gov" rel="noopener">aviationweather.gov</a>.</li>
     <li>Radar data: NOAA MRMS, available through NOAA's open data program.</li>
     <li>Base map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. Drawn with <a href="https://maplibre.org" rel="noopener">MapLibre GL JS</a>.</li>
     <li>Terrain shading: <a href="https://registry.opendata.aws/terrain-tiles/" rel="noopener">Terrain Tiles</a> on the AWS Open Data Registry (elevation from USGS and other public sources).</li>
@@ -83,7 +97,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <h2>Project</h2>
   <p>WeatherWatcher is an independent, experimental project. The source code, design notes and research notes are public at <a href="https://github.com/BobotheHutt/WeatherWatcher" rel="noopener">github.com/BobotheHutt/WeatherWatcher</a>.</p>
 </main>
-<footer><a href="/">Back to the map</a></footer>
+<footer><a href="/">Back to the forecast</a></footer>
 <script>
 var c = ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'];
 document.getElementById('scale').innerHTML = c.map(function (x) { return '<i style="background:' + x + '"></i>'; }).join('');

@@ -1,8 +1,8 @@
 # WeatherWatcher
 
-Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). A map-first site with a short-range radar forecast built from NOAA's national radar mosaic, honest about how far it can be trusted, with no ads.
+Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). Forecasts for the rest of today, tomorrow and each day of the week, with hourly detail, current conditions, an hourly correction of the temperature, dew point and wind forecast from current station reports (experimental), and live radar with a 90-minute extrapolation built from NOAA's national radar mosaic (experimental).
 
-**Status: early development.** The map is live at the site root with a 90 minute radar forecast, and there is an About page. Storage and serving are being redesigned. `docs/HANDOFF.md` has the current state and what comes next; the design and the research are in `docs/`.
+**Status: early development.** The forecast page with the radar map is live at the site root, and there is an About page. Informational and educational use only; not an official source. For forecasts and warnings see the [National Weather Service](https://www.weather.gov). `docs/HANDOFF.md` has the current state and what comes next; the design and the research are in `docs/`.
 
 ## What is in this repository
 
@@ -16,7 +16,7 @@ Observation-first weather for the United States, at [weatherwatcher.net](https:/
 | `research/` | The scripts behind that research (Python) |
 | `pipeline/` | The nowcast pipeline (Python): MRMS in, small images and JSON out |
 | `worker/` | The Cloudflare Worker: starts the pipeline every 5 minutes and serves its files |
-| `site/` | The static site: the map (`index.html`) and the About page (`about/`) |
+| `site/` | The static site: the forecast and radar page (`index.html`) and the About page (`about/`) |
 | `.github/workflows/` | Site deploy and the nowcast job |
 | `site/` | The static site (GitHub Pages) |
 | `.github/workflows/pages.yml` | Deploys `site/` |
