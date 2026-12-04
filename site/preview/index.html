@@ -45,10 +45,12 @@ a { color: var(--accent); }
 #top { margin-top: 12px; }
 #top > .card { margin: 0 0 12px; }
 #mapview { position: relative; min-width: 0; overflow: hidden; background: var(--card); }
-/* three views, one at a time: Today, Radar (the map fills the window under the header), Week */
+/* four views, one at a time: Today, Radar (the map fills the window under the header), Week, Almanac */
+body:not([data-view="almanac"]) #almanac { display: none; }
+body[data-view="almanac"] :is(#alerts, #top, #next, #mapview, #weekcard, #weekrows, #hourscard) { display: none; }
 body[data-view="today"] :is(#mapview, #weekcard, #weekrows, #hourscard) { display: none; }
 .wr-on #weekcard { display: none !important; }
-body[data-view="week"] :is(#alerts, #top, #next, #clim, #mapview) { display: none; }
+body[data-view="week"] :is(#alerts, #top, #next, #mapview) { display: none; }
 body[data-view="radar"] main > :not(#mapview) { display: none; }
 body[data-view="radar"] { overflow: hidden; }
 body[data-view="radar"] #mapview { display: block; position: fixed; top: var(--hh, 120px); left: 0; right: 0; bottom: 0; z-index: 30; }
@@ -64,7 +66,7 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
   #top > .card { margin: 10px 0; }
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   body[data-view="radar"] #mapview { bottom: calc(56px + env(safe-area-inset-bottom)); }
-  #tabbar { display: grid; grid-template-columns: 1fr 1fr 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card);
+  #tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card);
     border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
   #tabbar button { background: none; border: 0; height: 56px; font-weight: 600; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
   #tabbar svg { width: 22px; height: 22px; }
@@ -199,8 +201,24 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .th-tube b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid var(--card); box-shadow: 0 0 0 1px var(--line2); }
 .cic { fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .cgrid small .cic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; stroke: var(--cc); }
-@media (max-width: 640px) { .th { grid-template-columns: 1fr; gap: 2px; } .th + .th { margin-top: 8px; } }
+@media (max-width: 640px) { .rc .rc-c .ll { display: none; } .rc .rc-c .sl { display: inline; } .rc { gap: 1px; } .rc-p em { font-size: 10px; letter-spacing: -.3px; } .th { grid-template-columns: 1fr; gap: 2px; } .th + .th { margin-top: 8px; } }
 .cgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+#almanac { margin-top: 12px; } #almanac > .card { position: relative; } #almMsg { margin: 12px 0; }
+#almanac .cgrid b { font-size: 19px; } #almanac .cgrid span { line-height: 1.4; }
+.rc { display: grid; gap: 3px; margin: 6px 0 14px; }
+.rc-c { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.rc-p { position: relative; width: 100%; height: 150px; }
+.rc-p i { position: absolute; left: 0; right: 0; background: var(--line); opacity: .8; }
+.rc-p b { position: absolute; left: 50%; width: 12px; margin-left: -6px; border-radius: 6px; }
+.rc.dense .rc-p b { width: 70%; max-width: 12px; left: 15%; margin-left: 0; } .rc.dense .rc-p { height: 130px; }
+.rc-c.fc .rc-p b { opacity: .45; }
+.rc-p em { position: absolute; left: 0; right: 0; text-align: center; font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 1; }
+.rc-c small { margin-top: 5px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.rc-c.now small { color: var(--text); font-weight: 700; }
+.rc.dense small { font-size: 11px; } .rc .sl { display: none; }
+.rc-c.now .rc-p::before { content: ''; position: absolute; inset: -20px -2px -4px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.rc:not(.dense) .rc-p { margin: 16px 0; }
+#almanac .nexthead { margin-bottom: 4px; }
 .cgrid > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
 .cgrid small { display: block; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .cgrid b { display: block; font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -476,7 +494,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <label class="tog">Color-vision-safe radar colors <input type="checkbox" id="setPalette"></label>
     </div>
   </div>
-  <nav id="secnav" class="wrap" aria-label="Views"><a href="#" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></a><a href="#radar" data-view="radar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></a><a href="#week" data-view="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></a></nav>
+  <nav id="secnav" class="wrap" aria-label="Views"><a href="#" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></a><a href="#radar" data-view="radar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></a><a href="#week" data-view="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></a><a href="#almanac" data-view="almanac"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></a></nav>
   <div id="searchbar" class="wrap" hidden>
     <form id="search" role="search">
       <input id="q" type="search" placeholder="City, address or ZIP code" aria-label="Search a place" autocomplete="off">
@@ -512,7 +530,15 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="infoNext" class="pop" hidden></div>
     <div id="nextStrip"><div id="nextLabels" aria-hidden="true"></div><div id="nextHours"></div></div>
   </section>
-  <section id="clim" class="card" hidden aria-label="On this date"></section>
+  <div id="almanac">
+    <p id="almMsg" class="card" hidden></p>
+    <section id="clim" class="card" hidden aria-label="On this date"></section>
+    <section id="alWeek" class="card" hidden aria-label="This week"></section>
+    <section id="alMonth" class="card" hidden aria-label="This month"></section>
+    <section id="alYear" class="card" hidden aria-label="This year"></section>
+    <section id="alStreak" class="card" hidden aria-label="Streaks"></section>
+    <p class="note" id="almNote"></p>
+  </div>
   <section id="mapview" aria-label="Radar map">
     <div id="map" role="application" aria-label="Radar map"></div>
     <div id="mapwait">Loading the radar map</div>
@@ -569,7 +595,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <p class="credits"><a href="/about/">About</a> &middot; Forecast data: National Weather Service. Radar: NOAA MRMS.</p>
   </footer>
 </main>
-<nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button></nav>
+<nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button><button type="button" data-view="almanac" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></button></nav>
 
 <noscript><p style="text-align:center">WeatherWatcher needs JavaScript.</p></noscript>
 <script>
@@ -987,7 +1013,7 @@ function renderAll() {
   if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   showFoot();
-  renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d);
+  renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d); if (S.view === 'almanac') loadAlmanac(d);
   onPageScroll();
 }
 // Today: the next 24 hours, from the current hour, in the same rows as the week's hours
@@ -1200,14 +1226,14 @@ async function loadClimate(d) {
   const tk = d.days[0] && d.days[0].k; if (!tk || !S.loc) return;
   const today = isoDay(tk), tomorrow = addDays(today, 1), md = today.slice(5), md2 = tomorrow.slice(5);
   try {
-    const st = await climStation(S.loc.lat, S.loc.lon, today); if (!st) { $('clim').hidden = true; return; }
-    const key = `ww.clim.${st.sid}.${today}`; let c = null;
+    const st = await climStation(S.loc.lat, S.loc.lon, today); if (!st) { $('clim').hidden = true; almNone(); return; }
+    const key = `ww.clim2.${st.sid}.${today}`; let c = null;
     try { c = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
     if (!c) {
       const g = (m) => ({ groupby: ['year', m, m] });
       const season = today.slice(5) >= '07-01' ? today.slice(0, 4) + '-07-01' : (+today.slice(0, 4) - 1) + '-07-01';
       const [rec, nor] = await Promise.all([
-        acis('StnData', { sid: st.sid, sdate: 'por', edate: addDays(today, -1), elems: [{ name: 'maxt', ...g(md) }, { name: 'mint', ...g(md) }, { name: 'pcpn', ...g(md) }, { name: 'snow', ...g(md) }, { name: 'mint', ...g(md2) }, { name: 'maxt', ...g(md2) }] }),
+        acis('StnData', { sid: st.sid, sdate: 'por', edate: addDays(today, -1), elems: [{ name: 'maxt', ...g(md) }, { name: 'mint', ...g(md) }, { name: 'pcpn', ...g(md) }, { name: 'snow', ...g(md) }, { name: 'mint', ...g(md2) }, { name: 'maxt', ...g(md2) }, { name: 'snwd', ...g(md) }] }),
         acis('StnData', { sid: st.sid, sdate: season, edate: today, elems: [{ name: 'pcpn' }, { name: 'snow' }, { name: 'pcpn', normal: '1' }, { name: 'snow', normal: '1' }, { name: 'maxt', normal: '1' }, { name: 'mint', normal: '1' }] }),
       ]);
       const R = rec.data || [], N = nor.data || [], last = N[N.length - 1] || [];
@@ -1220,13 +1246,145 @@ async function loadClimate(d) {
       const std = sk >= 0 ? { obs: sumTo(2, 0, sk), nor: sumTo(4, 0, sk).s, through: N[sk][0] } : null;
       c = { st, years: hiY.length, first: Math.min(...hiY.map((x) => x[0])),
         nHi: +last[5], nLo: +last[6], recHi: extreme(hiY, true), recLo: extreme(loY, false), coldHi: extreme(hiY, false), warmLo: extreme(loY, true),
-        wetP: extreme(yearly(R, 2), true), snowP: extreme(yearly(R, 3), true), recLo2: extreme(loY2, false), warmLo2: extreme(loY2, true), recHi2: extreme(yearly(R, 5), true),
+        wetP: extreme(yearly(R, 2), true), snowP: extreme(yearly(R, 3), true), recLo2: extreme(loY2, false), warmLo2: extreme(loY2, true), recHi2: extreme(yearly(R, 5), true), snwdP: extreme(yearly(R, 6), true),
         hiY, loY2, mtd, std };
       try { sessionStorage.setItem(key, JSON.stringify(c)); } catch (e) {}
     }
     if (F.data !== d) return;
     renderClimate(d, c);
   } catch (e) { $('clim').hidden = true; }
+}
+// ---- the Almanac: the week, the month and the year so far against normal, with ranks and streaks ------------------------------
+// One request for every day from July 1 of last year to 6 days ahead (observations and the 1991-2020 normals), and one for this month
+// and this year so far in every year on record (the ranks). Most stations report once a day, so "so far" runs through yesterday.
+function almNone() { $('almMsg').hidden = false; $('almMsg').textContent = 'No long-term weather station with daily records near this place.'; for (const id of ['alWeek', 'alMonth', 'alYear', 'alStreak']) $(id).hidden = true; $('almNote').textContent = ''; }
+const ddeg = (x) => Math.round(S.units === 'si' ? x / 1.8 : x);      // a temperature difference
+const signed = (x, what = '') => { const v = ddeg(x); return v === 0 ? `at normal${what}` : `${Math.abs(v)}&deg; ${v > 0 ? 'above' : 'below'} normal${what}`; };
+const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const shortDate = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+let ALM = { key: null, busy: null };
+async function loadAlmanac(d) {
+  const tk = d.days[0] && d.days[0].k; if (!tk || !S.loc) return;
+  const today = isoDay(tk), ref = addDays(today, -1);
+  try {
+    const st = await climStation(S.loc.lat, S.loc.lon, today); if (!st) { almNone(); return; }
+    $('almMsg').hidden = true;
+    const key = `ww.alm.${st.sid}.${today}`;
+    let a = null; try { a = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
+    if (!a) {
+      if (ALM.key === key && ALM.busy) a = await ALM.busy;
+      else {
+        const dom = +ref.slice(8), doy = Math.round((Date.parse(ref) - Date.parse(ref.slice(0, 4) + '-01-01')) / 864e5) + 1;
+        const mm = Math.max(1, Math.floor(dom / 10)), ym = Math.max(3, Math.floor(doy / 10));
+        ALM.key = key; ALM.busy = Promise.all([
+          acis('StnData', { sid: st.sid, sdate: (+ref.slice(0, 4) - 1) + '-07-01', edate: addDays(today, 6), elems: [{ name: 'maxt' }, { name: 'mint' }, { name: 'pcpn' }, { name: 'snow' },
+            { name: 'maxt', normal: '1' }, { name: 'mint', normal: '1' }, { name: 'pcpn', normal: '1' }, { name: 'snow', normal: '1' }] }),
+          acis('StnData', { sid: st.sid, sdate: '1850-' + ref.slice(5), edate: ref, elems: [
+            { name: 'avgt', interval: [1, 0, 0], duration: 'mtd', reduce: 'mean', maxmissing: mm }, { name: 'pcpn', interval: [1, 0, 0], duration: 'mtd', reduce: 'sum', maxmissing: mm },
+            { name: 'avgt', interval: [1, 0, 0], duration: 'ytd', reduce: 'mean', maxmissing: ym }, { name: 'pcpn', interval: [1, 0, 0], duration: 'ytd', reduce: 'sum', maxmissing: ym }] }),
+        ]).then(([D, R]) => ({ st, ref, days: (D.data || []).map((r) => r.map((v, i) => i === 0 ? v : v === 'M' || v == null ? null : v === 'T' ? 0.001 : +v)),
+          ranks: (R.data || []).map((r) => [+r[0].slice(0, 4), ...r.slice(1).map((v) => v === 'M' || v == null ? null : +v)]) }));
+        a = await ALM.busy; ALM.busy = null;
+      }
+      try { sessionStorage.setItem(key, JSON.stringify(a)); } catch (e) {}
+    }
+    if (F.data !== d) return;
+    renderAlmanac(d, a);
+  } catch (e) { ALM.busy = null; $('almMsg').hidden = false; $('almMsg').textContent = 'The climate records could not be loaded right now.'; }
+}
+// a rank among the years on record: 1 = highest; shown when it is in the top or bottom ten
+function rankLine(list, i, yr, hiWord, loWord) {
+  const v = list.filter((r) => r[i] != null), me = v.find((r) => r[0] === yr); if (!me || v.length < 30) return '';
+  const hi = 1 + v.filter((r) => r[i] > me[i]).length, lo = 1 + v.filter((r) => r[i] < me[i]).length, ties = v.filter((r) => r[i] === me[i]).length - 1;
+  if (ties > 2) return '';                                   // a value shared by many years (often no precipitation at all) is no ranking
+  const tie = ties ? 'Tied for ' : '', say = (n, w) => `${tie}${n === 1 ? (tie ? '' : '') + w : ord(n) + ' ' + w} of ${v.length} years on record`;
+  const line = hi <= 10 ? say(hi, hiWord) : lo <= 10 ? say(lo, loWord) : '';
+  return line && !tie ? line[0].toUpperCase() + line.slice(1) : line;
+}
+// highs and lows per day as bars against the normal range (gray band); forecast days lighter
+function rangeChart(cols) {
+  const vals = cols.flatMap((c) => [c.hi, c.lo, c.nhi, c.nlo]).filter((v) => v != null); if (!vals.length) return '';
+  const lo = Math.min(...vals) - 3, hi = Math.max(...vals) + 3, P = (v) => ((v - lo) / (hi - lo) * 100).toFixed(1), nums = cols.length <= 16;
+  return `<div class="rc${nums ? '' : ' dense'}" style="grid-template-columns:repeat(${cols.length},minmax(0,1fr))">` + cols.map((c) => {
+    const band = c.nhi != null && c.nlo != null ? `<i style="bottom:${P(c.nlo)}%;height:${(P(c.nhi) - P(c.nlo)).toFixed(1)}%"></i>` : '';
+    const bar = c.hi != null && c.lo != null ? `<b style="bottom:${P(c.lo)}%;height:${Math.max(1.5, P(c.hi) - P(c.lo)).toFixed(1)}%;background:linear-gradient(0deg,${tcolor(c.lo)},${tcolor(c.hi)})"></b>`
+      + (nums ? `<em class="tc" style="bottom:calc(${P(c.hi)}% + 2px);${tvars(c.hi)}">${U.t(c.hi)}</em><em class="tc lo" style="top:calc(${(100 - P(c.lo)).toFixed(1)}% + 2px);${tvars(c.lo)}">${U.t(c.lo)}</em>` : '') : '';
+    const tip = `${c.title}: ${c.hi != null ? `high ${deg(c.hi)}, low ${deg(c.lo)}` : 'no report'}${c.nhi != null ? `; normal ${deg(c.nhi)} and ${deg(c.nlo)}` : ''}${c.fc ? ' (forecast)' : ''}`;
+    return `<div class="rc-c${c.fc ? ' fc' : ''}${c.now ? ' now' : ''}" title="${tip.replace(/&deg;/g, '°')}"><div class="rc-p">${band}${bar}</div><small>${c.sl ? `<span class="ll">${c.lab}</span><span class="sl">${c.sl}</span>` : c.lab || '&nbsp;'}</small></div>`;
+  }).join('') + '</div>';
+}
+function renderAlmanac(d, a) {
+  const rows = a.days.map((r) => ({ date: r[0], hi: r[1], lo: r[2], p: r[3], sn: r[4], nhi: r[5], nlo: r[6], np: r[7], nsn: r[8] }));
+  const by = Object.fromEntries(rows.map((r) => [r.date, r])), ref = a.ref, today = addDays(ref, 1), yr = +ref.slice(0, 4);
+  const past = rows.filter((r) => r.date <= ref), has = (r) => r.hi != null && r.lo != null;
+  let end = past.length - 1; while (end >= 0 && !has(past[end]) && past[end].p == null) end--;
+  if (end < 0) { almNone(); return; }
+  const through = past[end].date, thr = `through ${shortDate(through)}`;
+  const tile = (label, val, sub, ic = '') => `<div><small>${ic}${label}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  const avg = (r) => (r.hi + r.lo) / 2, navg = (r) => (r.nhi + r.nlo) / 2;
+  const tsum = (list) => { const t = list.filter(has); return t.length ? { n: t.length, a: t.reduce((s, r) => s + avg(r), 0) / t.length, na: t.reduce((s, r) => s + navg(r), 0) / t.length } : null; };
+  const psum = (list, k = 'p', nk = 'np') => { const t = list.filter((r) => r[k] != null); return { n: t.length, of: list.length, s: t.reduce((s, r) => s + r[k], 0), ns: list.reduce((s, r) => s + (r[nk] || 0), 0) }; };
+  const ok = (x) => x && x.n >= x.of * 0.9;
+  const ext = (list, k, max) => { const t = list.filter((r) => r[k] != null); if (!t.length) return null; return t.reduce((b, r) => (max ? r[k] > b[k] : r[k] < b[k]) ? r : b); };
+  const info = (id, text) => `<button class="infob" type="button" data-pop="${id}" aria-expanded="false" aria-controls="${id}" aria-label="About this chart">i</button></span></div><div id="${id}" class="pop" hidden><p>${text}</p></div>`;
+  const CH = 'Bars: the low to the high of each day; lighter bars are the forecast. Gray band: the normal range for the date (1991 to 2020).';
+  // the week: the past 7 days as observed and the next 7 from the forecast
+  const fcBy = Object.fromEntries(d.days.map((x) => [isoDay(x.k), x]));
+  const wk = []; for (let k = -7; k <= 6; k++) { const dt = addDays(today, k), r = by[dt] || {}, f = k >= 0 ? fcBy[dt] : null;
+    wk.push({ title: shortDate(dt), lab: k === 0 ? 'Today' : new Date(dt + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }), sl: k === 0 ? 'Now' : new Date(dt + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'narrow', timeZone: 'UTC' }), hi: f ? f.hi : r.hi, lo: f ? f.lo : r.lo, nhi: r.nhi, nlo: r.nlo, fc: !!f, now: k === 0 }); }
+  const pw = rows.filter((r) => r.date > addDays(ref, -7) && r.date <= ref), pT = tsum(pw), pP = psum(pw);
+  const nf = wk.filter((c) => c.fc && c.hi != null && c.lo != null && c.nhi != null), nT = nf.length ? nf.reduce((s, c) => s + (c.hi + c.lo) / 2 - (c.nhi + c.nlo) / 2, 0) / nf.length : null;
+  const wT = [];
+  if (pT && pT.n >= 5) wT.push(tile('Past 7 days', `${deg(pT.a)} average`, signed(pT.a - pT.na)));
+  if (ok(pP)) wT.push(tile('Past 7 days, precipitation', amtIn(pP.s), `normal ${amtIn(pP.ns)}`));
+  const wh = ext(pw, 'hi', true); if (wh) wT.push(tile('Warmest day', deg(wh.hi), shortDate(wh.date)));
+  if (nT != null) wT.push(tile('Next 7 days', signed(nT), 'forecast, on average'));
+  $('alWeek').innerHTML = `<div class="nexthead"><span class="nh"><h2>This week</h2>${info('infoAW', CH)}${rangeChart(wk)}<div class="cgrid">${wT.join('')}</div>`;
+  $('alWeek').hidden = false;
+  // the month: the month of yesterday, so far
+  const mk = ref.slice(0, 7), mName = new Date(ref + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const mRows = rows.filter((r) => r.date.slice(0, 7) === mk && r.date <= ref);
+  const mDays = []; { let dt = mk + '-01'; while (dt.slice(0, 7) === mk) { const r = by[dt] || {}, f = dt >= today ? fcBy[dt] : null;
+    const dn = +dt.slice(8), td = dt.slice(0, 7) === today.slice(0, 7) ? +today.slice(8) : 0;
+    mDays.push({ title: shortDate(dt), lab: dn === td || (dn % 7 === 1 && Math.abs(dn - td) > 2) ? dn : '', hi: f ? f.hi : dt <= ref ? r.hi : null, lo: f ? f.lo : dt <= ref ? r.lo : null, nhi: r.nhi, nlo: r.nlo, fc: !!f, now: dt === today }); dt = addDays(dt, 1); } }
+  const mT = tsum(mRows), mP = psum(mRows), mS = psum(mRows, 'sn', 'nsn'), mt = [];
+  if (mT && mT.n >= Math.max(1, mRows.length * 0.9)) { const rk = mRows.length >= 7 ? rankLine(a.ranks, 1, yr, 'warmest', 'coldest') : ''; mt.push(tile('Average temperature', deg(mT.a), signed(mT.a - mT.na) + (rk ? `<br>${rk}` : ''))); }
+  if (ok(mP)) { const rk = mRows.length >= 7 ? rankLine(a.ranks, 2, yr, 'wettest', 'driest') : ''; mt.push(tile('Precipitation', amtIn(mP.s), `normal ${amtIn(mP.ns)}` + (rk ? `<br>${rk}` : ''))); }
+  if (ok(mS) && (mS.s >= 0.05 || mS.ns >= 0.1)) mt.push(tile('Snowfall', snowIn(mS.s), `normal ${snowIn(mS.ns)}`));
+  const mh = ext(mRows, 'hi', true), ml = ext(mRows, 'lo', false);
+  if (mh) mt.push(tile('Warmest day', deg(mh.hi), shortDate(mh.date)));
+  if (ml) mt.push(tile('Coldest night', deg(ml.lo), shortDate(ml.date)));
+  $('alMonth').innerHTML = `<div class="nexthead"><span class="nh"><h2>${mName} so far</h2>${info('infoAM', CH)}${rangeChart(mDays)}<div class="cgrid">${mt.join('')}</div>`;
+  $('alMonth').hidden = !mRows.length;
+  // the year so far, and the snow season from July 1
+  const yRows = rows.filter((r) => r.date.slice(0, 4) === String(yr) && r.date <= ref), yT = tsum(yRows), yP = psum(yRows), yt = [];
+  if (yT && yT.n >= yRows.length * 0.9) { const rk = rankLine(a.ranks, 3, yr, 'warmest', 'coldest'); yt.push(tile('Average temperature', deg(yT.a), signed(yT.a - yT.na) + (rk ? `<br>${rk}` : ''))); }
+  if (ok(yP)) { const rk = rankLine(a.ranks, 4, yr, 'wettest', 'driest'); yt.push(tile('Precipitation', amtIn(yP.s), `normal ${amtIn(yP.ns)}` + (rk ? `<br>${rk}` : ''))); }
+  const sStart = (+ref.slice(5, 7) >= 7 ? yr : yr - 1) + '-07-01', sRows = rows.filter((r) => r.date >= sStart && r.date <= ref), sS = psum(sRows, 'sn', 'nsn');
+  if (ok(sS) && (sS.s >= 0.05 || sS.ns >= 0.1)) yt.push(tile('Snow this season', snowIn(sS.s), `normal ${snowIn(sS.ns)}, since July 1`));
+  const yh = ext(yRows, 'hi', true), yl = ext(yRows, 'lo', false);
+  if (yh) yt.push(tile('Warmest day', deg(yh.hi), shortDate(yh.date)));
+  if (yl) yt.push(tile('Coldest night', deg(yl.lo), shortDate(yl.date)));
+  const hot = yRows.filter((r) => r.hi != null && r.hi >= 90).length, frz = yRows.filter((r) => r.lo != null && r.lo <= 32).length;
+  if (yT) { yt.push(tile(`Days at ${deg(90)} or above`, String(hot), '')); yt.push(tile(`Nights at ${deg(32)} or below`, String(frz), '')); }
+  const spring = yRows.filter((r) => r.date.slice(5) < '07-01' && r.lo != null && r.lo <= 32).pop(), fall = yRows.find((r) => r.date.slice(5) >= '07-01' && r.lo != null && r.lo <= 32);
+  if (spring) yt.push(tile('Last spring freeze', shortDate(spring.date), `low ${deg(spring.lo)}`));
+  if (spring || fall) yt.push(tile('First fall freeze', fall ? shortDate(fall.date) : 'not yet', fall ? `low ${deg(fall.lo)}` : ''));
+  $('alYear').innerHTML = `<h2>${yr} so far</h2><div class="cgrid">${yt.join('')}</div>`;
+  $('alYear').hidden = !yt.length;
+  // streaks, ending on the last day with a report
+  const streak = (test) => { let n = 0, k = end; while (k >= 0 && test(past[k])) { n++; k--; } return { n, before: k >= 0 ? past[k] : null }; };
+  const st = [];
+  const dry = streak((r) => r.p != null && r.p < 0.01), wet = streak((r) => r.p != null && r.p >= 0.01);
+  if (dry.n) st.push(tile('Dry days in a row', String(dry.n), dry.before && dry.before.p != null ? `last measurable precipitation ${shortDate(dry.before.date)}, ${amtIn(dry.before.p)}` : ''));
+  else if (wet.n) st.push(tile('Days with precipitation in a row', String(wet.n), `${amtIn(past.slice(end - wet.n + 1, end + 1).reduce((s, r) => s + r.p, 0))} in that time`));
+  const sgn = (r) => has(r) && r.nhi != null ? Math.sign(avg(r) - navg(r)) : null, s0 = sgn(past[end]);
+  if (s0) { const w = streak((r) => sgn(r) === s0); if (w.n >= 2) st.push(tile(`Days ${s0 > 0 ? 'warmer' : 'colder'} than normal in a row`, String(w.n), '')); }
+  const fz = streak((r) => r.lo != null && r.lo <= 32); if (fz.n >= 2) st.push(tile(`Nights at ${deg(32)} or below in a row`, String(fz.n), ''));
+  const h9 = streak((r) => r.hi != null && r.hi >= 90); if (h9.n >= 2) st.push(tile(`Days at ${deg(90)} or above in a row`, String(h9.n), ''));
+  $('alStreak').innerHTML = `<h2>Streaks</h2><div class="cgrid">${st.join('')}</div>`;
+  $('alStreak').hidden = !st.length;
+  $('almNote').innerHTML = $('almNote').innerHTML.replace(/ Observations through [^.]*\.$/, '') + ` Observations ${thr}.`;
 }
 const dateName = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const amtIn = (v) => v <= 0 ? (S.units === 'si' ? '0 mm' : '0 in') : v < 0.005 ? 'trace' : U.p(v);
@@ -1263,17 +1421,15 @@ function renderClimate(d, c) {
   // precipitation: the records for the date, the month so far and the season's snow
   const DROP = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5s5.5 6.4 5.5 10.2a5.5 5.5 0 0 1-11 0C6.5 9.9 12 3.5 12 3.5z"/></svg>';
   const FLAKE = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/></svg>';
+  const SNOWD = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M5 16.5c2-1.5 4-1.5 7 0s5 1.5 7 0M12 3v8M8.5 5l7 4M8.5 9l7-4"/></svg>';
   const tile = (ic, col, label, val, sub) => `<div style="--cc:${col}"><small>${ic}${label}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
   const cells = [];
   if (c.wetP && c.wetP.v >= 0.01) cells.push(tile(DROP, 'var(--rain)', 'Most precipitation', amtIn(c.wetP.v), `record, ${c.wetP.y}`));
   if (c.snowP && c.snowP.v >= 0.1) cells.push(tile(FLAKE, 'var(--snow)', 'Most snow', U.sn(c.snowP.v), `record, ${c.snowP.y}`));
-  const mon = new Date(today + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
-  if (c.mtd && c.mtd.obs.miss <= Math.max(1, c.mtd.obs.n / 5)) cells.push(tile(DROP, 'var(--rain)', `${mon} so far`, amtIn(c.mtd.obs.s), `normal ${amtIn(c.mtd.nor)}, through ${dateName(c.mtd.through).replace(/^\w+ /, mon.slice(0, 3) + ' ')}`));
-  const snowSeason = c.std && c.std.obs.miss <= c.std.obs.n / 10 && (c.std.nor >= 0.1 || c.std.obs.s >= 0.1) && !/^(0[6-9])/.test(today.slice(5));
-  if (snowSeason) cells.push(tile(FLAKE, 'var(--snow)', 'Snow this season', snowIn(c.std.obs.s), `normal ${snowIn(c.std.nor)}, since July 1`));
+  if (c.snwdP && c.snwdP.v >= 1) cells.push(tile(SNOWD, 'var(--snow)', 'Deepest snow on the ground', U.sn(c.snwdP.v), `record, ${c.snwdP.y}`));
   $('clim').innerHTML = `<h2>${nm} in history</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="therm">${temps}</div>`
-    + (cells.length ? `<div class="cgrid">${cells.join('')}</div>` : '')
-    + `<p class="note">Records for ${esc(c.st.name)} since ${c.first}, from NOAA's Applied Climate Information System; normals for 1991 to 2020.</p>`;
+    + (cells.length ? `<div class="cgrid">${cells.join('')}</div>` : '');
+  $('almNote').innerHTML = `Records and observations for ${esc(c.st.name)} since ${c.first}, from NOAA's Applied Climate Information System; normals for 1991 to 2020.`;
   $('clim').hidden = false;
   // the flag at the top of Today: a forecast within 3 degrees of a record, or near a record amount
   const near = [];
@@ -2205,7 +2361,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
 
 // ---- controls -------------------------------------------------------------------------------------------------------------
 // Three views, one shown at a time, each with its own address (#radar, #week; Today has none), so the back button and links work.
-const VIEWS = ['today', 'radar', 'week'];
+const VIEWS = ['today', 'radar', 'week', 'almanac'];
 const viewFromHash = () => { const v = location.hash.slice(1); return VIEWS.includes(v) ? v : 'today'; };
 function setView(v, push = true) {
   if (!VIEWS.includes(v)) v = 'today';
@@ -2217,6 +2373,7 @@ function setView(v, push = true) {
   if (v === 'radar') { loadMap(); if (map) map.resize(); } else { if (S.playing) setPlaying(false); window.scrollTo(0, 0); }
   if (v === 'week' && F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); }
   if (v === 'today' && F.data) renderNext(F.data);
+  if (v === 'almanac' && F.data) loadAlmanac(F.data);
 }
 addEventListener('popstate', () => setView(viewFromHash(), false));
 function setLocation(lat, lon, name) {
