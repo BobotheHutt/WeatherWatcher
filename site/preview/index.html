@@ -182,6 +182,24 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #recFlag[hidden] { display: none; } #recFlag svg { width: 16px; height: 16px; flex: none; }
 #recFlag + #headline { margin-top: 12px; }
 #clim h2 { margin-bottom: 4px; } #clim .since { margin: 0 0 12px; font-size: 14.5px; }
+.therm { display: grid; gap: 6px; margin: 4px 0 14px; }
+.th { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; align-items: center; }
+.th-l { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; }
+.th-l .cic { grid-row: 1 / 3; width: 26px; height: 26px; stroke: var(--cc); }
+.th-l b { font-size: 16px; } .th-l span { font-size: 13px; color: var(--muted); }
+.th-t { position: relative; padding-right: 4px; }
+.th-top, .th-lbl { position: relative; } .th-top { height: 22px; } .th-lbl { height: 40px; }
+.th-top span, .th-lbl span { position: absolute; top: 2px; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums; }
+.th-top span { font-size: 13.5px; font-weight: 700; }
+.th-lbl span b { display: block; font-size: 16px; } .th-lbl small { display: block; font-size: 11.5px; color: var(--muted); }
+.th-lbl .nm { font-size: 13px; color: var(--muted); font-weight: 650; padding-top: 1px; }
+.th-tube { position: relative; height: 12px; border-radius: 6px; background: var(--line); }
+.th-tube i { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+.th-tube em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); opacity: .55; border-radius: 1px; }
+.th-tube b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid var(--card); box-shadow: 0 0 0 1px var(--line2); }
+.cic { fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.cgrid small .cic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; stroke: var(--cc); }
+@media (max-width: 640px) { .th { grid-template-columns: 1fr; gap: 2px; } .th + .th { margin-top: 8px; } }
 .cgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .cgrid > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
 .cgrid small { display: block; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
@@ -1206,7 +1224,7 @@ async function loadClimate(d) {
   } catch (e) { $('clim').hidden = true; }
 }
 const dateName = (iso) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-const amtIn = (v) => v <= 0 ? U.p(0) : v < 0.005 ? 'trace' : U.p(v);
+const amtIn = (v) => v <= 0 ? (S.units === 'si' ? '0 mm' : '0 in') : v < 0.005 ? 'trace' : U.p(v);
 const snowIn = (v) => v <= 0 ? (S.units === 'si' ? '0 cm' : '0 in') : v < 0.05 ? 'trace' : U.sn(v);
 function renderClimate(d, c) {
   const td = d.days[0], today = isoDay(td.k), nm = dateName(today), nm2 = dateName(addDays(today, 1)), yr = +today.slice(0, 4);
@@ -1219,22 +1237,37 @@ function renderClimate(d, c) {
     if (y && yr - y >= 10) lead = `A high of ${deg(td.hi)} would be the warmest ${nm} since ${y}.`; }
   if (!lead && td.lo != null) { const prev = c.loY2.filter((x) => x[0] < yr && x[1] <= td.lo).map((x) => x[0]); const y = prev.length ? Math.max(...prev) : null;
     if (y && yr - y >= 10) lead = `A low of ${deg(td.lo)} tonight would be the coldest ${nm2} morning since ${y}.`; }
-  const cell = (label, val, sub) => `<div><small>${label}</small>${val}${sub ? `<span>${sub}</span>` : ''}</div>`;
-  const cells = [
-    cell('Normal high', tc(c.nHi), diff == null ? '' : diff === 0 ? 'today: at normal' : `today: ${Math.abs(diff)}&deg; ${diff > 0 ? 'above' : 'below'}`),
-    cell('Normal low', tc(c.nLo), ''),
-    cell('Record high', tc(c.recHi.v), Y(c.recHi)),
-    cell('Record low', tc(c.recLo.v), Y(c.recLo)),
-    cell('Coldest high', tc(c.coldHi.v), Y(c.coldHi)),
-    cell('Warmest low', tc(c.warmLo.v), Y(c.warmLo)),
-  ];
-  if (c.wetP && c.wetP.v >= 0.01) cells.push(cell('Most precipitation', `<b>${amtIn(c.wetP.v)}</b>`, Y(c.wetP)));
-  if (c.snowP && c.snowP.v >= 0.1) cells.push(cell('Most snow', `<b>${U.sn(c.snowP.v)}</b>`, Y(c.snowP)));
+  // temperatures: two thermometers on one scale, the day's highs and its lows over the years, from the lowest to the highest,
+  // with the normal marked, and today's forecast high on the highs
+  const smin = Math.min(c.recLo.v, td.lo ?? c.recLo.v) - 2, smax = Math.max(c.recHi.v, td.hi ?? c.recHi.v) + 2, P = (v) => (v - smin) / (smax - smin) * 100;
+  const at = (v) => { const x = P(v); return `left:${x.toFixed(1)}%;transform:translateX(${x < 7 ? 0 : x > 93 ? -100 : -50}%)`; };
+  const TH = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5V5.5a2 2 0 0 1 4 0v8a4 4 0 1 1-4 0z"/><path d="M12 9v6.5"/></svg>';
+  const therm = (label, col, sub, lo, hi, nv, loWord, hiWord, mark) => {
+    const far = Math.min(Math.abs(P(nv) - P(lo.v)), Math.abs(P(hi.v) - P(nv))) >= 11;
+    return `<div class="th" style="--cc:${col}"><div class="th-l">${TH}<b>${label}</b><span>${sub}</span></div><div class="th-t">`
+      + `<div class="th-top">${mark ? `<span class="tc" style="${at(mark.v)};${tvars(mark.v)}">${mark.label} ${deg(mark.v)}</span>` : ''}</div>`
+      + `<div class="th-tube"><i style="left:${P(lo.v).toFixed(1)}%;right:${(100 - P(hi.v)).toFixed(1)}%;background:linear-gradient(90deg,${tcolor(lo.v)},${tcolor(hi.v)})"></i>`
+      + `<em style="left:${P(nv).toFixed(1)}%" title="Normal ${deg(nv)}"></em>${mark ? `<b style="left:${P(mark.v).toFixed(1)}%;background:${tcolor(mark.v)}"></b>` : ''}</div>`
+      + `<div class="th-lbl"><span style="${at(lo.v)}">${tc(lo.v)}<small>${loWord}${lo.y}</small></span>`
+      + (far ? `<span class="nm" style="${at(nv)}">${deg(nv)}<small>normal</small></span>` : '')
+      + `<span style="${at(hi.v)}">${tc(hi.v)}<small>${hiWord}${hi.y}</small></span></div></div></div>`;
+  };
+  const above = diff == null ? '' : diff === 0 ? '<br>today at normal' : `<br>today ${Math.abs(diff)}&deg; ${diff > 0 ? 'above' : 'below'}`;
+  const temps = therm('Highs', '#e0592a', `normal ${deg(c.nHi)}${above}`, c.coldHi, c.recHi, c.nHi, 'lowest, ', 'record, ', td.hi != null ? { v: td.hi, label: 'Today' } : null)
+    + therm('Lows', '#2d6fd6', `normal ${deg(c.nLo)}`, c.recLo, c.warmLo, c.nLo, 'record, ', 'highest, ', null);
+  // precipitation: the records for the date, the month so far and the season's snow
+  const DROP = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5s5.5 6.4 5.5 10.2a5.5 5.5 0 0 1-11 0C6.5 9.9 12 3.5 12 3.5z"/></svg>';
+  const FLAKE = '<svg class="cic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/></svg>';
+  const tile = (ic, col, label, val, sub) => `<div style="--cc:${col}"><small>${ic}${label}</small><b>${val}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  const cells = [];
+  if (c.wetP && c.wetP.v >= 0.01) cells.push(tile(DROP, 'var(--rain)', 'Most precipitation', amtIn(c.wetP.v), `record, ${c.wetP.y}`));
+  if (c.snowP && c.snowP.v >= 0.1) cells.push(tile(FLAKE, 'var(--snow)', 'Most snow', U.sn(c.snowP.v), `record, ${c.snowP.y}`));
   const mon = new Date(today + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
-  if (c.mtd && c.mtd.obs.miss <= Math.max(1, c.mtd.obs.n / 5)) cells.push(cell(`${mon} so far`, `<b>${amtIn(c.mtd.obs.s)}</b>`, `normal ${amtIn(c.mtd.nor)}, through ${dateName(c.mtd.through).replace(/^\w+ /, mon.slice(0, 3) + ' ')}`));
+  if (c.mtd && c.mtd.obs.miss <= Math.max(1, c.mtd.obs.n / 5)) cells.push(tile(DROP, 'var(--rain)', `${mon} so far`, amtIn(c.mtd.obs.s), `normal ${amtIn(c.mtd.nor)}, through ${dateName(c.mtd.through).replace(/^\w+ /, mon.slice(0, 3) + ' ')}`));
   const snowSeason = c.std && c.std.obs.miss <= c.std.obs.n / 10 && (c.std.nor >= 0.1 || c.std.obs.s >= 0.1) && !/^(0[6-9])/.test(today.slice(5));
-  if (snowSeason) cells.push(cell('Snow this season', `<b>${snowIn(c.std.obs.s)}</b>`, `normal ${snowIn(c.std.nor)}, since July 1`));
-  $('clim').innerHTML = `<h2>${nm} in history</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="cgrid">${cells.join('')}</div>`
+  if (snowSeason) cells.push(tile(FLAKE, 'var(--snow)', 'Snow this season', snowIn(c.std.obs.s), `normal ${snowIn(c.std.nor)}, since July 1`));
+  $('clim').innerHTML = `<h2>${nm} in history</h2>${lead ? `<p class="since">${lead}</p>` : ''}<div class="therm">${temps}</div>`
+    + (cells.length ? `<div class="cgrid">${cells.join('')}</div>` : '')
     + `<p class="note">Records for ${esc(c.st.name)} since ${c.first}, from NOAA's Applied Climate Information System; normals for 1991 to 2020.</p>`;
   $('clim').hidden = false;
   // the flag at the top of Today: a forecast within 3 degrees of a record, or near a record amount
