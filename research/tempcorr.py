@@ -35,12 +35,14 @@ def load_common():
     ST = json.load(open(f'{D}/stations.json'))
     OBS = {}
     for m in range(1, 13):
-        z = np.load(f'{D}/obs_2025{m:02d}.npz')
-        OBS[m] = (dt.datetime.fromisoformat(str(z['t0'])), z['temp'])
+        for y in (2024, 2025):
+            if os.path.exists(f'{D}/obs_{y}{m:02d}.npz'):
+                z = np.load(f'{D}/obs_{y}{m:02d}.npz')
+                OBS[(y, m)] = (dt.datetime.fromisoformat(str(z['t0'])), z['temp'])
 
 
 def obs_at(t):
-    t0, a = OBS[t.month] if t.month in OBS and t.day >= 8 else OBS.get(t.month - 1, (None, None))
+    t0, a = OBS.get((t.year, t.month) if t.day >= 8 else (t.year, t.month - 1), (None, None))
     if t0 is None:
         return None
     h = int((t - t0).total_seconds() // 3600)
@@ -48,6 +50,10 @@ def obs_at(t):
 
 
 def dates(which):
+    if which == 'B':            # second-year check: the 15th of each month in 2024, scored only (models trained on 2025)
+        return [dt.date(2024, m, 15) for m in range(1, 13)]
+    if which == 'dev2':         # extra training days, at least 4 days from the held-out 15th
+        return [dt.date(2025, m, d) for m in range(1, 13) for d in (11, 19)]
     return [dt.date(2025, m, d) for m in range(1, 13) for d in ((8, 22) if which == 'dev' else (15,))]
 
 

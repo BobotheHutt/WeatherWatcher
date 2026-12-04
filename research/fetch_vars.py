@@ -10,7 +10,7 @@ Models, at the grid point nearest each station, T to T+12h:
   HRRR, run started at T-1h: DPT 2 m, wind speed from UGRD and VGRD 10 m, GUST at the surface
 
     python3 fetch_vars.py obs | models dev|A
-Writes $WW_DATA/temps/obsv_2025MM.npz and vars_YYYYmmddHH.npz.
+Writes $WW_DATA/temps/obsv_YYYYMM.npz (WW_YEAR, default 2025) and vars_YYYYmmddHH.npz.
 """
 import sys, os, io, csv, json, datetime as dt, multiprocessing as mp
 import numpy as np
@@ -23,7 +23,7 @@ K2F = lambda a: (np.asarray(a, np.float32) - 273.15) * 1.8 + 32
 
 def obs_month(m):
     st = json.load(open(f'{OUT}/stations.json')); idx = {s['id']: i for i, s in enumerate(st)}
-    t0 = dt.datetime(2025, m, 8)
+    t0 = dt.datetime(FT.YEAR, m, 8)
     n = 17 * 24
     A = {k: np.full((n, len(st)), np.nan, np.float32) for k in ('dwpf', 'sknt', 'gust')}
     best = np.full((n, len(st)), 99.0, np.float32)
@@ -32,8 +32,8 @@ def obs_month(m):
         if not ids:
             continue
         q = '&'.join(f'station={i}' for i in ids)
-        txt = FT.http(f'{FT.IEM}/cgi-bin/request/asos.py?{q}&data=tmpf&data=dwpf&data=sknt&data=gust&year1=2025&month1={m}&day1=7'
-                      f'&year2=2025&month2={m}&day2=25&tz=Etc/UTC&format=onlycomma&report_type=3&missing=empty').decode()
+        txt = FT.http(f'{FT.IEM}/cgi-bin/request/asos.py?{q}&data=tmpf&data=dwpf&data=sknt&data=gust&year1={FT.YEAR}&month1={m}&day1={FT.DAYS[0]}'
+                      f'&year2={FT.YEAR}&month2={m}&day2={FT.DAYS[1]}&tz=Etc/UTC&format=onlycomma&report_type=3&missing=empty').decode()
         for r in csv.DictReader(io.StringIO(txt)):
             if not (r.get('dwpf') or r.get('sknt')):
                 continue
@@ -51,7 +51,7 @@ def obs_month(m):
             A['dwpf'][h, j] = dp if -60 <= dp <= 90 and not dp > tf + 1 else np.nan
             A['sknt'][h, j] = ws if 0 <= ws <= 100 else np.nan
             A['gust'][h, j] = gs if 0 <= gs <= 150 and not gs < ws else np.nan
-    np.savez_compressed(f'{OUT}/obsv_2025{m:02d}.npz', t0=str(t0), **A)
+    np.savez_compressed(f'{OUT}/obsv_{FT.YEAR}{m:02d}.npz', t0=str(t0), **A)
     return m, {k: int(np.isfinite(v).sum()) for k, v in A.items()}
 
 
@@ -82,7 +82,7 @@ def issue_job(args):
 if __name__ == '__main__':
     if sys.argv[1] == 'obs':
         for m in range(1, 13):                      # sequential: the IEM archive rate-limits
-            if not os.path.exists(f'{OUT}/obsv_2025{m:02d}.npz'):
+            if not os.path.exists(f'{OUT}/obsv_{FT.YEAR}{m:02d}.npz'):
                 print('obs month', *obs_month(m), flush=True)
         sys.exit()
     st = json.load(open(f'{OUT}/stations.json'))

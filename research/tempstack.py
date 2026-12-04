@@ -24,6 +24,8 @@ Corrections compared (each added to the NBM), trained on development dates, scor
     python3 tempstack.py OUT.json snow        (section 7: adds the snow and cloud predictors; scores also on snow rows)
     python3 tempstack.py OUT.json var=dpt|wind|gust  (section 8: the same for dew point, wind speed or gust, with cloud predictors;
                                                   data from fetch_vars.py; gust: where no gust is reported the mean wind is used)
+    python3 tempstack.py OUT.json [var=...] set=B     (scores on 2024 dates instead: the second-year check)
+    python3 tempstack.py OUT.json [...] train=dev+dev2 (trains on 48 days instead of 24)
     python3 tempstack.py summary FILE BASE 'method;method'
 """
 import os, sys, json, datetime as dt
@@ -74,9 +76,9 @@ OBSV = {}
 
 def var_obs(t):
     """observed VAR at hour t for all stations (fetch_vars.py), or None"""
-    m = t.month if t.day >= 8 else t.month - 1
+    m = (t.year, t.month if t.day >= 8 else t.month - 1)
     if m not in OBSV:
-        fn = f'{D}/obsv_2025{m:02d}.npz'
+        fn = f'{D}/obsv_{m[0]}{m[1]:02d}.npz'
         if not os.path.exists(fn):
             return None
         z = np.load(fn); OBSV[m] = (dt.datetime.fromisoformat(str(z['t0'])), z['dwpf'], z['sknt'], np.fmax(z['gust'], z['sknt']))
@@ -194,25 +196,29 @@ def summary(path, base, methods):
 if __name__ == '__main__' and sys.argv[1] == 'summary':
     summary(sys.argv[2], sys.argv[3], sys.argv[4].split(';')); sys.exit()
 if __name__ == '__main__':
-    if len(sys.argv) > 2 and sys.argv[2].startswith('var='):
-        VAR = sys.argv[2][4:]
-    Xd, yd, dd = table('dev'); Xa, ya, da = table('A')
+    opts = sys.argv[2:]
+    VAR = next((o[4:] for o in opts if o.startswith('var=')), 'temp')
+    HOLD = next((o[4:] for o in opts if o.startswith('set=')), 'A')     # A: 2025 held-out dates; B: 2024 (second-year check)
+    TRAIN = next((o[6:] for o in opts if o.startswith('train=')), 'dev')   # dev, or dev+dev2 (48 training days)
+    parts = [table(w) for w in TRAIN.split('+')]
+    Xd, yd, dd = (np.concatenate([p[k] for p in parts]) for k in range(3)); Xa, ya, da = table(HOLD)
     has_own = np.isfinite(Xa[:, FEAT.index('own_nbm')])
     print('rows dev', len(yd), 'held out', len(ya), 'held-out rows with own error', has_own.mean().round(3), flush=True)
     # every method is scored on the same rows: those where the station had a usable error at T
     keep = has_own; Xa, ya, da = Xa[keep], ya[keep], da[keep]
     res = {}
-    snow = len(sys.argv) > 2 and sys.argv[2] == 'snow'
-    if VAR != 'temp':      # section 8: the section 6 methods plus cloud cover (section 7), no snow
-        GBM_SNOW = {'between-gbm+cloud': GBM['between-gbm'] + CLOUDF, 'station-gbm+cloud': BASEF + CLOUDF}
+    snow = 'snow' in opts
+    if VAR != 'temp' or (HOLD == 'B' and not snow):      # section 8 (and the second-year check): the section 6 methods plus cloud cover (section 7), no snow
+        GBM_SNOW = {'between-gbm+cloud': GBM['between-gbm'] + CLOUDF, 'station-gbm+cloud': BASEF + CLOUDF,
+                    'between-gbm-nogeo+cloud': NOGEO + CLOUDF}
     subs = subsets(Xa) if snow else None
     print('held-out rows with snow (observed or model)', subs['@snow'].mean().round(3) if snow else '-', flush=True)
     res.update(scores('nbm', np.zeros(len(ya)), Xa, ya, da, subs))
     for name, names in ({} if snow else LIN).items():
         res.update(scores(name, pred_linear(fit_linear(Xd, yd, names), Xa, names), Xa, ya, da)); print('done', name, flush=True)
-    for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' else GBM).items():
+    for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD == 'B' else GBM).items():
         g = HistGradientBoostingRegressor(max_iter=300, learning_rate=0.08, max_leaf_nodes=63, min_samples_leaf=200,
                                           l2_regularization=1.0, random_state=0)
         g.fit(col(Xd, names), yd)
         res.update(scores(name, g.predict(col(Xa, names)), Xa, ya, da, subs)); print('done', name, flush=True)
-    json.dump({'res': res, 'dates': [str(d) for d in TC.dates('A')]}, open(sys.argv[1], 'w'), separators=(',', ':'))
+    json.dump({'res': res, 'dates': [str(d) for d in TC.dates(HOLD)]}, open(sys.argv[1], 'w'), separators=(',', ':'))

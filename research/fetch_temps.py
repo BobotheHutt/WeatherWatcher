@@ -26,6 +26,8 @@ STATES = ('AL AZ AR CA CO CT DE DC FL GA ID IL IN IA KS KY LA ME MD MA MI MN MS 
 ISSUES, LEADS = (3, 9, 15, 21), tuple(range(0, 13))
 WIND_LEADS = (0, 3, 6, 9, 12)
 HLAG, NLAG = 1, 2
+YEAR = int(os.environ.get('WW_YEAR', 2025))   # observations: the year to download (2024 for the second-year check)
+DAYS = (7, 25) if YEAR == 2025 else (14, 17)  # 2024: only the days around the 15th are needed
 WLAT = 55 - np.arange(141) * 0.25          # wind grid, north to south
 WLON = -130 + np.arange(281) * 0.25
 
@@ -45,6 +47,10 @@ def http(url, rng=None, tries=6, timeout=180):
 
 
 def dates(which):
+    if which == 'B':            # second-year check: the 15th of each month in 2024, scored only (models trained on 2025)
+        return [dt.date(2024, m, 15) for m in range(1, 13)]
+    if which == 'dev2':         # extra training days, at least 4 days from the held-out 15th
+        return [dt.date(2025, m, d) for m in range(1, 13) for d in (11, 19)]
     return [dt.date(2025, m, d) for m in range(1, 13) for d in ((8, 22) if which == 'dev' else (15,))]
 
 
@@ -66,7 +72,7 @@ def stations():
 def obs_month(m):
     """hourly temperature (deg F) for days 8 to 24 of month m, all stations; NaN where missing"""
     st = json.load(open(f'{OUT}/stations.json')); idx = {s['id']: i for i, s in enumerate(st)}
-    t0 = dt.datetime(2025, m, 8)
+    t0 = dt.datetime(YEAR, m, 8)
     hours = [t0 + dt.timedelta(hours=h) for h in range(17 * 24)]
     T = np.full((len(hours), len(st)), np.nan, np.float32); best = np.full(T.shape, 99.0, np.float32)
     for s in STATES:
@@ -74,7 +80,7 @@ def obs_month(m):
         if not ids:
             continue
         q = '&'.join(f'station={i}' for i in ids)
-        txt = http(f'{IEM}/cgi-bin/request/asos.py?{q}&data=tmpf&year1=2025&month1={m}&day1=7&year2=2025&month2={m}&day2=25'
+        txt = http(f'{IEM}/cgi-bin/request/asos.py?{q}&data=tmpf&year1={YEAR}&month1={m}&day1={DAYS[0]}&year2={YEAR}&month2={m}&day2={DAYS[1]}'
                    f'&tz=Etc/UTC&format=onlycomma&report_type=3&missing=empty').decode()
         for r in csv.DictReader(io.StringIO(txt)):
             if not r.get('tmpf'):
@@ -87,7 +93,7 @@ def obs_month(m):
             off = abs((t - t0).total_seconds() / 60 - 60 * h)
             if 0 <= h < len(hours) and off <= 15 and off < best[h, idx[r['station']]]:
                 T[h, idx[r['station']]] = v; best[h, idx[r['station']]] = off
-    np.savez_compressed(f'{OUT}/obs_2025{m:02d}.npz', t0=str(t0), temp=T)
+    np.savez_compressed(f'{OUT}/obs_{YEAR}{m:02d}.npz', t0=str(t0), temp=T)
     return m, int(np.isfinite(T).sum())
 
 
@@ -152,7 +158,7 @@ if __name__ == '__main__':
         stations()
     elif what == 'obs':
         for m in range(1, 13):                # sequential: the IEM archive allows few concurrent requests
-            if os.path.exists(f'{OUT}/obs_2025{m:02d}.npz'):
+            if os.path.exists(f'{OUT}/obs_{YEAR}{m:02d}.npz'):
                 continue
             print('obs month', *obs_month(m), flush=True)
     elif what == 'models':
