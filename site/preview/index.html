@@ -95,7 +95,7 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
 #nowSub b, .tcell b { color: var(--text); font-weight: 650; }
 .tcell small { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .tcell b { font-size: 15px; white-space: nowrap; }
-#hAlert { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--a); color: var(--a); background: var(--card); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 650; min-width: 0; }
+#hAlert { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ab); color: var(--at); background: var(--card); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 650; min-width: 0; }
 #hAlert i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--a); transform: rotate(45deg); }
 #hAlert span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tbtn { background: var(--card); border: 1px solid var(--line2); border-radius: 8px; padding: 4px 10px; min-height: 34px; font-size: 13.5px; }
@@ -143,16 +143,24 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 
 /* alerts */
 #alerts { margin: 10px 0 0; display: grid; gap: 8px; }
-.alert { background: var(--card); border-radius: 12px; border-left: 6px solid var(--a); padding: 10px 14px; }
+[style*="--a"], #hAlert { --at: color-mix(in srgb, var(--a) 48%, var(--text)); --ab: color-mix(in srgb, var(--a) 70%, var(--text)); }
+:is(#hAlert, .chip, .hzb, .rd) :is(i, b)[style*="--a"], :is(#hAlert, .hzb) i { box-shadow: 0 0 0 1px color-mix(in srgb, var(--a) 60%, var(--text)); }
+.alert { background: color-mix(in srgb, var(--a) 9%, var(--card)); border-radius: 12px; border-left: 6px solid var(--a); padding: 10px 14px; }
 .alert summary { cursor: pointer; list-style: none; }
 .alert summary::-webkit-details-marker { display: none; }
-.alert b { display: block; color: var(--a); font-size: 15.5px; }
+.alert b { display: block; color: var(--at); font-size: 15.5px; }
 .alert span { font-size: 13px; color: var(--muted); }
 .alert p { white-space: pre-line; font-size: 14px; margin: 8px 0 0; }
 
 /* now */
 #now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 6px 32px; align-items: start; padding: 18px 20px; }
 #hero { display: flex; align-items: center; gap: 16px; }
+#now { background: linear-gradient(125deg, var(--sky, var(--card)) 0%, var(--card) 60%); }
+#now[data-sky="sun"] { --sky: #ffe1a1; } #now[data-sky="cloud"] { --sky: #d8e1eb; } #now[data-sky="fog"] { --sky: #e0e3e7; } #now[data-sky="rain"] { --sky: #c3d8f3; }
+#now[data-sky="storm"] { --sky: #d9cdef; } #now[data-sky="snow"] { --sky: #dceafa; } #now[data-sky="night"] { --sky: #cfd3f1; }
+:root[data-theme="dark"] #now[data-sky="sun"] { --sky: #3d2f0f; } :root[data-theme="dark"] #now[data-sky="cloud"] { --sky: #232e3a; } :root[data-theme="dark"] #now[data-sky="fog"] { --sky: #282d33; }
+:root[data-theme="dark"] #now[data-sky="rain"] { --sky: #0f2a4a; } :root[data-theme="dark"] #now[data-sky="storm"] { --sky: #2c2145; } :root[data-theme="dark"] #now[data-sky="snow"] { --sky: #1b2d42; }
+:root[data-theme="dark"] #now[data-sky="night"] { --sky: #1b1f4a; }
 #heroIc { width: 72px; height: 72px; }
 #heroT { font-size: 76px; font-weight: 300; line-height: .9; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
 #heroA { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -226,7 +234,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .wr .bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
 .wr .bar em { position: absolute; top: -3px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--card); border: 3px solid var(--text); }
 .wr .wn2, .wr .pp { display: flex; align-items: center; gap: 8px; white-space: nowrap; } .wr .wn2 b { display: block; font-size: 14px; } .wr .wn2 small { display: block; font-size: 12px; color: var(--muted); }
-.wr .hz { grid-column: 1 / -1; font-size: 12.5px; font-weight: 650; color: var(--a); margin-top: 2px; }
+.wr .hz { grid-column: 1 / -1; font-size: 12.5px; font-weight: 650; color: var(--at); margin-top: 2px; }
 #wrows .wscale { display: grid; grid-template-columns: 110px 34px minmax(0, 1fr) 130px 44px minmax(120px, 1.6fr) 44px 190px; gap: 0 12px; padding: 0 6px 4px; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 @media (max-width: 999px) {
   .wr, #wrows .wscale { grid-template-columns: 54px 28px 86px 30px minmax(40px, 1fr) 30px; gap: 0 6px; padding: 9px 2px; }
@@ -286,7 +294,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #daydetail { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; margin-top: 14px; }
 #daySum { margin: 0; font-size: 15.5px; }
 .hzline { margin: 8px 0 0; padding-left: 10px; border-left: 4px solid var(--a); }
-.hzline b { color: var(--a); }
+.hzline b { color: var(--at); }
 .hzline button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13.5px; }
 #dayText p { margin: 0 0 10px; }
 #dayText a { display: block; font-size: 13.5px; font-weight: 650; color: var(--accent); text-decoration: none; }
@@ -301,7 +309,9 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .wd .wtx { font-size: 12.5px; color: var(--muted); text-align: center; line-height: 1.25; min-height: 2.5em; padding: 0 4px; }
 .wd .whi { font-weight: 650; font-size: 17px; font-variant-numeric: tabular-nums; }
 .wd .wlo { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
-.hzb { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--a); text-align: center; line-height: 1.15; min-height: 16px; }
+:root:not([data-theme="dark"]) .tc { color: var(--tl); } :root[data-theme="dark"] .tc { color: var(--td); } :root:not([data-theme="dark"]) text.tc { fill: var(--tl); } :root[data-theme="dark"] text.tc { fill: var(--td); }
+.wbar { position: relative; display: block; width: 72%; max-width: 110px; height: 5px; margin: 5px auto 4px; border-radius: 3px; background: var(--line); } .wbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.hzb { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--at); text-align: center; line-height: 1.15; min-height: 16px; }
 .hzb em { font-style: normal; }
 .hzb i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--a); transform: rotate(45deg); }
 .wchart { display: block; width: 100%; cursor: pointer; }
@@ -634,10 +644,14 @@ function iconFromHour(h) {             // grid values to an icon, for hours with
 const isSnowy = (h) => /snow|sleet|freezing/.test((h.wx || []).map((w) => w.weather || '').join(' ') + ' ' + (h.text || '').toLowerCase());
 // a temperature to a color on one fixed scale (deg F), used for the lines
 const TSTOPS = [[-10, '#7a68e0'], [15, '#4d7fe0'], [32, '#45a6e0'], [50, '#47b59a'], [65, '#d9b93c'], [80, '#ee8c35'], [95, '#de4a3a']];
-function tcolor(f) {
-  if (f <= TSTOPS[0][0]) return TSTOPS[0][1]; if (f >= TSTOPS[TSTOPS.length - 1][0]) return TSTOPS[TSTOPS.length - 1][1];
-  let k = 0; while (TSTOPS[k + 1][0] < f) k++;
-  const [a, ca] = TSTOPS[k], [b, cb] = TSTOPS[k + 1], u = (f - a) / (b - a), A = hex(ca), B = hex(cb);
+// temperatures as text: the same scale in darker tones for the light theme and lighter ones for the dark theme (class tc reads --tl or --td)
+const TT_L = [[-10, '#5a45c8'], [15, '#2d5ec8'], [32, '#167cbc'], [50, '#11866c'], [65, '#a9750a'], [80, '#c95a17'], [95, '#c42c23']];
+const TT_D = [[-10, '#ab9dff'], [15, '#82a8ff'], [32, '#6cc7f5'], [50, '#5fd2b1'], [65, '#f2cd55'], [80, '#ffa45c'], [95, '#ff7569']];
+const tvars = (f) => f == null ? '' : `--tl:${tcolor(f, TT_L)};--td:${tcolor(f, TT_D)}`;
+function tcolor(f, ST = TSTOPS) {
+  if (f <= ST[0][0]) return ST[0][1]; if (f >= ST[ST.length - 1][0]) return ST[ST.length - 1][1];
+  let k = 0; while (ST[k + 1][0] < f) k++;
+  const [a, ca] = ST[k], [b, cb] = ST[k + 1], u = (f - a) / (b - a), A = hex(ca), B = hex(cb);
   return `rgb(${A.map((x, i) => Math.round(x + (B[i] - x) * u)).join(',')})`;
 }
 
@@ -700,7 +714,19 @@ const HZN = { 'WI.Y': 'Wind Advisory', HW: 'High Wind', WS: 'Winter Storm', 'WW.
   SS: 'Storm Surge', EW: 'Extreme Wind', 'LW.Y': 'Lake Wind Advisory', TO: 'Tornado', SV: 'Severe Thunderstorm', 'ZR.Y': 'Freezing Rain Advisory' };
 const MARINE = new Set(['SC', 'GL', 'SR', 'HF', 'SE', 'UP', 'MH', 'MF', 'MS', 'BW', 'LO', 'SW', 'RB', 'SI']);
 const sigOf = (name) => /warning/i.test(name) ? 'W' : /watch/i.test(name) ? 'A' : /advisory|alert/i.test(name) ? 'Y' : 'S';
-const hzColor = (sig) => ({ W: '#d0202e', A: '#e07800', Y: '#c59a00', S: '#6b7a88' }[sig]);
+const NWS_COL = { 'tornado warning': '#ff0000', 'extreme wind warning': '#ff8c00', 'severe thunderstorm warning': '#ffa500', 'flash flood warning': '#8b0000',
+  'flash flood statement': '#8b0000', 'severe weather statement': '#00ffff', 'hurricane warning': '#dc143c', 'tropical storm warning': '#b22222', 'storm surge warning': '#b524f7',
+  'blizzard warning': '#ff4500', 'ice storm warning': '#8b008b', 'winter storm warning': '#ff69b4', 'lake effect snow warning': '#008b8b', 'high wind warning': '#daa520',
+  'extreme heat warning': '#c71585', 'excessive heat warning': '#c71585', 'extreme cold warning': '#0000ff', 'wind chill warning': '#b0c4de', 'red flag warning': '#ff1493',
+  'flood warning': '#00ff00', 'coastal flood warning': '#228b22', 'hard freeze warning': '#9400d3', 'freeze warning': '#483d8b', 'dust storm warning': '#ffe4c4',
+  'tornado watch': '#ffff00', 'severe thunderstorm watch': '#db7093', 'flash flood watch': '#2e8b57', 'flood watch': '#2e8b57', 'hurricane watch': '#ff00ff',
+  'tropical storm watch': '#f08080', 'storm surge watch': '#db7ff7', 'winter storm watch': '#4682b4', 'high wind watch': '#b8860b', 'extreme heat watch': '#800000',
+  'excessive heat watch': '#800000', 'extreme cold watch': '#5f9ea0', 'wind chill watch': '#5f9ea0', 'fire weather watch': '#ffdead', 'freeze watch': '#00ffff', 'hard freeze watch': '#4169e1',
+  'winter weather advisory': '#7b68ee', 'wind advisory': '#d2b48c', 'lake wind advisory': '#d2b48c', 'heat advisory': '#ff7f50', 'cold weather advisory': '#afeeee',
+  'wind chill advisory': '#afeeee', 'frost advisory': '#6495ed', 'dense fog advisory': '#708090', 'dense smoke advisory': '#f0e68c', 'freezing rain advisory': '#da70d6',
+  'flood advisory': '#00ff7f', 'coastal flood advisory': '#7cfc00', 'blowing dust advisory': '#bdb76b', 'air quality alert': '#808080', 'special weather statement': '#ffe4b5',
+  'hazardous weather outlook': '#eee8aa', 'hydrologic outlook': '#90ee90', 'beach hazards statement': '#40e0d0', 'rip current statement': '#40e0d0' };
+const hzColor = (sig, name) => NWS_COL[String(name || '').toLowerCase()] || ({ W: '#d0202e', A: '#e07800', Y: '#c59a00', S: '#6b7a88' }[sig]);
 const hzRank = (sig) => ({ W: 3, A: 2, Y: 1, S: 0 }[sig]);
 function hazards(d) {
   const out = [];
@@ -912,7 +938,7 @@ function renderAll() {
   $('place').textContent = S.loc.name || (d.rel ? `${d.rel.city}, ${d.rel.state}` : '');
   const z = d.hz.find((x) => x.alert && x.a <= Date.now()) || d.hz.find((x) => x.alert);
   $('hAlert').hidden = !z;
-  if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
+  if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d);
   onPageScroll();
@@ -928,7 +954,7 @@ function renderNext(d) {
   $('moreBtn2').setAttribute('aria-pressed', S.more); $('moreBtn2').textContent = S.more ? 'Fewer details' : 'More details';
 }
 function renderAlerts(d) {
-  const col = (e) => /warning/i.test(e) ? '#d0202e' : /watch/i.test(e) ? '#e07800' : /advisory/i.test(e) ? '#c59a00' : '#6b7a88';
+  const col = (e) => hzColor(sigOf(e), e);
   $('alerts').innerHTML = d.alerts.map((a) => `<details class="alert" data-id="${esc(a.id)}" style="--a:${col(a.event)}"><summary><b>${esc(a.event)}</b>`
     + `<span>${a.ends || a.expires ? 'Until ' + esc(fmt(Date.parse(a.ends || a.expires), { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}${a.senderName ? ' &middot; ' + esc(a.senderName) : ''}</span></summary>`
     + `<p>${esc(a.description)}</p>${a.instruction ? `<p><strong>What to do:</strong> ${esc(a.instruction)}</p>` : ''}</details>`).join('');
@@ -1053,17 +1079,21 @@ function renderNow(d) {
   const cur = o ? { temp: o.temp, text: o.text, feels: o.feels ?? o.temp, wind: o.wind, gust: o.gust, wdir: o.wdir, rh: o.rh, dpt: o.dpt, pres: o.pres, vis: o.vis }
     : { temp: h0.temp, text: h0.text, feels: h0.feels, wind: h0.wind, gust: h0.gust, wdir: h0.wdir, rh: h0.rh, dpt: h0.dpt };
   $('now').hidden = $('today').hidden = false;
-  $('nowT').innerHTML = deg(cur.temp);
+  $('nowT').innerHTML = deg(cur.temp); $('nowT').classList.add('tc'); $('nowT').style.cssText = tvars(cur.temp);
   $('nowIc').innerHTML = `<use href="#i-${iconFromText(cur.text || h0.text, h0.day)}"/>`;
   $('nowCond').textContent = cur.text || h0.text || '';
   const feels = cur.feels != null && cur.temp != null && Math.abs(U.t(cur.feels) - U.t(cur.temp)) >= 3;
-  $('nowSub').innerHTML = (feels ? `Feels like <b>${deg(cur.feels)}</b> &middot; ` : '') + `High <b>${deg(td.hi)}</b> &middot; Low <b>${deg(td.lo)}</b>`;
+  $('nowSub').innerHTML = (feels ? `Feels like <b class="tc" style="${tvars(cur.feels)}">${deg(cur.feels)}</b> &middot; ` : '') + `High <b class="tc" style="${tvars(td.hi)}">${deg(td.hi)}</b> &middot; Low <b class="tc" style="${tvars(td.lo)}">${deg(td.lo)}</b>`;
   const amt = [td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ');
   renderAhead();
-  $('heroT').innerHTML = deg(cur.temp);
+  $('heroT').innerHTML = deg(cur.temp); $('heroT').classList.add('tc'); $('heroT').style.cssText = tvars(cur.temp);
   $('heroIc').innerHTML = `<use href="#i-${iconFromText(cur.text || h0.text, h0.day)}"/>`;
   $('heroCond').textContent = cur.text || h0.text || '';
-  $('heroHL').innerHTML = (feels ? `<span>Feels like</span><b>${deg(cur.feels)}</b>` : '') + `<span>High</span><b>${deg(td.hi)}</b><span>Low tonight</span><b>${deg(td.lo)}</b>`;
+  const tb = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`;
+  $('heroHL').innerHTML = (feels ? `<span>Feels like</span>${tb(cur.feels)}` : '') + `<span>High</span>${tb(td.hi)}<span>Low tonight</span>${tb(td.lo)}`;
+  // the card behind the current conditions takes the color of the sky: sun, cloud, rain, storm, snow, fog or night
+  const ik = iconFromText(cur.text || h0.text, h0.day);
+  $('now').dataset.sky = { sun: 'sun', pday: 'sun', moon: 'night', pnight: 'night', mnight: 'night', mday: 'cloud', cloud: 'cloud', wind: 'cloud', fog: 'fog', rain: 'rain', drizzle: 'rain', thunder: 'storm', snow: 'snow', mix: 'snow' }[ik] || 'cloud';
   $('nowTextBody').innerHTML = [td.dayP, td.nightP].filter(Boolean).map((p) => `<p><b>${esc(p.name)}</b>${esc(p.text)}</p>`).join('');
   $('nowText').hidden = !(td.dayP || td.nightP);
   $('nowFacts').innerHTML = tiles(d, cur, h0, td);
@@ -1081,10 +1111,12 @@ function renderWeek(d) {
   $('weekcard').hidden = $('hourscard').hidden = !n; if (!n) return;
   if (!S.day || !days.some((x) => x.k === S.day)) S.day = days[0].k;
   const g = `style="grid-template-columns:repeat(${n},minmax(0,1fr))"`;
+  const wlo = Math.min(...days.map((x) => x.lo ?? x.hi)), whi = Math.max(...days.map((x) => x.hi ?? x.lo)), wsp = Math.max(1, whi - wlo), wp = (v) => ((v - wlo) / wsp * 100).toFixed(1);
+  const wbar = (x) => x.hi == null || x.lo == null ? '' : `<span class="wbar" aria-hidden="true"><i style="left:${wp(x.lo)}%;right:${(100 - wp(x.hi)).toFixed(1)}%;background:linear-gradient(90deg,${tcolor(x.lo)},${tcolor(x.hi)})"></i></span>`;
   const head = days.map((x) => `<button class="wd" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}" aria-label="${x.long}, ${x.date}">`
     + `<span class="wn">${x.name}</span><span class="wdt">${x.date}</span>${icon(x.ic)}<span class="wtx">${esc(x.short || '')}</span>`
-    + `<span class="whi">${deg(x.hi)}</span><span class="wlo">${deg(x.lo)}</span></button>`).join('');
-  const hz = days.map((x) => { const z = x.hz[0]; return `<div>${z ? `<span class="hzb" style="--a:${hzColor(z.sig)}" title="${esc(x.hz.map((q) => q.name).join(', '))}"><i></i><em>${esc(z.name)}${x.hz.length > 1 ? ` and ${x.hz.length - 1} more` : ''}</em></span>` : ''}</div>`; }).join('');
+    + `<span class="whi tc" style="${tvars(x.hi)}">${deg(x.hi)}</span>${wbar(x)}<span class="wlo tc" style="${tvars(x.lo)}">${deg(x.lo)}</span></button>`).join('');
+  const hz = days.map((x) => { const z = x.hz[0]; return `<div>${z ? `<span class="hzb" style="--a:${hzColor(z.sig, z.name)}" title="${esc(x.hz.map((q) => q.name).join(', '))}"><i></i><em>${esc(z.name)}${x.hz.length > 1 ? ` and ${x.hz.length - 1} more` : ''}</em></span>` : ''}</div>`; }).join('');
   const pr = days.map((x) => {
     const amt = x.snow >= 0.05 ? `${U.sn(x.snow)} snow` : x.qpf >= 0.005 ? U.p(x.qpf) : '';
     return `<div>${precipSym(x.qpf, x.snow)}<span class="${x.pop >= 30 ? 'rain' : 'dry'}">${x.pop}%</span><small>${amt || '&nbsp;'}</small></div>`;
@@ -1099,7 +1131,7 @@ function renderWeek(d) {
   el.querySelectorAll('.wd').forEach((b) => b.onclick = () => goDay(b.dataset.k));
   $('chips').innerHTML = days.map((x) => { const z = x.hz[0];
     return `<button class="chip" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}">${x.k === days[0].k ? 'Today' : `${x.name} ${fmt(x.t0 + 12 * H1, { day: 'numeric' })}`}`
-      + `${z ? `<i style="--a:${hzColor(z.sig)}" title="${esc(z.name)}"></i>` : ''}</button>`; }).join('');
+      + `${z ? `<i style="--a:${hzColor(z.sig, z.name)}" title="${esc(z.name)}"></i>` : ''}</button>`; }).join('');
   $('chips').querySelectorAll('.chip').forEach((b) => b.onclick = () => jumpTo(b.dataset.k));
   drawWeekChart(d);
   renderStrip(d);
@@ -1118,9 +1150,9 @@ function renderWeekRows(d) {
     return `<button class="wr" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}" aria-label="${x.long}, ${x.date}">`
       + `<span class="d"><b>${i === 0 ? 'Today' : x.name}</b><small>${x.date}</small></span>${icon(x.ic)}<span class="cx">${esc(x.short || '')}</span>`
       + `<span class="pp ${x.pop >= 30 ? 'rain' : 'dry'}">${precipSym(x.qpf, x.snow)}<span><b>${x.pop}%</b><small>${amt || '&nbsp;'}</small></span></span>`
-      + `<span class="lo">${deg(lo)}</span><span class="bar"><i style="left:${pos(lo)}%;right:${100 - pos(hi)}%;background:linear-gradient(90deg,${tcolor(lo)},${tcolor(hi)})"></i>${dot}</span><span class="hi">${deg(hi)}</span>`
+      + `<span class="lo tc" style="${tvars(lo)}">${deg(lo)}</span><span class="bar"><i style="left:${pos(lo)}%;right:${100 - pos(hi)}%;background:linear-gradient(90deg,${tcolor(lo)},${tcolor(hi)})"></i>${dot}</span><span class="hi tc" style="${tvars(hi)}">${deg(hi)}</span>`
       + `<span class="wn2">${windSym(windLevel(x.wind, x.gust))}<span><b>${LEVEL_WORDS.wind[windLevel(x.wind, x.gust)]}</b><small>${x.wdir != null ? compass16(x.wdir) + ' ' : ''}${U.w(x.windMin)}&ndash;${U.w(x.wind)}${x.gust >= x.wind + 5 ? `, gusts ${U.w(x.gust)}` : ''}</small></span></span>`
-      + (z ? `<span class="hz" style="--a:${hzColor(z.sig)}">${esc(z.name)}</span>` : '') + '</button>';
+      + (z ? `<span class="hz" style="--a:${hzColor(z.sig, z.name)}">${esc(z.name)}</span>` : '') + '</button>';
   }).join('');
   $('wrows').querySelectorAll('.wr').forEach((b) => b.onclick = () => goDay(b.dataset.k));
 }
@@ -1146,7 +1178,7 @@ function drawWeekChart(d) {
   s += `<line x1="0" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="var(--line2)" stroke-dasharray="3 3"/>`;
   for (let i = 1; i < n; i++) s += `<line x1="${i * dw}" x2="${i * dw}" y1="0" y2="${H}" stroke="var(--line2)" stroke-width="1"/>`;
   // watches, warnings and advisories: a band along the top of the hours they cover
-  for (const z of d.hz) { const a = Math.max(z.a, t0), b = Math.min(z.b, t1); if (b > a) s += `<rect x="${x(a).toFixed(1)}" y="0" width="${Math.max(2, x(b - 1) - x(a)).toFixed(1)}" height="4" fill="${hzColor(z.sig)}"/>`; }
+  for (const z of d.hz) { const a = Math.max(z.a, t0), b = Math.min(z.b, t1); if (b > a) s += `<rect x="${x(a).toFixed(1)}" y="0" width="${Math.max(2, x(b - 1) - x(a)).toFixed(1)}" height="4" fill="${hzColor(z.sig, z.name)}"/>`; }
   // temperature line, colored by temperature
   const gid = 'tg' + Math.random().toString(36).slice(2, 7);
   s += `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(hi)}" y2="${y(lo)}">`
@@ -1180,7 +1212,7 @@ function renderRail() {
   F.strip.forEach((h, i) => { const dk = dayKey(h.t); if (!edges.length || edges[edges.length - 1].k !== dk) edges.push({ k: dk, a: i === 0 ? 0 : PAD + i * COL }); });
   edges.forEach((e, i) => { e.b = i + 1 < edges.length ? edges[i + 1].a : W; });
   $('raildays').innerHTML = edges.map((e) => { const x = days.find((dd) => dd.k === e.k), z = x && x.hz[0], w = (e.b - e.a) * k;
-    return `<div class="rd" data-k="${e.k}" style="left:${(e.a * k).toFixed(1)}px;width:${w.toFixed(1)}px">${z ? `<b style="--a:${hzColor(z.sig)}"></b>` : ''}${w > 30 && x ? x.name : ''}</div>`; }).join('');
+    return `<div class="rd" data-k="${e.k}" style="left:${(e.a * k).toFixed(1)}px;width:${w.toFixed(1)}px">${z ? `<b style="--a:${hzColor(z.sig, z.name)}"></b>` : ''}${w > 30 && x ? x.name : ''}</div>`; }).join('');
   moveThumb();
 }
 function moveThumb() { const sc = $('hours'), W = sc.scrollWidth, rw = $('rail').clientWidth; if (!W) return;
@@ -1322,7 +1354,7 @@ function renderDetail(d) {
   const tom = d.days[1] && x === d.days[1] ? 'Tomorrow. ' : '';
   const cmp = !today && d.days[0].hiFromGrid && x.hiFromGrid ? (() => { const df = U.t(x.hi) - U.t(d.days[0].hi); return Math.abs(df) < 3 ? ' About the same as today.' : ` ${Math.abs(df)}&deg; ${df > 0 ? 'warmer' : 'colder'} than today.`; })() : '';
   $('daySum').innerHTML = `${tom}${x.short ? esc(x.short) + '. ' : ''}High ${deg(x.hi)}, low ${deg(x.lo)}${x.loTonight ? ' at night' : ''}.${cmp}`;
-  $('dayHz').innerHTML = x.hz.map((z) => `<p class="hzline" style="--a:${hzColor(z.sig)}"><b>${esc(z.name)}</b>, ${hzSpan(z)}.`
+  $('dayHz').innerHTML = x.hz.map((z) => `<p class="hzline" style="--a:${hzColor(z.sig, z.name)}"><b>${esc(z.name)}</b>, ${hzSpan(z)}.`
     + (z.alert ? ` <button type="button" data-alert="${esc(z.alert.id)}">Read the statement</button>` : '') + '</p>').join('');
   const sun = x.sun, dl = sun.rise ? (sun.set - sun.rise) / 60e3 : null;
   const facts = [
@@ -1361,9 +1393,9 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
     if (midn && i > 0) s += `<line x1="${x0}" x2="${x0}" y1="0" y2="${H}" stroke="var(--line2)"/>`;
     s += txt(cx, 17, i === 0 && !midn && h.t <= Date.now() ? 'Now' : midn ? fmt(h.t, { weekday: 'short' }) : hourLabel(h.t), `font-size="12" fill="${midn || i === 0 ? 'var(--text)' : 'var(--muted)'}" font-weight="${midn || i === 0 ? 700 : 400}"`);
     if (h.ours) s += `<rect x="${x0 + 8}" y="22" width="${C - 16}" height="2" rx="1" fill="var(--accent)" opacity=".7"/>`;
-    if (h.hz && y0.hz != null) s += `<rect x="${x0}" y="${y0.hz + 5}" width="${C}" height="6" fill="${hzColor(h.hz.sig)}"><title>${esc(h.hz.name)}</title></rect>`;
+    if (h.hz && y0.hz != null) s += `<rect x="${x0}" y="${y0.hz + 5}" width="${C}" height="6" fill="${hzColor(h.hz.sig, h.hz.name)}"><title>${esc(h.hz.name)}</title></rect>`;
     s += `<use href="#i-${h.ic}" x="${cx - 14}" y="${y0.icon + 5}" width="28" height="28"/>`;
-    s += txt(cx, yT(vs[i]) - 9, `${vs[i]}&deg;`, 'font-size="13.5" font-weight="650" fill="var(--text)"');
+    s += txt(cx, yT(vs[i]) - 9, `${vs[i]}&deg;`, `font-size="13.5" font-weight="700" class="tc" style="${tvars(h.temp)}"`);
     const fl = U.t(h.feels);
     // feels-like: the word at the start of each run of hours, then the number alone
     const fd = (k) => { const f = U.t(hrs[k] && hrs[k].feels); return f != null && Math.abs(f - vs[k]) >= 3; };
