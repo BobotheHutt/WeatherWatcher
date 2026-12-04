@@ -575,6 +575,42 @@ Change in MAE from adding ECMWF to `between-gbm+cloud`, median [95% interval ove
 - As a predictor it helps temperature and dew point by under 1% at 3 to 12 hours, growing with lead, and does not help wind. It is left out of
   the next-12-hours correction. The growth with lead suggests testing it again for Tomorrow and the Week.
 
+**NBM version 5 (2026).** The NBM changed to version 5 in late April 2026. Scored on the 15th of May to November 2026 (7 dates, never used in
+development), trained either on the 2025 development dates (NBM version 4) or on the 8th and 22nd of May to November 2026 (14 days, version 5).
+The 2026 months differ from the 2025 ones, so the NBM's own error here (2.2) is not comparable with the 2025 tables.
+
+| 2026 | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, official NWS | 2.19 | 2.23 | 2.25 | 2.32 |
+| NBM version 5 | 2.21 | 2.18 | 2.22 | 2.27 |
+| between stations, no location, trained on 2025 | 1.54 | 1.75 | 1.98 | 2.17 |
+| between stations, no location, trained on 2026 | 1.51 | 1.71 | 1.92 | 2.09 |
+| between stations, trained on 2026 | 1.48 | 1.67 | 1.86 | 2.03 |
+| Dew point, official NWS | 2.20 | 2.25 | 2.31 | 2.41 |
+| NBM version 5 | 2.23 | 2.25 | 2.29 | 2.35 |
+| between stations, no location, trained on 2025 | 1.62 | 1.80 | 1.99 | 2.17 |
+| between stations, no location, trained on 2026 | 1.60 | 1.77 | 1.94 | 2.11 |
+| Wind, official NWS | 2.20 | 2.18 | 2.20 | 2.24 |
+| NBM version 5 | 2.15 | 2.11 | 2.15 | 2.18 |
+| between stations, no location, trained on 2025 | 1.92 | 1.98 | 2.04 | 2.09 |
+| between stations, no location, trained on 2026 | 1.92 | 1.98 | 2.04 | 2.09 |
+
+Change in MAE against the NBM, between stations, no location, trained on 2026, median [95% interval over dates]:
+
+| 2026 | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature | -0.690 [-0.841, -0.552] | -0.471 [-0.581, -0.380] | -0.301 [-0.429, -0.191] | -0.170 [-0.277, -0.096] |
+| Dew point | -0.624 [-0.852, -0.480] | -0.483 [-0.711, -0.354] | -0.349 [-0.576, -0.218] | -0.233 [-0.451, -0.104] |
+| Wind | -0.229 [-0.276, -0.192] | -0.129 [-0.170, -0.100] | -0.106 [-0.128, -0.087] | -0.087 [-0.117, -0.055] |
+
+- The correction holds against NBM version 5: between stations without location, 31%, 22%, 14% and 8% lower error for temperature (1, 3, 6,
+  12 h), 28%, 21%, 15% and 10% for dew point, 11%, 6%, 5% and 4% for wind. All intervals exclude zero.
+- **Training on the current NBM version matters more than the number of days.** 14 days of version 5 beat 24 days of version 4 for
+  temperature and dew point, most at longer leads (temperature at 12 hours: -0.170 against -0.096). Wind is the same either way. The live
+  correction should retrain regularly on recent days, so a future NBM change is absorbed within weeks.
+- In 2026 the official forecast is level with the NBM for temperature and dew point (intervals include zero) and worse for wind (+0.05 to
+  +0.07 kt, intervals exclude zero).
+
 **Other models (stopped).** Open-Meteo's archive of past forecasts (ECMWF, GFS with HRRR, ICON, GEM, JMA, Meteo-France, UK Met Office, its own
 blend; `fetch_openmeteo.py`) was to rank those models at a sample of stations. The free service's rate limits and dropped connections allowed
 only 3 of 12 dates in several hours, and a ranking would not change what is built (the NBM already blends most of them, and the useful
@@ -671,4 +707,11 @@ python3 tempstack.py ec_tempA.json var=temp ec
 python3 tempstack.py summary ec_tempA.json between-gbm+cloud 'between-gbm+cloud+ec'
 ```
 
-Committed results: `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`.
+WW_YEAR=2026 python3 fetch_vars.py obs && WW_YEAR=2026 python3 fetch_temps.py obs
+for s in C devC; do python3 fetch_temps.py models $s && python3 fetch_vars.py models $s && python3 fetch_snow.py $s; done
+python3 fetch_ndfd.py C
+python3 tempstack.py nbm5_temp_train2026C.json var=temp set=C train=devC ndfd     # train=dev for the 2025-trained run
+```
+
+Committed results: `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+`results/nbm5_*C.json.gz`.

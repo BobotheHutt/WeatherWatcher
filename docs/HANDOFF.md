@@ -21,9 +21,10 @@ parks. `DESIGN.md` records what we compute versus what we take from NOAA, and th
 the NBM) for temperature, dew point and wind at every lead; it holds on 2024 dates never used in development, also without latitude, longitude
 and elevation; 48 training days help slightly over 24; ECMWF adds under 1% and is left out of the next-12-hours correction. The Open-Meteo
 ranking was stopped. Architecture decided (`DESIGN.md`, Architecture): EarthTracker's split, compute on GitHub Actions, scheduling, R2 storage,
-KV and point answers on Cloudflare, target extra cost $0; the forecast frames are to be drawn in the browser from the motion field. Still
-running at the time of writing: the NBM version 5 check on 2026 dates (needs the September to November 2026 observations, then
-`tempstack.py ... set=C` with `train=dev` and `train=devC`, with `ndfd` and `ec`).
+KV and point answers on Cloudflare, target extra cost $0; the forecast frames are to be drawn in the browser from the motion field. The NBM
+version 5 check on 2026 dates passed (section 9): the correction holds, and training on the current NBM version matters more than the number of
+days, so the live correction retrains weekly on recent days. The next-12-hours correction is ready to be built into the hourly pipeline once
+the owner approves.
 
 ## Read this first: what the owner said, and what must happen before any more building
 
