@@ -375,6 +375,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
   .wrow .gw { display: none; } .wrow .wdl { font-size: 10.5px; } .wrow svg.sym { width: 44px; height: 16px; } .wrow svg.sym[height="30"] { width: 44px; height: 21px; } .wrow .wlv { font-size: 11px; }
 }
 
+footer { opacity: 0; visibility: hidden; transition: opacity .5s ease; } body.foot-on footer { opacity: 1; visibility: visible; }
 footer { padding: 6px 0 18px; font-size: 12px; color: var(--muted); } footer .credits { margin: 10px 2px 0; }
 .disc { --dbg: #fff8e6; display: flex; gap: 10px; align-items: flex-start; background: var(--dbg); border: 1px solid #e8b54a; border-radius: 12px; padding: 12px 16px; font-size: 13.5px; line-height: 1.5; color: #4a3a12; }
 .disc svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: #c98a00; } .disc p { margin: 0; } .disc b { color: #6b4b00; } .disc a { color: #6b4b00; text-decoration: underline; }
@@ -974,6 +975,9 @@ function ahead(d) {
 }
 
 // ---- rendering -------------------------------------------------------------------------------------------------------
+// the disclaimer and credits at the bottom appear once the page has content (or after 4 s), so they are not the first thing on screen
+function showFoot() { document.body.classList.add('foot-on'); }
+setTimeout(showFoot, 4000);
 function renderAll() {
   const d = F.data; if (!d) return;
   $('intro').hidden = true;
@@ -982,6 +986,7 @@ function renderAll() {
   $('hAlert').hidden = !z;
   if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
+  showFoot();
   renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d);
   onPageScroll();
 }
@@ -1612,7 +1617,7 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
 
 // ---- loading the forecast ----------------------------------------------------------------------------------------
 async function loadForecast() {
-  if (!S.loc) { $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
+  if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc;
   $('intro').hidden = true;
   if (!F.data) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
