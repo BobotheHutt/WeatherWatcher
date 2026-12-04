@@ -89,6 +89,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <div id="more">
       <button class="btn" id="home" type="button">National view</button>
       <button class="btn" id="arrows" type="button" aria-pressed="true">Motion</button>
+      <button class="btn" id="sat" type="button" aria-pressed="false" title="Aerial photographs (United States)">Satellite</button>
       <button class="btn" id="palette" type="button" aria-pressed="false" title="Color-vision-safe radar colors">Alt colors</button>
       <button class="btn" id="theme" type="button">Theme</button>
     </div>
@@ -109,7 +110,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <input id="slider" type="range" min="0" max="0" value="0" step="1" aria-label="Time">
     <div id="time"><b id="tlabel">-</b><span id="tclock"></span><span id="tag" hidden>Forecast</span></div>
   </div>
-  <div id="foot"><a href="about/">About</a> &middot; Informational and educational use only. Experimental, not an official source. For forecasts and warnings see the <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Radar: NOAA MRMS. Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
+  <div id="foot"><a href="about/">About</a> &middot; Informational and educational use only. Experimental, not an official source. For forecasts and warnings see the <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Radar: NOAA MRMS. <span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
 </div>
 
 <noscript><p style="position:fixed;top:40%;width:100%;text-align:center">WeatherWatcher needs JavaScript to draw the map.</p></noscript>
@@ -149,7 +150,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const S = {
   meta: null, frames: [], idx: 0, level: 'national', playing: false, timer: null,
-  palette: store.get('ww.palette') === 'safe' ? 'safe' : 'standard',
+  palette: store.get('ww.palette') === 'safe' ? 'safe' : 'standard', sat: store.get('ww.sat') === '1',
   themePref: store.get('ww.theme') || 'auto', theme: 'light',
   loc: null, marker: null, blobs: {}, urls: {}, motion: null, series: null, mapReady: false, token: 0,
 };
@@ -213,7 +214,7 @@ const COORDS = [[-130, 55], [-60, 55], [-60, 20], [-130, 20]];
 function startMap() {
   map = new maplibregl.Map({
     container: 'map', style: STYLES[S.theme], center: S.loc ? [S.loc.lon, S.loc.lat] : US_VIEW.center, zoom: S.loc ? 7 : US_VIEW.zoom,
-    minZoom: 1.5, maxZoom: 10, renderWorldCopies: true, attributionControl: false,
+    minZoom: 1.5, maxZoom: 19, renderWorldCopies: true, attributionControl: false,
     dragRotate: false, pitchWithRotate: false,
   });
   map.touchZoomRotate.disableRotation();
@@ -230,6 +231,11 @@ function addLayers() {
   const firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
   if (!map.getLayer('overlay')) map.addLayer(OVERLAY, firstSym);   // radar and the tint outside the radar area, under place labels
   else map.triggerRepaint();
+  setSatellite();
+  if (map.getLayer('housenumber')) map.removeLayer('housenumber');
+  map.addLayer({ id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 17,
+    layout: { 'text-field': ['get', 'housenumber'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 },
+    paint: { 'text-color': S.theme === 'dark' ? '#c9d2dc' : '#46505c', 'text-halo-color': S.theme === 'dark' ? 'rgba(8,12,17,0.9)' : 'rgba(255,255,255,0.9)', 'text-halo-width': 1.2 } });
   map.addSource('motion', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   if (!map.hasImage('arrow')) {
     const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
@@ -263,6 +269,20 @@ function styleLabels() {   // readable names on top of the radar: strong outline
   }
 }
 function putRadar(url) { OVERLAY.setImage(url); }
+// Aerial photographs (United States only), under the radar and the place labels. USGS cached tiles reach zoom 16 (about 2.4 m per pixel)
+// and load fast; from zoom 17 the USGS NAIP image service (about 0.6 m) is drawn on top. It is slower (1 to 3 s per image), and the
+// zoom-16 photograph shows underneath while it loads.
+function setSatellite() {
+  if (!map || !map.getLayer('overlay')) return;
+  $('sat').setAttribute('aria-pressed', S.sat); $('satcredit').hidden = !S.sat;
+  if (!S.sat) { for (const id of ['sat-hi', 'sat-lo']) if (map.getLayer(id)) map.removeLayer(id); return; }
+  if (!map.getSource('sat-lo')) map.addSource('sat-lo', { type: 'raster', tileSize: 256, maxzoom: 16,
+    tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'] });
+  if (!map.getSource('sat-hi')) map.addSource('sat-hi', { type: 'raster', tileSize: 256, minzoom: 17, maxzoom: 19,
+    tiles: ['https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image'] });
+  if (!map.getLayer('sat-lo')) map.addLayer({ id: 'sat-lo', type: 'raster', source: 'sat-lo', paint: { 'raster-fade-duration': 150 } }, 'overlay');
+  if (!map.getLayer('sat-hi')) map.addLayer({ id: 'sat-hi', type: 'raster', source: 'sat-hi', minzoom: 17, paint: { 'raster-fade-duration': 150 } }, 'overlay');
+}
 // The map scrolls around the world without end, but our data exists once, as in EarthTracker (js/map/wrap.js): it is drawn at the copy of the
 // world nearest the middle of the view. MapLibre repeats ordinary layers in every world copy, so the radar image and the tint outside the
 // radar area are drawn by this small WebGL layer instead. The radar images are in Web Mercator rows, so a straight quad places them exactly.
@@ -313,7 +333,9 @@ const OVERLAY = {
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
     if (!this.has) return;
-    const op = z <= 5 ? 0.82 : z >= 9 ? 0.6 : 0.82 - (z - 5) / 4 * 0.22;      // radar a little more transparent when zoomed in
+    // more transparent when zoomed in: one radar cell is about 1 km (4.4 km in these images), so at street level it is a wash of color
+    // over the streets; 0.82 at national view, 0.6 at zoom 9, 0.4 from zoom 15
+    const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(gl.getUniformLocation(P, 'u_s'), 0); gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 1);
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), 0, 0, 0, op);
@@ -485,6 +507,7 @@ $('search').onsubmit = async (e) => {
 };
 $('home').onclick = () => { map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
 $('arrows').onclick = (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); arrowsVis(); };
+$('sat').onclick = () => { S.sat = !S.sat; store.set('ww.sat', S.sat ? '1' : '0'); setSatellite(); };
 $('palette').onclick = (e) => { S.palette = S.palette === 'safe' ? 'standard' : 'safe'; store.set('ww.palette', S.palette); e.currentTarget.setAttribute('aria-pressed', S.palette === 'safe'); drawScale(); showFrame(); };
 $('theme').onclick = () => { S.themePref = { auto: 'light', light: 'dark', dark: 'auto' }[S.themePref]; store.set('ww.theme', S.themePref); applyTheme(); restyle(); };
 $('moreBtn').onclick = (e) => { const o = $('more').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', o); };
