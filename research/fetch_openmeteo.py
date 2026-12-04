@@ -28,19 +28,23 @@ def day_job(day, st):
         return 'cached'
     sel = list(range(0, len(st), STEP))
     out = {f'{m}|{v}': np.full((48, len(st)), np.nan, np.float32) for m in MODELS for v in VARS.values()}
-    for a in range(0, len(sel), 50):                         # 50 locations per request
-        idx = sel[a:a + 50]
+    for a in range(0, len(sel), 10):                         # 10 locations per request (larger ones are dropped on the way)
+        idx = sel[a:a + 10]
         q = (f'{API}?latitude={",".join(str(st[i]["lat"]) for i in idx)}&longitude={",".join(str(st[i]["lon"]) for i in idx)}'
              f'&start_date={day}&end_date={day + dt.timedelta(days=1)}&hourly={",".join(VARS)}&models={",".join(MODELS)}'
              f'&temperature_unit=fahrenheit&wind_speed_unit=kn&timezone=UTC')
-        for k in range(6):
+        k = 0
+        while True:
             try:
                 js = json.loads(urllib.request.urlopen(urllib.request.Request(q, headers={'User-Agent': 'weatherwatcher-research'}), timeout=120).read())
                 break
             except Exception as e:
-                if k == 5:
+                if '429' in str(e):                         # the free service's per-minute and hourly limits: wait and try again
+                    print('limit', day, a, flush=True); time.sleep(600); continue
+                k += 1
+                if k == 10:
                     raise
-                time.sleep(20 * (k + 1))
+                print("retry", day, a, str(e)[:120], flush=True); time.sleep(10 * (k + 1))
         js = js if isinstance(js, list) else [js]
         for i, r in zip(idx, js):
             h = r['hourly']
@@ -49,7 +53,7 @@ def day_job(day, st):
                     key = f'{v}_{m}' if f'{v}_{m}' in h else (v if len(MODELS) == 1 else None)
                     if key and key in h:
                         out[f'{m}|{short}'][:, i] = np.array([np.nan if x is None else x for x in h[key]], np.float32)
-        time.sleep(2)
+        time.sleep(1)
     np.savez_compressed(fn, **out)
     return 'ok'
 

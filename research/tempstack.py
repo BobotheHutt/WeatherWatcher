@@ -27,6 +27,7 @@ Corrections compared (each added to the NBM), trained on development dates, scor
     python3 tempstack.py OUT.json [var=...] set=B     (scores on 2024 dates instead: the second-year check)
     python3 tempstack.py OUT.json [...] train=dev+dev2 (trains on 48 days instead of 24)
     python3 tempstack.py OUT.json [...] ndfd           (also scores the official NWS forecast, fetch_ndfd.py, on the same rows)
+    python3 tempstack.py OUT.json [...] om             (also scores the other models of fetch_openmeteo.py, on the sampled stations only)
     python3 tempstack.py summary FILE BASE 'method;method'
 """
 import os, sys, json, datetime as dt
@@ -38,7 +39,9 @@ DATA = TC.DATA; D = TC.D
 BASEF = ['own_nbm', 'own_hrrr', 'f50_nbm', 'f150_nbm', 'f50_hrrr', 'dens50', 'dmod_L', 'dmod_0', 'dnbm', 'hour', 'lead', 'lat', 'lon', 'elev']
 SNOWF = ['snow_obs', 'snow_mod_cover', 'snow_mod_depth', 'snow_mismatch']   # section 7 (fetch_snow.py); NaN where not downloaded
 CLOUDF = ['cloud_L', 'cloud_0']
-FEAT = BASEF + SNOWF + CLOUDF + ['ndfd']    # ndfd: the official NWS forecast minus the NBM (scored as a competitor, not a predictor)
+OM = ['best_match', 'ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'meteofrance_seamless', 'ukmo_seamless']
+FEAT = BASEF + SNOWF + CLOUDF + ['ndfd'] + ['om_' + m for m in OM]
+# ndfd: the official NWS forecast minus the NBM; om_*: other models (fetch_openmeteo.py) minus the NBM. Scored as competitors, never predictors.
 LIN = {
     'own': ['own_nbm'],
     'own+near': ['own_nbm', 'f50_nbm', 'f150_nbm'],
@@ -119,6 +122,8 @@ def table(which):
                 so = sc = sd = mis = nan; tc = np.tile(nan, (len(TC.LEADS), 1))
             nf = f'{D}/ndfd_{T:%Y%m%d%H}.npz'
             ND = np.load(nf)[{'temp': 'temp', 'dpt': 'td', 'wind': 'wspd'}.get(VAR, 'temp')] if os.path.exists(nf) else np.full((len(TC.LEADS), len(st)), np.nan)
+            of = f'{D}/om_{T:%Y%m%d}.npz'
+            OMZ = np.load(of) if os.path.exists(of) else None
             for L in TC.LEADS[1:]:
                 oL = obs(T + dt.timedelta(hours=L))
                 if oL is None:
@@ -126,7 +131,8 @@ def table(which):
                 y = oL - N[L]
                 ok = np.isfinite(y) & (np.abs(y) <= Q)
                 X = np.stack([en, eh, f50n, f150n, f50h, d50, H[L] - N[L], H[0] - N[0], N[L] - N[0],
-                              np.full(len(st), hr), np.full(len(st), L), slat, slon, elev, so, sc, sd, mis, tc[L], tc[0], ND[L] - N[L]], 1)[ok]
+                              np.full(len(st), hr), np.full(len(st), L), slat, slon, elev, so, sc, sd, mis, tc[L], tc[0], ND[L] - N[L]]
+                             + [OMZ[f'{m}|{VAR}'][hr + L] - N[L] if OMZ is not None else nan for m in OM], 1)[ok]
                 rows.append(X.astype(np.float32)); ys.append(y[ok].astype(np.float32)); days.append(np.full(ok.sum(), di, np.int16))
         print(which, day, flush=True)
     return np.concatenate(rows), np.concatenate(ys), np.concatenate(days)
@@ -212,6 +218,10 @@ if __name__ == '__main__':
     if 'ndfd' in opts:     # score every method only where the official forecast is also available, and score the official forecast itself
         keep &= np.isfinite(Xa[:, FEAT.index('ndfd')])
         print('held-out rows with the official forecast', keep.mean().round(3), flush=True)
+    if 'om' in opts:       # the same for the other models: only rows (the sampled stations) where every one of them has a value
+        for m in OM:
+            keep &= np.isfinite(Xa[:, FEAT.index('om_' + m)])
+        print('held-out rows with all other models', keep.mean().round(3), flush=True)
     Xa, ya, da = Xa[keep], ya[keep], da[keep]
     res = {}
     snow = 'snow' in opts
@@ -223,6 +233,9 @@ if __name__ == '__main__':
     res.update(scores('nbm', np.zeros(len(ya)), Xa, ya, da, subs))
     if 'ndfd' in opts:
         res.update(scores('nws', Xa[:, FEAT.index('ndfd')], Xa, ya, da, subs))
+    if 'om' in opts:
+        for m in OM:
+            res.update(scores('om:' + m, Xa[:, FEAT.index('om_' + m)], Xa, ya, da, subs))
     for name, names in ({} if snow else LIN).items():
         res.update(scores(name, pred_linear(fit_linear(Xd, yd, names), Xa, names), Xa, ya, da)); print('done', name, flush=True)
     for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD != 'A' or TRAIN != 'dev' else GBM).items():
