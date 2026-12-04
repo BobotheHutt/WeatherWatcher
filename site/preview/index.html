@@ -581,8 +581,9 @@ async function nws(lat, lon) {
   const pt = (await ptP).properties;
   const [g, h, d, st, al] = await Promise.all([getJSON(pt.forecastGridData), getJSON(pt.forecastHourly).catch(() => null), getJSON(pt.forecast).catch(() => null),
     getJSON(pt.observationStations + '?limit=4').catch(() => null), alertsP]);
-  const obs = await latestObs(st);
-  const G = g.properties, C2F = (c) => c == null ? null : c * 1.8 + 32, K2M = (k) => k == null ? null : k * KMH_MPH;
+  const G = g.properties, gElev = G.elevation && G.elevation.value;
+  const { obs, why: obsWhy } = await latestObs(st, lat, lon, gElev);
+  const C2F = (c) => c == null ? null : c * 1.8 + 32, K2M = (k) => k == null ? null : k * KMH_MPH;
   const f = {}; for (const k of ['temperature', 'apparentTemperature', 'dewpoint', 'relativeHumidity', 'skyCover', 'windDirection', 'windSpeed', 'windGust',
     'probabilityOfPrecipitation', 'probabilityOfThunder', 'weather']) f[k] = hourly(G[k]);
   const text = new Map(h ? h.properties.periods.map((x) => [Date.parse(x.startTime), x.shortForecast]) : []);
@@ -598,7 +599,7 @@ async function nws(lat, lon) {
     qpf: intervals(G.quantitativePrecipitation).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })), snow: intervals(G.snowfallAmount).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })),
     periods: d ? d.properties.periods.map((x) => ({ a: Date.parse(x.startTime), b: Date.parse(x.endTime), name: x.name, day: x.isDaytime, temp: x.temperature,
       short: x.shortForecast, text: x.detailedForecast })) : [],
-    alerts: al ? al.features.map((x) => x.properties).filter((a) => a.status !== 'Test') : [], obs, hzGrid: intervals(G.hazards),
+    alerts: al ? al.features.map((x) => x.properties).filter((a) => a.status !== 'Test') : [], obs, obsWhy, hzGrid: intervals(G.hazards),
   };
 }
 // Watches, warnings and advisories: the NWS grid lists them hour by hour ahead (VTEC codes); the active alerts add the official name and text.
@@ -629,21 +630,28 @@ function hazards(d) {
   }
   return out.filter((x) => x.b > Date.now()).sort((x, y) => hzRank(y.sig) - hzRank(x.sig) || x.a - y.a);
 }
-async function latestObs(st) {     // the nearest station with a report less than 90 minutes old
-  if (!st) return null;
-  for (const s of st.features.slice(0, 3)) {
+// the nearest station that represents the place: within 30 km, within 300 m of the elevation of the forecast grid cell, and with a report
+// less than 90 minutes old. In the mountains the nearest airport can be a valley 1,000 m below the place; then the forecast hour is used instead.
+const kmBetween = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
+async function latestObs(st, lat, lon, elev) {
+  if (!st) return { obs: null, why: 'none' };
+  let why = 'none';
+  for (const s of st.features.slice(0, 4)) {
+    const [slon, slat] = s.geometry.coordinates, se = s.properties.elevation && s.properties.elevation.value;
+    if (kmBetween(lat, lon, slat, slon) > 30) { why = 'elev'; continue; }
+    if (elev != null && se != null && Math.abs(se - elev) > 300) { why = 'elev'; continue; }
     try {
       const p = (await getJSON(`https://api.weather.gov/stations/${s.properties.stationIdentifier}/observations/latest`, 1)).properties;
       if (p.temperature.value == null || Date.now() - Date.parse(p.timestamp) > 90 * 60e3) continue;
       const v = (k) => p[k] && p[k].value;
-      return { t: Date.parse(p.timestamp), station: s.properties.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
+      return { obs: { t: Date.parse(p.timestamp), station: s.properties.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
         dpt: v('dewpoint') == null ? null : v('dewpoint') * 1.8 + 32, rh: v('relativeHumidity'), wdir: v('windDirection'),
         wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
         pres: v('seaLevelPressure') ?? v('barometricPressure'), vis: v('visibility'),
-        feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null };
+        feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null } };
     } catch (e) { /* next station */ }
   }
-  return null;
+  return { obs: null, why };
 }
 
 // ---- data: our corrected next 12 hours (R2) ---------------------------------------------------------------------
@@ -838,7 +846,7 @@ function renderNow(d) {
     ['Visibility', cur.vis != null ? U.vis(cur.vis) : '–'], ['Sunrise', sun && sun.rise ? clock(sun.rise) : '–'], ['Sunset', sun && sun.set ? clock(sun.set) : '–'],
   ];
   $('nowFacts').innerHTML = facts.map(([k, v, c]) => `<div${c ? ` class="${c}"` : ''}><small>${k}</small><b>${v}</b></div>`).join('');
-  $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
+  $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'elev' ? 'No station nearby at a similar elevation; values are the forecast for this hour.' : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
   setHH();
 }
 
