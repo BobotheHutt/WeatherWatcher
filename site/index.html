@@ -263,6 +263,22 @@ function tune() {
   // water slightly blue (the base styles keep it gray), muted so it does not compete with the light-blue end of the radar scale
   set('water', 'fill-color', d ? 'rgb(26,42,64)' : 'rgb(182,205,226)');
   set('waterway', 'line-color', d ? 'rgb(34,52,76)' : 'rgb(168,196,222)');
+  // woods and parks: a faint green, kept pale because the radar's light-rain colors are also green. City parks are "grass" land cover
+  // in the map data, which the base style does not draw.
+  set('park', 'fill-color', d ? 'rgb(22,36,25)' : 'rgb(216,232,208)');
+  set('landcover_wood', 'fill-color', d ? 'rgba(38,66,40,0.45)' : 'rgba(150,190,130,0.35)');
+  set('landcover_wood', 'fill-opacity', 1);
+  const wl = map.getStyle().layers.find((l) => l.id === 'landcover_wood');
+  if (wl && !map.getLayer('landcover_grass')) map.addLayer({ id: 'landcover_grass', type: 'fill', source: wl.source, 'source-layer': 'landcover',
+    filter: ['==', ['get', 'class'], 'grass'], paint: { 'fill-color': d ? 'rgba(34,60,38,0.5)' : 'rgba(170,205,150,0.4)' } }, 'landcover_wood');
+  // terrain: shaded relief from elevation data (AWS Terrain Tiles, Terrarium encoding), under buildings, roads and the radar
+  if (!map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+    tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] });
+  if (!map.getLayer('hillshade')) map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', paint: {
+    'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.7, 8, 0.55, 14, 0.3],
+    'hillshade-shadow-color': d ? 'rgba(0,0,0,1)' : 'rgba(60,66,78,0.75)',
+    'hillshade-highlight-color': d ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.7)',
+    'hillshade-accent-color': d ? 'rgba(0,0,0,0.3)' : 'rgba(70,78,90,0.15)' } }, map.getLayer('building') ? 'building' : undefined);
   const lay = map.getStyle().layers.find((l) => l.id === 'highway_minor');   // minor streets get an outline from zoom 13
   if (lay && !map.getLayer('minor_casing')) map.addLayer({ id: 'minor_casing', type: 'line', source: lay.source, 'source-layer': lay['source-layer'], filter: lay.filter, minzoom: 13,
     layout: lay.layout || {}, paint: { 'line-color': d ? 'rgb(30,31,34)' : 'rgb(196,196,196)', 'line-width': ['interpolate', ['exponential', 1.55], ['zoom'], 13, 2.8, 20, 23] } }, 'highway_minor');
