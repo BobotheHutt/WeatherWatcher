@@ -27,6 +27,7 @@ Corrections compared (each added to the NBM), trained on development dates, scor
     python3 tempstack.py OUT.json [var=...] set=B     (scores on 2024 dates instead: the second-year check)
     python3 tempstack.py OUT.json [...] train=dev+dev2 (trains on 48 days instead of 24)
     python3 tempstack.py OUT.json [...] ndfd           (also scores the official NWS forecast, fetch_ndfd.py, on the same rows)
+    python3 tempstack.py OUT.json [...] ec             (section 9: ECMWF as an extra predictor, and ECMWF itself scored; ECMWF rows only)
     python3 tempstack.py OUT.json [...] om             (also scores the other models of fetch_openmeteo.py, on the sampled stations only)
     python3 tempstack.py summary FILE BASE 'method;method'
 """
@@ -40,7 +41,8 @@ BASEF = ['own_nbm', 'own_hrrr', 'f50_nbm', 'f150_nbm', 'f50_hrrr', 'dens50', 'dm
 SNOWF = ['snow_obs', 'snow_mod_cover', 'snow_mod_depth', 'snow_mismatch']   # section 7 (fetch_snow.py); NaN where not downloaded
 CLOUDF = ['cloud_L', 'cloud_0']
 OM = ['best_match', 'ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'gem_seamless', 'jma_seamless', 'meteofrance_seamless', 'ukmo_seamless']
-FEAT = BASEF + SNOWF + CLOUDF + ['ndfd'] + ['om_' + m for m in OM]
+ECF = ['ec_L', 'ec_0']                         # ECMWF (fetch_ecmwf.py) minus the NBM at T+L and at T: tested as predictors (section 9)
+FEAT = BASEF + SNOWF + CLOUDF + ['ndfd'] + ['om_' + m for m in OM] + ECF
 # ndfd: the official NWS forecast minus the NBM; om_*: other models (fetch_openmeteo.py) minus the NBM. Scored as competitors, never predictors.
 LIN = {
     'own': ['own_nbm'],
@@ -122,6 +124,8 @@ def table(which):
                 so = sc = sd = mis = nan; tc = np.tile(nan, (len(TC.LEADS), 1))
             nf = f'{D}/ndfd_{T:%Y%m%d%H}.npz'
             ND = np.load(nf)[{'temp': 'temp', 'dpt': 'td', 'wind': 'wspd'}.get(VAR, 'temp')] if os.path.exists(nf) else np.full((len(TC.LEADS), len(st)), np.nan)
+            ef = f'{D}/ec_{T:%Y%m%d%H}.npz'
+            EC = np.load(ef)[VAR] if os.path.exists(ef) and VAR in ('temp', 'dpt', 'wind') else np.full((len(TC.LEADS), len(st)), np.nan)
             of = f'{D}/om_{T:%Y%m%d}.npz'
             OMZ = np.load(of) if os.path.exists(of) else None
             for L in TC.LEADS[1:]:
@@ -132,7 +136,8 @@ def table(which):
                 ok = np.isfinite(y) & (np.abs(y) <= Q)
                 X = np.stack([en, eh, f50n, f150n, f50h, d50, H[L] - N[L], H[0] - N[0], N[L] - N[0],
                               np.full(len(st), hr), np.full(len(st), L), slat, slon, elev, so, sc, sd, mis, tc[L], tc[0], ND[L] - N[L]]
-                             + [OMZ[f'{m}|{VAR}'][hr + L] - N[L] if OMZ is not None else nan for m in OM], 1)[ok]
+                             + [OMZ[f'{m}|{VAR}'][hr + L] - N[L] if OMZ is not None else nan for m in OM]
+                             + [EC[L] - N[L], EC[0] - N[0]], 1)[ok]
                 rows.append(X.astype(np.float32)); ys.append(y[ok].astype(np.float32)); days.append(np.full(ok.sum(), di, np.int16))
         print(which, day, flush=True)
     return np.concatenate(rows), np.concatenate(ys), np.concatenate(days)
@@ -222,6 +227,11 @@ if __name__ == '__main__':
         for m in OM:
             keep &= np.isfinite(Xa[:, FEAT.index('om_' + m)])
         print('held-out rows with all other models', keep.mean().round(3), flush=True)
+    if 'ec' in opts:       # and for ECMWF; training keeps only rows with ECMWF too
+        keep &= np.isfinite(Xa[:, FEAT.index('ec_L')])
+        print('held-out rows with ECMWF', keep.mean().round(3), flush=True)
+        kd = np.isfinite(Xd[:, FEAT.index('ec_L')]); Xd, yd, dd = Xd[kd], yd[kd], dd[kd]
+        print('training rows with ECMWF', kd.mean().round(3), flush=True)
     Xa, ya, da = Xa[keep], ya[keep], da[keep]
     res = {}
     snow = 'snow' in opts
@@ -233,12 +243,16 @@ if __name__ == '__main__':
     res.update(scores('nbm', np.zeros(len(ya)), Xa, ya, da, subs))
     if 'ndfd' in opts:
         res.update(scores('nws', Xa[:, FEAT.index('ndfd')], Xa, ya, da, subs))
+    if 'ec' in opts:
+        res.update(scores('ecmwf', Xa[:, FEAT.index('ec_L')], Xa, ya, da, subs))
+        GBM_SNOW = {'between-gbm+cloud': GBM['between-gbm'] + CLOUDF, 'between-gbm+cloud+ec': GBM['between-gbm'] + CLOUDF + ECF,
+                    'station-gbm+cloud': BASEF + CLOUDF, 'station-gbm+cloud+ec': BASEF + CLOUDF + ECF}
     if 'om' in opts:
         for m in OM:
             res.update(scores('om:' + m, Xa[:, FEAT.index('om_' + m)], Xa, ya, da, subs))
-    for name, names in ({} if snow else LIN).items():
+    for name, names in ({} if snow or 'ec' in opts else LIN).items():
         res.update(scores(name, pred_linear(fit_linear(Xd, yd, names), Xa, names), Xa, ya, da)); print('done', name, flush=True)
-    for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD != 'A' or TRAIN != 'dev' else GBM).items():
+    for name, names in (GBM_SNOW if 'ec' in opts else {**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD != 'A' or TRAIN != 'dev' else GBM).items():
         g = HistGradientBoostingRegressor(max_iter=300, learning_rate=0.08, max_leaf_nodes=63, min_samples_leaf=200,
                                           l2_regularization=1.0, random_state=0)
         g.fit(col(Xd, names), yd)
