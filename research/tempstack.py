@@ -26,6 +26,7 @@ Corrections compared (each added to the NBM), trained on development dates, scor
                                                   data from fetch_vars.py; gust: where no gust is reported the mean wind is used)
     python3 tempstack.py OUT.json [var=...] set=B     (scores on 2024 dates instead: the second-year check)
     python3 tempstack.py OUT.json [...] train=dev+dev2 (trains on 48 days instead of 24)
+    python3 tempstack.py OUT.json [...] ndfd           (also scores the official NWS forecast, fetch_ndfd.py, on the same rows)
     python3 tempstack.py summary FILE BASE 'method;method'
 """
 import os, sys, json, datetime as dt
@@ -37,7 +38,7 @@ DATA = TC.DATA; D = TC.D
 BASEF = ['own_nbm', 'own_hrrr', 'f50_nbm', 'f150_nbm', 'f50_hrrr', 'dens50', 'dmod_L', 'dmod_0', 'dnbm', 'hour', 'lead', 'lat', 'lon', 'elev']
 SNOWF = ['snow_obs', 'snow_mod_cover', 'snow_mod_depth', 'snow_mismatch']   # section 7 (fetch_snow.py); NaN where not downloaded
 CLOUDF = ['cloud_L', 'cloud_0']
-FEAT = BASEF + SNOWF + CLOUDF
+FEAT = BASEF + SNOWF + CLOUDF + ['ndfd']    # ndfd: the official NWS forecast minus the NBM (scored as a competitor, not a predictor)
 LIN = {
     'own': ['own_nbm'],
     'own+near': ['own_nbm', 'f50_nbm', 'f150_nbm'],
@@ -116,6 +117,8 @@ def table(which):
                 mis = np.where(np.isfinite(so), (so >= 25).astype(np.float32) - (sc >= 50).astype(np.float32), np.nan)
             else:
                 so = sc = sd = mis = nan; tc = np.tile(nan, (len(TC.LEADS), 1))
+            nf = f'{D}/ndfd_{T:%Y%m%d%H}.npz'
+            ND = np.load(nf)[{'temp': 'temp', 'dpt': 'td', 'wind': 'wspd'}.get(VAR, 'temp')] if os.path.exists(nf) else np.full((len(TC.LEADS), len(st)), np.nan)
             for L in TC.LEADS[1:]:
                 oL = obs(T + dt.timedelta(hours=L))
                 if oL is None:
@@ -123,7 +126,7 @@ def table(which):
                 y = oL - N[L]
                 ok = np.isfinite(y) & (np.abs(y) <= Q)
                 X = np.stack([en, eh, f50n, f150n, f50h, d50, H[L] - N[L], H[0] - N[0], N[L] - N[0],
-                              np.full(len(st), hr), np.full(len(st), L), slat, slon, elev, so, sc, sd, mis, tc[L], tc[0]], 1)[ok]
+                              np.full(len(st), hr), np.full(len(st), L), slat, slon, elev, so, sc, sd, mis, tc[L], tc[0], ND[L] - N[L]], 1)[ok]
                 rows.append(X.astype(np.float32)); ys.append(y[ok].astype(np.float32)); days.append(np.full(ok.sum(), di, np.int16))
         print(which, day, flush=True)
     return np.concatenate(rows), np.concatenate(ys), np.concatenate(days)
@@ -205,7 +208,11 @@ if __name__ == '__main__':
     has_own = np.isfinite(Xa[:, FEAT.index('own_nbm')])
     print('rows dev', len(yd), 'held out', len(ya), 'held-out rows with own error', has_own.mean().round(3), flush=True)
     # every method is scored on the same rows: those where the station had a usable error at T
-    keep = has_own; Xa, ya, da = Xa[keep], ya[keep], da[keep]
+    keep = has_own
+    if 'ndfd' in opts:     # score every method only where the official forecast is also available, and score the official forecast itself
+        keep &= np.isfinite(Xa[:, FEAT.index('ndfd')])
+        print('held-out rows with the official forecast', keep.mean().round(3), flush=True)
+    Xa, ya, da = Xa[keep], ya[keep], da[keep]
     res = {}
     snow = 'snow' in opts
     if VAR != 'temp' or ((HOLD != 'A' or TRAIN != 'dev') and not snow):      # section 8 (and the second-year check): the section 6 methods plus cloud cover (section 7), no snow
@@ -214,6 +221,8 @@ if __name__ == '__main__':
     subs = subsets(Xa) if snow else None
     print('held-out rows with snow (observed or model)', subs['@snow'].mean().round(3) if snow else '-', flush=True)
     res.update(scores('nbm', np.zeros(len(ya)), Xa, ya, da, subs))
+    if 'ndfd' in opts:
+        res.update(scores('nws', Xa[:, FEAT.index('ndfd')], Xa, ya, da, subs))
     for name, names in ({} if snow else LIN).items():
         res.update(scores(name, pred_linear(fit_linear(Xd, yd, names), Xa, names), Xa, ya, da)); print('done', name, flush=True)
     for name, names in ({**GBM, **GBM_SNOW} if snow or VAR != 'temp' or HOLD != 'A' or TRAIN != 'dev' else GBM).items():
