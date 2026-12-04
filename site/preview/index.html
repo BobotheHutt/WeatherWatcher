@@ -12,13 +12,13 @@
 :root {
   --bg: #eef1f4; --card: #ffffff; --text: #132029; --muted: #56636d; --faint: #8b97a1; --line: #e2e7eb; --line2: #cdd5dc;
   --accent: #0b6bcb; --accent-ink: #fff; --rain: #2f7fd6; --snow: #7f8fe0; --night: rgba(60,80,120,.07); --sel: rgba(11,107,203,.08);
-  --cloud: #c4ccd5; --cloud2: #9eaab6; --wind: #5f86ad; --sun: #f2ac1e; --moon: #b4c1d6; --bolt: #f2c21e;
+  --cloud: #c4ccd5; --cloud2: #9eaab6; --wind: #5f86ad; --off: #d5dce3; --rain1: #8fc0ef; --rain3: #1d4f9c; --sun: #f2ac1e; --moon: #b4c1d6; --bolt: #f2c21e;
   --fcst: #8a5a00; --fcst-bg: #fff3d6; --shadow: 0 2px 10px rgba(10,25,40,.18); --panel: rgba(255,255,255,.94);
 }
 :root[data-theme="dark"] {
   --bg: #0d1318; --card: #161f27; --text: #e6edf3; --muted: #9eacb8; --faint: #6f7d89; --line: #24303a; --line2: #33414d;
   --accent: #4aa3ff; --accent-ink: #06121f; --rain: #5aa9ff; --snow: #a3b0ff; --night: rgba(0,0,0,.28); --sel: rgba(74,163,255,.12);
-  --cloud: #7d8a97; --cloud2: #5f6b77; --wind: #7fa6cc; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
+  --cloud: #7d8a97; --cloud2: #5f6b77; --wind: #7fa6cc; --off: #2c3843; --rain1: #3f6f9e; --rain3: #a9d2ff; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
   --fcst: #ffd27a; --fcst-bg: #3a2d10; --shadow: 0 2px 12px rgba(0,0,0,.5); --panel: rgba(21,29,37,.94);
 }
 :root { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
@@ -183,6 +183,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .tile { position: relative; background: var(--bg); border-radius: 10px; padding: 10px 12px; min-width: 0; }
 .tile small .tic { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .t-pop .tic { stroke: var(--rain); } .t-sun .tic { stroke: var(--sun); } .t-wind .tic { stroke: var(--accent); }
+.tile .lv { display: flex; align-items: center; gap: 6px; margin: 3px 0 1px; } .tile .lv i { font-style: normal; font-size: 13px; font-weight: 650; }
+.tile .lv svg { width: 44px; height: 16px; } .tile .lv svg[height="30"] { width: 40px; height: 19px; }
 .tile .trend { width: 14px; height: 14px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tile .dial { position: absolute; right: 8px; top: 10px; width: 48px; height: 48px; }
 .t-wind small, .t-wind b, .t-wind span { padding-right: 50px; }
@@ -211,7 +213,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 
 
 /* the week as rows (trial, ?week=rows): low-to-high bars on one temperature scale for the whole week */
-.wr { display: grid; grid-template-columns: 120px 34px minmax(0, 1.3fr) 76px 44px minmax(120px, 2fr) 44px 110px; align-items: center; gap: 0 12px; width: 100%;
+.wr { display: grid; grid-template-columns: 110px 34px minmax(0, 1fr) 130px 44px minmax(120px, 1.6fr) 44px 190px; align-items: center; gap: 0 12px; width: 100%;
   background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 6px; text-align: left; font-variant-numeric: tabular-nums; }
 .wr:first-child { border-top: 0; } .wr:hover { background: var(--sel); }
 .wr[aria-pressed="true"] { background: var(--sel); }
@@ -224,11 +226,12 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .wr .bar { position: relative; height: 8px; border-radius: 4px; background: var(--line); }
 .wr .bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
 .wr .bar em { position: absolute; top: -3px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--card); border: 3px solid var(--text); }
-.wr .wn2 { font-size: 14px; color: var(--text); white-space: nowrap; } .wr .wn2 small { display: block; font-size: 12px; color: var(--muted); }
+.wr .wn2, .wr .pp { display: flex; align-items: center; gap: 8px; white-space: nowrap; } .wr .wn2 b { display: block; font-size: 14px; } .wr .wn2 small { display: block; font-size: 12px; color: var(--muted); }
 .wr .hz { grid-column: 1 / -1; font-size: 12.5px; font-weight: 650; color: var(--a); margin-top: 2px; }
-#wrows .wscale { display: grid; grid-template-columns: 120px 34px minmax(0, 1.3fr) 76px 44px minmax(120px, 2fr) 44px 110px; gap: 0 12px; padding: 0 6px 4px; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+#wrows .wscale { display: grid; grid-template-columns: 110px 34px minmax(0, 1fr) 130px 44px minmax(120px, 1.6fr) 44px 190px; gap: 0 12px; padding: 0 6px 4px; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 @media (max-width: 999px) {
-  .wr, #wrows .wscale { grid-template-columns: 64px 28px 52px 34px minmax(50px, 1fr) 34px; gap: 0 8px; padding: 9px 2px; }
+  .wr, #wrows .wscale { grid-template-columns: 54px 28px 86px 30px minmax(40px, 1fr) 30px; gap: 0 6px; padding: 9px 2px; }
+  .wr .pp .sym { width: 40px; height: auto; } .wr .pp { gap: 4px; }
   .wr .cx, .wr .wn2, #wrows .wscale .w8 { display: none; }
   .wr .d b { font-size: 15px; } .wr .d small { font-size: 12px; } .wr .ic { width: 28px; height: 28px; }
   .wr .pp b { font-size: 14px; } .wr .lo, .wr .hi { font-size: 15.5px; }
@@ -304,6 +307,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .wcap { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 2px; }
 .wrow > div { text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; line-height: 1.25; padding: 2px 0; }
 .wrow small { display: block; font-size: 12px; color: var(--muted); }
+.wrow svg.sym { display: block; margin: 0 auto 3px; width: 56px; height: 20px; vertical-align: 0; } .wrow svg.sym[height="30"] { width: 64px; height: 30px; } .wrow .wlv { display: block; font-style: normal; font-size: 13px; font-weight: 650; }
 .wrow .rain { color: var(--rain); font-weight: 650; }
 .wrow .dry { color: var(--faint); }
 .wrow svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
@@ -317,7 +321,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
   .wd .ic { width: 30px; height: 30px; }
   .wd .whi { font-size: 16px; } .wd .wlo { font-size: 14px; } .wd .wn { font-size: 14px; }
   .wrow > div { font-size: 13px; }
-  .wrow .gw { display: none; } .wrow .wdl { font-size: 10.5px; }
+  .wrow .gw { display: none; } .wrow .wdl { font-size: 10.5px; } .wrow svg.sym { width: 44px; height: 16px; } .wrow svg.sym[height="30"] { width: 44px; height: 21px; } .wrow .wlv { font-size: 11px; }
 }
 
 footer { padding: 6px 2px 18px; font-size: 12px; color: var(--muted); }
@@ -935,6 +939,26 @@ function renderAhead() {
   $('ahead').innerHTML = items.sort((a, b) => a.t - b.t).slice(0, 3).map((x) => `<li>${x.s}</li>`).join('');
   renderRainStrip(r.length > 0);
 }
+// intensity in three fixed steps, as 1 to 3 filled symbols of 3: drops (rain), flakes (snow), wind lines
+// rain, day total: light under 0.10 in, moderate 0.10 to 0.50, heavy over 0.50. Snow, day total: under 1 in, 1 to 4, over 4.
+// wind, strongest of the day: breezy 15 to 19 mph, windy 20 to 29, very windy 30 or more or gusts 40 or more.
+const rainLevel = (q) => q < 0.01 ? 0 : q < 0.10 ? 1 : q <= 0.50 ? 2 : 3;
+const snowLevel = (sn) => sn < 0.05 ? 0 : sn < 1 ? 1 : sn <= 4 ? 2 : 3;
+const windLevel = (w, g) => (w >= 30 || g >= 40) ? 3 : w >= 20 ? 2 : w >= 15 ? 1 : 0;
+const LEVEL_WORDS = { rain: ['No rain', 'Light', 'Moderate', 'Heavy'], snow: ['No snow', 'Light snow', 'Moderate snow', 'Heavy snow'], wind: ['Light', 'Breezy', 'Windy', 'Very windy'] };
+function precipSym(qpf, snow) {
+  const sn = snow >= 0.05, n = sn ? snowLevel(snow) : rainLevel(qpf), on = (i) => i < n ? (sn ? 'var(--snow)' : 'var(--rain)') : 'var(--off)';
+  const one = (i) => sn
+    ? `<g transform="translate(${i * 19 + 9},10.5)" stroke="${on(i)}" stroke-width="1.9" stroke-linecap="round">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><path d="M0,-7V7M-2.4,-4.6L0,-2.6L2.4,-4.6M-2.4,4.6L0,2.6L2.4,4.6"/></g>`).join('')}</g>`
+    : `<path transform="translate(${i * 19 + 1},0)" d="M8 2C8 2 2.5 9 2.5 12.8A5.5 5.5 0 0 0 13.5 12.8C13.5 9 8 2 8 2Z" fill="${on(i)}"/>`;
+  return `<svg class="sym" width="56" height="20" viewBox="0 0 56 20" role="img" aria-label="${(sn ? LEVEL_WORDS.snow : LEVEL_WORDS.rain)[n]}">${[0, 1, 2].map(one).join('')}</svg>`;
+}
+function windSym(n) {   // columns of 1, 2 and 3 wind lines; the top line curls up, the bottom one down
+  return `<svg class="sym" width="64" height="30" viewBox="0 0 64 30" fill="none" stroke-width="2.5" stroke-linecap="round" role="img" aria-label="${LEVEL_WORDS.wind[n]}">`
+    + [0, 1, 2].map((i) => { const x = 2 + i * 21, k = i + 1, c = i < n ? 'var(--wind)' : 'var(--off)';
+      return Array.from({ length: k }, (_, j) => { const y = 22 - j * 7, top = j === k - 1, bot = j === 0 && k > 1;
+        return top ? `<path d="M${x} ${y}h11a3 3 0 1 0-3-3" stroke="${c}"/>` : bot ? `<path d="M${x} ${y}h11a3 3 0 1 1-3 3" stroke="${c}"/>` : `<path d="M${x} ${y}h15" stroke="${c}"/>`; }).join(''); }).join('') + '</svg>';
+}
 // the tiles under Today: a small picture for each, and an arrow where the value is changing
 const TI = {
   pop: '<path d="M12 3.5s5.5 6.4 5.5 10.2a5.5 5.5 0 0 1-11 0C6.5 9.9 12 3.5 12 3.5z"/>',
@@ -961,6 +985,7 @@ function sunArc(rise, set, now) {   // the sun's path from sunrise to sunset, wi
     + `<line x1="4" x2="${W - 4}" y1="${by}" y2="${by}" stroke="var(--line2)"/>`
     + (up ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6.5" fill="var(--sun)"/>` : '') + '</svg>';
 }
+const lvLine = (sym, word) => `<div class="lv">${sym}<i>${word}</i></div>`;
 function tiles(d, cur, h0, td) {
   const now = Date.now(), next = d.hours.filter((h) => h.t > now && h.t <= now + 3 * H1);
   const calm = cur.wind == null || U.w(cur.wind) === 0, gust = cur.gust != null && cur.gust >= (cur.wind || 0) + 5 ? U.w(cur.gust) : null;
@@ -971,10 +996,11 @@ function tiles(d, cur, h0, td) {
   const dp = d.obs && d.obs.dp3, ptr = dp == null ? 0 : dp >= 100 ? 1 : dp <= -100 ? -1 : 0;
   const sun = td.sun || {}, tm = d.days[1], rise2 = tm && tm.sun ? tm.sun.rise : null;
   const before = sun.set && now < sun.set, dayLen = sun.rise && sun.set ? sun.set - sun.rise : null;
+  const lvl = windLevel(cur.wind || 0, cur.gust || 0);
   const T = [
-    ['pop', 'Precipitation', `${td.pop}%`, (td.qpf >= 0.005 || td.snow >= 0.05) ? `chance here; ${[td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ')}` : 'chance here, rest of today'],
+    ['pop', 'Precipitation', `${td.pop}%`, (td.qpf >= 0.005 || td.snow >= 0.05) ? `chance here; ${[td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ')}` : 'chance here, rest of today', '', lvLine(precipSym(td.qpf, td.snow), td.snow >= 0.05 ? LEVEL_WORDS.snow[snowLevel(td.snow)] : LEVEL_WORDS.rain[rainLevel(td.qpf)])],
     ['wind', 'Wind', cur.wind == null ? '–' : calm ? 'Calm' : `${U.w(cur.wind)} ${U.wu()}${trendIc(wtr, wtr > 0 ? 'increasing' : 'decreasing')}`,
-      calm ? '' : `from the ${compass16(cur.wdir)}${gust ? `, gusts ${gust}` : ''}${wtr ? (wtr > 0 ? '; increasing' : '; decreasing') : ''}`, calm ? '' : windDial(cur.wdir)],
+      calm ? '' : `from the ${compass16(cur.wdir)}${gust ? `, gusts ${gust}` : ''}${wtr ? (wtr > 0 ? '; increasing' : '; decreasing') : ''}`, calm ? '' : windDial(cur.wdir), calm ? '' : lvLine(windSym(lvl), LEVEL_WORDS.wind[lvl])],
     ['rh', 'Humidity', cur.rh == null ? '–' : Math.round(cur.rh) + '%', ''],
     ['dpt', 'Dew point', `${deg(cur.dpt)}${trendIc(dtr, dtr > 0 ? 'rising' : 'falling')}`, dtr ? (dtr > 0 ? 'rising, next 3 h' : 'falling, next 3 h') : ''],
     ['pres', 'Pressure', `${cur.pres ? U.pr(cur.pres) : '–'}${trendIc(ptr, ptr > 0 ? 'rising' : 'falling')}`, dp == null ? '' : ptr > 0 ? 'rising, past 3 h' : ptr < 0 ? 'falling, past 3 h' : 'steady, past 3 h'],
@@ -983,15 +1009,16 @@ function tiles(d, cur, h0, td) {
     ['sun', before ? 'Sunset' : 'Sunrise', before ? clock(sun.set) : rise2 ? clock(rise2) : '–',
       dayLen ? `Daylight ${Math.floor(dayLen / H1)} h ${Math.round(dayLen % H1 / 60000)} min` : '', sun.rise && sun.set ? sunArc(sun.rise, sun.set, now) : ''],
   ];
-  return T.map(([k, l, v, sub, pic]) => `<div class="tile t-${k}"><small>${tIc(k)}${l}</small><b>${v}</b>${sub ? `<span>${sub}</span>` : ''}${pic || ''}</div>`).join('');
+  return T.map(([k, l, v, sub, pic, lv]) => `<div class="tile t-${k}"><small>${tIc(k)}${l}</small><b>${v}</b>${lv || ''}${sub ? `<span>${sub}</span>` : ''}${pic || ''}</div>`).join('');
 }
 // the rest of today in one sentence, from the NWS day and night periods
 function todaySentence(d) {
   const td = d.days[0]; if (!td) return '';
   const lc = (x) => (x || '').toLowerCase(), dp = td.dayP, np = td.nightP;
-  if (dp && np) return `${dp.short} ${lc(dp.name)}, then ${lc(np.short)} tonight.`;
-  if (np) return `${np.short} tonight.`;
-  return dp ? `${dp.short} ${lc(dp.name)}.` : '';
+  const sc = (x) => { const t = lc(x); return t.charAt(0).toUpperCase() + t.slice(1); };
+  if (dp && np) return `${sc(dp.short)} ${lc(dp.name)}; tonight, ${lc(np.short)}.`;
+  if (np) return `Tonight, ${lc(np.short)}.`;
+  return dp ? `${sc(dp.short)} ${lc(dp.name)}.` : '';
 }
 // the next 90 minutes at the place, in 5-minute bars: solid at the place, light within about 10 km; shown only when the radar line is
 function renderRainStrip(show) {
@@ -1048,15 +1075,15 @@ function renderWeek(d) {
   const hz = days.map((x) => { const z = x.hz[0]; return `<div>${z ? `<span class="hzb" style="--a:${hzColor(z.sig)}" title="${esc(x.hz.map((q) => q.name).join(', '))}"><i></i><em>${esc(z.name)}${x.hz.length > 1 ? ` and ${x.hz.length - 1} more` : ''}</em></span>` : ''}</div>`; }).join('');
   const pr = days.map((x) => {
     const amt = x.snow >= 0.05 ? `${U.sn(x.snow)} snow` : x.qpf >= 0.005 ? U.p(x.qpf) : '';
-    return `<div><span class="${x.pop >= 30 ? 'rain' : 'dry'}">${x.pop}%</span><small>${amt || '&nbsp;'}</small></div>`;
+    return `<div>${precipSym(x.qpf, x.snow)}<span class="${x.pop >= 30 ? 'rain' : 'dry'}">${x.pop}%</span><small>${amt || '&nbsp;'}</small></div>`;
   }).join('');
-  const wind = days.map((x) => `<div><small class="wdl">${x.wdir != null ? 'from ' + compass16(x.wdir) : '&nbsp;'}</small><span class="wmin">${U.w(x.windMin)}&ndash;</span>${U.w(x.wind)}`
+  const wind = days.map((x) => `<div>${windSym(windLevel(x.wind, x.gust))}<em class="wlv">${LEVEL_WORDS.wind[windLevel(x.wind, x.gust)]}</em><small class="wdl">${x.wdir != null ? compass16(x.wdir) + ' ' : ''}<span class="wmin">${U.w(x.windMin)}&ndash;</span>${U.w(x.wind)}</small>`
     + `<small>${x.gust >= x.wind + 5 ? '<span class="gw">gusts </span>' + U.w(x.gust) : '&nbsp;'}</small></div>`).join('');
   el.innerHTML = `<div class="wgrid" ${g}>${head}</div>`
     + (days.some((x) => x.hz.length) ? `<div class="wgrid wrow" ${g}>${hz}</div>` : '')
     + `<svg class="wchart" id="wchart" role="img" aria-label="Temperature and chance of precipitation through the week"></svg>`
-    + `<div class="wcap">Chance of precipitation, amount</div><div class="wgrid wrow" ${g}>${pr}</div>`
-    + `<div class="wcap">Wind (${U.wu()}), with gusts below</div><div class="wgrid wrow" ${g}>${wind}</div>`;
+    + `<div class="wcap">Precipitation: amount (drops or flakes), chance</div><div class="wgrid wrow" ${g}>${pr}</div>`
+    + `<div class="wcap">Wind (${U.wu()}): level, direction and range, gusts</div><div class="wgrid wrow" ${g}>${wind}</div>`;
   el.querySelectorAll('.wd').forEach((b) => b.onclick = () => goDay(b.dataset.k));
   $('chips').innerHTML = days.map((x) => { const z = x.hz[0];
     return `<button class="chip" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}">${x.k === days[0].k ? 'Today' : `${x.name} ${fmt(x.t0 + 12 * H1, { day: 'numeric' })}`}`
@@ -1071,16 +1098,16 @@ function renderWeekRows(d) {
   const days = d.days; $('weekrows').hidden = !days.length; if (!days.length) return;
   const tmin = Math.min(...days.map((x) => x.lo ?? x.hi)), tmax = Math.max(...days.map((x) => x.hi ?? x.lo)), span = Math.max(1, tmax - tmin);
   const pos = (t) => (t - tmin) / span * 100, cur = d.obs ? d.obs.temp : null;
-  $('wrows').innerHTML = `<div class="wscale" aria-hidden="true"><span>Day</span><span></span><span class="w8"></span><span>Precip.</span><span style="text-align:right">Low</span><span></span><span>High</span><span class="w8">Wind (${U.wu()})</span></div>`
+  $('wrows').innerHTML = `<div class="wscale" aria-hidden="true"><span>Day</span><span></span><span class="w8"></span><span>Precipitation</span><span style="text-align:right">Low</span><span></span><span>High</span><span class="w8">Wind (${U.wu()})</span></div>`
     + days.map((x, i) => {
     const amt = x.snow >= 0.05 ? `${U.sn(x.snow)} snow` : x.qpf >= 0.005 ? U.p(x.qpf) : '';
     const lo = x.lo ?? x.hi, hi = x.hi ?? x.lo, z = x.hz[0];
     const dot = i === 0 && cur != null ? `<em style="left:${Math.max(0, Math.min(100, pos(cur)))}%" title="Now ${deg(cur)}"></em>` : '';
     return `<button class="wr" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}" aria-label="${x.long}, ${x.date}">`
       + `<span class="d"><b>${i === 0 ? 'Today' : x.name}</b><small>${x.date}</small></span>${icon(x.ic)}<span class="cx">${esc(x.short || '')}</span>`
-      + `<span class="pp ${x.pop >= 30 ? 'rain' : 'dry'}"><b>${x.pop}%</b><small>${amt || '&nbsp;'}</small></span>`
+      + `<span class="pp ${x.pop >= 30 ? 'rain' : 'dry'}">${precipSym(x.qpf, x.snow)}<span><b>${x.pop}%</b><small>${amt || '&nbsp;'}</small></span></span>`
       + `<span class="lo">${deg(lo)}</span><span class="bar"><i style="left:${pos(lo)}%;right:${100 - pos(hi)}%;background:linear-gradient(90deg,${tcolor(lo)},${tcolor(hi)})"></i>${dot}</span><span class="hi">${deg(hi)}</span>`
-      + `<span class="wn2">${x.wdir != null ? compass16(x.wdir) + ' ' : ''}${U.w(x.windMin)}&ndash;${U.w(x.wind)}${x.gust >= x.wind + 5 ? `<small>gusts ${U.w(x.gust)}</small>` : ''}</span>`
+      + `<span class="wn2">${windSym(windLevel(x.wind, x.gust))}<span><b>${LEVEL_WORDS.wind[windLevel(x.wind, x.gust)]}</b><small>${x.wdir != null ? compass16(x.wdir) + ' ' : ''}${U.w(x.windMin)}&ndash;${U.w(x.wind)}${x.gust >= x.wind + 5 ? `, gusts ${U.w(x.gust)}` : ''}</small></span></span>`
       + (z ? `<span class="hz" style="--a:${hzColor(z.sig)}">${esc(z.name)}</span>` : '') + '</button>';
   }).join('');
   $('wrows').querySelectorAll('.wr').forEach((b) => b.onclick = () => goDay(b.dataset.k));
@@ -1185,10 +1212,10 @@ function renderStrip(d) {
   sc.innerHTML = hourChart(d, F.strip, rows);
   const anyOurs = F.strip.some((h) => h.ours);
   $('info').innerHTML = '<p><b>The hours.</b> Drag the strip, or use the arrows or the bar under it, to move through the week. A blank means none expected. '
-    + 'Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Bars: chance of precipitation in the hour, with the amount expected under it (liquid, or snowfall for snow). '
+    + 'Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Bars: chance of precipitation in the hour (height), with the amount expected under it (liquid, or snowfall for snow); the shade is the intensity: light under 0.10 in per hour, moderate 0.10 to 0.30, heavy above. '
     + `Wind: each bar is the sustained speed, with the number under it; the lighter part above reaches the gust speed, with its number on top (shown when gusts exceed the wind by 5 ${U.wu()} or more). Letters: the direction the wind comes from, every 3 hours. Dashed lines: sunrise and sunset.</p>`
     + '<p><b>The week.</b> The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line). The bars under it are the chance of precipitation for each hour. '
-    + 'Colored marks: watches, warnings and advisories in effect.</p>'
+    + 'Colored marks: watches, warnings and advisories in effect. Drops: the day\'s rain, light under 0.10 in, moderate 0.10 to 0.50, heavy above; flakes: snowfall, under 1 in, 1 to 4, more. Wind lines: breezy 15 to 19 mph, windy 20 to 29, very windy 30 or more or gusts of 40 or more.</p>'
     + (anyOurs ? '<p>Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.</p>' : '');
   sc.scrollLeft = keep; F.liveDay = null; renderRail(); onStripScroll(true);
 }
@@ -1333,7 +1360,8 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
     if (fd(i)) s += txt(cx, yT(vs[i]) + 17, (i > 0 && fd(i - 1) && hourOf(h.t) !== 0 ? '' : 'feels ') + `${fl}&deg;`, 'font-size="11" fill="var(--muted)"');
     if (h.pop > 0) {
       const base = y0.pop + 26, hp = Math.max(1.5, h.pop / 100 * 22), wet = h.pop >= 30, sn = isSnowy(h);
-      s += `<rect x="${cx - 9}" y="${base - hp}" width="18" height="${hp}" rx="2" fill="${sn ? 'var(--snow)' : 'var(--rain)'}" opacity="${wet ? 0.9 : 0.5}"/>`;
+      const ah = sumOver(d.qpf, h.t, h.t + H1), shade = ah >= 0.30 ? 'var(--rain3)' : ah >= 0.10 ? 'var(--rain)' : 'var(--rain1)';   // light, moderate, heavy per hour
+      s += `<rect x="${cx - 9}" y="${base - hp}" width="18" height="${hp}" rx="2" fill="${sn ? 'var(--snow)' : shade}" opacity="${wet ? 1 : 0.55}"><title>${ah >= 0.30 ? 'Heavy' : ah >= 0.10 ? 'Moderate' : 'Light'}${sn ? ' snow' : ''}</title></rect>`;
       s += txt(cx, base + 14, `${h.pop}%`, `font-size="12" fill="${wet ? 'var(--rain)' : 'var(--muted)'}" font-weight="${wet ? 650 : 400}"`);
       const sa = sn ? sumOver(d.snow, h.t, h.t + H1) : 0, a = sumOver(d.qpf, h.t, h.t + H1);
       if (sa >= 0.05) s += txt(cx, base + 28, U.sn(sa).replace(' in', '&Prime;'), 'font-size="11" fill="var(--snow)" font-weight="600"');
