@@ -1,5 +1,7 @@
 // WeatherWatcher API Worker.
-//  1. Cron: starts the nowcast workflow every 5 minutes through GitHub's workflow_dispatch API. GitHub's own schedule
+//  1. Cron: starts the nowcast workflow every 5 minutes through GitHub's workflow_dispatch API; at 10 minutes past each hour
+//     also the hourly temperature, dew point and wind correction (hourly.yml), and on Mondays at 03:10 UTC its weekly
+//     retraining (train.yml). GitHub's own schedule
 //     is not reliable on this account (see docs/DESIGN.md). Needs a Worker secret GH_TOKEN: a fine-grained token for
 //     this repository only, Actions: read and write. It expires; renew it before then.
 //  2. Fetch: serves the published nowcast files from the "data" branch. raw.githubusercontent.com caches a branch
@@ -85,18 +87,32 @@ export async function handleFetch(request, env = {}) {
   return new Response('Not found', { status: 404, headers: CORS });
 }
 
-export async function dispatch(env) {
+// which workflows to start at a cron time (every 5 minutes): the nowcast always, the hourly correction at :10 (the NBM run
+// started at T-2h and the HRRR run started at T-1h are complete by then), the retraining on Mondays at 03:10 UTC
+export function workflowsAt(ms) {
+  const t = new Date(ms), m = t.getUTCMinutes(), out = [WORKFLOW];
+  if (m >= 10 && m < 15) {
+    out.push('hourly.yml');
+    if (t.getUTCDay() === 1 && t.getUTCHours() === 3) out.push('train.yml');
+  }
+  return out;
+}
+
+export async function dispatch(env, workflow = WORKFLOW) {
   if (!env.GH_TOKEN) return 'no token';
-  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${WORKFLOW}/dispatches`, {
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${workflow}/dispatches`, {
     method: 'POST',
     headers: ghHeaders(env),
     body: JSON.stringify({ ref: 'main' }),
   });
-  if (!r.ok) console.log('dispatch failed', r.status);
+  if (!r.ok) console.log('dispatch failed', workflow, r.status);
   return r.status;
 }
 
 export default {
   fetch: (request, env) => handleFetch(request, env),
-  scheduled: (event, env, ctx) => { ctx.waitUntil(dispatch(env).catch((e) => console.log('dispatch error', String(e)))); },
+  scheduled: (event, env, ctx) => {
+    const when = event && event.scheduledTime ? event.scheduledTime : Date.now();
+    ctx.waitUntil(Promise.all(workflowsAt(when).map((w) => dispatch(env, w).catch((e) => console.log('dispatch error', w, String(e))))));
+  },
 };

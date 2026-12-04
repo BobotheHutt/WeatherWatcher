@@ -1,0 +1,8 @@
+# hourly correction and weekly training (hourly.py, train.py)
+numpy
+opencv-python-headless
+pygrib
+scipy
+joblib
+# the trained models are stored as scikit-learn objects: training and the hourly job must use the same version
+scikit-learn==1.9.1

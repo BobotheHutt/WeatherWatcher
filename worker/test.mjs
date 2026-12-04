@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt } from './index.js';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
 let calls = [], refSha = SHA1, refOk = true;
@@ -54,5 +54,12 @@ assert.equal(await dispatch({}), 'no token');
 assert.equal(await dispatch({ GH_TOKEN: 't' }), 204);
 const d = calls.at(-1); assert.match(d.url, /BobotheHutt\/weatherwatcher\/actions\/workflows\/nowcast\.yml\/dispatches$/);
 assert.equal(d.init.headers.Authorization, 'Bearer t'); assert.deepEqual(JSON.parse(d.init.body), { ref: 'main' });
-let waited; await worker.scheduled({}, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } }); assert.equal(await waited, 204);
+let waited; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
+assert.deepEqual(await waited, [204]);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 5)), ['nowcast.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml']);   // a Monday
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 15)), ['nowcast.yml']);
+const n0 = calls.length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
+await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(calls.length - n0, 2);
 console.log('worker tests passed');

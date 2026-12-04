@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""WeatherWatcher next-12-hours correction of temperature, dew point and wind (hourly).
+
+Starts from NOAA's National Blend of Models (NBM) and corrects it with the errors the NBM and the HRRR show at weather stations right now,
+using the trained model of docs/RESEARCH.md sections 5 to 9 (the "between stations, no location" model; see corrlib.py).
+
+    python pipeline/hourly.py OUT_DIR --models DIR --stations FILE [--at YYYYmmddHH]
+
+Inputs: the station reports nearest T (aviationweather.gov), the NBM run started at T-2h and the HRRR run started at T-1h
+(NOAA open data on AWS; only the needed GRIB messages are fetched). T is the whole hour; the job runs at about T+10 min.
+
+Steps: current errors at the stations; their Gaussian-weighted fields on a 20 km grid; predictors on a 5 km grid (every second NBM point); the
+model's correction for each lead; the correction added to the NBM at its full 2.5 km resolution (bilinear), so terrain detail is kept.
+
+Output in OUT_DIR, laid out as the keys in the R2 bucket:
+    corr/YYYYmmddHH/grid.bin    the corrected forecast, T+1h to T+12h, in tiles of 64 x 64 NBM grid points; each tile is zlib-compressed
+                                int16, shape (3 variables, 12 leads, 64, 64): temperature and dew point in tenths of deg F, wind in tenths
+                                of kt; -32768 where missing
+    corr/YYYYmmddHH/meta.json   issue time, grid (Lambert conformal, from the NBM file), tile offsets, the model used
+    corr/latest.json            pointer to the newest issue
+    archive/YYYY/mm/dd/HH.npz   the station table of this hour (observations at T, NBM and HRRR at the stations for T to T+12h, cloud cover):
+                                the weekly training reads these
+If the inputs are incomplete nothing is written and the exit code is 1.
+"""
+import sys, os, io, gzip, json, time, zlib, argparse, datetime as dt
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np, cv2, joblib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corrlib as C
+
+TILE = 64
+G_STEP, F_STEP = 2, 8                     # predictors every 2nd NBM point (5 km), station fields every 8th (20 km)
+SCALE = 10.0
+
+
+def log(*a):
+    print(f'[{time.strftime("%H:%M:%S")}]', *a, flush=True)
+
+
+def fetch_models(T):
+    """NBM (T-2h) and HRRR (T-1h) messages for leads 0..12, fetched in parallel"""
+    ni, hi = T - dt.timedelta(hours=C.NLAG), T - dt.timedelta(hours=C.HLAG)
+    with ThreadPoolExecutor(8) as ex:
+        n = list(ex.map(lambda L: C.messages(C.nbm_url(ni, L), C.NBM_NAMES), C.LEADS))
+        h = list(ex.map(lambda L: C.messages(C.hrrr_url(hi, L), C.HRRR_NAMES), C.LEADS))
+    return ni, hi, n, h
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('out'); ap.add_argument('--models', required=True); ap.add_argument('--stations', required=True); ap.add_argument('--at')
+    a = ap.parse_args()
+    now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    T = dt.datetime.strptime(a.at, '%Y%m%d%H') if a.at else now.replace(minute=0, second=0, microsecond=0)
+    st = json.load(open(a.stations))
+    slat = np.array([s['lat'] for s in st]); slon = np.array([s['lon'] for s in st])
+    meta_m = json.load(open(os.path.join(a.models, 'meta.json')))
+    models = {v: joblib.load(os.path.join(a.models, f'{v}.joblib')) for v in C.VARS}
+    hour = C.model_hour(T.hour, meta_m['hours'])
+    log('issue', T, 'model hour', hour, 'model', meta_m.get('trained'))
+
+    obs = C.fetch_obs(st, T)
+    nobs = {v: int(np.isfinite(obs[v]).sum()) for v in C.VARS}
+    log('observations', nobs)
+    if nobs['temp'] < 0.5 * len(st):
+        log('too few observations at T'); sys.exit(1)
+
+    ni, hi, nmsg, hmsg = fetch_models(T)
+    log('models fetched: NBM', ni, 'HRRR', hi)
+    g0 = nmsg[0][0]
+    nlat, nlon = g0.latlons(); shape = nlat.shape
+    hlat, hlon = hmsg[0][0].latlons()
+    s_n = C.nearest(nlat, nlon, slat, slon); s_h = C.nearest(hlat, hlon, slat, slon)
+    glat, glon = nlat[::G_STEP, ::G_STEP], nlon[::G_STEP, ::G_STEP]; gshape = glat.shape
+    flat_, flon_ = nlat[::F_STEP, ::F_STEP], nlon[::F_STEP, ::F_STEP]; fshape = flat_.shape
+    flon_ = np.where(flon_ > 180, flon_ - 360, flon_)
+    h_g = C.nearest(hlat, hlon, glat.ravel(), glon.ravel())
+
+    N = [C.nbm_fields(m) for m in nmsg]                  # per lead: {var: 2-D array}
+    H = [C.hrrr_fields(m) for m in hmsg]
+    del nmsg, hmsg
+    filled = lambda x: np.ma.filled(np.ma.asarray(x, np.float32), np.nan)
+    Nst = {v: np.array([filled(N[L][v]).ravel()[s_n] for L in C.LEADS]) for v in C.VARS}
+    Hst = {v: np.array([H[L][v].ravel()[s_h] for L in C.LEADS]) for v in C.VARS}
+    TCst = np.array([H[L]['tcdc'].ravel()[s_h] for L in C.LEADS])
+    TCg = np.array([H[L]['tcdc'].ravel()[h_g] for L in C.LEADS])
+
+    out = np.full((len(C.VARS), 12) + shape, -32768, np.int16)
+    up = lambda x, shp: cv2.resize(x.astype(np.float32), (shp[1], shp[0]), interpolation=cv2.INTER_LINEAR)
+    corrected = {}
+    for vi, v in enumerate(C.VARS):
+        en, eh = C.current_errors(v, obs[v], Nst[v][0], Hst[v][0])
+        f50n, d50 = C.field(slat, slon, en, 50, flat_.ravel(), flon_.ravel())
+        f150n, _ = C.field(slat, slon, en, 150, flat_.ravel(), flon_.ravel())
+        f50h, _ = C.field(slat, slon, eh, 50, flat_.ravel(), flon_.ravel())
+        F = [up(x.reshape(fshape), gshape).ravel() for x in (f50n, f150n, f50h, d50)]
+        Ng = [filled(N[L][v])[::G_STEP, ::G_STEP].ravel() for L in C.LEADS]
+        Hg = [H[L][v].ravel()[h_g] for L in C.LEADS]
+        res = []
+        for L in C.LEADS[1:]:
+            X = C.predictors(*F, Ng, Hg, TCg, hour, L)
+            c = models[v].predict(X).astype(np.float32).reshape(gshape)
+            full = filled(N[L][v]) + up(c, shape)
+            res.append(full)
+        corrected[v] = np.array(res)
+        log(v, 'stations with a current error', int(np.isfinite(en).sum()), 'mean correction at T+1h', float(np.nanmean(res[0] - filled(N[1][v]))))
+    corrected['wind'] = np.maximum(corrected['wind'], 0)
+    corrected['dpt'] = np.minimum(corrected['dpt'], corrected['temp'])
+    for vi, v in enumerate(C.VARS):
+        x = corrected[v] * SCALE
+        out[vi] = np.where(np.isfinite(x), np.clip(np.round(x), -32767, 32767), -32768).astype(np.int16)
+
+    # tiles
+    ny, nx = shape; ty, tx = -(-ny // TILE), -(-nx // TILE)
+    blobs, offsets, pos = [], [], 0
+    for j in range(ty):
+        for i in range(tx):
+            t = np.full((len(C.VARS), 12, TILE, TILE), -32768, np.int16)
+            blk = out[:, :, j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE]
+            t[:, :, :blk.shape[2], :blk.shape[3]] = blk
+            b = zlib.compress(t.tobytes(), 6)
+            offsets.append(pos); blobs.append(b); pos += len(b)
+    offsets.append(pos)
+    key = f'corr/{T:%Y%m%d%H}'
+    os.makedirs(os.path.join(a.out, key), exist_ok=True)
+    with open(os.path.join(a.out, key, 'grid.bin'), 'wb') as f:
+        for b in blobs:
+            f.write(b)
+    g = g0
+    meta = {
+        'issue': T.strftime('%Y-%m-%dT%H:00Z'), 'nbm_run': ni.strftime('%Y-%m-%dT%H:00Z'), 'hrrr_run': hi.strftime('%Y-%m-%dT%H:00Z'),
+        'leads_h': list(range(1, 13)), 'vars': {'temp': 'deg F x 10', 'dpt': 'deg F x 10', 'wind': 'kt x 10'}, 'missing': -32768,
+        'grid': {'proj': 'lcc', 'nx': int(nx), 'ny': int(ny), 'dx_m': float(g['DxInMetres']), 'dy_m': float(g['DyInMetres']),
+                 'lat1': float(g['latitudeOfFirstGridPointInDegrees']), 'lon1': float(g['longitudeOfFirstGridPointInDegrees']),
+                 'lov': float(g['LoVInDegrees']), 'latin1': float(g['Latin1InDegrees']), 'latin2': float(g['Latin2InDegrees']),
+                 'lad': float(g['LaDInDegrees']), 'radius_m': float(g.projparams.get('R', g.projparams.get('a', 6371229.0))),
+                 'j_scans_positively': int(g['jScansPositively']), 'first_point_is_row_0': True},
+        'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'tile_dtype': 'int16 little-endian', 'tile_shape': [len(C.VARS), 12, TILE, TILE],
+        'offsets': offsets, 'observations': nobs, 'model': meta_m.get('trained'), 'model_hour': hour,
+        'method': 'NBM corrected with current station errors (docs/RESEARCH.md sections 5 to 9)',
+    }
+    json.dump(meta, open(os.path.join(a.out, key, 'meta.json'), 'w'), separators=(',', ':'))
+    json.dump({'issue': meta['issue'], 'path': key, 'written': now.strftime('%Y-%m-%dT%H:%M:%SZ')},
+              open(os.path.join(a.out, 'corr', 'latest.json'), 'w'))
+    ak = f'archive/{T:%Y/%m/%d/%H}.npz'
+    os.makedirs(os.path.dirname(os.path.join(a.out, ak)), exist_ok=True)
+    np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'),
+                        **{f'obs_{v}': obs[v] for v in C.VARS}, **{f'nbm_{v}': Nst[v] for v in C.VARS},
+                        **{f'hrrr_{v}': Hst[v] for v in C.VARS}, tcdc=TCst)
+    log('written', key, 'grid.bin', round(pos / 1e6, 1), 'MB', ak)
+
+
+if __name__ == '__main__':
+    main()

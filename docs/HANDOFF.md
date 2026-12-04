@@ -23,8 +23,11 @@ and elevation; 48 training days help slightly over 24; ECMWF adds under 1% and i
 ranking was stopped. Architecture decided (`DESIGN.md`, Architecture): EarthTracker's split, compute on GitHub Actions, scheduling, R2 storage,
 KV and point answers on Cloudflare, target extra cost $0; the forecast frames are to be drawn in the browser from the motion field. The NBM
 version 5 check on 2026 dates passed (section 9): the correction holds, and training on the current NBM version matters more than the number of
-days, so the live correction retrains weekly on recent days. The next-12-hours correction is ready to be built into the hourly pipeline once
-the owner approves.
+days, so the live correction retrains weekly on recent days. The owner approved building it. Built the same night (see `DESIGN.md`,
+Architecture, "Built so far"): the hourly job, the weekly retraining, the R2 bucket `ww-data` with the starting model, and the Worker's
+hourly schedule. **Owner steps before it runs:** (1) Cloudflare dashboard, R2, Manage API tokens: create a token with Object Read & Write
+on bucket `ww-data` only; (2) GitHub repository secrets `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_ENDPOINT` (the S3 endpoint the
+token page shows); (3) paste the new `worker/index.js` into the Worker. Until (1) and (2) are done the workflows skip quietly.
 
 ## Read this first: what the owner said, and what must happen before any more building
 

@@ -1,0 +1,54 @@
+name: Weekly retraining
+
+# Retrains the hourly correction on the newest 60 days of the hourly archive in R2 (docs/RESEARCH.md section 9: training on
+# the current NBM version matters most). Does nothing until the archive holds 14 days. Started by the Cloudflare Worker on
+# Mondays at 03:10 UTC; GitHub's schedule is a backup. The previous model is kept under models/YYYYmmdd/.
+on:
+  schedule:
+    - cron: '40 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: train
+  cancel-in-progress: false
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2: ${{ secrets.R2_ENDPOINT }}
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements-corr.txt
+      - run: pip install -r pipeline/requirements-corr.txt
+      - name: Check that R2 is configured
+        id: cfg
+        run: if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Archive and station list
+        if: steps.cfg.outputs.skip != '1'
+        run: |
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/ "$RUNNER_TEMP/archive/" --only-show-errors
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+      - name: Train
+        if: steps.cfg.outputs.skip != '1'
+        run: python pipeline/train.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/models" --stations "$RUNNER_TEMP/stations.json"
+      - name: Upload
+        if: steps.cfg.outputs.skip != '1'
+        run: |
+          set -e
+          if [ ! -f "$RUNNER_TEMP/models/meta.json" ]; then echo "no new model"; exit 0; fi
+          D=$(date -u +%Y%m%d)
+          aws s3 cp --endpoint-url "$R2" --recursive s3://ww-data/models/current/ "s3://ww-data/models/$D-previous/" --only-show-errors
+          aws s3 cp --endpoint-url "$R2" --recursive "$RUNNER_TEMP/models/" s3://ww-data/models/current/ --only-show-errors

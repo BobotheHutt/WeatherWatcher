@@ -91,6 +91,24 @@ Cloudflare Worker (cron) -- workflow_dispatch --------+
   to be tested again for Tomorrow and the Week), and the Open-Meteo multi-model ranking (stopped).
 - **Free map sources stay:** OpenFreeMap basemap, AWS terrain tiles, USGS imagery; no keys.
 
+**Built so far (2026-12-04): the hourly correction, not yet shown on the site.**
+
+- `pipeline/hourly.py` (workflow `hourly.yml`): station reports nearest the hour from aviationweather.gov (60 stations per request; the
+  service returns at most 400 reports per request), NBM (T-2h) and HRRR (T-1h) from AWS, the correction on a 5 km grid, added to the NBM at
+  2.5 km. Writes `corr/YYYYmmddHH/grid.bin` (tiles of 64 x 64 NBM points, zlib int16, about 97 MB per hour), its `meta.json` (Lambert
+  conformal grid parameters and tile offsets, so the Worker reads one tile per location with a range request), `corr/latest.json`, and the
+  hour's station table `archive/YYYY/mm/dd/HH.npz`. About 3 minutes per run. Tested on live data for 2026-12-04 06 UTC.
+- `pipeline/train.py` (workflow `train.yml`, Mondays): retrains on the newest 60 days of the archive once it holds 14 days. The starting
+  model was trained the same way on the 2026 research data (NBM version 5; issue hours 03, 09, 15, 21 UTC only, so other hours use the
+  nearest of these until the archive covers them); its training rows match the research run exactly.
+- `pipeline/corrlib.py`: data access, quality control and predictors, shared by both, so the live model sees exactly the inputs it was
+  trained on.
+- R2 bucket `ww-data` (created 2026-12-04): `config/stations.json`, `models/current/`; lifecycle rules delete `corr/` after 1 day and
+  `archive/` after 120 days. No public domain yet.
+- Worker: `workflowsAt()` starts `hourly.yml` at :10 each hour and `train.yml` Mondays 03:10 UTC (needs pasting into the Worker).
+- Next: the point answer in the Worker (Lambert conformal lookup, one tile by range request), a verification job that scores the live
+  output against the archived observations, then the Today strip on the site.
+
 ### Built today
 
 > The first build reused only part of EarthTracker's pattern (Actions plus a data branch plus a Worker that only starts jobs and proxies files). It is replaced by the plan above.
