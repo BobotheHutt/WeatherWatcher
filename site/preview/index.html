@@ -119,16 +119,24 @@ a { color: var(--accent); }
 .wlegend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .wlegend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 
-/* selected day */
-#dayhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-#dayTitle { margin: 0; font-size: 18px; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--text); }
-#daySum { margin: 4px 0 0; }
+/* the hourly strip under the week, and the details of the day in view */
+#striphead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+#dayTitle { margin: 0; font-size: 18px; font-weight: 700; }
 .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; }
 .seg button { background: none; border: 0; padding: 4px 9px; font-size: 12.5px; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+#strip { position: relative; }
 .hchart { overflow-x: auto; margin: 12px -16px 0; padding: 0 16px; scrollbar-width: thin; }
 .hchart svg { display: block; }
 .hchart text { font-family: inherit; font-variant-numeric: tabular-nums; }
+#hours { user-select: none; -webkit-user-select: none; cursor: grab; }
+#hours.drag { cursor: grabbing; }
+.arrows { display: inline-flex; gap: 6px; margin-left: auto; }
+.arrow { width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--line2); background: var(--card); font-size: 20px; line-height: 1; padding: 0 0 3px; }
+.arrow:hover:not(:disabled) { border-color: var(--accent); }
+.arrow:disabled { opacity: .35; cursor: default; }
+@media (hover: none) { .arrows { display: none; } }
+#daySum { margin: 12px 0 0; }
 #dayText p { margin: 10px 0 0; }
 #dayText b { display: block; font-size: 13px; color: var(--muted); font-weight: 650; }
 
@@ -238,21 +246,19 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
         <div id="soonChart"></div>
       </section>
 
-      <section id="weekcard" class="card" hidden aria-label="The next 7 days">
+      <section id="weekcard" class="card" hidden aria-label="Forecast by day and hour">
         <h2>Next 7 days</h2>
         <div id="week"></div>
-        <div class="wlegend"><span><i style="background:linear-gradient(90deg,#4f9fe0,#e9a23b)"></i>Temperature</span><span><i style="background:var(--rain);height:8px;width:6px"></i>Chance of precipitation, by hour</span><span><i style="background:var(--night);height:10px;border:1px solid var(--line2)"></i>Night</span></div>
-      </section>
-
-      <section id="day" class="card" hidden aria-live="polite">
-        <div id="dayhead"><h2 id="dayTitle"></h2>
+        <div class="wlegend"><span><i style="background:linear-gradient(90deg,#4f9fe0,#e9a23b)"></i>Temperature</span><span><i style="background:var(--rain);height:8px;width:6px"></i>Chance of precipitation, by hour</span><span><i style="background:var(--night);height:10px;border:1px solid var(--line2)"></i>Night</span><span><i style="background:none;height:10px;border:1.5px solid var(--accent)"></i>Hours shown below</span></div>
+        <div id="striphead"><h3 id="dayTitle" aria-live="polite"></h3>
           <div class="seg" id="lineVar" role="group" aria-label="Line shows"><button type="button" data-v="temp" aria-pressed="true">Temperature</button><button type="button" data-v="feels" aria-pressed="false">Feels like</button><button type="button" data-v="dpt" aria-pressed="false">Dew point</button></div>
+          <span class="arrows"><button class="arrow" id="prevH" type="button" aria-label="Earlier hours">&#8249;</button><button class="arrow" id="nextH" type="button" aria-label="Later hours">&#8250;</button></span>
         </div>
-        <p id="daySum"></p>
-        <div class="hchart" id="dayChart"></div>
+        <div id="strip">
+          <div class="hchart" id="hours" tabindex="0" aria-label="Hourly forecast. Drag, or use the arrow keys, to move through the week."></div>
+        </div>
         <p class="note" id="chartNote"></p>
-        <div class="facts" id="dayFacts"></div>
-        <div id="dayText"></div>
+        <div id="daydetail"><p id="daySum"></p><div class="facts" id="dayFacts"></div><div id="dayText"></div></div>
       </section>
     </main>
     <footer>
@@ -638,7 +644,7 @@ function renderAll() {
   $('placebar').hidden = false;
   $('place').textContent = S.loc.name || (d.rel ? `${d.rel.city}, ${d.rel.state}` : '');
   $('updated').textContent = `Forecast updated ${clock(d.updated)}`;
-  renderAlerts(d); renderNow(d); renderWeek(d); renderDay(d);
+  renderAlerts(d); renderNow(d); renderWeek(d);
 }
 function renderAlerts(d) {
   const col = (e) => /warning/i.test(e) ? '#d0202e' : /watch/i.test(e) ? '#e07800' : /advisory/i.test(e) ? '#c59a00' : '#6b7a88';
@@ -668,24 +674,27 @@ function renderNow(d) {
   $('nowNote').textContent = o ? `Observed ${clock(o.t)} at ${o.station}.` : 'No recent station report nearby; values are the forecast for this hour.';
 }
 
-// the week: day columns over one continuous temperature line and an hourly precipitation strip
+// The week: day columns over one continuous temperature line and an hourly precipitation strip. Under it, one hourly strip from now to the end
+// of the week; scrolling it moves the highlight and the bracket in the week, and tapping a day moves the strip to that day.
+const COL = 48, PAD = 16;
 function renderWeek(d) {
   const days = d.days, el = $('week'); $('weekcard').hidden = !days.length; if (!days.length) return;
   if (!S.day || !days.some((x) => x.k === S.day)) S.day = days[0].k;
-  const hiAll = Math.max(...days.map((x) => x.hi)), loAll = Math.min(...days.map((x) => x.lo));
   const cols = days.map((x) => `<button class="wd" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}" aria-label="${x.long}, ${x.date}">`
     + `<span class="wn">${x.name}</span><span class="wdt">${x.date}</span>${icon(x.ic)}<span class="whi">${deg(x.hi)}</span><span class="wlo">${deg(x.lo)}</span>`
     + `<span class="wp">${x.pop >= 20 ? x.pop + '%' : ''}</span></button>`).join('');
   el.innerHTML = `<div class="wcols" style="grid-template-columns:repeat(${days.length},1fr)">${cols}</div><svg class="wchart" id="wchart" role="img" aria-label="Temperature and chance of precipitation through the week"></svg>`;
+  el.querySelectorAll('.wd').forEach((b) => b.onclick = () => jumpTo(b.dataset.k));
   drawWeekChart(d);
-  el.querySelectorAll('.wd').forEach((b) => b.onclick = () => selectDay(b.dataset.k));
+  renderStrip(d);
 }
 function drawWeekChart(d) {
   const svg = $('wchart'); if (!svg) return;
   const days = d.days, W = svg.clientWidth || 440, Hc = 64, Hp = 22, gap = 6, H = Hc + gap + Hp + 2, n = days.length;
   const t0 = days[0].t0, t1 = days[n - 1].t1, dw = W / n;
   // each day gets an equal width, as the columns above: x maps time within each day
-  const x = (t) => { const i = Math.max(0, Math.min(n - 1, days.findIndex((dd) => t >= dd.t0 && t < dd.t1))), dd = days[i]; return i * dw + (t - dd.t0) / (dd.t1 - dd.t0) * dw; };
+  const x = (t) => { const i = Math.max(0, Math.min(n - 1, days.findIndex((dd) => t >= dd.t0 && t < dd.t1))), dd = days[i]; return i * dw + Math.max(0, Math.min(1, (t - dd.t0) / (dd.t1 - dd.t0))) * dw; };
+  F.wx = x; F.dw = dw; F.wH = H;
   const hrs = d.hours.filter((h) => h.t >= t0 && h.t < t1 && h.temp != null);
   const tv = hrs.map((h) => h.temp), lo = Math.min(...tv), hi = Math.max(...tv), sp = Math.max(8, hi - lo);
   const y = (v) => 6 + (1 - (v - lo) / sp) * (Hc - 12);
@@ -698,8 +707,8 @@ function drawWeekChart(d) {
     const last = i === allH.length - 1, endsHere = !h.day && (last || allH[i + 1].day);
     if (endsHere) { const xe = last ? W : x(allH[i + 1].t); s += `<rect x="${ns.toFixed(1)}" y="0" width="${(xe - ns).toFixed(1)}" height="${Hc}" fill="var(--night)"/>`; ns = null; }
   });
-  const sel = days.findIndex((dd) => dd.k === S.day);
-  if (sel >= 0) s += `<rect x="${sel * dw}" y="0" width="${dw}" height="${H}" fill="var(--sel)"/>`;
+  const sel = Math.max(0, days.findIndex((dd) => dd.k === S.day));
+  s += `<rect id="wsel" x="${sel * dw}" y="0" width="${dw}" height="${H}" fill="var(--sel)"/>`;
   for (let i = 1; i < n; i++) s += `<line x1="${i * dw}" x2="${i * dw}" y1="0" y2="${H}" stroke="var(--line2)" stroke-width="1"/>`;
   // temperature line, colored by temperature
   const gid = 'tg' + Math.random().toString(36).slice(2, 7);
@@ -718,29 +727,119 @@ function drawWeekChart(d) {
     s += `<rect x="${x(h.t).toFixed(1)}" y="${(pb - hh).toFixed(1)}" width="${Math.max(1.2, dw / 24 - 0.4).toFixed(1)}" height="${hh.toFixed(1)}" fill="${isSnowy(h) ? 'var(--snow)' : 'var(--rain)'}" opacity="${h.past ? 0.35 : 0.85}"/>`;
   }
   s += `<line x1="0" x2="${W}" y1="${pb + 0.5}" y2="${pb + 0.5}" stroke="var(--line2)"/>`;
+  // the hours shown in the strip below
+  s += `<rect id="wbr" x="0" y="1" width="0" height="${H - 2}" rx="4" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = s;
-  svg.onclick = (e) => { const r = svg.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * n); if (days[i]) selectDay(days[i].k); };
+  // a tap on the chart centers the strip on that hour
+  svg.onclick = (e) => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W, i = Math.min(n - 1, Math.floor(px / dw)), dd = days[i];
+    const t = dd.t0 + (px - i * dw) / dw * (dd.t1 - dd.t0), sc = $('hours'), k = F.strip.findIndex((h) => h.t + H1 > t);
+    if (k < 0) return; scrollStrip(k * COL + COL / 2 - sc.clientWidth / 2 + PAD);
+  };
+  updateMarks();
 }
-function selectDay(k) {
-  S.day = k;
-  document.querySelectorAll('.wd').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k));
-  drawWeekChart(F.data); renderDay(F.data);
+function stripHours(d) { const now = Date.now(), end = d.days[d.days.length - 1].t1; return d.hours.filter((h) => h.t + H1 > now && h.t < end); }
+function renderStrip(d) {
+  const sc = $('hours'), keep = F.stripFor === S.loc ? sc.scrollLeft : 0;
+  F.strip = stripHours(d); F.stripFor = S.loc;
+  sc.innerHTML = hourChart(F.strip);
+  const anyOurs = F.strip.some((h) => h.ours);
+  $('chartNote').innerHTML = `Bars: chance of precipitation. Arrows: wind direction and speed in ${U.wu()}; G: gusts.`
+    + (anyOurs ? ' Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.' : '');
+  document.querySelectorAll('#lineVar button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === S.line));
+  sc.scrollLeft = keep; F.liveDay = null; onStripScroll(true);
 }
-
-// the selected day: summary, hourly chart, numbers, the forecasters' text
-function renderDay(d) {
-  const x = d.days.find((dd) => dd.k === S.day); $('day').hidden = !x; if (!x) return;
-  const today = x === d.days[0], now = Date.now();
-  $('dayTitle').textContent = today ? 'Today' : `${x.long}, ${fmt(x.t0 + 12 * H1, { month: 'long', day: 'numeric' })}`;
+// the day in view: the day of the first hour shown, or the next day when fewer than 3 of its hours are shown
+function dayInView() {
+  const sc = $('hours'), a = Math.max(0, Math.floor((sc.scrollLeft - PAD + 8) / COL)), b = Math.min(F.strip.length, Math.floor((sc.scrollLeft + sc.clientWidth - PAD) / COL));
+  if (!F.strip.length) return null;
+  const k = dayKey(F.strip[Math.min(a, F.strip.length - 1)].t), shown = F.strip.slice(a, b).filter((h) => dayKey(h.t) === k).length;
+  const nxt = F.strip.slice(a, b).find((h) => dayKey(h.t) !== k);
+  return shown < 3 && nxt ? dayKey(nxt.t) : k;
+}
+function updateMarks() {
+  const sc = $('hours'), br = $('wbr'), sel = $('wsel'); if (!F.strip || !F.strip.length || !F.wx) return;
+  if (br) {
+    const a = Math.max(0, (sc.scrollLeft - PAD) / COL), b = Math.min(F.strip.length, (sc.scrollLeft + sc.clientWidth - PAD) / COL);
+    const xa = F.wx(F.strip[0].t + a * H1), xb = F.wx(F.strip[0].t + b * H1 - 1);
+    br.setAttribute('x', (xa + 1).toFixed(1)); br.setAttribute('width', Math.max(3, xb - xa - 2).toFixed(1));
+  }
+  const i = F.data.days.findIndex((dd) => dd.k === (F.liveDay || S.day));
+  if (sel && i >= 0) sel.setAttribute('x', i * F.dw);
+}
+function onStripScroll(now) {
+  const sc = $('hours'); if (!F.data || !F.strip) return;
+  const k = dayInView();
+  if (k && k !== F.liveDay) {
+    F.liveDay = k;
+    const x = F.data.days.find((dd) => dd.k === k);
+    if (x) $('dayTitle').textContent = x === F.data.days[0] ? 'Today' : `${x.long}, ${fmt(x.t0 + 12 * H1, { month: 'long', day: 'numeric' })}`;
+    document.querySelectorAll('.wd').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k));
+  }
+  updateMarks();
+  $('prevH').disabled = sc.scrollLeft < 4; $('nextH').disabled = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4;
+  // the details below change once the strip stops
+  clearTimeout(F.settle);
+  const settle = () => { if (now === true || S.day !== F.liveDay) { S.day = F.liveDay; renderDetail(F.data); } };
+  if (now === true) settle(); else F.settle = setTimeout(settle, 180);
+}
+function scrollStrip(left) {
+  const sc = $('hours'); if (F.coast) F.coast();
+  sc.scrollTo({ left: Math.max(0, left), behavior: reduceMotion ? 'auto' : 'smooth' });
+}
+function jumpTo(k) {
+  const i = F.strip.findIndex((h) => dayKey(h.t) === k); if (i < 0) return;
+  scrollStrip(i === 0 ? 0 : i * COL + PAD);
+}
+// mouse: grab and drag, with a short coast on release (touch screens and trackpads scroll this way already)
+function dragScroll(sc) {
+  let st = null, moved = false, anim = 0;
+  F.coast = () => cancelAnimationFrame(anim);
+  sc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    cancelAnimationFrame(anim); moved = false;
+    st = { x: e.clientX, left: sc.scrollLeft, pts: [[performance.now(), e.clientX]] };
+  });
+  sc.addEventListener('pointermove', (e) => {
+    if (!st) return;
+    const dx = e.clientX - st.x;
+    if (!moved && Math.abs(dx) > 4) { moved = true; sc.setPointerCapture(e.pointerId); sc.classList.add('drag'); }
+    if (!moved) return;
+    sc.scrollLeft = st.left - dx;
+    const t = performance.now(); st.pts.push([t, e.clientX]); while (st.pts.length > 2 && t - st.pts[0][0] > 100) st.pts.shift();
+  });
+  const end = () => {
+    if (!st) return; const s = st; st = null; sc.classList.remove('drag');
+    if (!moved || reduceMotion) return;
+    const t = performance.now(), [ta, xa] = s.pts[0], [tb, xb] = s.pts[s.pts.length - 1];
+    const v = t - tb > 80 || tb === ta ? 0 : (xb - xa) / (tb - ta);        // px per ms; a pause before letting go means no coast
+    const tau = 325, cap = 12 * COL, A = Math.max(-cap, Math.min(cap, -v * tau));   // at most 12 hours of coast
+    if (Math.abs(A) < 2) return;
+    const from = sc.scrollLeft, t0 = performance.now();
+    const step = () => { const k = 1 - Math.exp(-(performance.now() - t0) / tau); sc.scrollLeft = from + A * k; if (Math.abs(A) * (1 - k) > 0.5) anim = requestAnimationFrame(step); };
+    anim = requestAnimationFrame(step);
+  };
+  sc.addEventListener('pointerup', end); sc.addEventListener('pointercancel', end);
+  sc.addEventListener('click', (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  sc.addEventListener('wheel', () => cancelAnimationFrame(anim), { passive: true });
+  sc.addEventListener('touchstart', () => cancelAnimationFrame(anim), { passive: true });
+  sc.addEventListener('scroll', () => onStripScroll(), { passive: true });
+  sc.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 6 * COL, ArrowLeft: -6 * COL }[e.key];
+    if (step) { e.preventDefault(); scrollStrip(sc.scrollLeft + step); }
+    if (e.key === 'Home') { e.preventDefault(); scrollStrip(0); }
+    if (e.key === 'End') { e.preventDefault(); scrollStrip(sc.scrollWidth); }
+  });
+  $('prevH').onclick = () => scrollStrip(sc.scrollLeft - 6 * COL);
+  $('nextH').onclick = () => scrollStrip(sc.scrollLeft + 6 * COL);
+}
+// the details of the day in view: summary, numbers, the forecasters' text
+function renderDetail(d) {
+  const x = d.days.find((dd) => dd.k === S.day); if (!x) return;
+  const today = x === d.days[0];
   const tom = d.days[1] && x === d.days[1] ? 'Tomorrow. ' : '';
   const cmp = !today && d.days[0].hiFromGrid && x.hiFromGrid ? (() => { const df = U.t(x.hi) - U.t(d.days[0].hi); return Math.abs(df) < 3 ? ' About the same as today.' : ` ${Math.abs(df)}&deg; ${df > 0 ? 'warmer' : 'colder'} than today.`; })() : '';
   $('daySum').innerHTML = `${tom}${x.short ? esc(x.short) + '. ' : ''}High ${deg(x.hi)}, low ${deg(x.lo)}${x.loTonight ? ' at night' : ''}.${cmp}`;
-  // today: from now, and at least 18 hours; other days: the calendar day
-  let hrs = today ? d.hours.filter((h) => h.t + H1 > now).slice(0, Math.max(18, x.hrs.filter((h) => !h.past).length)) : x.hrs;
-  $('dayChart').innerHTML = hourChart(hrs);
-  const anyOurs = hrs.some((h) => h.ours);
-  $('chartNote').innerHTML = `Bars: chance of precipitation. Arrows: wind direction and speed in ${U.wu()}; G: gusts.`
-    + (anyOurs ? ' Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.' : '');
   const sun = x.sun, dl = sun.rise ? (sun.set - sun.rise) / 60e3 : null;
   const facts = [
     ['Precipitation', x.pop >= 5 ? `${x.pop}%` + (x.qpf >= 0.005 ? `, ${U.p(x.qpf)}` : '') : 'None expected'],
@@ -753,15 +852,14 @@ function renderDay(d) {
   $('dayFacts').innerHTML = facts.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
   const ps = [x.dayP, x.nightP].filter(Boolean);
   $('dayText').innerHTML = ps.map((p) => `<p><b>${esc(p.name)}, National Weather Service</b>${esc(p.text)}</p>`).join('');
-  document.querySelectorAll('#lineVar button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === S.line));
 }
 function hourChart(hrs) {
   if (!hrs.length) return '<p class="note">No hourly values for this day.</p>';
   const C = 48, n = hrs.length, W = n * C, v = S.line;
   const col = { temp: null, feels: '#b9558f', dpt: '#2e9c8a' }[v];
   const val = (h) => h[v] ?? h.temp, vs = hrs.map((h) => U.t(val(h)));
-  const lo = Math.min(...vs), hi = Math.max(...vs), sp = Math.max(6, hi - lo), yT = (t) => 122 - (t - lo) / sp * 50;
-  const yP = 162, hP = 28, yW = 194, H = 222;
+  const lo = Math.min(...vs), hi = Math.max(...vs), sp = Math.max(6, hi - lo), yT = (t) => 132 - (t - lo) / sp * 62;
+  const yP = 172, hP = 28, yW = 204, H = 232;
   let s = '';
   hrs.forEach((h, i) => { if (!h.day) s += `<rect x="${i * C}" y="0" width="${C}" height="${H}" fill="var(--night)"/>`; });
   hrs.forEach((h, i) => {
@@ -792,7 +890,7 @@ function hourChart(hrs) {
 
 // ---- loading the forecast ----------------------------------------------------------------------------------------
 async function loadForecast() {
-  if (!S.loc) { $('intro').hidden = false; for (const id of ['placebar', 'now', 'weekcard', 'day']) $(id).hidden = true; $('alerts').innerHTML = ''; return; }
+  if (!S.loc) { $('intro').hidden = false; for (const id of ['placebar', 'now', 'weekcard']) $(id).hidden = true; $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc;
   $('intro').hidden = true;
   if (!F.data) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
@@ -1213,7 +1311,7 @@ $('search').onsubmit = async (e) => {
 $('units').onclick = () => { S.units = S.units === 'us' ? 'si' : 'us'; store.set('ww.units', S.units); $('units').innerHTML = S.units === 'us' ? '&deg;F' : '&deg;C'; renderAll(); };
 $('units').innerHTML = S.units === 'us' ? '&deg;F' : '&deg;C';
 $('theme').onclick = () => { S.themePref = { auto: 'light', light: 'dark', dark: 'auto' }[S.themePref]; store.set('ww.theme', S.themePref); applyTheme(); restyle(); };
-$('lineVar').onclick = (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; S.line = b.dataset.v; renderDay(F.data); };
+$('lineVar').onclick = (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; S.line = b.dataset.v; if (F.data) renderStrip(F.data); };
 $('openRadar').onclick = () => setView('radar');
 $('tabbar').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
 $('home').onclick = () => { if (map) map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
@@ -1225,7 +1323,8 @@ $('slider').oninput = (e) => { setPlaying(false); S.idx = +e.target.value; showF
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || (!wide() && S.view !== 'radar')) return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
 function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); $('palette').setAttribute('aria-pressed', S.palette === 'safe'); }
 drawScale();
-let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (F.data) drawWeekChart(F.data); if (wide() && !mapLoading) loadMap(); if (map) map.resize(); }, 150); });
+dragScroll($('hours'));
+let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (F.data) { drawWeekChart(F.data); onStripScroll(); } if (wide() && !mapLoading) loadMap(); if (map) map.resize(); }, 150); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPlaying(false); else if (mapLoading) radarCycle(false); });
 setInterval(() => { if (!document.hidden && mapLoading) radarCycle(false); }, 120000);
 setInterval(() => { if (!document.hidden && S.loc) loadSoon(); }, 5 * 60000);
