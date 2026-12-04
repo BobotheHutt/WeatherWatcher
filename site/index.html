@@ -186,7 +186,7 @@ function lut() {
     if (v === 0) continue;                                           // no radar data inside the area: left clear
     const dbz = v - 1; if (dbz < 10) continue;                       // transparent
     const c = cols[Math.min(12, Math.floor((dbz - 10) / 5))];
-    out.set([c[0], c[1], c[2], 215], v * 4);
+    out.set([c[0], c[1], c[2], dbz < 20 ? 170 : dbz < 30 ? 195 : 215], v * 4);   // alpha also marks weak echoes for the shader
   }
   return out;
 }
@@ -246,7 +246,26 @@ function addLayers() {
   map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 1 } });
   arrowsVis();
   if (S.motion) setMotion();
+  tune();
   styleLabels();
+}
+// More contrast as the map zooms in: pale at the national view (the radar is the subject), a readable street map up close.
+function tune() {
+  const d = S.theme === 'dark', z = (a, b) => ['interpolate', ['linear'], ['zoom'], 11, a, 15, b];
+  const set = (id, k, v) => { if (map.getLayer(id)) map.setPaintProperty(id, k, v); };
+  set('building', 'fill-color', z(d ? 'rgb(10,10,10)' : 'rgb(234,234,229)', d ? 'rgb(40,42,46)' : 'rgb(222,220,214)'));
+  set('building', 'fill-outline-color', d ? 'rgb(70,72,78)' : 'rgb(180,178,172)');
+  set('highway_minor', 'line-color', z(d ? '#181818' : 'hsl(0,0%,88%)', d ? 'rgb(62,64,70)' : '#ffffff'));
+  set('highway_minor', 'line-opacity', 1);
+  set('highway_major_casing', 'line-color', z(d ? 'rgba(60,60,60,0.8)' : 'rgb(213,213,213)', d ? 'rgb(95,98,105)' : 'rgb(170,170,170)'));
+  set('highway_major_inner', 'line-color', z(d ? 'hsl(0,0%,7%)' : '#ffffff', d ? 'rgb(52,54,60)' : '#ffffff'));
+  set('highway_path', 'line-color', z(d ? '#181818' : 'rgb(234,234,234)', d ? 'rgb(55,57,62)' : 'rgb(205,205,205)'));
+  // water slightly blue (the base styles keep it gray), muted so it does not compete with the light-blue end of the radar scale
+  set('water', 'fill-color', d ? 'rgb(26,42,64)' : 'rgb(182,205,226)');
+  set('waterway', 'line-color', d ? 'rgb(34,52,76)' : 'rgb(168,196,222)');
+  const lay = map.getStyle().layers.find((l) => l.id === 'highway_minor');   // minor streets get an outline from zoom 13
+  if (lay && !map.getLayer('minor_casing')) map.addLayer({ id: 'minor_casing', type: 'line', source: lay.source, 'source-layer': lay['source-layer'], filter: lay.filter, minzoom: 13,
+    layout: lay.layout || {}, paint: { 'line-color': d ? 'rgb(30,31,34)' : 'rgb(196,196,196)', 'line-width': ['interpolate', ['exponential', 1.55], ['zoom'], 13, 2.8, 20, 23] } }, 'highway_minor');
 }
 function styleLabels() {   // readable names on top of the radar: strong outline in both themes
   const dark = S.theme === 'dark';
@@ -293,8 +312,9 @@ const OVERLAY = {
     this.prog = gl.createProgram();
     gl.attachShader(this.prog, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
       + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
-    gl.attachShader(this.prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v_t; uniform sampler2D u_s; uniform vec4 u_c; uniform float u_tex;'
-      + 'void main() { gl_FragColor = u_tex > 0.5 ? texture2D(u_s, v_t) * u_c.a : u_c; }'));
+    gl.attachShader(this.prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v_t; uniform sampler2D u_s; uniform vec4 u_c; uniform float u_tex; uniform float u_close;'
+      + 'void main() { vec4 t = texture2D(u_s, v_t); float k = clamp((t.a - 0.62) / 0.2, 0.0, 1.0);'
+      + 'gl_FragColor = u_tex > 0.5 ? t * u_c.a * mix(1.0, mix(0.3, 1.0, k), u_close) : u_c; }'));
     gl.linkProgram(this.prog);
     const C = COORDS.map(([lon, lat]) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat }));
     const x0 = C[0].x, x1 = C[1].x, y0 = C[0].y, y1 = C[2].y, W = 4;   // the tint reaches 4 world widths each way
@@ -338,6 +358,8 @@ const OVERLAY = {
     const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(gl.getUniformLocation(P, 'u_s'), 0); gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 1);
+    // close in (zoom 10 to 14 and beyond), weak echoes (below 30 dBZ) fade to 30% while strong ones keep full strength
+    gl.uniform1f(gl.getUniformLocation(P, 'u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), 0, 0, 0, op);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   },
