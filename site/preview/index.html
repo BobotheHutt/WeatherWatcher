@@ -160,7 +160,6 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 #heroHL { display: grid; grid-template-columns: auto auto; column-gap: 22px; row-gap: 1px; margin-top: 5px; font-size: 15.5px; justify-content: start; }
 #heroHL span { color: var(--muted); } #heroHL b { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
 #headline { margin: 16px 0 0; font-size: 18px; line-height: 1.4; font-weight: 550; }
-#ahead { margin-top: 12px; font-size: 14.5px; color: var(--muted); gap: 5px; }
 #nowText { margin-top: 12px; font-size: 14.5px; }
 #nowText summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; }
 #nowTextBody { display: grid; gap: 10px; margin-top: 10px; }
@@ -194,7 +193,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .tile b svg { width: 15px; height: 15px; flex: none; }
 .tile span { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #now .note { grid-column: 1 / -1; margin-top: 4px; }
-#ahead { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 15px; }
+#ahead { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 9px; font-size: 15px; color: var(--muted); }
 #ahead li { padding-left: 16px; position: relative; }
 #ahead li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -304,10 +303,10 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .hzb em { font-style: normal; }
 .hzb i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--a); transform: rotate(45deg); }
 .wchart { display: block; width: 100%; cursor: pointer; }
-.wcap { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 2px; }
+.wcap { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 16px 0 4px; }
 .wrow > div { text-align: center; font-variant-numeric: tabular-nums; font-size: 14px; line-height: 1.25; padding: 2px 0; }
 .wrow small { display: block; font-size: 12px; color: var(--muted); }
-.wrow svg.sym { display: block; margin: 0 auto 3px; width: 56px; height: 20px; vertical-align: 0; } .wrow svg.sym[height="30"] { width: 64px; height: 30px; } .wrow .wlv { display: block; font-style: normal; font-size: 13px; font-weight: 650; }
+.wrow svg.sym { display: block; margin: 0 auto 7px; width: 56px; height: 20px; vertical-align: 0; } .wrow svg.sym[height="30"] { width: 64px; height: 30px; } .wrow .wlv { display: block; font-style: normal; font-size: 13px; font-weight: 650; }
 .wrow .rain { color: var(--rain); font-weight: 650; }
 .wrow .dry { color: var(--faint); }
 .wrow svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 3px; }
@@ -946,8 +945,11 @@ const rainLevel = (q) => q < 0.01 ? 0 : q < 0.10 ? 1 : q <= 0.50 ? 2 : 3;
 const snowLevel = (sn) => sn < 0.05 ? 0 : sn < 1 ? 1 : sn <= 4 ? 2 : 3;
 const windLevel = (w, g) => (w >= 30 || g >= 40) ? 3 : w >= 20 ? 2 : w >= 15 ? 1 : 0;
 const LEVEL_WORDS = { rain: ['No rain', 'Light', 'Moderate', 'Heavy'], snow: ['No snow', 'Light snow', 'Moderate snow', 'Heavy snow'], wind: ['Light', 'Breezy', 'Windy', 'Very windy'] };
-function precipSym(qpf, snow) {
-  const sn = snow >= 0.05, n = sn ? snowLevel(snow) : rainLevel(qpf), on = (i) => i < n ? (sn ? 'var(--snow)' : 'var(--rain)') : 'var(--off)';
+// per hour: rain light under 0.10 in, moderate 0.10 to 0.30, heavy over 0.30; snow light under 0.5 in, moderate 0.5 to 1, heavy over 1
+const rateLevel = (a) => a < 0.10 ? 1 : a <= 0.30 ? 2 : 3;
+const snowRateLevel = (a) => a < 0.5 ? 1 : a <= 1 ? 2 : 3;
+function precipSym(qpf, snow, lv = null, snowy = null) {
+  const sn = snowy ?? snow >= 0.05, n = lv ?? (sn ? snowLevel(snow) : rainLevel(qpf)), on = (i) => i < n ? (sn ? 'var(--snow)' : 'var(--rain)') : 'var(--off)';
   const one = (i) => sn
     ? `<g transform="translate(${i * 19 + 9},10.5)" stroke="${on(i)}" stroke-width="1.9" stroke-linecap="round">${[0, 60, 120].map((a) => `<g transform="rotate(${a})"><path d="M0,-7V7M-2.4,-4.6L0,-2.6L2.4,-4.6M-2.4,4.6L0,2.6L2.4,4.6"/></g>`).join('')}</g>`
     : `<path transform="translate(${i * 19 + 1},0)" d="M8 2C8 2 2.5 9 2.5 12.8A5.5 5.5 0 0 0 13.5 12.8C13.5 9 8 2 8 2Z" fill="${on(i)}"/>`;
@@ -959,6 +961,8 @@ function windSym(n) {   // columns of 1, 2 and 3 wind lines; the top line curls 
       return Array.from({ length: k }, (_, j) => { const y = 22 - j * 7, top = j === k - 1, bot = j === 0 && k > 1;
         return top ? `<path d="M${x} ${y}h11a3 3 0 1 0-3-3" stroke="${c}"/>` : bot ? `<path d="M${x} ${y}h11a3 3 0 1 1-3 3" stroke="${c}"/>` : `<path d="M${x} ${y}h15" stroke="${c}"/>`; }).join(''); }).join('') + '</svg>';
 }
+// a symbol placed inside a chart, at x, y and the given size
+const atXY = (sym, x, y, w, h) => sym.replace(/^<svg class="sym" width="\d+" height="\d+"/, `<svg x="${x}" y="${y}" width="${w}" height="${h}"`);
 // the tiles under Today: a small picture for each, and an arrow where the value is changing
 const TI = {
   pop: '<path d="M12 3.5s5.5 6.4 5.5 10.2a5.5 5.5 0 0 1-11 0C6.5 9.9 12 3.5 12 3.5z"/>',
@@ -1197,8 +1201,8 @@ function stripRows(hrs) {
     ...(hrs.some((h) => h.hz) ? [{ k: 'hz', h: 16, l: '', s: '' }] : []),
     { k: 'icon', h: 38, l: '', s: '' },
     { k: 'temp', h: 122, l: 'Temperature', s: 'Temp' },
-    { k: 'pop', h: 60, l: 'Precipitation', s: 'Precip' },
-    { k: 'wind', h: 76, l: `Wind (${U.wu()})<small>lighter: gusts</small>`, s: 'Wind<small>gusts lighter</small>' },
+    { k: 'pop', h: 72, l: 'Precipitation<small>chance, amount</small>', s: 'Precip' },
+    { k: 'wind', h: 80, l: `Wind (${U.wu()})<small>speed, gusts, direction</small>`, s: `Wind<small>${U.wu()}, gusts</small>` },
   ];
   if (S.more) rows.push({ k: 'rh', h: 28, l: 'Humidity', s: 'Humid.', sep: true }, { k: 'dpt', h: 28, l: 'Dew point', s: 'Dew pt' }, { k: 'sky', h: 28, l: 'Cloud cover', s: 'Clouds' });
   return rows;
@@ -1212,8 +1216,8 @@ function renderStrip(d) {
   sc.innerHTML = hourChart(d, F.strip, rows);
   const anyOurs = F.strip.some((h) => h.ours);
   $('info').innerHTML = '<p><b>The hours.</b> Drag the strip, or use the arrows or the bar under it, to move through the week. A blank means none expected. '
-    + 'Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Bars: chance of precipitation in the hour (height), with the amount expected under it (liquid, or snowfall for snow); the shade is the intensity: light under 0.10 in per hour, moderate 0.10 to 0.30, heavy above. '
-    + `Wind: each bar is the sustained speed, with the number under it; the lighter part above reaches the gust speed, with its number on top (shown when gusts exceed the wind by 5 ${U.wu()} or more). Letters: the direction the wind comes from, every 3 hours. Dashed lines: sunrise and sunset.</p>`
+    + 'Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Precipitation: the chance in the hour, with the amount expected under it (liquid, or snowfall for snow). Drops or flakes, in hours with a chance of 20% or more: the rate if it falls; rain light under 0.10 in per hour, moderate 0.10 to 0.30, heavy above; snow light under 0.5 in per hour, moderate 0.5 to 1, heavy above. '
+    + `Wind: the wind lines show the level (breezy 15 to 19 mph, windy 20 to 29, very windy 30 or more or gusts of 40 or more); under them the sustained speed, then the gust speed in blue when gusts exceed the wind by 5 ${U.wu()} or more. Letters: the direction the wind comes from, every 3 hours. Dashed lines: sunrise and sunset.</p>`
     + '<p><b>The week.</b> The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line). The bars under it are the chance of precipitation for each hour. '
     + 'Colored marks: watches, warnings and advisories in effect. Drops: the day\'s rain, light under 0.10 in, moderate 0.10 to 0.50, heavy above; flakes: snowfall, under 1 in, 1 to 4, more. Wind lines: breezy 15 to 19 mph, windy 20 to 29, very windy 30 or more or gusts of 40 or more.</p>'
     + (anyOurs ? '<p>Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.</p>' : '');
@@ -1335,8 +1339,6 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
   const txt = (x, y, v, o = '') => `<text x="${x}" y="${y}" text-anchor="middle" font-size="12.5" ${o}>${v}</text>`;
   const amt = (a) => S.units === 'si' ? (a * 25.4).toFixed(1) : a.toFixed(2);
   const xAt = (t) => { const i = hrs.findIndex((h) => t >= h.t && t < h.t + H1); return i < 0 ? null : PAD + i * C + (t - hrs[i].t) / H1 * C; };
-  // wind: one scale for the whole chart, at least 15 mph (or the same in km/h) at full height
-  const wfull = Math.max(U.w(15), ...hrs.map((h) => U.w(Math.max(h.wind || 0, h.gust || 0)))), wh = (v) => v / wfull * 24;
   let s = '';
   if (hrs[0].t <= Date.now()) s += `<rect x="${PAD + 2}" y="2" width="${C - 4}" height="${H - 4}" rx="8" fill="var(--sel)"/>`;   // the current hour
   if (more) s += `<line x1="0" x2="${W}" y1="${y0.rh + 0.5}" y2="${y0.rh + 0.5}" stroke="var(--line)"/>`;
@@ -1359,24 +1361,20 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
     const fd = (k) => { const f = U.t(hrs[k] && hrs[k].feels); return f != null && Math.abs(f - vs[k]) >= 3; };
     if (fd(i)) s += txt(cx, yT(vs[i]) + 17, (i > 0 && fd(i - 1) && hourOf(h.t) !== 0 ? '' : 'feels ') + `${fl}&deg;`, 'font-size="11" fill="var(--muted)"');
     if (h.pop > 0) {
-      const base = y0.pop + 26, hp = Math.max(1.5, h.pop / 100 * 22), wet = h.pop >= 30, sn = isSnowy(h);
-      const ah = sumOver(d.qpf, h.t, h.t + H1), shade = ah >= 0.30 ? 'var(--rain3)' : ah >= 0.10 ? 'var(--rain)' : 'var(--rain1)';   // light, moderate, heavy per hour
-      s += `<rect x="${cx - 9}" y="${base - hp}" width="18" height="${hp}" rx="2" fill="${sn ? 'var(--snow)' : shade}" opacity="${wet ? 1 : 0.55}"><title>${ah >= 0.30 ? 'Heavy' : ah >= 0.10 ? 'Moderate' : 'Light'}${sn ? ' snow' : ''}</title></rect>`;
-      s += txt(cx, base + 14, `${h.pop}%`, `font-size="12" fill="${wet ? 'var(--rain)' : 'var(--muted)'}" font-weight="${wet ? 650 : 400}"`);
+      const base = y0.pop + 29, wet = h.pop >= 30, sn = isSnowy(h);
       const sa = sn ? sumOver(d.snow, h.t, h.t + H1) : 0, a = sumOver(d.qpf, h.t, h.t + H1);
+      if (h.pop >= 20) s += atXY(precipSym(a, sa, sn ? snowRateLevel(sa) : rateLevel(a), sn), cx - 22, y0.pop + 10, 44, 16);
+      s += txt(cx, base + 14, `${h.pop}%`, `font-size="12" fill="${wet ? 'var(--rain)' : 'var(--muted)'}" font-weight="${wet ? 650 : 400}"`);
       if (sa >= 0.05) s += txt(cx, base + 28, U.sn(sa).replace(' in', '&Prime;'), 'font-size="11" fill="var(--snow)" font-weight="600"');
       else if (a >= 0.005) s += txt(cx, base + 28, amt(a), 'font-size="11" fill="var(--muted)"');
     }
     if (h.wind != null) {
-      // bar: the sustained wind, number under it; lighter part above: up to the gust speed, number on top; letters: where it comes from, every 3 hours
-      const w = U.w(h.wind), g = h.gust != null && h.gust >= h.wind + 5 ? U.w(h.gust) : null, base = y0.wind + 40;
-      if (g) {
-        s += `<rect x="${cx - 7}" y="${(base - wh(g)).toFixed(1)}" width="14" height="${wh(g).toFixed(1)}" rx="2" fill="var(--wind)" opacity=".28"/>`;
-        s += txt(cx, base - wh(g) - 4, g, 'font-size="10.5" fill="var(--muted)"');
-      }
-      if (w > 0) s += `<rect x="${cx - 7}" y="${(base - wh(w)).toFixed(1)}" width="14" height="${Math.max(1.5, wh(w)).toFixed(1)}" rx="2" fill="var(--wind)"/>`;
-      s += txt(cx, base + 15, w > 0 ? w : 'calm', `font-size="${w > 0 ? 12.5 : 11}" font-weight="${w > 0 ? 650 : 400}" fill="${w > 0 ? 'var(--text)' : 'var(--muted)'}"`);
-      if (w > 0 && h.wdir != null && (i % 3 === 0)) s += txt(cx, base + 29, compass16(h.wdir), 'font-size="10.5" fill="var(--muted)"');
+      // wind lines for the level, then the sustained speed, the gust speed (when 5 or more above it), and the direction every 3 hours
+      const w = U.w(h.wind), g = h.gust != null && h.gust >= h.wind + 5 ? U.w(h.gust) : null, base = y0.wind;
+      s += atXY(windSym(windLevel(h.wind, h.gust || 0)), cx - 22, base + 4, 44, 21);
+      s += txt(cx, base + 42, w > 0 ? w : 'calm', `font-size="${w > 0 ? 12.5 : 11}" font-weight="${w > 0 ? 650 : 400}" fill="${w > 0 ? 'var(--text)' : 'var(--muted)'}"`);
+      if (g) s += txt(cx, base + 56, g, 'font-size="11" fill="var(--wind)" font-weight="600"');
+      if (w > 0 && h.wdir != null && (i % 3 === 0)) s += txt(cx, base + 70, compass16(h.wdir), 'font-size="10.5" fill="var(--muted)"');
     }
     if (more) {
       s += txt(cx, mid('rh'), h.rh != null ? Math.round(h.rh) + '%' : '', 'fill="var(--muted)"');
