@@ -21,6 +21,13 @@
   --cloud: #7d8a97; --cloud2: #5f6b77; --sun: #f5b93a; --moon: #c9d4e6; --bolt: #f5cf3a;
   --fcst: #ffd27a; --fcst-bg: #3a2d10; --shadow: 0 2px 12px rgba(0,0,0,.5); --panel: rgba(21,29,37,.94);
 }
+:root { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
+/* scrollbars: the browser's own, in the theme's colors */
+html { scrollbar-color: var(--line2) var(--bg); }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 6px; border: 3px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--faint); }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
@@ -81,8 +88,7 @@ body.mapfull #mapview { position: fixed; inset: 0; z-index: 50; border-radius: 0
 .tbtn { background: var(--card); border: 1px solid var(--line2); border-radius: 8px; padding: 4px 10px; min-height: 34px; font-size: 13.5px; }
 .tbtn:hover { border-color: var(--accent); }
 .hdrbtns { display: flex; gap: 8px; }
-#searchIc { display: none; width: 38px; padding: 0; }
-#searchIc svg { width: 17px; height: 17px; vertical-align: -3px; }
+#searchIc { display: none; }
 #searchbar { padding-bottom: 10px; }
 #search { display: flex; gap: 8px; max-width: 720px; }
 #search input { flex: 1; min-width: 0; border: 1px solid var(--line2); background: var(--card); border-radius: 10px; padding: 8px 12px; min-height: 42px; }
@@ -97,10 +103,22 @@ section, #top { scroll-margin-top: 66px; }
   #searchIc { display: inline-block; }
   .hdrbtns { margin-left: 0; }
   #mini:not(.on) { margin-right: -8px; } #mini:not(.on) + #hAlert, #mini:not(.on) + #hAlert[hidden] ~ .hdrbtns { margin-left: auto; }
-  #phonebtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  #mapview { top: 50px; }
 }
-#phonebtns { display: none; }
-body.radar #hdr { display: none; }
+/* settings */
+.ib { width: 38px; padding: 0; display: inline-grid; place-items: center; }
+.ib svg { width: 18px; height: 18px; }
+#hdrrow { position: relative; }
+#settings { position: absolute; top: 52px; right: 16px; left: auto; width: 320px; max-width: calc(100vw - 20px); }
+#settings h4 { margin: 14px 0 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+#settings h4:first-child { margin-top: 0; }
+.seg { display: flex; border: 1px solid var(--line2); border-radius: 9px; overflow: hidden; }
+.seg button { flex: 1; background: var(--card); border: 0; border-left: 1px solid var(--line2); padding: 7px 6px; font-size: 13.5px; }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.tog { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; cursor: pointer; }
+.tog input { width: 18px; height: 18px; accent-color: var(--accent); }
+@media (max-width: 999px) { #settings { right: 10px; } }
 
 /* cards */
 .card { background: var(--card); border-radius: 14px; margin: 12px 0; padding: 14px 16px; }
@@ -168,8 +186,19 @@ body.radar #hdr { display: none; }
 #rowlabels { flex: none; width: 104px; font-size: 12.5px; color: var(--muted); border-right: 1px solid var(--line); }
 #rowlabels div { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding-right: 6px; line-height: 1.1; }
 #rowlabels .s { display: none; }
-#hours { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; user-select: none; -webkit-user-select: none; cursor: grab; }
+#hours { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 #hours.drag { cursor: grabbing; }
+#hours::-webkit-scrollbar { display: none; }
+/* the rail under the strip: the week in days, with the hours on screen marked; drag the mark or tap a day */
+#railrow { display: flex; margin-top: 8px; }
+#railrow > span { flex: none; width: 104px; }
+#rail { position: relative; flex: 1; min-width: 0; height: 24px; border-radius: 6px; background: var(--bg); touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
+#rail .rd { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; font-size: 11.5px; color: var(--muted); border-left: 1px solid var(--line2); overflow: hidden; white-space: nowrap; }
+#rail .rd:first-child { border-left: 0; }
+#rail .rd b { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--a); }
+#thumb { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--sel); border: 1.5px solid var(--accent); cursor: grab; }
+#thumb.drag { cursor: grabbing; }
+@media (max-width: 999px) { #railrow > span { width: 66px; } }
 #hours svg { display: block; }
 #hours text { font-family: inherit; font-variant-numeric: tabular-nums; }
 #daydetail { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; margin-top: 14px; }
@@ -228,7 +257,10 @@ footer a { color: inherit; }
 #mhead b { font-size: 14px; }
 #sub { font-size: 12.5px; color: var(--muted); margin-left: 6px; }
 #headline { margin: 3px 0 0; font-size: 14px; }
-#mtools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-left: auto; }
+#mtools { display: flex; gap: 6px; margin-left: auto; }
+.mb { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: var(--shadow); }
+.mb:hover { border-color: var(--accent); }
+.mb svg { width: 18px; height: 18px; }
 #mbottom { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #mbottom > * { pointer-events: auto; }
 #legend { align-self: flex-start; padding: 7px 10px; font-size: 12px; color: var(--muted); }
@@ -246,9 +278,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
 #mcredit a { color: inherit; }
 #notice { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 12px 16px; max-width: 90%; text-align: center; }
 @media (max-width: 999px) {
-  #mtop { flex-direction: column; }
-  #mhead { max-width: none; width: 100%; }
-  #mtools { justify-content: flex-start; margin-left: 0; }
+  #mhead { flex: 1; max-width: none; }
   #legend { display: none; }
   #time { min-width: 92px; }
 }
@@ -289,9 +319,18 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
     <button id="hAlert" type="button" hidden></button>
     <nav id="secnav" aria-label="Sections"><a href="#top" data-s="top">Now</a><a href="#hourscard" data-s="hourscard">Hours</a><a href="#weekcard" data-s="weekcard">Week</a><a href="#mapview" data-s="map">Radar</a></nav>
     <div class="hdrbtns">
-      <button class="tbtn" id="searchIc" type="button" aria-label="Search a place" aria-controls="searchbar"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-      <button class="tbtn" id="units" type="button" title="Units">&deg;F</button>
-      <button class="tbtn" id="theme" type="button" title="Color theme">Auto</button>
+      <button class="tbtn ib" id="searchIc" type="button" aria-label="Search a place" aria-controls="searchbar"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button class="tbtn ib" id="setBtn" type="button" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.7a7 7 0 0 1 0 1.9l2 1.7-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6a7 7 0 0 1-1.7-.9l-2.5.9-1.7-2.9 2-1.7a7 7 0 0 1 0-1.9l-2-1.7 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 8.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" transform="translate(0 1)"/></svg></button>
+    </div>
+    <div id="settings" class="pop" hidden role="dialog" aria-label="Settings">
+      <h4>Units</h4>
+      <div class="seg" data-set="units"><button type="button" data-v="us">&deg;F, mph, in</button><button type="button" data-v="si">&deg;C, km/h, mm</button></div>
+      <h4>Theme</h4>
+      <div class="seg" data-set="theme"><button type="button" data-v="auto">Auto</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div>
+      <h4>Radar map</h4>
+      <label class="tog">Satellite imagery <input type="checkbox" id="setSat"></label>
+      <label class="tog">Motion arrows <input type="checkbox" id="setArrows"></label>
+      <label class="tog">Color-vision-safe radar colors <input type="checkbox" id="setPalette"></label>
     </div>
   </div>
   <div id="searchbar" class="wrap" hidden>
@@ -299,7 +338,6 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <input id="q" type="search" placeholder="City, address or ZIP code" aria-label="Search a place" autocomplete="off">
       <button class="tbtn" id="loc" type="button">Use my location</button>
     </form>
-    <div id="phonebtns"><button class="tbtn" id="units2" type="button">Units: &deg;F</button><button class="tbtn" id="theme2" type="button">Theme: Auto</button></div>
   </div>
 </header>
 <main class="wrap">
@@ -327,11 +365,8 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <div id="mtop">
         <div id="mhead" class="panel"><b>Radar</b><span id="sub"></span><p id="headline" role="status" aria-live="polite"></p></div>
         <div id="mtools">
-          <button class="btn" id="home" type="button">National view</button>
-          <button class="btn" id="arrows" type="button" aria-pressed="true">Motion</button>
-          <button class="btn" id="sat" type="button" aria-pressed="false" title="Aerial photographs (United States)">Satellite</button>
-          <button class="btn" id="palette" type="button" aria-pressed="false" title="Color-vision-safe radar colors">Alt colors</button>
-          <button class="btn" id="fullBtn" type="button" aria-pressed="false">Full screen</button>
+          <button class="mb" id="home" type="button" aria-label="National view" title="National view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <button class="mb" id="fullBtn" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="fullPath" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
       </div>
       <div id="notice" class="panel" hidden></div>
@@ -369,6 +404,7 @@ input[type=range] { width: 100%; height: 28px; margin: 0; accent-color: var(--ac
       <div id="rowlabels" aria-hidden="true"></div>
       <div id="hours" tabindex="0" aria-label="Hourly forecast. Drag, or use the arrow keys, to move through the week."></div>
     </div>
+    <div id="railrow" aria-hidden="true"><span></span><div id="rail"><div id="raildays"></div><div id="thumb"></div></div></div>
     <div id="daydetail"><div><p id="daySum"></p><div id="dayHz"></div><div class="facts" id="dayFacts"></div></div><div id="dayText"></div></div>
   </section>
 
@@ -422,7 +458,7 @@ const S = {
   palette: store.get('ww.palette') === 'safe' ? 'safe' : 'standard', sat: store.get('ww.sat') === '1',
   themePref: store.get('ww.theme') || 'auto', theme: 'light', units: store.get('ww.units') === 'si' ? 'si' : 'us',
   loc: null, marker: null, blobs: {}, urls: {}, motion: null, series: null, mapReady: false, token: 0,
-  view: 'forecast', day: null,
+  view: 'forecast', day: null, arrows: store.get('ww.arrows') !== '0',
 };
 try { S.loc = JSON.parse(store.get('ww.loc') || 'null'); if (!S.loc || !isFinite(S.loc.lat) || !isFinite(S.loc.lon)) S.loc = null; } catch (e) { S.loc = null; }
 
@@ -442,8 +478,12 @@ function applyTheme() {
   const dark = S.themePref === 'dark' || (S.themePref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   S.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.theme = S.theme;
-  $('theme').textContent = { auto: 'Auto', light: 'Light', dark: 'Dark' }[S.themePref];
-  $('theme').title = 'Color theme: ' + S.themePref;
+  syncSettings();
+}
+function syncSettings() {
+  const v = { units: S.units, theme: S.themePref };
+  document.querySelectorAll('#settings .seg').forEach((g) => g.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v[g.dataset.set])));
+  $('setSat').checked = S.sat; $('setArrows').checked = S.arrows; $('setPalette').checked = S.palette === 'safe';
 }
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.themePref === 'auto') { applyTheme(); restyle(); } });
@@ -867,6 +907,33 @@ function drawWeekChart(d) {
   svg.onclick = (e) => { const r = svg.getBoundingClientRect(), i = Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n)); goDay(days[i].k); };
   updateMarks();
 }
+function renderRail() {
+  const days = F.data.days, sc = $('hours'), W = sc.scrollWidth, rw = $('rail').clientWidth; if (!W || !rw || !F.strip.length) return;
+  const k = rw / W, edges = [];
+  F.strip.forEach((h, i) => { const dk = dayKey(h.t); if (!edges.length || edges[edges.length - 1].k !== dk) edges.push({ k: dk, a: i === 0 ? 0 : PAD + i * COL }); });
+  edges.forEach((e, i) => { e.b = i + 1 < edges.length ? edges[i + 1].a : W; });
+  $('raildays').innerHTML = edges.map((e) => { const x = days.find((dd) => dd.k === e.k), z = x && x.hz[0], w = (e.b - e.a) * k;
+    return `<div class="rd" data-k="${e.k}" style="left:${(e.a * k).toFixed(1)}px;width:${w.toFixed(1)}px">${z ? `<b style="--a:${hzColor(z.sig)}"></b>` : ''}${w > 30 && x ? x.name : ''}</div>`; }).join('');
+  moveThumb();
+}
+function moveThumb() { const sc = $('hours'), W = sc.scrollWidth, rw = $('rail').clientWidth; if (!W) return;
+  $('thumb').style.left = (sc.scrollLeft / W * rw).toFixed(1) + 'px'; $('thumb').style.width = Math.max(16, sc.clientWidth / W * rw).toFixed(1) + 'px'; }
+function railDrag() {
+  const rail = $('rail'), th = $('thumb'), sc = $('hours'); let st = null;
+  rail.addEventListener('pointerdown', (e) => {
+    if (e.button) return; e.preventDefault();
+    const W = sc.scrollWidth, rw = rail.clientWidth, r = rail.getBoundingClientRect();
+    if (e.target !== th) {   // a tap on the rail: center the window there; on a day, the strip goes to that day's 6 AM
+      const d = e.target.closest('.rd'); if (d) { jumpTo(d.dataset.k); return; }
+      scrollStrip((e.clientX - r.left) / rw * W - sc.clientWidth / 2); return;
+    }
+    if (F.coast) F.coast();
+    st = { x: e.clientX, left: sc.scrollLeft, k: W / rw }; th.setPointerCapture(e.pointerId); th.classList.add('drag');
+  });
+  th.addEventListener('pointermove', (e) => { if (st) sc.scrollLeft = st.left + (e.clientX - st.x) * st.k; });
+  const end = () => { st = null; th.classList.remove('drag'); };
+  th.addEventListener('pointerup', end); th.addEventListener('pointercancel', end);
+}
 function stripHours(d) { const now = Date.now(), end = d.days[d.days.length - 1].t1; return d.hours.filter((h) => h.t + H1 > now && h.t < end); }
 // the rows of the strip; the labels sit in a column that does not scroll
 function stripRows(hrs) {
@@ -897,7 +964,7 @@ function renderStrip(d) {
     + '<p><b>The week.</b> The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line). The bars under it are the chance of precipitation for each hour. '
     + 'Colored marks: watches, warnings and advisories in effect.</p>'
     + (anyOurs ? '<p>Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.</p>' : '');
-  sc.scrollLeft = keep; F.liveDay = null; onStripScroll(true);
+  sc.scrollLeft = keep; F.liveDay = null; renderRail(); onStripScroll(true);
 }
 // the day in view: the day of the first hour shown, or the next day when fewer than 3 of its hours are shown
 function dayInView() {
@@ -923,7 +990,7 @@ function onStripScroll(now) {
     const c = document.querySelector(`.chip[data-k="${k}"]`), cs = $('chips');
     if (c && (c.offsetLeft < cs.scrollLeft || c.offsetLeft + c.offsetWidth > cs.scrollLeft + cs.clientWidth)) cs.scrollLeft = c.offsetLeft - 8;
   }
-  updateMarks();
+  updateMarks(); moveThumb();
   $('prevH').disabled = sc.scrollLeft < 4; $('nextH').disabled = sc.scrollLeft + sc.clientWidth >= sc.scrollWidth - 4;
   // the details below change once the strip stops
   clearTimeout(F.settle);
@@ -1280,7 +1347,7 @@ function styleLabels() {
 }
 function setSatellite() {
   if (!map || !map.getLayer('overlay')) return;
-  $('sat').setAttribute('aria-pressed', S.sat); $('satcredit').hidden = !S.sat;
+  $('satcredit').hidden = !S.sat;
   if (!S.sat) { for (const id of ['sat-hi', 'sat-lo']) if (map.getLayer(id)) map.removeLayer(id); return; }
   if (!map.getSource('sat-lo')) map.addSource('sat-lo', { type: 'raster', tileSize: 256, maxzoom: 16,
     tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'] });
@@ -1352,7 +1419,7 @@ const OVERLAY = {
 function arrowsVis() {
   if (!map || !map.getLayer('motion')) return;
   const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
-  const on = $('arrows').getAttribute('aria-pressed') === 'true' && world * (1 - span) >= map.getCanvas().clientWidth;
+  const on = S.arrows && world * (1 - span) >= map.getCanvas().clientWidth;
   map.setLayoutProperty('motion', 'visibility', on ? 'visible' : 'none');
 }
 function restyle() {
@@ -1431,7 +1498,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
 
 // ---- controls -------------------------------------------------------------------------------------------------------------
 function setView(v) {
-  S.view = v; document.body.classList.toggle('radar', v === 'radar');
+  S.view = v; document.body.classList.toggle('radar', v === 'radar'); $('hdr').classList.remove('away');
   document.querySelectorAll('#tabbar button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === v));
   if (v === 'radar') { loadMap(); if (map) map.resize(); } else window.scrollTo(0, 0);
 }
@@ -1457,8 +1524,6 @@ $('search').onsubmit = async (e) => {
     setLocation(parseFloat(j[0].lat), parseFloat(j[0].lon), String(j[0].display_name).split(',').slice(0, 2).join(','));
   } catch (err) { $('msg').hidden = false; $('msg').textContent = 'Place search is not available right now.'; }
 };
-$('units').onclick = () => { S.units = S.units === 'us' ? 'si' : 'us'; store.set('ww.units', S.units); $('units').innerHTML = S.units === 'us' ? '&deg;F' : '&deg;C'; renderAll(); };
-$('units').innerHTML = S.units === 'us' ? '&deg;F' : '&deg;C';
 // the frozen header: search opens under it; the current temperature appears once the Now card is out of view; the section in view is marked
 function openSearch(on, focus = true) {
   if (!on && !S.loc) on = true;
@@ -1466,9 +1531,21 @@ function openSearch(on, focus = true) {
   if (on && focus) { $('hdr').classList.remove('away'); $('q').focus(); }
 }
 $('placeBtn').onclick = $('searchIc').onclick = () => openSearch($('searchbar').hidden);
-$('units2').onclick = () => $('units').click(); $('theme2').onclick = () => $('theme').click();
-const syncPhoneBtns = () => { $('units2').innerHTML = 'Units: ' + (S.units === 'us' ? '&deg;F' : '&deg;C'); $('theme2').textContent = 'Theme: ' + $('theme').textContent; };
-$('units').addEventListener('click', syncPhoneBtns); $('theme').addEventListener('click', syncPhoneBtns);
+// settings: units and theme for the page, and the radar map's options; kept in this browser
+$('setBtn').onclick = (e) => { e.stopPropagation(); const o = $('settings').hidden; $('settings').hidden = !o; $('setBtn').setAttribute('aria-expanded', o); };
+const closeSettings = () => { $('settings').hidden = true; $('setBtn').setAttribute('aria-expanded', false); };
+document.addEventListener('click', (e) => { if (!$('settings').hidden && !e.target.closest('#settings')) closeSettings(); });
+$('settings').onclick = (e) => {
+  const b = e.target.closest('.seg button'); if (!b) return;
+  const k = b.closest('.seg').dataset.set, v = b.dataset.v;
+  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); }
+  if (k === 'theme' && v !== S.themePref) { S.themePref = v; store.set('ww.theme', v); applyTheme(); restyle(); }
+  syncSettings();
+};
+$('setSat').onchange = (e) => { S.sat = e.target.checked; store.set('ww.sat', S.sat ? '1' : '0'); setSatellite(); };
+$('setArrows').onchange = (e) => { S.arrows = e.target.checked; store.set('ww.arrows', S.arrows ? '1' : '0'); arrowsVis(); };
+$('setPalette').onchange = (e) => { S.palette = e.target.checked ? 'safe' : 'standard'; store.set('ww.palette', S.palette); drawScale(); showFrame(); loadSoon(); };
+syncSettings();
 $('hAlert').onclick = () => { const el = document.querySelector(`#alerts details[data-id="${CSS.escape($('hAlert').dataset.alert || '')}"]`);
   if (el) { el.open = true; el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } };
 $('secnav').onclick = (e) => { const a = e.target.closest('a'); if (!a) return; e.preventDefault();
@@ -1477,7 +1554,7 @@ let lastY = scrollY;
 function onPageScroll() {
   const y = scrollY, hdr = $('hdr'), hh = hdr.offsetHeight;
   hdr.classList.toggle('scrolled', y > 4);
-  if (!wide() && $('searchbar').hidden) { if (y > lastY + 6 && y > 120) hdr.classList.add('away'); else if (y < lastY - 6 || y < 120) hdr.classList.remove('away'); }
+  if (!wide() && $('searchbar').hidden && S.view !== 'radar') { if (y > lastY + 6 && y > 120) hdr.classList.add('away'); else if (y < lastY - 6 || y < 120) hdr.classList.remove('away'); }
   else hdr.classList.remove('away');
   lastY = y;
   const nowR = $('now').getBoundingClientRect();
@@ -1488,29 +1565,37 @@ function onPageScroll() {
   document.querySelectorAll('#secnav a').forEach((a) => a.classList.toggle('on', a.dataset.s === cur));
 }
 addEventListener('scroll', onPageScroll, { passive: true });
-syncPhoneBtns();
-$('theme').onclick = () => { S.themePref = { auto: 'light', light: 'dark', dark: 'auto' }[S.themePref]; store.set('ww.theme', S.themePref); applyTheme(); restyle(); };
-$('fullBtn').onclick = () => { const on = !document.body.classList.contains('mapfull'); document.body.classList.toggle('mapfull', on); $('fullBtn').setAttribute('aria-pressed', on);
-  $('fullBtn').textContent = on ? 'Exit full screen' : 'Full screen'; if (map) map.resize(); };
+// full screen: the browser's own where it is offered for an element; otherwise the map covers the window
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+function fullState(on) {
+  document.body.classList.toggle('mapfull', on && !fsEl()); $('fullBtn').setAttribute('aria-pressed', on);
+  $('fullBtn').setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen'); $('fullBtn').title = on ? 'Exit full screen' : 'Full screen';
+  $('fullPath').setAttribute('d', on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5');
+  setTimeout(() => map && map.resize(), 50);
+}
+$('fullBtn').onclick = () => {
+  const mv = $('mapview'), on = $('fullBtn').getAttribute('aria-pressed') === 'true';
+  if (on) { if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else fullState(false); return; }
+  const req = mv.requestFullscreen || mv.webkitRequestFullscreen;
+  if (req) Promise.resolve(req.call(mv)).catch(() => fullState(true)); else fullState(true);
+};
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => fullState(!!fsEl()));
 $('dayHz').onclick = (e) => { const b = e.target.closest('button[data-alert]'); if (!b) return; const el = document.querySelector(`#alerts details[data-id="${CSS.escape(b.dataset.alert)}"]`);
   if (el) { el.open = true; el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } };
 $('openRadar').onclick = () => setView('radar');
 $('infoBtn').onclick = (e) => { e.stopPropagation(); const o = $('info').hidden; $('info').hidden = !o; $('infoBtn').setAttribute('aria-expanded', o);
   if (o) $('info').style.top = ($('striphead').offsetTop + $('striphead').offsetHeight + 4) + 'px'; };
 document.addEventListener('click', (e) => { if (!$('info').hidden && !e.target.closest('#info')) { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); if (document.body.classList.contains('mapfull')) $('fullBtn').click(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('info').hidden = true; $('infoBtn').setAttribute('aria-expanded', false); closeSettings(); if (document.body.classList.contains('mapfull')) fullState(false); } });
 $('tabbar').onclick = (e) => { const b = e.target.closest('button[data-view]'); if (b) setView(b.dataset.view); };
 $('home').onclick = () => { if (map) map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
-$('arrows').onclick = (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); arrowsVis(); };
-$('sat').onclick = () => { S.sat = !S.sat; store.set('ww.sat', S.sat ? '1' : '0'); setSatellite(); };
-$('palette').onclick = (e) => { S.palette = S.palette === 'safe' ? 'standard' : 'safe'; store.set('ww.palette', S.palette); e.currentTarget.setAttribute('aria-pressed', S.palette === 'safe'); drawScale(); showFrame(); loadSoon(); };
 $('play').onclick = () => setPlaying(!S.playing);
 $('slider').oninput = (e) => { setPlaying(false); S.idx = +e.target.value; showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || (!wide() && S.view !== 'radar')) return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
-function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); $('palette').setAttribute('aria-pressed', S.palette === 'safe'); }
+function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); }
 drawScale();
-dragScroll($('hours'));
-let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (F.data) { drawWeekChart(F.data); onStripScroll(); } if (S.loc) $('soon').hidden = wide() || !$('soonChart').innerHTML; if (wide() && !mapLoading) loadMap(); if (map) map.resize(); }, 150); });
+dragScroll($('hours')); railDrag();
+let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); } if (S.loc) $('soon').hidden = wide() || !$('soonChart').innerHTML; if (wide() && !mapLoading) loadMap(); if (map) map.resize(); }, 150); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPlaying(false); else if (mapLoading) radarCycle(false); });
 setInterval(() => { if (!document.hidden && mapLoading) radarCycle(false); }, 120000);
 setInterval(() => { if (!document.hidden && S.loc) loadSoon(); }, 5 * 60000);
