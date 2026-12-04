@@ -44,6 +44,11 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 
   <div class="note"><strong>Informational and educational use only.</strong> WeatherWatcher is experimental and is not an official source. For forecasts and warnings, see the <a href="https://www.weather.gov" rel="noopener">National Weather Service</a>. Do not use it to make decisions about safety or property.</div>
 
+  <h2>How it is tested</h2>
+  <p>WeatherWatcher's hourly correction uses real-time multi-model error regression; its radar forecast uses trajectory-traced optical-flow extrapolation with probability matching. Both are checked with held-out verification and bootstrap confidence intervals: each method is developed on one set of dates and scored once on dates set aside in advance, and it is shown only if it beats the forecast it replaces.</p>
+  <p>In these tests, the hourly correction had lower temperature, dew point and wind errors than the official NWS forecast at every lead from 1 to 12 hours, including on a year it never saw. The radar forecast performed on par with pysteps, an established open-source nowcasting system.</p>
+  <p>These are WeatherWatcher's own tests, not an independent evaluation, and any single forecast can be wrong.</p>
+
   <h2>The forecast</h2>
   <p>The forecast comes from the National Weather Service (NWS) through its public data service. For each place it uses the NWS forecast grid, about 2.5 km across, which gives hour by hour the temperature, apparent temperature, dew point, relative humidity, sky cover, wind speed, direction and gusts, the chance of precipitation and of thunder, the expected precipitation and snowfall amounts, and the type of weather. The written forecast for each day and night is the text issued by the local NWS forecast office.</p>
   <p>Daily highs and lows are the forecast maximum and minimum temperatures. The daily chance of precipitation is the highest hourly chance in the part of the day still ahead, and amounts are summed from the forecast's period totals. Daily wind is the range of hourly speeds, the strongest gust, and the prevailing direction weighted by speed. Feels-like is the apparent temperature: the wind chill when it is cold and windy, the heat index when it is hot and humid. Sunrise and sunset are computed from the position of the Sun.</p>
