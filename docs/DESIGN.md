@@ -124,6 +124,25 @@ Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_d
 - **Triggers come from the Cloudflare Worker, not GitHub's `schedule:`.** On EarthTracker, GitHub never started a scheduled run (zero in over a day, including a bare-minimum test workflow), and a second repository's 15-minute cron fired only every few hours. The Worker's cron was reliable and its dispatches started on time. `schedule:` lines may stay as a backup only. The Worker needs a secret `GH_TOKEN` (fine-grained token, this repository only, Actions read and write). **It expires; put the date in a calendar.**
 - **Serving today.** The Worker reads the files from the commit the `data` branch points to (see Decisions below). This is a stopgap: a force-pushed branch is the wrong store for images and tiles, and serving everything through the Worker counts against the free plan's request limit. Replacement: R2 with a public custom domain (decided plan above).
 
+## Place pages and search (2026-12-05)
+
+The site was one page whose place lived only in the visitor's browser, so search engines saw a single page with no city in
+it. Each US place of 5,000 people or more (about 6,800, Census Gazetteer and ACS 5-year population, CDPs included) now has
+its own page at `/weather/<name>-<state>/` (the preview's at `/preview/weather/...`, noindex).
+
+- **The page is the site's shell** (the page markup; the script and styles are shared files, `app.js` and `app.css`, cached
+  once for every place) with the place's title, description, address, a heading, and its climate card written in: monthly
+  normals 1991 to 2020 and the all-time records of the long-term station the Almanac uses. The card is real content in the
+  HTML, unique to each place, which is what makes the pages worth indexing. The live forecast loads as before.
+- **Data:** `pipeline/build_places.py` (workflow `places.yml`, monthly and by hand) builds `places.json` and puts it on R2
+  (`places/places.json`); about 900 stations, two ACIS requests each. Not committed (downloaded data).
+- **Pages:** `pipeline/make_pages.py` runs in `pages.yml` before the upload, so the generated pages are never committed.
+  It also writes `weather/index.json` (for search), the sitemap, and stamps `?v=` on the asset links with their hash.
+- **Behavior:** a search that matches a place page (same name within 20 km) opens that page; any other place opens the main
+  page, so the address always matches what is shown. The main page sends a visitor whose saved place has a page to that
+  page. A removed page falls to `404.html`, which forgets it and opens the main page.
+- Places under 5,000 people and duplicate names within one state (the smaller is left out) do not have pages yet.
+
 ## Nowcast pipeline (phase 1)
 
 1. Download the newest `MergedReflectivityQCComposite_00.50` file from `noaa-mrms-pds` and decode it (about 0.4 s).

@@ -1,0 +1,43 @@
+name: Place pages data
+
+# Builds places.json (pipeline/build_places.py): the US places of 5,000 people or more, each with its long-term climate
+# station, the station's 1991-2020 monthly normals and its all-time records (NOAA ACIS). Uploads it to the R2 bucket
+# ww-data (places/places.json on data.weatherwatcher.net) and then starts the site deploy, which makes a page for each place
+# (pipeline/make_pages.py). Run by hand, and once a month by the schedule below; records change rarely, so a missed month
+# costs little. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
+on:
+  schedule:
+    - cron: '17 9 2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: places
+  cancel-in-progress: false
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2: ${{ secrets.R2_ENDPOINT }}
+
+jobs:
+  places:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: python pipeline/build_places.py "$RUNNER_TEMP/places.json"
+      - name: Upload
+        run: aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/places.json" s3://ww-data/places/places.json --only-show-errors --content-type application/json --cache-control "public, max-age=3600"
+      - name: Deploy the site with the new pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

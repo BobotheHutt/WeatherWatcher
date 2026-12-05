@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Page not found - WeatherWatcher</title>
+<script>
+// a place page that no longer exists: forget it and open the forecast for the same place on the main page
+try {
+  var m = location.pathname.match(/^(\/preview)?\/weather\//);
+  if (m) { var l = JSON.parse(localStorage.getItem('ww.loc')); if (l && l.slug) { delete l.slug; localStorage.setItem('ww.loc', JSON.stringify(l)); } location.replace((m[1] || '') + '/'); }
+} catch (e) {}
+</script>
+<style>body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 640px; margin: 60px auto; padding: 0 16px; color: #14202b; } a { color: #0b6bcb; }</style>
+</head><body><h1>Page not found</h1><p><a href="/">Open the forecast</a></p></body></html>

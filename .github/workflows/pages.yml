@@ -7,6 +7,7 @@ on:
     paths:
       - 'site/**'
       - '.github/workflows/pages.yml'
+      - 'pipeline/make_pages.py'
   workflow_dispatch:
 
 permissions:
@@ -26,6 +27,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
+
+      # A page for each place (pipeline/make_pages.py) from places.json, which .github/workflows/places.yml builds and keeps
+      # on R2. Without it the site deploys without place pages.
+      - name: Place pages
+        run: |
+          if curl -sfL -o "$RUNNER_TEMP/places.json" https://data.weatherwatcher.net/places/places.json; then
+            python3 pipeline/make_pages.py "$RUNNER_TEMP/places.json" site
+          else
+            echo "places.json not available; deploying without place pages"
+          fi
 
       # A unique artifact name per attempt, so "Re-run jobs" on an old run cannot leave two artifacts called github-pages
       - uses: actions/upload-pages-artifact@v5
