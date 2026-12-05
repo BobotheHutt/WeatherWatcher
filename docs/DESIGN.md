@@ -136,7 +136,7 @@ its own page at `/weather/<name>-<state>/` (the preview's at `/preview/weather/.
   HTML, unique to each place, which is what makes the pages worth indexing. The live forecast loads as before.
 - **Data:** `pipeline/build_places.py` (workflow `places.yml`, monthly and by hand) builds `places.json` and puts it on R2
   (`places/places.json`); about 900 stations, two ACIS requests each. Not committed (downloaded data).
-- **Pages:** `pipeline/make_pages.py` runs in `pages.yml` before the upload, so the generated pages are never committed.
+- **Pages:** `pipeline/make_pages.py` runs in `pages.yml` before the upload, so the generated pages are never committed. The sitemap lists only the largest place for each climate station (about 890), so every listed page has its own climate card; the other places have pages for links and search but are not listed, since near-identical pages count as duplicates.
   It also writes `weather/index.json` (for search), the sitemap, and stamps `?v=` on the asset links with their hash.
 - **Behavior:** a search that matches a place page (same name within 20 km) opens that page; any other place opens the main
   page, so the address always matches what is shown. The main page sends a visitor whose saved place has a page to that

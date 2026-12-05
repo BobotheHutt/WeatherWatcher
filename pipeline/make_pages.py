@@ -143,7 +143,13 @@ def main():
         (out / 'index.json').write_text(json.dumps(index, separators=(',', ':')))
         print(d, len(index), 'pages')
         if not noindex:
-            urls = [f'{SITE}/', f'{SITE}/about/'] + [f'{SITE}/weather/{x[0]}/' for x in index]
+            # every place has a page, but the sitemap lists only the largest place for each climate station, so each listed
+            # page has a climate card no other listed page has (near-identical pages are treated as duplicates by search engines)
+            seen, listed = set(), []
+            for p in sorted(data['places'], key=lambda x: -x['pop']):
+                if p.get('stn') in sta and p['stn'] not in seen:
+                    seen.add(p['stn']); listed.append(p['slug'])
+            urls = [f'{SITE}/', f'{SITE}/about/'] + [f'{SITE}/weather/{x}/' for x in sorted(listed)]
             (site / 'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                                               + ''.join(f'  <url><loc>{u}</loc></url>\n' for u in urls) + '</urlset>\n')
 
