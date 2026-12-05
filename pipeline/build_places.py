@@ -64,7 +64,7 @@ def km(a, b, c, d):
 def common_name(name):
     if name in COMMON:
         return COMMON[name]
-    base = re.sub(r'(\s+[a-z][a-z/ ]*(\([a-z]+\))?)$', '', name).strip()   # drop "city", "town", "CDP", "(balance)" ...
+    base = re.sub(r'(\s+(CDP|[a-z][a-z/ ]*(\([a-z]+\))?))$', '', name).strip()   # drop "city", "town", "CDP", "(balance)" ...
     return COMMON.get(base, base)
 
 
@@ -117,7 +117,7 @@ def stations(today):
                     continue
                 t = next((s for s in x['sids'] if s.endswith(' 9')), None)
                 if t:
-                    tsince[t] = int(r[0][:4])
+                    tsince[t.split(' ')[0]] = int(r[0][:4])
                     continue
                 if not x.get('ll'):
                     continue
@@ -151,6 +151,7 @@ def choose(p, thr, tsince, stns, today):
 
 
 def climate(sid, today):
+    thr = sid.endswith('thr')
     """Monthly normals and the all-time records of one station."""
     n = acis('StnData', {'sid': sid, 'sdate': '2020-01', 'edate': '2020-12', 'elems': [
         {'name': e, 'interval': 'mly', 'duration': 'mly', 'reduce': r, 'normal': '1'}
@@ -177,7 +178,7 @@ def climate(sid, today):
                 best = (v, when)
         return best
     for key, i, hi, lim in (('hi', 0, True, lambda v: v < 135), ('lo', 1, False, lambda v: v > -80),
-                            ('wet', 2, True, lambda v: 0.01 <= v < 50), ('snow', 3, True, lambda v: 0.1 <= v < 100),
+                            ('wet', 2, True, lambda v: 0.01 <= v < (50 if thr else 15)), ('snow', 3, True, lambda v: 0.1 <= v < (100 if thr else 50)),
                             ('depth', 4, True, lambda v: 1 <= v < 400)):
         b = ext(i, hi, lim)
         if b:

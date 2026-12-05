@@ -105,7 +105,9 @@ def page(shell, base, p, c, noindex):
     if c:
         data['clim'] = c
     js = json.dumps(data, separators=(',', ':')).replace('</', '<\\/')
-    s = sub1(s, r'<script src="([^"]*app\.js[^"]*)"></script>', f'<script>window.WW_PLACE={js}</script>\n<script src="\\1"></script>')
+    m = re.search(r'<script src="[^"]*app\.js[^"]*"></script>', s)
+    assert m
+    s = s[:m.start()] + f'<script>window.WW_PLACE={js}</script>\n' + s[m.start():]
     return s
 
 
