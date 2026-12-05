@@ -27,7 +27,7 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 - Do not put test numbers or "tested on N cases" on the public site. Results belong in `docs/RESEARCH.md`. The About page's "How it is tested" section (approved by the owner) names the methods and states the comparisons in words; keep it true to `docs/RESEARCH.md` and do not add definitions of the method names.
 - Do not describe an experimental component as proven. Keep the disclaimer consistent between the site and the README.
 - Do not add instructions about how to use tabs or similar filler.
-- Do not add defensive statements about what the site does not do (no ads, no tracking, no accounts, privacy reassurances, "we do not collect..."). Say nothing unless it is something the visitor needs to use the site.
+- Do not add defensive statements about what the site does not do (no ads, no tracking, no accounts, privacy reassurances, "we do not collect..."). Say nothing unless it is something the visitor needs to use the site. Exception approved by the owner: the About page's Privacy paragraph (no accounts and no cookies, what is saved in the browser, where the location is sent, and that visit statistics come from Cloudflare Web Analytics). Keep it true to what the site does.
 
 ## Engineering rules
 

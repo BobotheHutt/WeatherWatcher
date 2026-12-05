@@ -12,7 +12,29 @@
 :root[data-theme="dark"] { --bg: #0f151b; --text: #e6edf3; --muted: #9aa8b4; --line: #2c3946; --accent: #4aa3ff; --card: #151d25; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header, main, footer { max-width: 720px; margin: 0 auto; padding: 0 16px; }
+header, main, footer { max-width: 860px; margin: 0 auto; padding: 0 16px; }
+details.sec { margin: 30px 0 0; } details.sec > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::before { content: ''; width: 0; height: 0; border-left: 7px solid var(--accent); border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .15s; }
+details.sec[open] > summary::before { transform: rotate(90deg); }
+details.sec > summary h2 { margin: 0; } .cnt { color: var(--muted); font-weight: 500; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin: 14px 0 10px; }
+.fx { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.fx:hover { border-color: var(--accent); } .fx[open] { grid-column: 1 / -1; }
+.fx summary { position: relative; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; cursor: pointer; list-style: none; padding-right: 30px; }
+.fx summary::-webkit-details-marker { display: none; }
+.fx-ic { grid-row: span 2; font-size: 22px; line-height: 1; }
+.fx-name { font-weight: 700; font-size: 15px; line-height: 1.3; } .fx-short { color: var(--muted); font-size: 13.5px; line-height: 1.35; }
+.fx-dots { position: absolute; top: 2px; right: 0; display: flex; gap: 4px; } .fx[open] .fx-dots { display: none; }
+.fx-dots i { width: 8px; height: 8px; border-radius: 50%; }
+.fx p, .fx li { font-size: 15px; } .fx ul { margin: 6px 0; }
+.fx-tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 2px; }
+.fx-tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.ok { --c: #15803d; } .ours { --c: #0369a1; } .exp { --c: #a16207; }
+:root[data-theme="dark"] .ok { --c: #86efac; } :root[data-theme="dark"] .ours { --c: #7dd3fc; } :root[data-theme="dark"] .exp { --c: #fcd34d; }
+.fx-tag { color: var(--c); border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.fx-dots i { background: var(--c); }
+.fx-legend { font-size: 14px; line-height: 1.9; color: var(--muted); }
 header { padding-top: 22px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 header a.brand { color: var(--text); font-weight: 650; font-size: 18px; text-decoration: none; }
 header a.back { color: var(--accent); }
@@ -42,67 +64,128 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <a class="back" href="/">Back to the forecast</a>
 </header>
 <main>
-  <h1>About</h1>
-  <p class="lede">Forecasts for places in the United States: current conditions, the hours ahead, each day of the next week, and live radar with a 90-minute extrapolation.</p>
-
+  <h1>About WeatherWatcher</h1>
+  <p class="lede">A forecast for a place is built from many sources: the National Weather Service forecast and its warnings, the latest station reports, the national radar network and more than a century of local records. WeatherWatcher puts them on one page, adds its own corrections and radar forecast where they test better, and labels each part for what it is.</p>
 
   <h2>How it is tested</h2>
   <p>WeatherWatcher's hourly correction uses real-time multi-model error regression; its radar forecast uses trajectory-traced optical-flow extrapolation with probability matching. Both are checked with held-out verification and bootstrap confidence intervals: each method is developed on one set of dates and scored once on dates set aside in advance, and it is shown only if it beats the forecast it replaces.</p>
   <p>In these tests, the hourly correction had lower temperature, dew point and wind errors than the official NWS forecast at every lead from 1 to 12 hours, including on a year it never saw. The radar forecast performed on par with pysteps, an established open-source nowcasting system.</p>
   <p>These are WeatherWatcher's own tests, not an independent evaluation, and any single forecast can be wrong.</p>
 
-  <h2>The forecast</h2>
-  <p>The forecast comes from the National Weather Service (NWS) through its public data service. For each place it uses the NWS forecast grid, about 2.5 km across, which gives hour by hour the temperature, apparent temperature, dew point, relative humidity, sky cover, wind speed, direction and gusts, the chance of precipitation and of thunder, the expected precipitation and snowfall amounts, and the type of weather. The written forecast for each day and night is the text issued by the local NWS forecast office.</p>
-  <p>Daily highs and lows are the forecast maximum and minimum temperatures. The daily chance of precipitation is the highest hourly chance in the part of the day still ahead, and amounts are summed from the forecast's period totals. Daily wind is the range of hourly speeds, the strongest gust, and the prevailing direction weighted by speed. Feels-like is the apparent temperature: the wind chill when it is cold and windy, the heat index when it is hot and humid. Sunrise and sunset are computed from the position of the Sun.</p>
-  <p>Watches, warnings and advisories come from two NWS sources: the hazards listed in the forecast grid, which give their timing in the days ahead, and the active alerts for the place, which give the official statements.</p>
+  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 15 features</span></h2></summary>
+  <div class="fx-grid">
 
-  <h2>Current conditions</h2>
-  <p>Current conditions are the latest report from a nearby weather station, when one represents the place: within 30 km, within 300 m of the place's elevation, and less than 90 minutes old. In mountains the nearest station can be in a valley far below, so where no station qualifies, the forecast for the current hour is shown instead, and the page says so.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌡️</span><span class="fx-name">Current conditions</span><span class="fx-short">The nearest station that represents the place</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
+      <p>Current conditions are the latest report from a nearby weather station, when one represents the place: within 30 km, within 300 m of the place's elevation, and less than 90 minutes old. In mountains the nearest station can be in a valley far below, so where no station qualifies, the forecast for the current hour is shown instead, and the page says so. The background of the card follows the sky: sun, twilight, night, cloud, fog, rain, thunderstorms or snow.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
-  <h2>The hourly correction (experimental)</h2>
-  <p>For the next 12 hours, the temperature, dew point and wind come from WeatherWatcher's correction where it is available. Each hour, the current errors of two NOAA forecast models, the National Blend of Models (NBM) and the High-Resolution Rapid Refresh (HRRR), are measured at weather stations across the country. A gradient-boosted regression model, trained on past forecasts and station reports and retrained weekly, turns these errors into a correction on a 5 km grid, which is added to the NBM forecast on its 2.5 km grid. Feels-like and humidity are recomputed from the corrected values. Hours that carry corrected values are marked in the hourly forecast. Gusts, precipitation and sky cover are not corrected.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📝</span><span class="fx-name">Today in a sentence</span><span class="fx-short">The headline and what is ahead</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="ours"></i></span></summary>
+      <p>The headline is the most important thing about the hours ahead. When the radar shows precipitation at the place or approaching it, the headline comes from the radar; otherwise it is the next precipitation in today's forecast, or a summary of the day. Below it are up to three changes still to come, in order, such as the start of rain and its expected amount, or a large change in temperature tomorrow. The words are generated from the forecast values; the forecast office's own text is one click away.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag ours">our calculation</span></div></details>
 
-  <h2>The radar map</h2>
-  <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale below is in dBZ. Values under 10 dBZ are not drawn. The shaded part of the map is outside the radar area.</p>
-  <div class="scale" aria-hidden="true" id="scale"></div>
-  <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
-  <p>The timeline covers the past hour of observations and a forecast out to 90 minutes. The time shown is the valid time of the image, with a note that says whether it is observed or forecast. The arrows show the estimated direction and speed of motion where there is precipitation.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌧️</span><span class="fx-name">The next 90 minutes</span><span class="fx-short">When precipitation reaches the place</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
+      <p>When the radar shows precipitation at the place or approaching it, a strip on the Today page shows the radar intensity at the place now, then WeatherWatcher's radar forecast for the next 90 minutes. Solid bars are the intensity at the place; light bars are the strongest within about 10 km, because a small error in the motion can move a cell a few kilometers. Start and end times come from the radar forecast.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 
-  <h2>Where the radar data comes from</h2>
-  <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid, about every two minutes. The data are published openly by NOAA. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⏱️</span><span class="fx-name">Next 24 hours</span><span class="fx-short">Hour by hour, with the corrected hours marked</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
+      <p>Temperature, sky, chance and amount of precipitation, and wind with gusts and direction, for each hour; feels-like is shown when it differs from the air temperature by 3&deg; or more. More details adds humidity, dew point and cloud cover. Hours whose values come from WeatherWatcher's hourly correction are underlined in blue; the others are the NWS forecast. Sunrise and sunset are marked at their minute.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 
-  <h2>The radar extrapolation</h2>
-  <p>The 90-minute radar forecast is an extrapolation, not a weather model. It does not simulate the atmosphere.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🎯</span><span class="fx-name">The hourly correction</span><span class="fx-short">Today's model errors, removed every hour</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>For the next 12 hours, the temperature, dew point and wind come from WeatherWatcher's correction where it is available. Each hour, the current errors of two NOAA forecast models, the National Blend of Models (NBM) and the High-Resolution Rapid Refresh (HRRR), are measured at weather stations across the country. A gradient-boosted regression model, trained on past forecasts and station reports and retrained weekly, turns these errors into a correction on a 5 km grid, which is added to the NBM forecast on its 2.5 km grid. Feels-like and humidity are recomputed from the corrected values. Gusts, precipitation and sky cover are not corrected.</p>
+      <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📅</span><span class="fx-name">Seven-day forecast</span><span class="fx-short">Each day, and each hour of each day</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
+      <p>The forecast comes from the National Weather Service (NWS) through its public data service. For each place it uses the NWS forecast grid, about 2.5 km across, which gives hour by hour the temperature, apparent temperature, dew point, relative humidity, sky cover, wind speed, direction and gusts, the chance of precipitation and of thunder, the expected precipitation and snowfall amounts, and the type of weather. The written forecast for each day and night is the text issued by the local NWS forecast office.</p>
+      <p>Daily highs and lows are the forecast maximum and minimum temperatures. The daily chance of precipitation is the highest hourly chance in the part of the day still ahead, and amounts are summed from the forecast's period totals. Daily wind is the range of hourly speeds, the strongest gust, and the prevailing direction weighted by speed. Feels-like is the apparent temperature: the wind chill when it is cold and windy, the heat index when it is hot and humid. Sunrise and sunset are computed from the position of the Sun.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📶</span><span class="fx-name">Intensity symbols</span><span class="fx-short">Rain, snow and wind in three steps</span><span class="fx-dots" aria-hidden="true"><i class="ours"></i></span></summary>
+      <p>Drops, flakes and wind lines fill one, two or three of three steps. For a day: rain under 0.10 in, 0.10 to 0.50 in, and over 0.50 in; snow under 1 in, 1 to 4 in, and over 4 in; wind breezy at 15 to 19 mph, windy at 20 to 29 mph, and very windy at 30 mph or more or with gusts of 40 mph or more. For an hour: rain under 0.10 in, 0.10 to 0.30 in, and over 0.30 in; snow under 0.5 in, 0.5 to 1 in, and over 1 in.</p>
+      <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚠️</span><span class="fx-name">Watches, warnings and advisories</span><span class="fx-short">The official statements, in the NWS colors</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
+      <p>Watches, warnings and advisories come from two NWS sources: the hazards listed in the forecast grid, which give their timing in the days ahead, and the active alerts for the place, which give the official statements and what to do. Each hazard is drawn in the color the National Weather Service assigns to it, on the hours and days it covers.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The national radar network at 1 km</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
+      <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid about every two minutes. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
+      <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale is in dBZ; values under 10 dBZ are not drawn, and the shaded part of the map is outside the radar area. A color-vision-safe scale is available in the settings.</p>
+      <div class="scale" aria-hidden="true" id="scale"></div>
+      <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
+      <p>Zoomed in, the map uses the full MRMS grid of about 1 km, with every radar scan of the past hour; values between grid cells are interpolated with a cubic spline. At regional zoom the images are on a grid of about 4.4 km, and a smoothed version of about 18 km is used for the national view.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🧭</span><span class="fx-name">Radar forecast</span><span class="fx-short">The next 90 minutes, extrapolated</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>The 90-minute radar forecast is an extrapolation, not a weather model; it does not simulate the atmosphere.</p>
+      <ul>
+        <li>The motion of the precipitation is estimated from the most recent radar images with an optical-flow method, which finds how the pattern moved between two images ten minutes apart. The motion field is smoothed so that it describes the movement of larger areas, not of single pixels. The arrows on the map show its direction and speed where there is precipitation.</li>
+        <li>The latest observation is carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
+        <li>Prediction becomes less certain with time, so the forecast is progressively smoothed, and its intensities are adjusted so that the distribution of values stays realistic and does not wash out. Fine detail in later frames is therefore less reliable than in early ones.</li>
+      </ul>
+      <p>The loop is drawn as continuous motion. An image between two frames is formed from both, each moved part of the way along the estimated motion and then blended. The frames themselves are shown as measured or computed; the images between them are interpolations.</p>
+      <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📖</span><span class="fx-name">Records for the date</span><span class="fx-short">Highs, lows, rain and snow, back to the 1800s</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
+      <p>For today's date: the record high and the lowest high, the record low and the highest low, the most precipitation, the most snow and the deepest snow on the ground, each with its year, beside the 1991 to 2020 normal. They come from the long-term station nearest the place: the National Weather Service's record for a city, which joins the stations that have kept it over the years, where one lies within 60 km; otherwise the nearby station with the longest active record. The Almanac names the station and how far back its records go.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📊</span><span class="fx-name">The week, month and year</span><span class="fx-short">Against normal, and against every year on record</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="ours"></i></span></summary>
+      <p>The past seven days as observed and the next seven as forecast, drawn against the normal range for each date; this month and this year so far, with averages and totals compared with normal, the warmest day and the coldest night, days at 90&deg; or above, nights at 32&deg; or below, and the last spring and first fall freeze. Most of these stations report once a day, so the figures run through yesterday.</p>
+      <p>A month or year is ranked among every year at the station with nearly complete records. A rank is shown when it is among the ten highest or lowest, not when more than three years share the same value, and for a month only after its first week.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag ours">our calculation</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🔁</span><span class="fx-name">Streaks</span><span class="fx-short">Days in a row, through yesterday</span><span class="fx-dots" aria-hidden="true"><i class="ours"></i></span></summary>
+      <p>Consecutive days, ending on the latest report: dry days (under 0.01 in) with the date and amount of the last measurable precipitation, days with measurable precipitation, days warmer or colder than normal (the day's mean temperature against the normal mean), nights at 32&deg; or below, and days at 90&deg; or above. A streak is shown from two days.</p>
+      <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⭐</span><span class="fx-name">Near-record flag</span><span class="fx-short">When today's forecast approaches a record</span><span class="fx-dots" aria-hidden="true"><i class="ours"></i></span></summary>
+      <p>A flag at the top of the Today page appears when the forecast high is within 3&deg; of the record high, tonight's low is within 3&deg; of the record low or within 2&deg; of the warmest low on record, or the forecast precipitation or snow reaches 80% of the record for the date (at least 0.5 in of precipitation or 1 in of snow).</p>
+      <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚙️</span><span class="fx-name">Place and display</span><span class="fx-short">Search, units, theme and map options</span></summary>
+      <p>Search for a place in the United States or use your device's location. Choose US or metric units and a light, dark or automatic theme, and on the map, satellite imagery, motion arrows and a color-vision-safe radar scale. Every page has its own address, so the back button and shared links open the same view.</p></details>
+
+  </div>
+  <p class="fx-legend">The tags show where each part comes from: <span class="fx-tag ok">official data</span> unchanged from the agency; <span class="fx-tag ours">our calculation</span> plain sums, averages, rankings and thresholds applied to official data; <span class="fx-tag exp">experimental</span> WeatherWatcher's own models.</p>
+  </details>
+
+  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 8 sources</span></h2></summary>
   <ul>
-    <li>The motion of the precipitation is estimated from the most recent radar images with an optical-flow method, which finds how the pattern moved between two images ten minutes apart. The resulting motion field is smoothed so that it describes the movement of larger areas, not of single pixels.</li>
-    <li>The latest observation is then carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
-    <li>Prediction becomes less certain with time, so the forecast is progressively smoothed, and its intensities are adjusted so that the distribution of values stays realistic and does not wash out. Fine detail in later frames is therefore less reliable than in early ones.</li>
+    <li><b>Forecasts, alerts and station reports:</b> <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
+    <li><b>Radar:</b> NOAA Multi-Radar Multi-Sensor (MRMS), through NOAA's open data program.</li>
+    <li><b>Models for the hourly correction:</b> NOAA National Blend of Models and HRRR, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
+    <li><b>Station reports for the correction:</b> <a href="https://aviationweather.gov" rel="noopener">aviationweather.gov</a>.</li>
+    <li><b>Climate records, daily observations and 1991 to 2020 normals:</b> NOAA Regional Climate Centers, <a href="https://www.rcc-acis.org" rel="noopener">Applied Climate Information System (ACIS)</a>.</li>
+    <li><b>Base map:</b> <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. Drawn with <a href="https://maplibre.org" rel="noopener">MapLibre GL JS</a>.</li>
+    <li><b>Terrain and aerial imagery:</b> <a href="https://registry.opendata.aws/terrain-tiles/" rel="noopener">Terrain Tiles</a> on the AWS Open Data Registry (elevation from USGS and other public sources); <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a> orthoimagery and USDA NAIP, public domain.</li>
+    <li><b>Place search:</b> <a href="https://nominatim.org" rel="noopener">Nominatim</a>.</li>
   </ul>
-  <p>Zoomed in, the map uses the full MRMS grid of about 1 km: every radar scan of the past hour, about two minutes apart, and a forecast made from the newest scan at the same resolution, smoothed more with each step ahead as described above. Values between grid cells are interpolated with a cubic spline.</p>
-  <p>The loop is drawn as continuous motion. An image between two frames is formed from both, each moved part of the way along the estimated motion and then blended. The frames themselves are shown as measured or computed; the images between them are interpolations. Growth and decay between two frames appear as a gradual change in intensity.</p>
-  <p>At regional zoom the images are on a grid of about 4.4 km, and a coarser, smoothed version of about 18 km is used for the national view.</p>
+  </details>
 
-  <h2>Limits</h2>
+  <details class="sec" id="how-box"><summary><h2>How it works</h2></summary>
+  <p>WeatherWatcher is a static website with no server of its own. The work is divided between the browser, GitHub and Cloudflare, each doing what it does best:</p>
+  <ul>
+    <li><b>Your browser asks the agencies directly.</b> The forecast, alerts, station reports and climate records come straight from the National Weather Service and NOAA, and the charts are drawn on your device.</li>
+    <li><b>GitHub does the heavy computing.</b> Every five minutes a GitHub Actions job reads the newest national radar, estimates its motion and computes the 90-minute radar forecast. Every hour another job measures the current model errors at stations across the country and computes the correction for the whole country; the model behind it is retrained each week.</li>
+    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, and serves the radar images. The 1 km radar and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
+    <li><b>Only the piece you need.</b> The correction for the whole country is one large file; your browser reads only the small tile that holds your place. The 1 km radar is read the same way, one part of the map at a time.</li>
+    <li><b>If a part fails, the page still works.</b> Without the correction, the hours show the NWS forecast; without the 1 km radar, the map uses the 4.4 km images; if the radar is late, the page says how old it is.</li>
+  </ul>
+  </details>
+
+  <details class="sec" id="lim-box"><summary><h2>Limits</h2></summary>
   <ul>
     <li>Forecasts are uncertain, and more so further ahead. A chance of precipitation is a probability for the place, not a statement that it will or will not rain.</li>
     <li>Extrapolation moves what already exists. It does not predict the growth of new storms, the decay of existing ones, or changes in their direction and speed. These are the main sources of error, and they matter most for small and fast-changing cells.</li>
     <li>Radar detects precipitation, not clouds. Radar coverage is limited near the ground at long range, in mountainous terrain, and near the edges of the national grid. Light precipitation and precipitation below the lowest radar beam may be missed.</li>
     <li>Reflectivity is not rainfall rate. The relationship depends on the kind of precipitation, and strong echoes can include hail or non-weather targets that were not fully removed.</li>
-    <li>If the data are delayed the page says how old they are. If the radar service has no recent data, the map shows the last available images.</li>
+    <li>Records and normals describe one station, which can be several miles from the place and at a different elevation.</li>
   </ul>
+  </details>
 
-
-  <h2>Credits</h2>
-  <ul>
-    <li>Forecasts, alerts and station reports: <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
-    <li>Model data for the hourly correction: NOAA National Blend of Models and HRRR, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>. Station reports for the correction: <a href="https://aviationweather.gov" rel="noopener">aviationweather.gov</a>.</li>
-    <li>Radar data: NOAA MRMS, available through NOAA's open data program.</li>
-    <li>Climate records, daily observations and 1991 to 2020 normals: NOAA Regional Climate Centers, <a href="https://www.rcc-acis.org" rel="noopener">Applied Climate Information System (ACIS)</a>.</li>
-    <li>Base map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. Drawn with <a href="https://maplibre.org" rel="noopener">MapLibre GL JS</a>.</li>
-    <li>Terrain shading: <a href="https://registry.opendata.aws/terrain-tiles/" rel="noopener">Terrain Tiles</a> on the AWS Open Data Registry (elevation from USGS and other public sources).</li>
-    <li>Aerial imagery (Satellite option, United States): <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a> orthoimagery and USDA National Agriculture Imagery Program (NAIP), public domain.</li>
-    <li>Place search: <a href="https://nominatim.org" rel="noopener">Nominatim</a>.</li>
-  </ul>
+  <h2>Privacy</h2>
+  <p>No accounts and no cookies. Your place and settings are saved only in your browser. To show your forecast, your browser asks the National Weather Service and NOAA for that location's data directly; place searches go to Nominatim. Aggregate visit statistics come from Cloudflare Web Analytics.</p>
 
   <h2>Project</h2>
   <p>WeatherWatcher is an independent, experimental project. The source code, design notes and research notes are public at <a href="https://github.com/BobotheHutt/WeatherWatcher" rel="noopener">github.com/BobotheHutt/WeatherWatcher</a>.</p>
@@ -111,6 +194,13 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 <script>
 var c = ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'];
 document.getElementById('scale').innerHTML = c.map(function (x) { return '<i style="background:' + x + '"></i>'; }).join('');
+// sections remember whether they were left open or closed; first visit: features open on wide screens, sources open, the rest closed
+[['inside-box', matchMedia('(min-width: 701px)').matches], ['src-box', true], ['how-box', false], ['lim-box', false]].forEach(function (x) {
+  var d = document.getElementById(x[0]), k = 'ww.about.' + x[0], v = null; if (!d) return;
+  try { v = localStorage.getItem(k); } catch (e) {}
+  d.open = v === 'open' ? true : v === 'closed' ? false : x[1];
+  d.addEventListener('toggle', function () { try { localStorage.setItem(k, d.open ? 'open' : 'closed'); } catch (e) {} });
+});
 </script>
 </body>
 </html>
