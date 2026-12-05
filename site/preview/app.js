@@ -206,6 +206,7 @@ const NWS_COL = { 'tornado warning': '#ff0000', 'extreme wind warning': '#ff8c00
   'wind chill advisory': '#afeeee', 'frost advisory': '#6495ed', 'dense fog advisory': '#708090', 'dense smoke advisory': '#f0e68c', 'freezing rain advisory': '#da70d6',
   'flood advisory': '#00ff7f', 'coastal flood advisory': '#7cfc00', 'blowing dust advisory': '#bdb76b', 'air quality alert': '#808080', 'special weather statement': '#ffe4b5',
   'hazardous weather outlook': '#eee8aa', 'hydrologic outlook': '#90ee90', 'beach hazards statement': '#40e0d0', 'rip current statement': '#40e0d0' };
+const SEV = { W: '#d72638', A: '#ee7a12', Y: '#e0a100', S: '#2f7fd6' };
 const hzColor = (sig, name) => NWS_COL[String(name || '').toLowerCase()] || ({ W: '#d0202e', A: '#e07800', Y: '#c59a00', S: '#6b7a88' }[sig]);
 const hzRank = (sig) => ({ W: 3, A: 2, Y: 1, S: 0 }[sig]);
 function hazards(d) {
@@ -448,7 +449,7 @@ function renderAll() {
   $('place').textContent = S.loc.name || (d.rel ? `${d.rel.city}, ${d.rel.state}` : '');
   const z = d.hz.find((x) => x.alert && x.a <= Date.now()) || d.hz.find((x) => x.alert);
   $('hAlert').hidden = !z;
-  if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
+  if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').style.setProperty('--s', SEV[z.sig] || SEV.S); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   showFoot();
   renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d); renderPlaceClimate(); if (S.view === 'almanac') loadAlmanac(d);
@@ -466,7 +467,8 @@ function renderNext(d) {
 }
 function renderAlerts(d) {
   const col = (e) => hzColor(sigOf(e), e);
-  $('alerts').innerHTML = d.alerts.map((a) => `<details class="alert" data-id="${esc(a.id)}" style="--a:${col(a.event)}"><summary><b>${esc(a.event)}</b>`
+  const TRI = '<svg class="atri" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--card)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--card)"/></svg>';
+  $('alerts').innerHTML = d.alerts.map((a) => `<details class="alert" data-id="${esc(a.id)}" style="--a:${col(a.event)};--s:${SEV[sigOf(a.event)]}"><summary>${TRI}<b>${esc(a.event)}<i></i></b>`
     + `<span>${a.ends || a.expires ? 'Until ' + esc(fmt(Date.parse(a.ends || a.expires), { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}${a.senderName ? ' &middot; ' + esc(a.senderName) : ''}</span></summary>`
     + `<p>${esc(a.description)}</p>${a.instruction ? `<p><strong>What to do:</strong> ${esc(a.instruction)}</p>` : ''}</details>`).join('');
 }
@@ -564,9 +566,8 @@ function todaySentence(d) {
   const td = d.days[0]; if (!td) return '';
   const lc = (x) => (x || '').toLowerCase(), dp = td.dayP, np = td.nightP;
   const sc = (x) => { const t = lc(x); return t.charAt(0).toUpperCase() + t.slice(1); };
-  if (dp && np) return `${sc(dp.short)} ${lc(dp.name)}; tonight, ${lc(np.short)}.`;
-  if (np) return `Tonight, ${lc(np.short)}.`;
-  return dp ? `${sc(dp.short)} ${lc(dp.name)}.` : '';
+  const line = (p) => `<span class="hl2"><b>${esc(p.name)}:</b> ${esc(sc(p.short))}</span>`;
+  return [dp, np].filter(Boolean).map(line).join('');
 }
 // the next 90 minutes at the place, in 5-minute bars: solid at the place, light within about 10 km; shown only when the radar line is
 function renderRainStrip(show) {
