@@ -141,6 +141,10 @@ its own page at `/weather/<name>-<state>/` (the preview's at `/preview/weather/.
 - **Behavior:** a search that matches a place page (same name within 20 km) opens that page; any other place opens the main
   page, so the address always matches what is shown. The main page sends a visitor whose saved place has a page to that
   page. A removed page falls to `404.html`, which forgets it and opens the main page.
+- **Preview to live:** the preview's `index.html`, `app.js` and `app.css` are copied to the site root, with the robots
+  noindex line removed and `/preview/` taken out of the asset and place-page paths:
+  `sed 's|<meta name="robots" content="noindex"><title>|<title>|; s|/preview/weather/|/weather/|; s|/preview/app\.css|/app.css|; s|/preview/app\.js|/app.js|' site/preview/index.html > site/index.html`
+  and `cp site/preview/app.js site/preview/app.css site/`.
 - Places under 5,000 people and duplicate names within one state (the smaller is left out) do not have pages yet.
 
 ## Nowcast pipeline (phase 1)
