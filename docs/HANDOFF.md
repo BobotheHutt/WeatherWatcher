@@ -101,6 +101,12 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 
 ## Next steps (in order)
 
+**Owner reminder, due before Monday 2026-12-21 03:10 UTC** (the first weekly retraining that will run, once the hourly archive spans 14
+days; the owner asked to be reminded and will schedule it): the retraining in `pipeline/train.py` replaces `models/current` without checking it.
+Before that date: (a) a gate in `train.py` that holds out the newest week, scores the new model, the current model and the plain NBM on it, and
+replaces the model only if the new one is better with an interval that excludes zero; (b) a nightly job that scores the published corrections
+against the archived station reports, by lead.
+
 1. The architecture review and approval described at the top.
 2. Build the approved storage and serving (R2 or what the review decides), then 1 km tiled observations so detail increases with zoom.
 3. Look at the site on real phones and fix what is found. Known rough edges: motion arrows from the raw smoothed flow are noisy at the edges of echoes; the national level is a block maximum and may want a gentler look; horizon is 90 minutes because verification covers 15 to 90; the pipeline re-downloads 13 frames each cycle; the 2.2 km or 1 km local level is not built.
