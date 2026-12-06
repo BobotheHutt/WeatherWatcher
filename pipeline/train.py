@@ -48,7 +48,7 @@ def table(A, var, slat, slon):
             if zl is None:
                 continue
             y = zl[f'obs_{var}'] - N[L]
-            ok = np.isfinite(y) & (np.abs(y) <= C.QC[var])
+            ok = np.isfinite(y) & (np.abs(y) <= C.QC[var]) & np.isfinite(H[L]) & np.isfinite(TC[L])   # a lead left out by hourly.py is NaN
             if ok.any():
                 X.append(C.predictors(f50n, f150n, f50h, d50, N, H, TC, T.hour, L)[ok]); Y.append(y[ok].astype(np.float32))
     return (np.concatenate(X), np.concatenate(Y)) if X else (None, None)

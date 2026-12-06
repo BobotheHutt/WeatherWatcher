@@ -139,7 +139,12 @@ def fetch_obs(stations, T, max_min=15):
     for a in range(0, len(ids), 60):
         q = (f'https://aviationweather.gov/api/data/metar?ids={",".join(ids[a:a + 60])}'
              f'&date={(T + dt.timedelta(minutes=max_min)):%Y-%m-%dT%H:%M:00Z}&hours=1&format=json')
-        for r in json.loads(http(q)):
+        try:
+            reps = json.loads(http(q))
+        except Exception as e:                     # one failed request costs its 60 stations, not the hour (the caller checks the count)
+            print('observations: request failed,', str(e)[-80:], flush=True)
+            continue
+        for r in reps:
             off = abs(r['obsTime'] - t0)
             i = pos.get(r.get('icaoId'))
             if i is None or off > max_min * 60:

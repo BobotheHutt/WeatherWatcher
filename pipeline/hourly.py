@@ -20,7 +20,9 @@ Output in OUT_DIR, laid out as the keys in the R2 bucket:
     corr/latest.json            pointer to the newest issue
     archive/YYYY/mm/dd/HH.npz   the station table of this hour (observations at T, NBM and HRRR at the stations for T to T+12h, cloud cover):
                                 the weekly training reads these
-If the inputs are incomplete nothing is written and the exit code is 1.
+A model file still missing at T+32 min (NOAA's copy to the bucket sometimes runs late) leaves only that forecast hour out: it is written as
+missing (the page then keeps the NWS value for that hour) and listed in meta.json. Nothing is written, and the exit code is 1, only without the
+files for T itself, with fewer than 6 of the 12 hours, or with too few observations.
 """
 import sys, os, io, gzip, json, time, zlib, argparse, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
@@ -31,31 +33,35 @@ import corrlib as C
 TILE = 64
 G_STEP, F_STEP = 2, 8                     # predictors every 2nd NBM point (5 km), station fields every 8th (20 km)
 SCALE = 10.0
+WAIT_MIN = 32                             # wait for late model files until T+32 min (the job starts at about T+10 min)
+MIN_LEADS = 6                             # publish only with at least this many of the 12 hours; otherwise the previous issue stays
 
 
 def log(*a):
     print(f'[{time.strftime("%H:%M:%S")}]', *a, flush=True)
 
 
-def patient(fun, url, names, wait_s=900):
-    """messages of a file that may not be published yet: the HRRR's last hours reach the bucket up to about 15 minutes after T"""
-    t0 = time.time()
+def patient(fun, url, names, until):
+    """messages of a file that may not be published yet: NOAA's copy to the bucket sometimes runs late (an HRRR file 27 minutes after T
+    on 2026-12-06), so a missing file or a failed download is tried again every 30 s until the deadline; then None (that lead is left out)"""
     while True:
         try:
             return fun(url, names)
-        except RuntimeError as e:
-            if '404' not in str(e) or time.time() - t0 > wait_s:
-                raise
+        except Exception as e:
+            if time.time() > until:
+                log('left out:', url.rsplit('/', 1)[-1], '-', str(e)[-60:])
+                return None
             time.sleep(30)
 
 
 def fetch_models(T):
-    """NBM (T-2h) and HRRR (T-1h) messages for leads 0..12, fetched in parallel"""
+    """NBM (T-2h) and HRRR (T-1h) messages for leads 0..12, fetched in parallel; a file still missing WAIT_MIN minutes after T is None"""
     ni, hi = T - dt.timedelta(hours=C.NLAG), T - dt.timedelta(hours=C.HLAG)
-    with ThreadPoolExecutor(13) as ex:
-        n = list(ex.map(lambda L: patient(C.messages, C.nbm_url(ni, L), C.NBM_NAMES), C.LEADS))
-        h = list(ex.map(lambda L: patient(C.messages, C.hrrr_url(hi, L), C.HRRR_NAMES), C.LEADS))
-    return ni, hi, n, h
+    until = max((T + dt.timedelta(minutes=WAIT_MIN)).replace(tzinfo=dt.timezone.utc).timestamp(), time.time() + 60)
+    with ThreadPoolExecutor(2 * len(C.LEADS)) as ex:
+        n = [ex.submit(patient, C.messages, C.nbm_url(ni, L), C.NBM_NAMES, until) for L in C.LEADS]
+        h = [ex.submit(patient, C.messages, C.hrrr_url(hi, L), C.HRRR_NAMES, until) for L in C.LEADS]
+        return ni, hi, [f.result() for f in n], [f.result() for f in h]
 
 
 def main():
@@ -78,7 +84,13 @@ def main():
         log('too few observations at T'); sys.exit(1)
 
     ni, hi, nmsg, hmsg = fetch_models(T)
-    log('models fetched: NBM', ni, 'HRRR', hi)
+    if nmsg[0] is None or hmsg[0] is None:
+        log('no model values at T; nothing written'); sys.exit(1)
+    have = [L for L in C.LEADS[1:] if nmsg[L] is not None and hmsg[L] is not None]
+    missing = [L for L in C.LEADS[1:] if L not in have]
+    log('models fetched: NBM', ni, 'HRRR', hi, '; hours left out:', missing or 'none')
+    if len(have) < MIN_LEADS:
+        log('too few forecast hours; nothing written'); sys.exit(1)
     g0 = nmsg[0][0]
     nlat, nlon = g0.latlons(); shape = nlat.shape
     hlat, hlon = hmsg[0][0].latlons()
@@ -88,8 +100,11 @@ def main():
     flon_ = np.where(flon_ > 180, flon_ - 360, flon_)
     h_g = C.nearest(hlat, hlon, glat.ravel(), glon.ravel())
 
-    N = [C.nbm_fields(m) for m in nmsg]                  # per lead: {var: 2-D array}
-    H = [C.hrrr_fields(m) for m in hmsg]
+    # per lead: {var: 2-D array}; a lead that is left out gets NaN everywhere (and NaN in the archive, which the training skips)
+    nan_n = lambda: {k: np.full(shape, np.nan, np.float32) for k in C.VARS}
+    nan_h = lambda: {k: np.full(hlat.shape, np.nan, np.float32) for k in C.VARS + ('tcdc',)}
+    N = [C.nbm_fields(m) if m is not None else nan_n() for m in nmsg]
+    H = [C.hrrr_fields(m) if m is not None else nan_h() for m in hmsg]
     del nmsg, hmsg
     filled = lambda x: np.ma.filled(np.ma.asarray(x, np.float32), np.nan)
     Nst = {v: np.array([filled(N[L][v]).ravel()[s_n] for L in C.LEADS]) for v in C.VARS}
@@ -110,12 +125,15 @@ def main():
         Hg = [H[L][v].ravel()[h_g] for L in C.LEADS]
         res = []
         for L in C.LEADS[1:]:
+            if L in missing:
+                res.append(np.full(shape, np.nan, np.float32)); continue
             X = C.predictors(*F, Ng, Hg, TCg, hour, L)
             c = models[v].predict(X).astype(np.float32).reshape(gshape)
             full = filled(N[L][v]) + up(c, shape)
             res.append(full)
         corrected[v] = np.array(res)
-        log(v, 'stations with a current error', int(np.isfinite(en).sum()), 'mean correction at T+1h', float(np.nanmean(res[0] - filled(N[1][v]))))
+        L1 = have[0]
+        log(v, 'stations with a current error', int(np.isfinite(en).sum()), f'mean correction at T+{L1}h', float(np.nanmean(res[L1 - 1] - filled(N[L1][v]))))
     corrected['wind'] = np.maximum(corrected['wind'], 0)
     corrected['dpt'] = np.minimum(corrected['dpt'], corrected['temp'])
     for vi, v in enumerate(C.VARS):
@@ -141,7 +159,7 @@ def main():
     g = g0
     meta = {
         'issue': T.strftime('%Y-%m-%dT%H:00Z'), 'nbm_run': ni.strftime('%Y-%m-%dT%H:00Z'), 'hrrr_run': hi.strftime('%Y-%m-%dT%H:00Z'),
-        'leads_h': list(range(1, 13)), 'vars': {'temp': 'deg F x 10', 'dpt': 'deg F x 10', 'wind': 'kt x 10'}, 'missing': -32768,
+        'leads_h': list(range(1, 13)), 'leads_missing_h': missing, 'vars': {'temp': 'deg F x 10', 'dpt': 'deg F x 10', 'wind': 'kt x 10'}, 'missing': -32768,
         'grid': {'proj': 'lcc', 'nx': int(nx), 'ny': int(ny), 'dx_m': float(g['DxInMetres']), 'dy_m': float(g['DyInMetres']),
                  'lat1': float(g['latitudeOfFirstGridPointInDegrees']), 'lon1': float(g['longitudeOfFirstGridPointInDegrees']),
                  'lov': float(g['LoVInDegrees']), 'latin1': float(g['Latin1InDegrees']), 'latin2': float(g['Latin2InDegrees']),
