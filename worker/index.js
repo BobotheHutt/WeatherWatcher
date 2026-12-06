@@ -4,7 +4,8 @@
 //     retraining (train.yml). GitHub's own schedule
 //     is not reliable on this account (see docs/DESIGN.md). Needs a Worker secret GH_TOKEN: a fine-grained token for
 //     this repository only, Actions: read and write. It expires; renew it before then.
-//  2. Fetch: serves the published nowcast files from the "data" branch. raw.githubusercontent.com caches a branch
+//  2. /v1/forecast?lat=&lon=: everything the page needs for a place in one streamed response (see forecast() below).
+//  3. Fetch: serves the published nowcast files from the "data" branch. raw.githubusercontent.com caches a branch
 //     path for 5 minutes and ignores the query string, so the Worker first looks up which commit the branch points to
 //     (cached 20 seconds) and then reads every file from that exact commit. Commit URLs never change, so they can be
 //     cached for a long time, and all files a page uses come from the same cycle.
@@ -53,7 +54,7 @@ function reply(body, type, cache) {
   return new Response(body, { headers: { ...CORS, 'Content-Type': type, 'Cache-Control': cache } });
 }
 
-export async function handleFetch(request, env = {}) {
+export async function handleFetch(request, env = {}, ctx = { waitUntil() {} }) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: CORS });
@@ -83,8 +84,143 @@ export async function handleFetch(request, env = {}) {
     return reply(res.body, type, pinned ? 'public, max-age=86400, immutable' : 'public, max-age=60');
   }
 
+  if (url.pathname === '/v1/forecast') return forecast(url, ctx);
+
   if (url.pathname === '/') return new Response('WeatherWatcher API', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
   return new Response('Not found', { status: 404, headers: CORS });
+}
+
+// ---- /v1/forecast ---------------------------------------------------------------------------------------------------
+// One request instead of about ten from the browser, five of them one after another. The answer is newline-delimited JSON,
+// one line per part, written as each part is ready so the page draws each at once: {"k":"fc"} the NWS forecast (grid,
+// hourly wording, day and night periods, nearby stations, time zone), {"k":"alerts"}, {"k":"obs"} the station report the
+// page shows as now (same rule as the page: within 30 km, within 300 m of the grid cell's elevation, under 90 minutes old,
+// with the pressure change over about 3 hours), {"k":"ours"} our corrected next 12 hours. A part that failed has "err"
+// instead of "v"; the page then fetches that part itself. Each part is kept in the Cloudflare cache of the data center
+// that answered (the forecast grid 5 minutes, alerts 1 minute, station reports 2, our correction until the next hour), so
+// visitors in one area share them and the NWS is asked once.
+const NWS = 'https://api.weather.gov', DATA = 'https://data.weatherwatcher.net';
+const NWS_H = { 'User-Agent': 'weatherwatcher.net', Accept: 'application/geo+json' };
+const H1 = 3600e3, KMH_MPH = 1 / 1.609344, KT_MPH = 1.150779;
+const GRID = ['temperature', 'apparentTemperature', 'dewpoint', 'relativeHumidity', 'skyCover', 'windDirection', 'windSpeed', 'windGust',
+  'probabilityOfPrecipitation', 'probabilityOfThunder', 'weather', 'maxTemperature', 'minTemperature', 'quantitativePrecipitation',
+  'snowfallAmount', 'hazards'];
+const ALERT = ['id', 'event', 'headline', 'description', 'instruction', 'senderName', 'severity', 'status', 'sent', 'onset', 'effective', 'ends', 'expires', 'areaDesc'];
+
+// a JSON value kept in this data center's cache under a made-up address; make() returns [value, seconds to keep] or null
+async function cached(key, make, ctx) {
+  const c = typeof caches !== 'undefined' ? caches.default : null, req = new Request('https://cache.weatherwatcher.net/' + key);
+  if (c) { const hit = await c.match(req); if (hit) return hit.json(); }
+  const r = await make();
+  if (!r) return null;
+  const [v, ttl] = r;
+  if (c && ttl > 0) ctx.waitUntil(c.put(req, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${ttl}` } })));
+  return v;
+}
+async function nws(u, tries = 3) {
+  for (let k = 0; ; k++) {
+    const r = await fetch(u, { headers: NWS_H }).catch((e) => ({ ok: false, status: 0, e }));
+    if (r.ok) return r.json();
+    if ((r.status && r.status < 500) || k >= tries - 1) throw new Error(`${u.replace(NWS, '')} ${r.status}`);
+    await new Promise((ok) => setTimeout(ok, 400 * (k + 1)));
+  }
+}
+const kmBetween = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
+
+async function fcPart(lat, lon, ctx) {
+  const pt = await cached(`pt/${lat},${lon}`, async () => {
+    const x = (await nws(`${NWS}/points/${lat},${lon}`)).properties, rel = x.relativeLocation && x.relativeLocation.properties;
+    return [{ grid: x.forecastGridData, hourly: x.forecastHourly, forecast: x.forecast, stations: x.observationStations, tz: x.timeZone,
+      rel: rel ? { city: rel.city, state: rel.state } : null }, 7 * 86400];
+  }, ctx);
+  const f = await cached(`fc/${pt.grid.split('/gridpoints/')[1]}`, async () => {
+    const [g, h, d, st] = await Promise.all([nws(pt.grid), nws(pt.hourly).catch(() => null), nws(pt.forecast).catch(() => null), nws(pt.stations + '?limit=4').catch(() => null)]);
+    const G = g.properties, grid = { updateTime: G.updateTime, elevation: G.elevation && G.elevation.value };
+    for (const k of GRID) grid[k] = G[k] ? { values: G[k].values } : null;
+    const v = { grid, hourly: h ? h.properties.periods.map((x) => [x.startTime, x.shortForecast]) : null,
+      periods: d ? d.properties.periods.map((x) => ({ startTime: x.startTime, endTime: x.endTime, name: x.name, isDaytime: x.isDaytime, temperature: x.temperature,
+        shortForecast: x.shortForecast, detailedForecast: x.detailedForecast })) : null,
+      stations: st ? st.features.slice(0, 4).map((s) => ({ id: s.properties.stationIdentifier, name: s.properties.name, lat: s.geometry.coordinates[1],
+        lon: s.geometry.coordinates[0], elev: s.properties.elevation && s.properties.elevation.value })) : null };
+    return [v, h && d && st ? 300 : 30];          // a forecast with a missing piece is kept only briefly
+  }, ctx);
+  return { ...f, tz: pt.tz, rel: pt.rel };
+}
+async function alertsPart(lat, lon, ctx) {
+  return cached(`al/${lat},${lon}`, async () => {
+    const al = await nws(`${NWS}/alerts/active?point=${lat},${lon}`);
+    return [al.features.map((x) => Object.fromEntries(ALERT.map((k) => [k, x.properties[k] ?? null]))).filter((a) => a.status !== 'Test'), 60];
+  }, ctx);
+}
+// the station report as the page shows it (deg F, mph), or null with the reason
+async function obsPart(st, lat, lon, elev, ctx) {
+  if (!st) return { obs: null, why: 'none' };
+  let why = 'none';
+  for (const s of st) {
+    if (kmBetween(lat, lon, s.lat, s.lon) > 30) { why = 'elev'; continue; }
+    if (elev != null && s.elev != null && Math.abs(s.elev - elev) > 300) { why = 'elev'; continue; }
+    const p = await cached(`ob/${s.id}`, async () => [(await nws(`${NWS}/stations/${s.id}/observations/latest`, 1)).properties, 120], ctx).catch(() => null);
+    if (!p || p.temperature.value == null || Date.now() - Date.parse(p.timestamp) > 90 * 60e3) continue;
+    const v = (k) => p[k] && p[k].value;
+    return { obs: { t: Date.parse(p.timestamp), station: s.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
+      dpt: v('dewpoint') == null ? null : v('dewpoint') * 1.8 + 32, rh: v('relativeHumidity'), wdir: v('windDirection'),
+      wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
+      pres: v('seaLevelPressure') ?? v('barometricPressure'), vis: v('visibility'),
+      feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null, dp3: await pres3h(s.id, p, ctx) } };
+  }
+  return { obs: null, why };
+}
+async function pres3h(id, p, ctx) {
+  const pr = (q) => q.seaLevelPressure && q.seaLevelPressure.value != null ? q.seaLevelPressure.value : q.barometricPressure && q.barometricPressure.value;
+  const now = pr(p), t = Date.parse(p.timestamp); if (now == null) return null;
+  try {
+    const f = await cached(`ph/${id}/${p.timestamp}`, async () => [((await nws(`${NWS}/stations/${id}/observations?start=${new Date(t - 4 * H1).toISOString()}&limit=20`, 1)).features || [])
+      .map((x) => ({ timestamp: x.properties.timestamp, seaLevelPressure: x.properties.seaLevelPressure, barometricPressure: x.properties.barometricPressure })), 3600], ctx);
+    const old = f.filter((q) => pr(q) != null && Math.abs(t - Date.parse(q.timestamp) - 3 * H1) <= 40 * 60000)
+      .sort((a, b) => Math.abs(t - Date.parse(a.timestamp) - 3 * H1) - Math.abs(t - Date.parse(b.timestamp) - 3 * H1))[0];
+    return old ? now - pr(old) : null;
+  } catch (e) { return null; }
+}
+// Lambert conformal conic (spherical), the NBM grid: latitude and longitude to fractional row and column (as lccIJ in the page)
+export function lccIJ(g, lat, lon) {
+  const r = Math.PI / 180, p1 = g.latin1 * r, p2 = g.latin2 * r, p0 = g.lad * r, l0 = g.lov * r;
+  const n = Math.abs(p1 - p2) < 1e-9 ? Math.sin(p1) : Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(Math.tan(Math.PI / 4 + p2 / 2) / Math.tan(Math.PI / 4 + p1 / 2));
+  const Fc = Math.cos(p1) * Math.pow(Math.tan(Math.PI / 4 + p1 / 2), n) / n, rho = (p) => g.radius_m * Fc / Math.pow(Math.tan(Math.PI / 4 + p / 2), n);
+  const xy = (la, lo) => { const d = (((lo * r - l0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return [rho(la * r) * Math.sin(n * d), rho(p0) - rho(la * r) * Math.cos(n * d)]; };
+  const [x1, y1] = xy(g.lat1, g.lon1), [x, y] = xy(lat, lon);
+  return [(y - y1) / g.dy_m, (x - x1) / g.dx_m];
+}
+// our corrected next 12 hours at the place: one tile of the hourly file by byte range (as ours() in the page); null when there is none
+async function oursPart(lat, lon, ctx) {
+  const latest = await cached('co/latest', async () => [await (await fetch(`${DATA}/corr/latest.json`, { cf: { cacheTtl: 0 } })).json(), 60], ctx);
+  if (Date.now() - Date.parse(latest.issue) > 3 * H1) return null;
+  return cached(`co/${latest.path}/${lat},${lon}`, async () => {
+    const m = await cached(`co/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
+    let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
+    if (j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) return [[], 86400];
+    const T = m.tile, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T);
+    const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${m.offsets[k]}-${m.offsets[k + 1] - 1}` } });
+    if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
+    const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const at = (v, L) => { const x = a[((v * 12 + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
+    const t0 = Date.parse(m.issue);
+    return [m.leads_h.map((h, L) => ({ t: t0 + h * H1, temp: at(0, L), dpt: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH })), 2 * 3600];
+  }, ctx);
+}
+export function forecast(url, ctx) {
+  const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
+  if (!(lat >= -15 && lat <= 72 && lon >= -180 && lon <= 180 && url.searchParams.get('lat') && url.searchParams.get('lon'))) {
+    return new Response('lat and lon needed', { status: 400, headers: CORS });
+  }
+  const la = lat.toFixed(4), lo = lon.toFixed(4);
+  const { readable, writable } = new TransformStream(), w = writable.getWriter(), enc = new TextEncoder();
+  const send = (k, p) => p.then((v) => ({ k, v }), (e) => ({ k, err: String((e && e.message) || e) })).then((x) => w.write(enc.encode(JSON.stringify(x) + '\n')));
+  const fc = fcPart(la, lo, ctx);
+  ctx.waitUntil(Promise.all([
+    send('fc', fc), send('alerts', alertsPart(la, lo, ctx)), send('ours', oursPart(la, lo, ctx)),
+    send('obs', fc.then((f) => obsPart(f.stations, lat, lon, f.grid.elevation, ctx))),
+  ]).finally(() => w.close().catch(() => {})));
+  return new Response(readable, { headers: { ...CORS, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 // which workflows to start at a cron time (every 5 minutes): the nowcast always, the hourly correction at :10 (the NBM run
@@ -110,7 +246,7 @@ export async function dispatch(env, workflow = WORKFLOW) {
 }
 
 export default {
-  fetch: (request, env) => handleFetch(request, env),
+  fetch: (request, env, ctx) => handleFetch(request, env, ctx),
   scheduled: (event, env, ctx) => {
     const when = event && event.scheduledTime ? event.scheduledTime : Date.now();
     ctx.waitUntil(Promise.all(workflowsAt(when).map((w) => dispatch(env, w).catch((e) => console.log('dispatch error', w, String(e))))));

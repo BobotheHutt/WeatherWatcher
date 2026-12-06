@@ -62,4 +62,38 @@ assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hou
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 15)), ['nowcast.yml']);
 const n0 = calls.length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
 await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(calls.length - n0, 2);
+
+// /v1/forecast: four parts, one line each; a failed part has "err"; a station report too old is skipped for the next station
+{
+  const T = '2026-12-06T23:00:00+00:00', now = new Date(Date.now() - 20 * 60e3).toISOString(), old = new Date(Date.now() - 3 * 3600e3).toISOString();
+  globalThis.caches = undefined;
+  globalThis.fetch = async (url) => {
+    url = String(url);
+    const J = (x) => Response.json(x);
+    if (url.includes('/points/')) return J({ properties: { forecastGridData: 'https://api.weather.gov/gridpoints/PDT/1,2', forecastHourly: 'https://api.weather.gov/h',
+      forecast: 'https://api.weather.gov/d', observationStations: 'https://api.weather.gov/st', timeZone: 'America/Los_Angeles', relativeLocation: { properties: { city: 'Richland', state: 'WA' } } } });
+    if (url.endsWith('/gridpoints/PDT/1,2')) return J({ properties: { updateTime: T, elevation: { value: 120 }, temperature: { uom: 'degC', values: [{ validTime: T + '/PT1H', value: 5 }] }, extra: { values: [1] } } });
+    if (url.endsWith('/h')) return J({ properties: { periods: [{ startTime: T, shortForecast: 'Patchy Fog', other: 1 }] } });
+    if (url.endsWith('/d')) return J({ properties: { periods: [{ startTime: T, endTime: T, name: 'Tonight', isDaytime: false, temperature: 33, shortForecast: 'Fog', detailedForecast: 'Fog.', icon: 'x' }] } });
+    if (url.includes('/st?limit=4')) return J({ features: [['KAAA', -119.2, 46.2], ['KBBB', -119.3, 46.3]].map(([id, lo, la]) => ({ properties: { stationIdentifier: id, name: id, elevation: { value: 130 } }, geometry: { coordinates: [lo, la] } })) });
+    if (url.includes('/stations/KAAA/observations/latest')) return J({ properties: { timestamp: old, temperature: { value: 9 } } });
+    if (url.includes('/stations/KBBB/observations/latest')) return J({ properties: { timestamp: now, temperature: { value: 5 }, textDescription: 'Fog', seaLevelPressure: { value: 102000 } } });
+    if (url.includes('/stations/KBBB/observations?')) return J({ features: [] });
+    if (url.includes('/alerts/active')) return new Response('x', { status: 503 });
+    if (url.endsWith('/corr/latest.json')) return J({ issue: '2020-01-01T00:00Z', path: 'corr/2020010100' });
+    throw new Error('unexpected ' + url);
+  };
+  const pend = []; r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil: (p) => pend.push(p) });
+  assert.equal(r.status, 200); assert.match(r.headers.get('Content-Type'), /ndjson/);
+  const parts = Object.fromEntries((await r.text()).trim().split('\n').map((l) => JSON.parse(l)).map((x) => [x.k, x]));
+  assert.deepEqual(Object.keys(parts).sort(), ['alerts', 'fc', 'obs', 'ours']);
+  const fc = parts.fc.v;
+  assert.equal(fc.tz, 'America/Los_Angeles'); assert.deepEqual(fc.rel, { city: 'Richland', state: 'WA' }); assert.equal(fc.grid.elevation, 120);
+  assert.deepEqual(fc.grid.temperature, { values: [{ validTime: T + '/PT1H', value: 5 }] }); assert.equal(fc.grid.extra, undefined);
+  assert.deepEqual(fc.hourly, [[T, 'Patchy Fog']]); assert.equal(fc.periods[0].icon, undefined); assert.equal(fc.stations.length, 2);
+  assert.ok(parts.alerts.err);                                         // the page fetches the alerts itself
+  assert.equal(parts.obs.v.obs.station, 'KBBB'); assert.equal(parts.obs.v.obs.temp, 41);
+  assert.equal(parts.ours.v, null);                                    // an old correction is not given
+  assert.equal((await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=x'), {})).status, 400);
+}
 console.log('worker tests passed');

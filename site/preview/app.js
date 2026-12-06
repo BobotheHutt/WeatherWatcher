@@ -158,17 +158,23 @@ function hourly(field) {           // Map of hour start (ms) to value
   return out;
 }
 // Fetched in three parts that are drawn as each arrives (loadForecast): the forecast, the active alerts, and the station report.
-async function nwsForecast(lat, lon) {
+// The forecast as the NWS gives it, trimmed to what the page uses: the same shape as the "fc" part of the Worker's /v1/forecast.
+async function nwsFc(lat, lon) {
   const pt = (await getJSON(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`)).properties;
   const [g, h, d, st] = await Promise.all([getJSON(pt.forecastGridData), getJSON(pt.forecastHourly).catch(() => null), getJSON(pt.forecast).catch(() => null),
     getJSON(pt.observationStations + '?limit=4').catch(() => null)]);
-  const G = g.properties, gElev = G.elevation && G.elevation.value;
-  const stations = st ? st.features.slice(0, 4).map((s) => ({ id: s.properties.stationIdentifier, name: s.properties.name, lat: s.geometry.coordinates[1],
-    lon: s.geometry.coordinates[0], elev: s.properties.elevation && s.properties.elevation.value })) : null;
-  const C2F = (c) => c == null ? null : c * 1.8 + 32, K2M = (k) => k == null ? null : k * KMH_MPH;
+  const G = g.properties, rel = pt.relativeLocation && pt.relativeLocation.properties;
+  return { grid: { ...G, elevation: G.elevation && G.elevation.value }, tz: pt.timeZone, rel: rel ? { city: rel.city, state: rel.state } : null,
+    hourly: h ? h.properties.periods.map((x) => [x.startTime, x.shortForecast]) : null,
+    periods: d ? d.properties.periods : null,
+    stations: st ? st.features.slice(0, 4).map((s) => ({ id: s.properties.stationIdentifier, name: s.properties.name, lat: s.geometry.coordinates[1],
+      lon: s.geometry.coordinates[0], elev: s.properties.elevation && s.properties.elevation.value })) : null };
+}
+function fromFc(x) {
+  const G = x.grid, C2F = (c) => c == null ? null : c * 1.8 + 32, K2M = (k) => k == null ? null : k * KMH_MPH;
   const f = {}; for (const k of ['temperature', 'apparentTemperature', 'dewpoint', 'relativeHumidity', 'skyCover', 'windDirection', 'windSpeed', 'windGust',
     'probabilityOfPrecipitation', 'probabilityOfThunder', 'weather']) f[k] = hourly(G[k]);
-  const text = new Map(h ? h.properties.periods.map((x) => [Date.parse(x.startTime), x.shortForecast]) : []);
+  const text = new Map((x.hourly || []).map(([t, s]) => [Date.parse(t), s]));
   const times = [...f.temperature.keys()].sort((a, b) => a - b);
   const hours = times.map((t) => ({
     t, temp: C2F(f.temperature.get(t)), feels: C2F(f.apparentTemperature.get(t)), dpt: C2F(f.dewpoint.get(t)), rh: f.relativeHumidity.get(t),
@@ -176,13 +182,24 @@ async function nwsForecast(lat, lon) {
     pop: f.probabilityOfPrecipitation.get(t) || 0, thunder: f.probabilityOfThunder.get(t) || 0, wx: (f.weather.get(t) || []).filter(Boolean), text: text.get(t) || null,
   }));
   return {
-    tz: pt.timeZone, rel: pt.relativeLocation && pt.relativeLocation.properties, updated: Date.parse(G.updateTime), hours,
+    tz: x.tz, rel: x.rel, updated: Date.parse(G.updateTime), hours,
     maxT: intervals(G.maxTemperature).map((x) => ({ ...x, v: C2F(x.v) })), minT: intervals(G.minTemperature).map((x) => ({ ...x, v: C2F(x.v) })),
     qpf: intervals(G.quantitativePrecipitation).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })), snow: intervals(G.snowfallAmount).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })),
-    periods: d ? d.properties.periods.map((x) => ({ a: Date.parse(x.startTime), b: Date.parse(x.endTime), name: x.name, day: x.isDaytime, temp: x.temperature,
-      short: x.shortForecast, text: x.detailedForecast })) : [],
-    hzGrid: intervals(G.hazards), stations, gElev,
+    periods: (x.periods || []).map((x) => ({ a: Date.parse(x.startTime), b: Date.parse(x.endTime), name: x.name, day: x.isDaytime, temp: x.temperature,
+      short: x.shortForecast, text: x.detailedForecast })),
+    hzGrid: intervals(G.hazards), stations: x.stations, gElev: G.elevation,
   };
+}
+// The Worker's /v1/forecast: one request, one line per part as each is ready; calls part(k, value) for each part it has
+async function apiForecast(lat, lon, part) {
+  const r = await fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  if (!r.ok || !r.body) throw new Error('forecast ' + r.status);
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf('\n')) >= 0) { const x = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (!x.err) part(x.k, x.v); }
+  }
 }
 async function nwsAlerts(lat, lon) {
   const al = await getJSON(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`);
@@ -273,6 +290,7 @@ function lccIJ(g, lat, lon) {
   const [x1, y1] = xy(g.lat1, g.lon1), [x, y] = xy(lat, lon);
   return [(y - y1) / g.dy_m, (x - x1) / g.dx_m];
 }
+// our corrected next 12 hours from R2 directly (the Worker's "ours" part does the same near the visitor)
 async function ours(lat, lon) {
   const latest = await (await fetch(`${DATA}/corr/latest.json`, { cache: 'no-cache' })).json();
   if (Date.now() - Date.parse(latest.issue) > 3 * H1) throw new Error('stale');
@@ -1270,14 +1288,17 @@ async function loadForecast() {
   if (!P.n) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
   F.fetchedAt = Date.now();
   const take = (k, extra) => (v) => { if (tok !== F.token || P.key !== key || v == null) return; P[k] = v; Object.assign(P, extra ? extra() : {}); compose(); saveParts(); };
-  const nP = nwsForecast(lat, lon);
-  const parts = [
-    nP.then(take('n', () => ({ at: Date.now() }))),
-    nwsAlerts(lat, lon).then(take('alerts', () => ({ alertsAt: Date.now() }))),
-    ours(lat, lon).then(take('o')).catch(() => null),
-    nP.then((n) => latestObs(n.stations, lat, lon, n.gElev)).then(take('obs')),
-  ];
-  const [n] = await Promise.allSettled(parts);
+  const put = { fc: (v) => take('n', () => ({ at: Date.now() }))(fromFc(v)), alerts: take('alerts', () => ({ alertsAt: Date.now() })), obs: take('obs'), ours: take('o') };
+  // the Worker first (one request, cached near the visitor); any part it did not give in 6 seconds is fetched from the NWS and R2 directly
+  const got = {};
+  await Promise.race([apiForecast(lat, lon, (k, v) => { got[k] = true; if (put[k]) put[k](v); }).catch(() => {}), new Promise((ok) => setTimeout(ok, 6000))]);
+  if (tok !== F.token) return;
+  const fcP = got.fc ? Promise.resolve() : nwsFc(lat, lon).then(put.fc);
+  const parts = [fcP,
+    got.alerts ? null : nwsAlerts(lat, lon).then(put.alerts),
+    got.ours ? null : ours(lat, lon).then(put.ours).catch(() => null),
+    got.obs ? null : fcP.then(() => { const n = P.n; return n && latestObs(n.stations, lat, lon, n.gElev); }).then(put.obs)];
+  const [n] = await Promise.allSettled(parts.filter(Boolean));
   if (tok !== F.token) return;
   if (n.status !== 'fulfilled') {
     if (P.n) staleNote(true);

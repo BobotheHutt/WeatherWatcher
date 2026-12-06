@@ -147,6 +147,37 @@ its own page at `/weather/<name>-<state>/` (the preview's at `/preview/weather/.
   and `cp site/preview/app.js site/preview/app.css site/`.
 - Places under 5,000 people and duplicate names within one state (the smaller is left out) do not have pages yet.
 
+## Loading speed and caching (2026-12-06)
+
+Measured on the live Richland page before these changes: the full forecast on a first visit after 3.3 s from a data center, longer on a phone.
+The causes: about five requests one after another (page, script, NWS point, NWS forecast, station list, station report, pressure history),
+nothing drawn until the slowest part (the forecast waited for our correction and the station report), pages not cached by Cloudflare (every
+view went to GitHub Pages, about 0.5 s), and every place change a full page load.
+
+- **In the page (live 2026-12-06):** each part is drawn as it arrives; the last forecast for the place is saved in the browser and drawn at
+  once on a return visit (a station report over 90 minutes old is not shown as current); a note only when what is shown is over 20 minutes
+  old or a refresh failed. Open pages refresh at once when they come back into view if older than 2 minutes, alerts every 2 minutes, the
+  forecast every 15; a new version of the site loads on return after an hour or after 10 minutes without use. Measured after: first visit
+  1.6 s, return visit 0.07 s.
+- **One request through the Worker:** `api.weatherwatcher.net/v1/forecast?lat=&lon=` returns newline-delimited JSON, one line per part as it
+  is ready: the NWS forecast trimmed to the fields the page uses, the alerts, the station report (same rule as the page), our corrected next
+  12 hours. Parts are kept in the Cloudflare cache of the answering data center: the NWS point 7 days, the forecast grid 5 minutes (30 s if a
+  piece was missing), alerts 1 minute, a station report 2 minutes, our correction for the place until the next hour. The page uses it first;
+  any part it does not give within 6 seconds is fetched from the NWS and R2 directly, so the site works without the Worker. The 2-minute alert
+  check goes to the NWS directly.
+- **Cloudflare cache rules** (dashboard, weatherwatcher.net zone, Caching, Cache Rules), in this order:
+  1. "Site pages": hostname equals `weatherwatcher.net`; Eligible for cache; Edge TTL: ignore cache-control header, 1 day; Browser TTL:
+     respect origin (GitHub Pages sends 10 minutes).
+  2. "Versioned files": hostname equals `weatherwatcher.net` and URI query string contains `v=`; Eligible for cache; Edge TTL 1 year;
+     Browser TTL 1 year (`app.js?v=<hash>` and `app.css?v=<hash>` change address with every version).
+  The deploy (`pages.yml`) purges the zone's cache afterwards, so a new version is served at once.
+- **Deploys from the repository:** `worker.yml` runs the Worker tests and deploys `worker/` with Wrangler on change (as decided in the
+  architecture table, instead of pasting). Both need repository secrets: `CLOUDFLARE_API_TOKEN` (one token with Account: Workers Scripts
+  Edit; Zone weatherwatcher.net: Workers Routes Edit, Cache Purge), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`. Without them both steps
+  are skipped.
+- **Still slow, not part of this step:** the radar status file (`/v1/meta.json`, 0.4 to 1.2 s) is read from GitHub through the API on every
+  request; it moves to R2 with the nowcast (architecture plan).
+
 ## Nowcast pipeline (phase 1)
 
 1. Download the newest `MergedReflectivityQCComposite_00.50` file from `noaa-mrms-pds` and decode it (about 0.4 s).

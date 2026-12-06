@@ -48,3 +48,15 @@ jobs:
         uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+
+      # Cloudflare keeps the site's pages in its cache (cache rule in docs/DESIGN.md, "Caching"), so a new deploy is purged from
+      # it. Needs the secrets CLOUDFLARE_API_TOKEN (with Cache Purge) and CLOUDFLARE_ZONE_ID; skipped without them.
+      - name: Purge the Cloudflare cache
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ZONE: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$ZONE" ]; then echo "Cloudflare secrets not set; not purged"; exit 0; fi
+          sleep 20   # GitHub Pages serves the new files a few seconds after the deploy finishes
+          curl -sf -X POST "https://api.cloudflare.com/client/v4/zones/$ZONE/purge_cache" \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" --data '{"purge_everything":true}' | head -c 300
