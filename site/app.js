@@ -157,14 +157,14 @@ function hourly(field) {           // Map of hour start (ms) to value
   for (const x of intervals(field)) for (let t = x.a; t < x.b; t += H1) out.set(t, x.v);
   return out;
 }
-async function nws(lat, lon) {
-  const ptP = getJSON(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`);
-  const alertsP = getJSON(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`).catch(() => null);
-  const pt = (await ptP).properties;
-  const [g, h, d, st, al] = await Promise.all([getJSON(pt.forecastGridData), getJSON(pt.forecastHourly).catch(() => null), getJSON(pt.forecast).catch(() => null),
-    getJSON(pt.observationStations + '?limit=4').catch(() => null), alertsP]);
+// Fetched in three parts that are drawn as each arrives (loadForecast): the forecast, the active alerts, and the station report.
+async function nwsForecast(lat, lon) {
+  const pt = (await getJSON(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`)).properties;
+  const [g, h, d, st] = await Promise.all([getJSON(pt.forecastGridData), getJSON(pt.forecastHourly).catch(() => null), getJSON(pt.forecast).catch(() => null),
+    getJSON(pt.observationStations + '?limit=4').catch(() => null)]);
   const G = g.properties, gElev = G.elevation && G.elevation.value;
-  const { obs, why: obsWhy } = await latestObs(st, lat, lon, gElev);
+  const stations = st ? st.features.slice(0, 4).map((s) => ({ id: s.properties.stationIdentifier, name: s.properties.name, lat: s.geometry.coordinates[1],
+    lon: s.geometry.coordinates[0], elev: s.properties.elevation && s.properties.elevation.value })) : null;
   const C2F = (c) => c == null ? null : c * 1.8 + 32, K2M = (k) => k == null ? null : k * KMH_MPH;
   const f = {}; for (const k of ['temperature', 'apparentTemperature', 'dewpoint', 'relativeHumidity', 'skyCover', 'windDirection', 'windSpeed', 'windGust',
     'probabilityOfPrecipitation', 'probabilityOfThunder', 'weather']) f[k] = hourly(G[k]);
@@ -181,8 +181,12 @@ async function nws(lat, lon) {
     qpf: intervals(G.quantitativePrecipitation).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })), snow: intervals(G.snowfallAmount).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })),
     periods: d ? d.properties.periods.map((x) => ({ a: Date.parse(x.startTime), b: Date.parse(x.endTime), name: x.name, day: x.isDaytime, temp: x.temperature,
       short: x.shortForecast, text: x.detailedForecast })) : [],
-    alerts: al ? al.features.map((x) => x.properties).filter((a) => a.status !== 'Test') : [], obs, obsWhy, hzGrid: intervals(G.hazards),
+    hzGrid: intervals(G.hazards), stations, gElev,
   };
+}
+async function nwsAlerts(lat, lon) {
+  const al = await getJSON(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`);
+  return al.features.map((x) => x.properties).filter((a) => a.status !== 'Test');
 }
 // Watches, warnings and advisories: the NWS grid lists them hour by hour ahead (VTEC codes); the active alerts add the official name and text.
 const SIGW = { W: 'Warning', A: 'Watch', Y: 'Advisory', S: 'Statement' };
@@ -242,19 +246,18 @@ async function pres3h(id, p) {
 async function latestObs(st, lat, lon, elev) {
   if (!st) return { obs: null, why: 'none' };
   let why = 'none';
-  for (const s of st.features.slice(0, 4)) {
-    const [slon, slat] = s.geometry.coordinates, se = s.properties.elevation && s.properties.elevation.value;
-    if (kmBetween(lat, lon, slat, slon) > 30) { why = 'elev'; continue; }
-    if (elev != null && se != null && Math.abs(se - elev) > 300) { why = 'elev'; continue; }
+  for (const s of st) {
+    if (kmBetween(lat, lon, s.lat, s.lon) > 30) { why = 'elev'; continue; }
+    if (elev != null && s.elev != null && Math.abs(s.elev - elev) > 300) { why = 'elev'; continue; }
     try {
-      const p = (await getJSON(`https://api.weather.gov/stations/${s.properties.stationIdentifier}/observations/latest`, 1)).properties;
+      const p = (await getJSON(`https://api.weather.gov/stations/${s.id}/observations/latest`, 1)).properties;
       if (p.temperature.value == null || Date.now() - Date.parse(p.timestamp) > 90 * 60e3) continue;
       const v = (k) => p[k] && p[k].value;
-      return { obs: { t: Date.parse(p.timestamp), station: s.properties.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
+      return { obs: { t: Date.parse(p.timestamp), station: s.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
         dpt: v('dewpoint') == null ? null : v('dewpoint') * 1.8 + 32, rh: v('relativeHumidity'), wdir: v('windDirection'),
         wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
         pres: v('seaLevelPressure') ?? v('barometricPressure'), vis: v('visibility'),
-        feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null, dp3: await pres3h(s.properties.stationIdentifier, p) } };
+        feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null, dp3: await pres3h(s.id, p) } };
     } catch (e) { /* next station */ }
   }
   return { obs: null, why };
@@ -613,7 +616,7 @@ function renderNow(d) {
   $('nowTextBody').innerHTML = [td.dayP, td.nightP].filter(Boolean).map((p) => `<p><b>${esc(p.name)}</b>${esc(p.text)}</p>`).join('');
   $('nowText').hidden = !(td.dayP || td.nightP);
   $('nowFacts').innerHTML = tiles(d, cur, h0, td);
-  $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'elev' ? 'No station nearby at a similar elevation; values are the forecast for this hour.' : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
+  $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'elev' ? 'No station nearby at a similar elevation; values are the forecast for this hour.' : d.obsWhy === 'wait' ? 'Values are the forecast for this hour until the station report arrives.' : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
   setHH();
 }
 
@@ -634,7 +637,13 @@ const isoDay = (k) => { const [m, d, y] = k.split('/'); return `${y}-${m}-${d}`;
 const addDays = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const titleCase = (t) => t.split(' ').map((w) => /\d/.test(w) ? w : w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
 let THR = null;
-async function climStation(lat, lon, today) {
+// one request per place and per station and day, however often the forecast is drawn
+const CLST = {}, CLIM = {};
+function climStation(lat, lon, today) {
+  const k = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  return CLST[k] || (CLST[k] = climStation1(lat, lon, today).catch((e) => { delete CLST[k]; throw e; }));
+}
+async function climStation1(lat, lon, today) {
   const ck = `ww.clst.${lat.toFixed(2)},${lon.toFixed(2)}`, c = store.get(ck);
   if (c) { try { const v = JSON.parse(c); if (Date.now() - v.at < 30 * 864e5) return v.st; } catch (e) {} }
   if (!THR) THR = await (await fetch('/climate/threaded.json')).json();
@@ -668,7 +677,7 @@ async function loadClimate(d) {
     const st = await climStation(S.loc.lat, S.loc.lon, today); if (!st) { $('clim').hidden = true; almNone(); return; }
     const key = `ww.clim2.${st.sid}.${today}`; let c = null;
     try { c = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
-    if (!c) {
+    if (!c) c = await (CLIM[key] || (CLIM[key] = (async () => {
       const g = (m) => ({ groupby: ['year', m, m] });
       const season = today.slice(5) >= '07-01' ? today.slice(0, 4) + '-07-01' : (+today.slice(0, 4) - 1) + '-07-01';
       const [rec, nor] = await Promise.all([
@@ -683,12 +692,13 @@ async function loadClimate(d) {
       const m0 = N.findIndex((r) => r[0].slice(0, 7) === today.slice(0, 7)), pk = upto(1), sk = upto(2);
       const mtd = m0 >= 0 && pk >= m0 ? { obs: sumTo(1, m0, pk), nor: sumTo(3, m0, pk).s, through: N[pk][0] } : null;
       const std = sk >= 0 ? { obs: sumTo(2, 0, sk), nor: sumTo(4, 0, sk).s, through: N[sk][0] } : null;
-      c = { st, years: hiY.length, first: Math.min(...hiY.map((x) => x[0])),
+      const c = { st, years: hiY.length, first: Math.min(...hiY.map((x) => x[0])),
         nHi: +last[5], nLo: +last[6], recHi: extreme(hiY, true), recLo: extreme(loY, false), coldHi: extreme(hiY, false), warmLo: extreme(loY, true),
         wetP: extreme(yearly(R, 2), true), snowP: extreme(yearly(R, 3), true), recLo2: extreme(loY2, false), warmLo2: extreme(loY2, true), recHi2: extreme(yearly(R, 5), true), snwdP: extreme(yearly(R, 6), true),
         hiY, loY2, mtd, std };
       try { sessionStorage.setItem(key, JSON.stringify(c)); } catch (e) {}
-    }
+      return c;
+    })().finally(() => { delete CLIM[key]; })));
     if (F.data !== d) return;
     renderClimate(d, c);
   } catch (e) { $('clim').hidden = true; }
@@ -1222,21 +1232,69 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
 }
 
 // ---- loading the forecast ----------------------------------------------------------------------------------------
+// The parts as fetched (P) are kept, and saved in the browser for the place, so a return visit draws the last forecast at once and
+// replaces each part as a fresh one arrives. F.data is built from the parts each time one changes.
+const P = { key: null, n: null, alerts: null, obs: null, o: null, at: 0, alertsAt: 0 };
+const placeKey = () => S.loc.slug || `${S.loc.lat.toFixed(3)},${S.loc.lon.toFixed(3)}`;
+const OBS_MAX = 90 * 60e3, SAVED_MAX = 24 * H1, STALE = 20 * 60e3;
+function restoreParts(key) {
+  Object.assign(P, { key, n: null, alerts: null, obs: null, o: null, at: 0, alertsAt: 0 });
+  try {
+    const v = JSON.parse(store.get('ww.fc'));
+    if (!v || v.key !== key || Date.now() - v.at > SAVED_MAX) return;
+    Object.assign(P, { n: v.n, alerts: v.alerts, o: Date.now() - v.at < 2 * H1 ? v.o : null, at: v.at, alertsAt: v.alertsAt || 0,
+      obs: v.obs && v.obs.obs && Date.now() - v.obs.obs.t < OBS_MAX ? v.obs : null });     // an old station report is not shown as current
+  } catch (e) {}
+}
+let saveT;
+function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.n) store.set('ww.fc', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, n: P.n, alerts: P.alerts, obs: P.obs, o: P.o })); }, 500); }
+function compose() {
+  if (!P.n) return;
+  const d = structuredClone(P.n);
+  d.alerts = P.alerts || []; d.obs = P.obs ? P.obs.obs : null; d.obsWhy = P.obs ? P.obs.why : 'wait';
+  fmtCache = {};
+  F.data = d; build(d, P.o); renderAll(); staleNote();
+}
+// a note only when what is shown is not current: the saved forecast while the new one loads, or a refresh that failed
+function staleNote(failed) {
+  const age = Date.now() - P.at;
+  if (!P.n || (age < STALE && !failed)) { $('msg').hidden = true; return; }
+  $('msg').hidden = false;
+  $('msg').textContent = failed ? `The forecast could not be refreshed; showing the one from ${clock(P.at)}.` : `Showing the forecast from ${clock(P.at)}; updating.`;
+}
 async function loadForecast() {
   if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
-  const tok = ++F.token, { lat, lon } = S.loc;
+  const tok = ++F.token, { lat, lon } = S.loc, key = placeKey();
   $('intro').hidden = true;
-  if (!F.data) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
-  const [n, o] = await Promise.allSettled([nws(lat, lon), ours(lat, lon)]);
+  if (P.key !== key) { restoreParts(key); F.data = null; if (P.n) compose(); }
+  if (!P.n) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
+  F.fetchedAt = Date.now();
+  const take = (k, extra) => (v) => { if (tok !== F.token || P.key !== key || v == null) return; P[k] = v; Object.assign(P, extra ? extra() : {}); compose(); saveParts(); };
+  const nP = nwsForecast(lat, lon);
+  const parts = [
+    nP.then(take('n', () => ({ at: Date.now() }))),
+    nwsAlerts(lat, lon).then(take('alerts', () => ({ alertsAt: Date.now() }))),
+    ours(lat, lon).then(take('o')).catch(() => null),
+    nP.then((n) => latestObs(n.stations, lat, lon, n.gElev)).then(take('obs')),
+  ];
+  const [n] = await Promise.allSettled(parts);
   if (tok !== F.token) return;
   if (n.status !== 'fulfilled') {
-    $('msg').hidden = false;
-    $('msg').textContent = F.data ? 'The forecast could not be refreshed; showing the last one.' : 'The forecast is not available for this place right now. The National Weather Service covers the United States and its territories.';
-    return;
+    if (P.n) staleNote(true);
+    else { $('msg').hidden = false; $('msg').textContent = 'The forecast is not available for this place right now. The National Weather Service covers the United States and its territories.'; }
   }
-  $('msg').hidden = true; fmtCache = {};
-  F.data = n.value; build(F.data, o.status === 'fulfilled' ? o.value : null);
-  renderAll();
+}
+// the alerts alone, more often than the forecast: drawn again only when they change
+async function refreshAlerts() {
+  if (!S.loc || !P.n || P.key !== placeKey()) return;
+  const key = P.key;
+  try {
+    const a = await nwsAlerts(S.loc.lat, S.loc.lon);
+    if (P.key !== key) return;
+    const same = JSON.stringify(a.map((x) => [x.id, x.sent])) === JSON.stringify((P.alerts || []).map((x) => [x.id, x.sent]));
+    P.alerts = a; P.alertsAt = Date.now(); saveParts();
+    if (!same) compose();
+  } catch (e) {}
 }
 
 // ---- radar: images, the point series, the map ------------------------------------------------------------------------
@@ -1324,6 +1382,7 @@ function pointSentence(s) {
 }
 // radar at this place, for the summary line: a cheap check on the national images first
 async function loadSoon() {
+  R.soon = Date.now();
   try { await getMeta(); } catch (e) { return; }
   if (!S.loc) return;
   const loc = S.loc, ver = version();
@@ -1936,10 +1995,38 @@ function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i
 drawScale();
 dragScroll($('hours')); railDrag();
 let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { setHH(); if (F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); renderNext(F.data); } if (map) map.resize(); }, 150); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) setPlaying(false); else if (mapLoading) radarCycle(false); });
-setInterval(() => { if (!document.hidden && mapLoading) radarCycle(false); }, 120000);
-setInterval(() => { if (!document.hidden && S.loc) loadSoon(); }, 5 * 60000);
-setInterval(() => { if (!document.hidden && S.loc) loadForecast(); }, 15 * 60000);
+// Refresh while the page is shown: radar every 2 minutes, alerts every 2, the next hour's rain every 5, the forecast every 15. Phones stop timers
+// in pages that are not shown, so a page that comes back (another tab, the phone unlocked, the network back) refreshes whatever is older than
+// 2 minutes at once. A new version of the site is loaded when the page comes back after an hour or more, or after 10 minutes without use.
+const MIN = 60e3, R = { soon: 0, hidden: 0, used: Date.now(), verAt: Date.now(), newVer: false };
+function refreshDue(back) {
+  if (document.hidden) return;
+  const now = Date.now(), age = (t) => now - (t || 0);
+  if (R.newVer && (back || age(R.used) > 10 * MIN)) { location.reload(); return; }
+  if (mapLoading && back) radarCycle(false);
+  if (S.loc) {
+    if (age(F.fetchedAt) >= 15 * MIN || (back && age(F.fetchedAt) >= 2 * MIN)) loadForecast();
+    else if (age(P.alertsAt) >= 2 * MIN) refreshAlerts();
+    if (age(R.soon) >= 5 * MIN || (back && age(R.soon) >= 2 * MIN)) loadSoon();
+  }
+  if (age(R.verAt) >= 60 * MIN) checkVersion();
+}
+// the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
+async function checkVersion() {
+  R.verAt = Date.now();
+  const mine = (document.querySelector('script[src*="app.js"]') || {}).src || '', v = (u) => (u.match(/app\.js\?v=([\w-]+)/) || [])[1];
+  if (!v(mine) || v(mine) === 'dev') return;
+  try { const html = await (await fetch(location.pathname, { cache: 'no-cache' })).text(); const now = v(html); if (now && now !== v(mine)) R.newVer = true; } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { setPlaying(false); R.hidden = Date.now(); return; }
+  if (R.hidden && Date.now() - R.hidden >= 60 * MIN) checkVersion().then(() => refreshDue(true)); else refreshDue(true);
+});
+addEventListener('pageshow', (e) => { if (e.persisted) refreshDue(true); });
+addEventListener('online', () => refreshDue(true));
+for (const ev of ['pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { R.used = Date.now(); }, { passive: true, capture: true });
+setInterval(() => refreshDue(false), 30e3);
+setInterval(() => { if (!document.hidden && mapLoading) radarCycle(false); }, 2 * MIN);
 
 // start: the forecast first; the map after it, and only where it is shown
 setView(viewFromHash(), false);
