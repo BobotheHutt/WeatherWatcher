@@ -1475,6 +1475,7 @@ function startMap() {
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
   map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState); map.on('moveend', prefetchFine);
+  let pf; map.on('moveend', () => { clearTimeout(pf); pf = setTimeout(prefetchFine, 400); });
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
 }
@@ -1644,7 +1645,8 @@ const OVERLAY = {
     const fm = S.meta && S.meta.fine; if (!fm || z < DETAIL_MIN || !FN.frames.length) return false;
     const pr = finePair(S.T); if (!pr || S.T > FN.frames[FN.frames.length - 1].t + 0.01) return false;
     const { A0, A, B, B1 } = pr, a = S.morph ? pr.a : (pr.a < 1 ? 0 : 1), dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
-    if (!fineReady(pr.list, dx, true)) return false;
+    if (!fineReady([A, B], dx, true)) return false;
+    const has0 = A0 === A || fineReady([A0], dx, true), has1 = B1 === B || fineReady([B1], dx, true);
     if (!this.fprog) this.fprog = fineProgram(gl);
     const P = this.fprog, U = (n) => gl.getUniformLocation(P, n);
     this.lut(gl);
@@ -1653,7 +1655,8 @@ const OVERLAY = {
     gl.uniformMatrix4fv(U('u_m'), false, matrix); gl.uniform1f(U('u_dx'), dx);
     gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
     // weights of A0, A, B, B1 (uniform cubic B-spline at a; with smoothing in time off, A and B only) and their times from T in 10 minutes
-    const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
+    let w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
+    if (!has0) w[0] = 0; if (!has1) w[3] = 0; const sw = w[0] + w[1] + w[2] + w[3]; w = w.map((x) => x / sw);
     gl.uniform4f(U('u_w'), ...w); gl.uniform4f(U('u_o'), ...[A0, A, B, B1].map((f) => (f.t - S.T) / 10));
     gl.uniform1f(U('u_bs'), S.smooth === 'off' ? 0 : 1);
     const C = FN.rect; gl.uniform4f(U('u_fr'), C[0], C[1], C[2], C[3]);
@@ -1661,9 +1664,9 @@ const OVERLAY = {
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, FN.flowTex.get(B.flow)); gl.uniform1i(U('u_f'), 2);
     gl.uniform1i(U('u_a'), 0); gl.uniform1i(U('u_b'), 1); gl.uniform1i(U('u_a0'), 4); gl.uniform1i(U('u_b1'), 5);
     const n = 2 ** DETAIL_Z, ur = U('u_r');
-    for (const t of fineTiles(pr.list, dx)) {
+    for (const t of fineTiles([has0 ? A0 : A, A, B, has1 ? B1 : B], dx)) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fineTex(A, t)); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fineTex(B, t));
-      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fineTex(A0, t)); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, fineTex(B1, t));
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fineTex(has0 ? A0 : A, t)); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, fineTex(has1 ? B1 : B, t));
       const [x, y] = t.split('/').map(Number); gl.uniform4f(ur, x / n, y / n, (x + 1) / n, (y + 1) / n);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
@@ -1978,9 +1981,9 @@ function canAdvance(T) {
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T); if (!p) return true;
   // textures: the frames on screen and up to six ahead (scans come every 2 minutes, a new one about six times a second), within a budget of
   // about 96 MB (160 tiles); zoomed out, with many tiles on screen, fewer frames are prepared ahead, so the frames being drawn are never evicted
-  const nt = Math.max(1, fineTiles(p.list, dx).length), ahead = Math.max(0, Math.min(6, Math.floor(160 / nt) - 5));
-  FN.cap = Math.max(160, nt * 6);
-  const ok = fineReady(p.list, dx, true);
+  const nt = Math.max(1, fineTiles(p.list, dx).length), ahead = Math.max(2, Math.min(6, Math.floor(160 / nt) - 4));
+  FN.cap = Math.max(160, nt * (4 + ahead));
+  const ok = fineReady([p.A, p.B], dx, true); fineReady([p.A0, p.B1], dx, true);
   const i = FN.frames.indexOf(p.B1);
   for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + ahead); j++) fineReady([FN.frames[j + 1]], dx, true);
   return held(ok);
