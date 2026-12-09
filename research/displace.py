@@ -20,7 +20,8 @@ Methods (name@{json parameters}):
   shiftqm@{...}     shift, then the fixed mapping
   blend@{...}       radar extrapolation handed over to shiftqm (or shiftpm with "amp": "now"): weight on extrapolation
                     exp(-L / tb) hours, values averaged; with "match": 1 the average then takes the value distribution of
-                    the member with the larger weight (probability matching)
+                    the member with the larger weight (probability matching); with "blur": c, the result is then smoothed
+                    like the radar forecast (Gaussian, sigma c x lead in minutes, in cells) and probability matched to itself
 
     python3 displace.py qm                     (fixed mapping from development dates)
     python3 displace.py dev|A 'method;method@{...};...' OUT.json
@@ -119,7 +120,7 @@ def build_qm():
 
 def extrap_all(prev, cur):
     import nowcast as P     # pipeline/nowcast.py: the site's method
-    fc, _ = P.forecast(prev, cur, tuple(60 * L for L in LEADS if L > 0))
+    fc = P.forecast(prev, cur, tuple(60 * L for L in LEADS if L > 0))[0]
     return {L: (cur if L == 0 else fc[60 * L]) for L in LEADS}
 
 
@@ -184,6 +185,9 @@ def run_issue(day, hour, specs):
                 if p.get('match'):   # restore the intensity distribution of the member with the larger weight
                     import nowcast as P
                     g = P.prob_match(g.astype(np.float32), (ext[L] if a >= 0.5 else f).astype(np.float32))
+                if p.get('blur') and L > 0:   # the radar forecast's smoothing (sigma 0.04 cells per minute of lead), values kept
+                    import nowcast as P
+                    g = P.prob_match(cv2.GaussianBlur(g.astype(np.float32), (0, 0), p['blur'] * 60 * L), g.astype(np.float32))
                 f = g
             fc[L] = f
         for L, f in fc.items():

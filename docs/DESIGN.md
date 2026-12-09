@@ -271,7 +271,7 @@ Each tab has a short plain answer at the top, its detail, and **its own map** (t
 
 - **Serving:** the pipeline publishes to a `data` branch (single overwritten commit, as in EarthTracker). Browsers never read GitHub directly; the Worker at `api.weatherwatcher.net` serves the files. raw.githubusercontent.com caches a branch path for 5 minutes and ignores the query string, so the Worker looks up the commit the `data` branch points to (cached 20 seconds), reads every file from that commit and returns it as `rev` in `meta.json`; the page puts `rev` in every file URL. Commit URLs are immutable, so they are cached for a day, and every file in a view comes from the same cycle. Superseded on 2026-12-04: data moves to R2 on `data.weatherwatcher.net` (see Architecture).
 - **Location:** browser geolocation on request, plus place search; stored only in the browser.
-- **Forecast horizon:** published to 90 minutes. Verification covers 15 to 90 minutes only; 2 hours is added once checked.
+- **Forecast horizon:** the main frames (and the Today chart) to 90 minutes. The preview map (2026-12-09) adds the radar forecast to 2 hours and then the radar-to-HRRR blend at whole hours to 6 hours (RESEARCH.md sections 4 and 11), stored in R2 under radar/v3/. The timeline shows the past hour and the first 2 hours at full scale and the model hours at a quarter. All zoom levels draw each moment as a B-spline in time over four frames moved along the motion (RESEARCH.md section 10).
 - **Grids in phase 1:** national (about 18 km) and regional (4.4 km). The 2.2 km local level is added later, once a forecast at that resolution has been verified.
 
 ## Open questions

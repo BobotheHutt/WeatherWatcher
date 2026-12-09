@@ -1,0 +1,201 @@
+"""Radar forecast beyond 90 minutes for the map (preview): radar extrapolation to 2 hours, then radar handed over to the HRRR.
+
+Used by nowcast.py --long DIR. Writes, for one nowcast run issued at t0, to DIR/radar/v3/<t0>/ (the R2 bucket ww-data):
+    regional/f95.png ... f120.png       radar extrapolation, 95 to 120 minutes (same method and encoding as f5 ... f90)
+    regional/mNNN.png                   the blend at each whole hour from 2 to 6 hours after t0 (NNN = minutes after t0)
+    national/...                        the same frames on the coarse grid
+    flow/fc.png                         the motion of the radar forecast (the page moves the 4.4 km frames along it between frames)
+    flow/mNNN.png                       the motion from the frame before mNNN to mNNN (optical flow between the two frames)
+Flow images use the encoding of fine.flow_png. Returns the entry nowcast.py puts in meta.json under "long".
+
+The blend is the method chosen and tested in docs/RESEARCH.md section 4, with the settings frozen there
+(blend@{"sig":16,"ds":4,"tau":6,"tb":3,"amp":"now","match":1}):
+  - the model's field for "now" is the HRRR field valid at the whole hour nearest t0, from the newest run whose fields are published;
+  - offset = DIS optical flow from that field to the radar at t0, on a 4x coarser grid, smoothed (sigma 16 cells), capped at 40 cells;
+  - the HRRR field for each later hour is moved by the offset times exp(-L / 6 h), and its values mapped so that the model's "now"
+    has the radar's value distribution at t0;
+  - the radar extrapolation and that field are averaged with weight exp(-L / 3 h) on the extrapolation, then probability matched to
+    the member with the larger weight.
+L is the time after t0 in hours. In the research, t0 was a whole hour; here it is the time of the newest scan, and the model's "now"
+is the field nearest to it (up to 30 minutes away). Outside the HRRR domain the model frames show no coverage.
+"""
+import os, math, datetime as dt, urllib.request
+import numpy as np, cv2
+from PIL import Image
+
+HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
+EXT_LEADS = tuple(range(95, 121, 5))          # radar extrapolation beyond the 90 minutes of the main frames
+RADAR_END = 120                               # minutes: the radar forecast ends here, the blend starts after
+LONG_END = 360                                # minutes: the last blend frame is the first whole hour at or after this
+SIG, DS, CAP, TAU, TB = 16, 4, 40, 6.0, 3.0   # frozen settings (RESEARCH.md section 4)
+OUTSIDE = 255
+
+
+def http(url, rng=None, tries=3):
+    for k in range(tries):
+        try:
+            h = {'User-Agent': 'weatherwatcher'}
+            if rng:
+                h['Range'] = f'bytes={rng[0]}-{rng[1]}'
+            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60).read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404 or k == tries - 1:
+                raise
+        except Exception:
+            if k == tries - 1:
+                raise
+
+
+def hrrr_url(run, fh):
+    return f'{HRRR}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf{fh:02d}.grib2'
+
+
+_maps = None
+def target_maps(g):
+    """index of the HRRR point nearest to each 0.01 degree cell; as research/fetch_hrrr.py"""
+    global _maps
+    if _maps is None:
+        import pyproj
+        p = pyproj.Proj(g.projparams)
+        lats, lons = g.latlons()
+        x0, y0 = p(lons[0, 0], lats[0, 0])
+        lat = (55 - (np.arange(3500) + 0.5) * 0.01).astype(np.float64)
+        lon = (-130 + (np.arange(7000) + 0.5) * 0.01).astype(np.float64)
+        ny, nx = g.values.shape
+        jj = np.empty((3500, 7000), np.int32); ii = np.empty((3500, 7000), np.int32)
+        for r0 in range(0, 3500, 500):                                 # in bands, to keep memory low
+            LON, LAT = np.meshgrid(lon, lat[r0:r0 + 500])
+            x, y = p(LON, LAT)
+            ii[r0:r0 + 500] = np.rint((x - x0) / 3000).astype(np.int32)
+            jj[r0:r0 + 500] = np.rint((y - y0) / 3000).astype(np.int32)
+        ok = (ii >= 0) & (ii < nx) & (jj >= 0) & (jj < ny)
+        _maps = (np.where(ok, jj, 0), np.where(ok, ii, 0), ok)
+    return _maps
+
+
+def pool4(v):
+    return v.reshape(875, 4, 1750, 4).max(axis=(1, 3))
+
+
+def refc(run, fh):
+    """HRRR composite reflectivity (the first field of the wrfsfc file) on the 0.04 degree grid: uint8 dBZ, 255 outside the domain"""
+    import pygrib
+    url = hrrr_url(run, fh)
+    idx = http(url + '.idx').decode().splitlines()
+    if 'REFC' not in idx[0]:
+        raise RuntimeError('REFC is not the first field')
+    g = pygrib.fromstring(http(url, (0, int(idx[1].split(':')[1]) - 1)))
+    jj, ii, ok = target_maps(g)
+    v = np.clip(np.ma.filled(g.values, 0), 0, 95)[jj, ii]
+    z = pool4(np.rint(v)).astype(np.uint8)
+    z[~pool4(ok)] = OUTSIDE
+    return z
+
+
+def published(run, fh):
+    try:
+        http(hrrr_url(run, fh) + '.idx')
+        return True
+    except Exception:
+        return False
+
+
+def pick_run(t0, valid_hours):
+    """the newest HRRR run (started 1 to 3 hours before t0) that has every field needed; (run, {valid: forecast hour})"""
+    base = t0.replace(minute=0, second=0, microsecond=0)
+    for back in (1, 2, 3):
+        run = base - dt.timedelta(hours=back)
+        fhs = {v: int((v - run).total_seconds() // 3600) for v in valid_hours}
+        if published(run, max(fhs.values())) and published(run, min(fhs.values())):
+            return run, fhs
+    return None, None
+
+
+def offset(model_now, obs_now):
+    """flow from the model field to the observed field, in 0.04 degree cells (research/displace.py offset with ds 4, sig 16, cap 40)"""
+    from nowcast import img8
+    a, b = img8(model_now), img8(obs_now)
+    h, w = a.shape
+    a = a[:h // DS * DS, :w // DS * DS].reshape(h // DS, DS, w // DS, DS).max(axis=(1, 3))
+    b = b[:h // DS * DS, :w // DS * DS].reshape(h // DS, DS, w // DS, DS).max(axis=(1, 3))
+    fl = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(a, b, None)
+    fl = cv2.resize(fl, (model_now.shape[1], model_now.shape[0]), interpolation=cv2.INTER_LINEAR) * DS
+    fl = cv2.GaussianBlur(fl, (0, 0), SIG)
+    m = np.hypot(fl[..., 0], fl[..., 1])
+    return fl * np.minimum(1, CAP / np.maximum(m, 1e-6))[..., None]
+
+
+def move(field, fl, wgt):
+    h, w = field.shape
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    return cv2.remap(field, gx - fl[..., 0] * wgt, gy - fl[..., 1] * wgt, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def value_map(model_now, obs_now, mask):
+    mv = np.rint(model_now[mask]).astype(int); ov = np.rint(obs_now[mask]).astype(int)
+    cm = np.cumsum(np.bincount(mv, minlength=96)[:96]) / mv.size
+    co = np.cumsum(np.bincount(ov, minlength=96)[:96]) / ov.size
+    return np.searchsorted(co, cm, side='left').clip(0, 95).astype(np.float32)
+
+
+def pair_motion(a, b, minutes):
+    """motion from frame a to frame b (0.04 degree grid), as cells per 10 minutes, smoothed like the radar forecast's motion"""
+    from nowcast import img8, SIG_FLOW
+    fl = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(img8(a), img8(b), None)
+    return cv2.GaussianBlur(fl, (0, 0), SIG_FLOW) * (10 / minutes)
+
+
+def build(out_dir, t0, cur, cov0, flow, maps, extrap_at):
+    """everything under radar/v3/<t0>/; extrap_at(minutes) gives the radar extrapolation (0.04 degree grid) at a multiple of 5 minutes"""
+    import nowcast as N, fine
+    base = f'radar/v3/{t0:%Y%m%d%H%M%S}/'
+    root = os.path.join(out_dir, base)
+    def save(level, name, img):
+        p = os.path.join(root, level, name + '.png'); os.makedirs(os.path.dirname(p), exist_ok=True)
+        Image.fromarray(img, 'L').save(p, optimize=True, compress_level=9)
+    def emit(name, z, cov):
+        img = N.to_mercator(z, cov, maps)
+        save('regional', name, img); save('national', name, N.national(img))
+    def save_flow(name, fl):
+        p = os.path.join(root, 'flow', name + '.png'); os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, 'wb').write(fine.flow_png(fl, maps))
+    frames = []
+    for L in EXT_LEADS:
+        emit(f'f{L}', extrap_at(L), cov0)
+        frames.append({'name': f'f{L}', 'minutes': L, 'kind': 'fcst', 'time': (t0 + dt.timedelta(minutes=L)).isoformat() + 'Z'})
+    save_flow('fc', flow)
+    out = {'base': base, 'frames': frames, 'flow': 'fc', 'model': None}
+    # the blend at whole hours after the radar forecast ends
+    first = (t0 + dt.timedelta(minutes=RADAR_END)).replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+    valid = [first + dt.timedelta(hours=k) for k in range(8) if first + dt.timedelta(hours=k - 1) < t0 + dt.timedelta(minutes=LONG_END)]
+    now_h = (t0 + dt.timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
+    try:
+        run, fhs = pick_run(t0, [now_h] + valid)
+        if run is None:
+            raise RuntimeError('no HRRR run with the fields needed')
+        H0 = refc(run, fhs[now_h])
+        mask0 = H0 != OUTSIDE
+        model_now = np.where(mask0, H0, 0).astype(np.float32)
+        fl = offset(model_now, cur)
+        lut = value_map(model_now, cur, mask0)
+        prev, prev_m, mframes = extrap_at(RADAR_END), RADAR_END, []
+        for v in valid:
+            Hv = refc(run, fhs[v])
+            inside = Hv != OUTSIDE
+            mins = (v - t0).total_seconds() / 60
+            Lh = mins / 60
+            f = move(np.where(inside, Hv, 0).astype(np.float32), fl, math.exp(-Lh / TAU))
+            f = lut[np.rint(np.clip(f, 0, 95)).astype(int)]
+            ext = extrap_at(int(round(mins / 5) * 5))
+            a = math.exp(-Lh / TB)
+            g = N.prob_match((a * ext + (1 - a) * f).astype(np.float32), (ext if a >= 0.5 else f).astype(np.float32))
+            name = f'm{int(round(mins))}'
+            emit(name, g, ((cov0 > 0) & inside & mask0).astype(np.uint8))
+            save_flow(name, pair_motion(prev, g, mins - prev_m))
+            mframes.append({'name': name, 'minutes': int(round(mins)), 'kind': 'model', 'time': v.isoformat() + 'Z', 'flow': name})
+            prev, prev_m = g, mins
+        out['model'] = {'run': run.isoformat() + 'Z', 'now': now_h.isoformat() + 'Z', 'frames': mframes}
+        out['frames'] += mframes
+    except Exception as e:
+        print('long range: no model frames:', repr(e)[:200])
+    return out

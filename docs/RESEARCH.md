@@ -672,6 +672,29 @@ about 4 and 10 minutes apart, not 2; the loop uses scans about 4 minutes apart t
 Reproduce: `cd research && python3 morph.py dev && python3 morph.py A && python3 fine_fc.py dev && python3 fine_fc.py A` (about 30
 minutes each for the development dates; downloads are not kept; per-date results are cached under `$WW_DATA/morph` and `$WW_DATA/finefc`).
 
+**Smoothing in time (2026-12-09).** Played as A-to-B morphs, the past still jittered: the composite changes shape at every scan, about
+every 2 minutes, while the forecast is one frame carried along the motion. The map now draws each moment as a cubic B-spline in time over
+four frames (the two either side and their neighbors), each moved along the motion to that moment. Checked by rendering the 1 km loop at
+zoom 7 (Shreveport, 2026-12-09 17:24 UTC, one case) every 30 seconds from 40 to 20 minutes before the newest scan and taking the mean
+absolute second difference in time of the screen pixels (uniform motion gives little; a sudden change gives much). Two-frame morph 3.32;
+B-spline 2.84; one scan carried along the motion with no scan changes (the floor: a detailed image moving) 2.64. The part due to scan
+changes drops from 0.68 to 0.20. Mean gradient of the images (sharpness) 5.16 and 5.12. Keeping only scans 6 minutes apart instead did
+little (3.21). One case; this is a display choice, not a forecast, and was not scored against later radar.
+
+## 11. Radar forecast beyond 90 minutes on the map (2026-12-09)
+
+The preview map runs the radar extrapolation to 2 hours (section 4 shows it well ahead of the HRRR at 2 hours: CSI 0.232 against
+0.146 at 30 dBZ, held out) and then shows `blend` (section 4, frozen settings) at whole hours to 6 hours (`pipeline/longrange.py`).
+Differences from the research setup: the issue time is the newest scan, not a whole hour, so the model's "now" is the HRRR field
+nearest to it (up to 30 minutes away), and the run is the newest one with the fields needed (1 to 3 hours old).
+
+The blend's frames are more detailed than the radar forecast just before them (the radar forecast is blurred more with lead time). A
+version with the radar forecast's smoothing applied after the blend (Gaussian, sigma 0.04 or 0.02 cells per minute of lead, then
+probability matched to itself; `displace.py` "blur") was scored on the development dates only. At 30 dBZ, gain over `blend`: CSI
++0.015 [+0.010, +0.018] (0.04) and +0.012 [+0.010, +0.015] (0.02) at 3 hours, +0.024 and +0.026 at 6 hours; FSS at 92 km -0.074
+[-0.082, -0.067] and -0.052 at 3 hours, -0.121 and -0.090 at 6 hours. Better on CSI, much worse on neighborhood skill: not adopted,
+and the held-out dates were not used. The map shows the blend as tested.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

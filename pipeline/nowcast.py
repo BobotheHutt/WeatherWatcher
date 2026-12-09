@@ -13,6 +13,9 @@ Output (all Web Mercator, so the browser can place the images without reprojecti
     regional/*.png       4.4 km grid, one 8-bit image per frame
     national/*.png       about 18 km grid, smoothed
 
+With --long DIR, the map's preview frames beyond 90 minutes are written to DIR for the R2 bucket (pipeline/longrange.py: radar
+extrapolation to 2 hours, then the radar handed over to the HRRR to 6 hours); meta.json names them under "long".
+
 With --fine DIR [--fine-have LISTING], the 1 km loop of the map is written to DIR for the R2 bucket (pipeline/fine.py): one file
 per MRMS scan of the last hour, radar/v2/scan/YYYYmmddHHMMSS.bin (scans named in LISTING, the output of `aws s3 ls` of that prefix,
 are not written again), and one forecast file per run, radar/v2/fcst/YYYYmmddHHMMSS.bin. meta.json names them under "fine".
@@ -282,7 +285,7 @@ def fine_outputs(fdir, keys, t0, tmaps, flow, maps):
     print(f'forecast {fname}: {n} tiles, {blob.__len__() / 1e6:.2f} MB')
     return {'version': 2, 'zoom': fine.DZ, 'tile': fine.DSIZE, 'apron': fine.APRON,
             'scans': [{'time': t.isoformat() + 'Z', 'file': name(t)} for t in stamps],
-            'forecast': {'issued': issued, 'file': fname, 'leads': list(LEADS)}}
+            'forecast': {'issued': issued, 'file': fname, 'leads': list(LEADS), 'leads_all': sorted(tmaps)}}
 
 
 def main():
@@ -316,7 +319,10 @@ def main():
     t_dl = time.time() - t_start
     cur = frames[0][0].astype(np.float32)
     prev = frames[-10][0].astype(np.float32)
-    fc, flow, tmaps = forecast(prev, cur, LEADS)
+    long_dir = sys.argv[sys.argv.index('--long') + 1] if '--long' in sys.argv else None
+    if long_dir:
+        import longrange
+    fc, flow, tmaps = forecast(prev, cur, LEADS + (longrange.EXT_LEADS if long_dir else ()))
     cov0 = frames[0][1]
     maps = mercator_maps()
     H, W = maps[2], maps[3]
@@ -332,6 +338,19 @@ def main():
         emit(f'o{off}', off, 'obs', t0 + dt.timedelta(minutes=off), z, cov)
     for L in LEADS:
         emit(f'f{L}', L, 'fcst', t0 + dt.timedelta(minutes=L), fc[L], cov0)
+    long_meta, t_long = None, time.time()
+    if long_dir:
+        def extrap_at(L):                                           # the radar forecast at any multiple of 5 minutes
+            if L not in fc:
+                px, py = trace_maps(flow, (L,))[L]
+                f = cv2.remap(cur, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+                fc[L] = prob_match(cv2.GaussianBlur(f, (0, 0), C_BLUR * L), f)
+            return fc[L]
+        try:                                                        # preview only; never block the radar
+            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at)
+        except Exception as e:
+            print('long range failed:', repr(e))
+    t_long = time.time() - t_long
     listing.sort(key=lambda f: f['minutes'])
     nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
     fine_meta, t_fine = None, time.time()
@@ -354,7 +373,8 @@ def main():
         'frames': listing,
         'motion': 'motion.json',
         **({'fine': fine_meta} if fine_meta else {}),
-        'seconds': {'download_decode': round(t_dl, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
+        **({'long': long_meta} if long_meta else {}),
+        'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
     }
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
     json.dump({'issued': meta['issued'], 'units': 'm/s', 'vectors': motion_vectors(flow, cur)},
