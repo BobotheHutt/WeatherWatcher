@@ -1437,6 +1437,14 @@ function pointSentence(s) {
     const end = fc.find((x) => x.near < RAIN_DBZ);
     return end ? `${word(now.at)} here now. The extrapolation shows it ending in about ${end.minutes} minutes.` : `${word(now.at)} here now, continuing through the next 90 minutes in the extrapolation.`;
   }
+  // weak echo at the point, precipitation within 10 km and a station report of it in the last hour: falling here now (precipNow), so said so,
+  // not "may arrive"
+  const pn = F.data && F.data.pn, o = F.data && F.data.obs;
+  if (pn && pn.kind && pn.src === 'radar' && now.near >= RAIN_DBZ && o) {
+    const end = fc.find((x) => x.near < RAIN_DBZ), what = o.text[0] + o.text.slice(1).toLowerCase();
+    return `${what} reported at ${o.station} at ${clock(o.t)}, with precipitation on radar within about 10 km. `
+      + (end ? `The extrapolation shows it ending in about ${end.minutes} minutes.` : 'The extrapolation keeps it nearby through the next 90 minutes.');
+  }
   const a = fc.find((x) => x.at >= RAIN_DBZ), e = fc.find((x) => x.near >= RAIN_DBZ);
   if (!e) return now.near >= RAIN_DBZ ? 'Precipitation on radar within about 10 km; the extrapolation does not bring it here in the next 90 minutes.' : 'No precipitation on radar nearby, now or in the next 90 minutes.';
   if (a && a.minutes !== e.minutes) return `Precipitation may arrive in ${e.minutes} to ${a.minutes} minutes.`;
