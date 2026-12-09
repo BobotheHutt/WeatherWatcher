@@ -609,9 +609,7 @@ function renderRainStrip(show) {
     + `<div class="rs-y" aria-hidden="true">${[[RAIN_DBZ, 'Light'], [30, 'Moderate'], [40, 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
     + `<div class="rs-plot">${[30, 40].map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
     + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(x.near, 'u')}${bar(x.at, 's')}</i>`).join('') + '</div>'
-    + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`
-    + '<p class="note rs-note">Now, then the WeatherWatcher forecast (experimental). <button class="infob" type="button" data-pop="infoRain" aria-expanded="false" aria-controls="infoRain" aria-label="About this chart">i</button></p>'
-    + '<div id="infoRain" class="pop" hidden><p>Solid bars: radar intensity at this place. Light bars: the strongest within about 10 km.</p></div>';
+    + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`;
   el.hidden = false;
 }
 // Is it raining or snowing here now? Where the radar covers the place it decides: precipitation at the point, or within about 10 km when a
