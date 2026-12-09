@@ -7,7 +7,12 @@ national image grid (975 px wide). Forecast frames are scored at 60 and 120 minu
 0.6). Scores inside the radar rectangle where both images have coverage: CSI, POD, FAR, frequency bias, and FSS in 9-cell (about
 75 km) windows.
 
-Variants (development only): the weight on the extrapolation exp(-L / TB) for TB in 1, 3 (the radar's), 6 and 12 hours, extrapolation only
+Second development run (devsig): the extrapolation alone with the motion smoothed over 6, 12, 24 or 48 cells of the half-size grid
+(about 10 to 80 km at the national image's density), scored at 1 to 6 hours.
+
+Held out: the extrapolation alone (the choice from the development dates), scored at 1 to 6 hours.
+
+Variants (development only, with the model hours on): the weight on the extrapolation exp(-L / TB) for TB in 1, 3 (the radar's), 6 and 12 hours, extrapolation only
 (TB infinite) and model only (TB 0).
 
     python clouds.py run dev|test [workers]      cases -> $WW_DATA/clouds/<set>.jsonl
@@ -20,11 +25,12 @@ DATA = os.environ.get('WW_DATA', os.path.join(os.path.dirname(os.path.abspath(__
 OUT = os.path.join(DATA, 'clouds')
 W = 975
 VARIANTS = {'tb1': 1.0, 'tb3': 3.0, 'tb6': 6.0, 'tb12': 12.0, 'ext': 1e9, 'model': 1e-9}
+SIGS = {'sig6': 6.0, 'sig12': 12.0, 'sig24': 24.0, 'sig48': 48.0}      # smoothing of the motion (devsig: extrapolation only)
 THR, FSS_N = 128, 9
 
 
 def cases(which):
-    days = (8, 22) if which == 'dev' else (15,)
+    days = (15,) if which == 'test' else (8, 22)
     return [dt.datetime(2025, m, d, h, 1, tzinfo=dt.timezone.utc) for m in range(1, 13) for d in days for h in (4, 16)]
 
 
@@ -71,11 +77,15 @@ def run_case(t0):
     out = {'t0': t0.isoformat(), 'leads': {}}
     obs = {}
     res = {}
-    for name, tb in VARIANTS.items():
+    F.MODEL_HOURS = WHICH == 'dev'
+    variants = VARIANTS if WHICH == 'dev' else SIGS if WHICH == 'devsig' else {'ext': 1e9}
+    for name, tb in variants.items():
         F.TB = tb
+        if WHICH == 'devsig':
+            F.TB, F.SIG_MOT = 1e9, tb
         fr, _, _ = F.forecast(t0, (op0, sh0), (opp, shp), 20, hg)
         for n, L, (op, sh), _ in fr:
-            if not (L in (60, 120) or n.startswith('m')):
+            if not (L in (60, 120) or n.startswith('m') or (not F.MODEL_HOURS and L in (180, 240, 300, 360))):
                 continue
             if L not in obs:
                 obs[L] = image(t0 + dt.timedelta(minutes=L), geo, lon)
@@ -83,9 +93,17 @@ def run_case(t0):
             m = rect & c0 & cv
             res.setdefault(L, {})[name] = scores(op, ob, m)
             res[L].setdefault('persist', scores(op0, ob, m))
-    F.TB = 3.0
+    F.TB, F.SIG_MOT = 3.0, 6.0
     out['leads'] = {str(L): v for L, v in sorted(res.items())}
     return out
+
+
+WHICH = 'dev'
+
+
+def init(which):
+    global WHICH
+    WHICH = which
 
 
 def run(which, workers):
@@ -96,7 +114,7 @@ def run(which, workers):
     if os.path.exists(path):
         done = {json.loads(l)['t0'] for l in open(path)}
     todo = [t for t in cases(which) if t.isoformat() not in done]
-    with Pool(workers) as p:
+    with Pool(workers, initializer=init, initargs=(which,)) as p:
         for t, r in zip(todo, p.imap(safe, todo)):
             if r:
                 open(path, 'a').write(json.dumps(r) + '\n'); print('done', t, flush=True)

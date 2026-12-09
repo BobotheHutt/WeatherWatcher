@@ -1,4 +1,8 @@
-"""Cloud forecast for the map (preview), built the same way as the radar forecast (pipeline/longrange.py):
+"""Cloud forecast for the map (preview): the newest satellite cloud image moved along the cloud motion, to 6 hours.
+
+A hand-over to the HRRR's simulated satellite image after 2 hours, built the same way as the radar's (pipeline/longrange.py), is kept
+below behind MODEL_HOURS but is off: on the development dates it scored much worse than the extrapolation alone, and the extrapolation
+alone scored better than persistence at every lead to 7 hours (docs/RESEARCH.md section 12). As tested:
 
   - to 2 hours, the newest satellite cloud image moved along the cloud motion: DIS optical flow between the newest image and the one
     MOTION_MIN minutes before it, on a grid of half the image size, smoothed, then backward trajectory tracing (nowcast.trace_maps);
@@ -21,7 +25,8 @@ import io, math, datetime as dt
 import numpy as np, cv2
 from PIL import Image
 
-EXT_LEADS = tuple(range(10, 121, 10))
+EXT_LEADS = tuple(range(10, 121, 10)) + tuple(range(150, 361, 30))   # every 10 minutes to 2 hours, then every 30 to 6 hours
+MODEL_HOURS = False                            # the hand-over to the HRRR scored worse than the extrapolation (RESEARCH.md section 12)
 MOTION_MIN = 20                                # minutes between the two images the motion is measured from
 # lengths in cells of the half-size grid of the 2925 px image (about 5 km)
 SIG_MOT = 6.0                                  # smoothing of the motion
@@ -162,9 +167,9 @@ def forecast(t0, cur, prev, prev_min, grid, run_fhs=None, leads_only=False):
     valid = [first + dt.timedelta(hours=k) for k in range(8) if first + dt.timedelta(hours=k - 1) < t0 + dt.timedelta(minutes=LONG_END)]
     mins = {v: (v - t0).total_seconds() / 60 for v in valid}
     ext = extrapolate(cur[0], cur[1], flow, sorted(set(EXT_LEADS) | {int(round(m / 5) * 5) for m in mins.values()}))
-    frames = [(f'e{L}', L, ext[L], 'fc') for L in EXT_LEADS]
+    frames = [(f'e{L}', L, ext[L], 'fc') for L in EXT_LEADS if MODEL_HOURS is False or L <= RADAR_END]
     flows = {'fc': flow}
-    if leads_only:
+    if leads_only or not MODEL_HOURS:
         return frames, flows, ext
     now_h = (t0 + dt.timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
     try:
