@@ -1513,6 +1513,7 @@ function addLayers() {
   map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 1 } });
   arrowsVis();
   if (S.motion) setMotion();
+  skiLayers();
   tune();
   styleLabels();
 }
@@ -2093,7 +2094,73 @@ async function snowHere(e) {
   } catch (err) {}
 }
 function setSnow(p) {
-  SNW.prod = p; store.set('ww.snowmap', p); snowUI(); if (map) map.triggerRepaint();
+  SNW.prod = p; store.set('ww.snowmap', p); snowUI(); skiSet(); if (map) map.triggerRepaint();
+}
+// Ski areas (OpenSkiMap, from OpenStreetMap: operating downhill areas with lifts), in the Snow layer: a dot with the name and the amount
+// of the chosen map; a tap opens every map's lowest and highest amount over the area (pipeline/snowmap.py)
+const SKI = { file: null, data: null, loading: null, popup: null, bound: false };
+const skiAmt = (v) => { const r = (x) => S.units === 'si' ? Math.round(x * 2.54) : x < 1 ? Math.round(x * 10) / 10 : Math.round(x); return r(v); };
+function skiRange(w) {
+  if (!w) return 'No data';
+  const u = S.units === 'si' ? 'cm' : 'in', a = skiAmt(w[0]), b = skiAmt(w[1]);
+  if (w[1] < 0.1) return 'None';
+  return a === b ? `${b} ${u}` : `${a}&ndash;${b} ${u}`;
+}
+function skiLoad() {
+  const m = S.meta && S.meta.snowmap, f = m && m.resorts; if (!f || SKI.file === f || SKI.loading === f) return;
+  SKI.loading = f;
+  fetch(`${DATA}/${m.base}${f}`).then((r) => { if (!r.ok) throw new Error('ski ' + r.status); return r.json(); })
+    .then((d) => { SKI.file = f; SKI.data = d.areas; skiSet(); }).catch(() => {}).finally(() => { if (SKI.loading === f) SKI.loading = null; });
+}
+function skiSet() {
+  if (!map || !map.getSource('ski') || !SKI.data) return;
+  const u = S.units === 'si' ? ' cm' : '"';
+  map.getSource('ski').setData({ type: 'FeatureCollection', features: SKI.data.map((a, i) => { const w = a.v && a.v[SNW.prod];
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: a.c }, properties: { i, n: a.n, amt: w && w[1] >= 0.1 ? skiAmt(w[1]) + u : '' } }; }) });
+}
+function skiVis() {
+  if (!map) return; const v = S.layer === 'snow' ? 'visible' : 'none';
+  for (const id of ['ski-dot', 'ski-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
+  if (S.layer !== 'snow' && SKI.popup) { SKI.popup.remove(); SKI.popup = null; }
+  if (S.layer === 'snow') skiLoad();
+}
+function skiLayers() {
+  const d = S.theme === 'dark';
+  if (!map.getSource('ski')) map.addSource('ski', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'ski-dot', type: 'circle', source: 'ski', layout: { visibility: 'none' },
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 2.5, 7, 5, 11, 7], 'circle-color': '#ffffff', 'circle-stroke-color': d ? '#9fb3c8' : '#1d3557', 'circle-stroke-width': 1.6 } });
+  map.addLayer({ id: 'ski-label', type: 'symbol', source: 'ski', minzoom: 6.5, layout: { visibility: 'none',
+    'text-field': ['case', ['==', ['get', 'amt'], ''], ['get', 'n'], ['concat', ['get', 'n'], '  ', ['get', 'amt']]],
+    'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true },
+    paint: { 'text-color': d ? '#e6edf3' : '#1b2633', 'text-halo-color': d ? 'rgba(8,12,17,0.9)' : 'rgba(255,255,255,0.92)', 'text-halo-width': 1.3 } });
+  skiSet(); skiVis();
+  if (SKI.bound) return; SKI.bound = true;
+  map.on('click', 'ski-dot', (e) => { const f = e.features && e.features[0]; if (f) skiPopup(f.properties.i); });
+  map.on('mouseenter', 'ski-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'ski-dot', () => { map.getCanvas().style.cursor = ''; });
+}
+function skiPopup(i) {
+  const a = SKI.data && SKI.data[i]; if (!a) return;
+  const P = S.meta.snowmap.products || {}, el = (m) => m == null ? null : S.units === 'si' ? `${Math.round(m).toLocaleString()} m` : `${Math.round(m * 3.28084).toLocaleString()} ft`;
+  const rows = [['depth', 'On the ground'], ['past24', 'Past 24 hours'], ['past48', 'Past 48 hours'], ['past72', 'Past 72 hours'], ['next24', 'Next 24 hours'], ['next48', 'Next 48 hours'], ['next72', 'Next 72 hours']]
+    .filter(([k]) => P[k]).map(([k, l]) => `<tr${k === SNW.prod ? ' class="on"' : ''}><th>${l}</th><td>${skiRange(a.v && a.v[k])}</td></tr>`);
+  const info = [a.el && el(a.el[0]) ? `Base ${el(a.el[0])}` : '', a.el && el(a.el[1]) ? `summit ${el(a.el[1])}` : '', a.lifts ? `${a.lifts} lift${a.lifts > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+  const web = a.web && /^https?:\/\//.test(a.web) ? `<a href="${esc(a.web)}" target="_blank" rel="noopener">Resort website</a>` : '';
+  const html = `<div class="ski"><b>${esc(a.n)}</b>${a.st ? `<span class="st">${esc(a.st)}</span>` : ''}${info ? `<div class="sk-info">${info}</div>` : ''}`
+    + `<table><tbody><tr class="hd"><th>Snow</th><td>Low to high</td></tr>${rows.join('')}</tbody></table>`
+    + `<p>Natural snow from the NOAA analyses and the NWS forecast, from the lowest to the highest part of the ski area; snowmaking is not included.</p>`
+    + `<div class="sk-act"><button type="button" class="btn" id="skiFc">Forecast for this resort</button>${web}</div></div>`;
+  if (SKI.popup) SKI.popup.remove();
+  SKI.popup = new maplibregl.Popup({ maxWidth: '300px', focusAfterOpen: false }).setLngLat(a.c).setHTML(html).addTo(map);
+  SKI.popup.on('close', () => { SKI.popup = null; });
+  requestAnimationFrame(() => {        // move the map so the whole popup is in view
+    const pe = SKI.popup && SKI.popup.getElement(); if (!pe) return;
+    const r = pe.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect(), pad = 12;
+    const dx = r.left < m.left + pad ? r.left - m.left - pad : r.right > m.right - pad ? r.right - m.right + pad : 0;
+    const dy = r.top < m.top + pad ? r.top - m.top - pad : r.bottom > m.bottom - 28 ? r.bottom - m.bottom + 28 : 0;
+    if (dx || dy) map.panBy([dx, dy], { duration: 300 });
+  });
+  $('skiFc').onclick = () => { if (SKI.popup) SKI.popup.remove(); setLocation(a.c[1], a.c[0], a.st ? `${a.n}, ${a.st}` : a.n); };
 }
 document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); setSnow(k === 'depth' ? 'depth' : k + h); }; });
 document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () => { if (SNW.prod !== 'depth') setSnow(SNW.prod.slice(0, 4) + b.dataset.h); }; });
@@ -2299,6 +2366,7 @@ function setLayer(l) {
   S.layer = ['clouds', 'snow'].includes(l) ? l : 'precip'; document.body.dataset.layer = S.layer;
   document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
   $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Precipitation';
+  skiVis();
   if (S.layer === 'snow') { if (S.playing) setPlaying(false); arrowsVis(); snowUI(); if (map) map.triggerRepaint(); return; }
   if (!S.meta || !S.frames.length) return;
   setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T));
@@ -2307,7 +2375,7 @@ function setLayer(l) {
 }
 async function refreshHeadline() {
   if (!S.meta) return;
-  if (S.layer === 'snow') { snowUI(); return; }
+  if (S.layer === 'snow') { snowUI(); skiLoad(); return; }
   const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
@@ -2389,7 +2457,7 @@ document.addEventListener('click', (e) => { if (!$('settings').hidden && !e.targ
 $('settings').onclick = (e) => {
   const b = e.target.closest('.seg button'); if (!b) return;
   const k = b.closest('.seg').dataset.set, v = b.dataset.v;
-  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); snowUI(); }
+  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); snowUI(); skiSet(); }
   if (k === 'theme' && v !== S.themePref) { S.themePref = v; store.set('ww.theme', v); applyTheme(); restyle(); }
   syncSettings();
 };

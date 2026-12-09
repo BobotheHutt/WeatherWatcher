@@ -12,7 +12,13 @@ Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px
     snow/<product>-<YYYYmmddHH>-<n|r>.png   gray: the amount in code k: k / 10 in up to 10 in (k 100), then 10 + (k - 100) / 2 in up
                                             to 60 in (k 200), then 60 + 2 (k - 200) in (k 254: 168 in); 0 = none or outside the data
     products: depth, past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
-    hour for next). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}}.
+    hour for next). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}, "resorts": file}.
+    snow/resorts-<YYYYmmddHHMM>.json        the ski areas with each product's lowest and highest amount over the area (at the sources'
+                                            own resolution, sampled every 500 m inside the area's outline, or within 1.5 km of a point):
+                                            {"v": 1, "areas": [{"n", "st", "c": [lon, lat], "el": [base, summit] m, "lifts", "web",
+                                            "v": {product: [low, high] in}}]}
+    snow/skiareas.json                      the list of ski areas, rebuilt weekly from OpenSkiMap (OpenStreetMap data): the operating
+                                            downhill areas with at least one lift in the 48 states
 """
 import os, io, re, sys, gzip, json, tarfile, argparse, datetime as dt, urllib.request
 import numpy as np, cv2
@@ -25,6 +31,7 @@ import satellite as SAT
 NOHRSC = 'https://www.nohrsc.noaa.gov/snowfall_v2/data'
 NSIDC = 'https://noaadata.apps.nsidc.org/NOAA/G02158/masked'
 NDFD = 'https://tgftp.nws.noaa.gov/SL.us008001/ST.opnl/DF.gr2/DC.ndfd/AR.conus/VP.001-003/ds.snow.bin'
+SKI = 'https://tiles.openskimap.org/geojson/ski_areas.geojson'
 SIZES = SAT.SIZES
 M_IN = 39.3701
 UA = {'User-Agent': 'weatherwatcher-pipeline'}
@@ -75,7 +82,14 @@ def from_latlon(field, lat0, lon0, dlat, dlon, grid, factor=1):
             la0, lo0, dla, dlo = lat0 + (k - 1) / 2 * dlat, lon0 + (k - 1) / 2 * dlon, dlat * k, dlon * k
         mx = ((lon - lo0) / dlo).astype(np.float32); my = ((lat - la0) / dla).astype(np.float32)
         out[s] = remap(f, mx, my)
-    return out
+    return out, lambda la, lo: points(field, (lo - lon0) / dlon, (la - lat0) / dlat)
+
+
+def points(f, mx, my):
+    """f at fractional cell positions (any number of points), NaN outside the data"""
+    n = len(mx); w = 1000; h = (n + w - 1) // w
+    pad = lambda a: np.concatenate([np.asarray(a, np.float32), np.full(h * w - n, -10, np.float32)]).reshape(h, w)
+    return remap(f, pad(mx), pad(my)).ravel()[:n] if n else np.zeros(0)
 
 
 def remap(f, mx, my):
@@ -115,7 +129,7 @@ def depth(url, grid):
     a = np.frombuffer(gzip.decompress(tf.extractfile(mem[dat]).read()), '>i2').reshape(nrow, ncol).astype(np.float32)
     a[a == -9999] = np.nan
     dx, dy = (x1 - x0) / ncol, (y1 - y0) / nrow
-    return from_latlon(a / 1000 * M_IN, y1 - dy / 2, x0 + dx / 2, -dy, dx, grid, factor=3)   # mm -> in
+    return from_latlon(a / 1000 * M_IN, y1 - dy / 2, x0 + dx / 2, -dy, dx, grid, factor=3)   # mm -> in; (arrays, sampler)
 
 
 def newest_past(now):
@@ -146,6 +160,12 @@ def ndfd_issue():
     return dt.datetime.strptime(h['Last-Modified'], '%a, %d %b %Y %H:%M:%S GMT')
 
 
+def period(m):
+    """the length of a forecast period (GRIB2 unit of the time range: 0 minutes, 1 hours); the steps can be in minutes ("90m")"""
+    n, u = m['lengthOfTimeRange'], m['indicatorOfUnitForTimeRange']
+    return dt.timedelta(minutes=n) if u == 0 else dt.timedelta(hours=n) if u == 1 else dt.timedelta(days=n)
+
+
 def nxt(grid):
     """{24: ..., 48: ..., 72: ...} each (start, end, {size: array}), and the issue time from the file"""
     import pygrib
@@ -154,7 +174,7 @@ def nxt(grid):
     per, issued, proj, first = [], None, None, None
     for m in pygrib.open(p):
         end = dt.datetime.strptime(f'{m.validityDate}{m.validityTime:04d}', '%Y%m%d%H%M')
-        per.append((end - dt.timedelta(hours=m.endStep - m.startStep), end, m.values.filled(np.nan) if np.ma.isMaskedArray(m.values) else m.values))
+        per.append((end - period(m), end, m.values.filled(np.nan) if np.ma.isMaskedArray(m.values) else m.values))
         issued = m.analDate
         if proj is None:
             proj = m.projparams; first = (m.latitudeOfFirstGridPointInDegrees, m.longitudeOfFirstGridPointInDegrees)
@@ -174,8 +194,81 @@ def nxt(grid):
             continue
         tot = np.sum([np.nan_to_num(x[2]) for x in per[:n]], axis=0).astype(np.float32)
         tot[~np.isfinite(per[0][2])] = np.nan
-        out[hours] = (per[0][0], per[n - 1][1], {s: remap(tot * M_IN, *maps[s]) for s in grid.lv})
+        f = tot * M_IN
+        def smp(la, lo, f=f):
+            X, Y = tr.transform(lo, la); return points(f, (X - X0) / dx, (Y - Y0) / dy)
+        out[hours] = (per[0][0], per[n - 1][1], {s: remap(f, *maps[s]) for s in grid.lv}, smp)
     return out, issued
+
+
+# ---- ski areas ------------------------------------------------------------------------------------------------------------------------
+def build_areas():
+    """the operating downhill ski areas with a lift in the 48 states, from OpenSkiMap"""
+    fs = json.loads(http(SKI))['features']
+    out = []
+    for f in fs:
+        p = f['properties']; pl = p.get('places') or []
+        if not p.get('name') or p.get('status') != 'operating' or 'downhill' not in (p.get('activities') or []):
+            continue
+        if not any(x.get('iso3166_1Alpha2') == 'US' for x in pl):
+            continue
+        st = p.get('statistics') or {}
+        lifts = sum(v.get('count', 0) for v in (st.get('lifts') or {}).get('byType', {}).values())
+        if lifts < 1:
+            continue
+        g = f['geometry']
+        polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates'] if g['type'] == 'MultiPolygon' else []
+        rings = []
+        for poly in polys:
+            r = np.asarray(poly[0], np.float64)
+            r = cv2.approxPolyDP(r.astype(np.float32).reshape(-1, 1, 2), 0.0008, True).reshape(-1, 2)
+            if len(r) >= 3: rings.append([[round(float(x), 4), round(float(y), 4)] for x, y in r])
+        c = (p.get('viewportHint') or {}).get('center') or (g['coordinates'] if g['type'] == 'Point' else None)
+        if c is None and rings:
+            a = np.asarray(rings[0]); c = a.mean(axis=0).tolist()
+        if c is None or not (24 < c[1] < 50 and -125 < c[0] < -66.5):
+            continue
+        state = next((x.get('iso3166_2') for x in pl if (x.get('iso3166_2') or '').startswith('US-')), '') or ''
+        el = [st.get('minElevation'), st.get('maxElevation')]
+        out.append({'id': p['id'][:12], 'n': p['name'], 'st': state[3:], 'c': [round(c[0], 4), round(c[1], 4)],
+                    'el': [round(e) if e is not None else None for e in el], 'lifts': lifts, 'web': (p.get('websites') or [None])[0], 'rings': rings})
+    out.sort(key=lambda a: (a['st'], a['n']))
+    return out
+
+
+def area_points(a):
+    """sample points inside the area's outline every 500 m (or within 1.5 km of its point); always includes the center"""
+    lat0 = a['c'][1]; kx = 1 / np.cos(np.radians(lat0)); step = 0.0045
+    lons, lats = [a['c'][0]], [a['c'][1]]
+    if a['rings']:
+        allp = np.concatenate([np.asarray(r) for r in a['rings']])
+        x0, y0 = allp.min(axis=0); x1, y1 = allp.max(axis=0)
+        nx, ny = int((x1 - x0) / (step * kx)) + 2, int((y1 - y0) / step) + 2
+        if nx * ny > 40000:
+            return np.array(lats), np.array(lons)
+        m = np.zeros((ny, nx), np.uint8)
+        for r in a['rings']:
+            q = np.asarray(r); px = np.rint((q[:, 0] - x0) / (step * kx)).astype(np.int32); py = np.rint((q[:, 1] - y0) / step).astype(np.int32)
+            cv2.fillPoly(m, [np.stack([px, py], 1)], 1)
+        j, i = np.nonzero(m)
+        lons += list(x0 + i * step * kx); lats += list(y0 + j * step)
+    else:
+        r = 1.5 / 111.0
+        for dy in np.arange(-r, r + 1e-9, step):
+            for dx in np.arange(-r, r + 1e-9, step):
+                if dx * dx + dy * dy <= r * r:
+                    lons.append(a['c'][0] + dx * kx); lats.append(a['c'][1] + dy)
+    return np.array(lats), np.array(lons)
+
+
+def area_values(areas, pts, sampler):
+    """[low, high] in inches for each area (None where the source has no data there)"""
+    la = np.concatenate([p[0] for p in pts]); lo = np.concatenate([p[1] for p in pts])
+    v = sampler(la, lo); out, k = [], 0
+    for p in pts:
+        x = v[k:k + len(p[0])]; k += len(p[0]); x = x[np.isfinite(x)]
+        out.append([round(float(x.min()), 1), round(float(x.max()), 1)] if len(x) else None)
+    return out
 
 
 def proj_string(p):
@@ -191,14 +284,41 @@ def main():
     a = ap.parse_args()
     now = dt.datetime.strptime(a.now, '%Y%m%d%H%M') if a.now else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     try:                                          # the products stored by earlier runs
-        old = json.loads(http(f'{a.data}/snow/index.json?t={int(now.timestamp())}')).get('products') or {}
+        oldix = json.loads(http(f'{a.data}/snow/index.json?t={int(now.timestamp())}'))
     except Exception as e:
-        print('no earlier snow index:', repr(e)[:120]); old = {}
+        print('no earlier snow index:', repr(e)[:120]); oldix = {}
+    old = oldix.get('products') or {}
     grid, prods, changed = None, {}, False
     os.makedirs(os.path.join(a.out, 'snow'), exist_ok=True)
+    # the ski areas: the list (rebuilt weekly) and the values of the last run
+    areas, rebuilt = None, False
+    try:
+        sk = json.loads(http(f'{a.data}/snow/skiareas.json?t={int(now.timestamp())}'))
+        if (now - dt.datetime.strptime(sk['built'], '%Y-%m-%dT%H:%MZ')).days < 7: areas = sk['areas']
+    except Exception as e:
+        print('no stored ski area list:', repr(e)[:120]); sk = None
+    if areas is None:
+        try:
+            areas, rebuilt = build_areas(), True
+            json.dump({'built': f'{now:%Y-%m-%dT%H:%MZ}', 'source': SKI, 'areas': areas}, open(os.path.join(a.out, 'snow', 'skiareas.json'), 'w'), separators=(',', ':'))
+            print(f'ski area list rebuilt: {len(areas)} areas')
+        except Exception as e:
+            print('ski area list failed:', repr(e)[:160]); areas = sk['areas'] if sk else []
+    pts = [area_points(x) for x in areas]
+    oldv = {}
+    if oldix.get('resorts') and not rebuilt:
+        try:
+            oldv = {x['id']: x.get('v') or {} for x in json.loads(http(f"{a.data}/snow/{oldix['resorts']}"))['areas']}
+        except Exception as e:
+            print('no earlier ski area values:', repr(e)[:120])
+    if areas and (rebuilt or not oldv):
+        old = {}                                  # every product again, for the values at the ski areas
+    vals = {}
     iso = lambda t: t.isoformat() + 'Z'
-    def write(name, t, arrs, info):
+    def write(name, t, arrs, info, sampler=None):
         nonlocal changed
+        if sampler is not None and areas:
+            vals[name] = area_values(areas, pts, sampler)
         for sz, v in arrs.items():
             open(os.path.join(a.out, 'snow', f'{name}-{t:%Y%m%d%H}-{sz}.png'), 'wb').write(png(v))
         prods[name] = {'file': f'{name}-{t:%Y%m%d%H}', **info}; changed = True
@@ -209,14 +329,14 @@ def main():
         return False
     def keep(*names):                             # a source failed: keep what is stored
         for n in names:
-            if n in old: prods[n] = old[n]
+            if n in (oldix.get('products') or {}): prods[n] = oldix['products'][n]
     # on the ground
     try:
         t, url = newest_depth(now)
         if t is None:
             raise RuntimeError('no SNODAS day listed')
         if not same('depth', t):
-            grid = grid or Grid(); write('depth', t, depth(url, grid), {'time': iso(t)})
+            grid = grid or Grid(); arrs, smp = depth(url, grid); write('depth', t, arrs, {'time': iso(t)}, smp)
     except Exception as e:
         print('snow depth failed:', repr(e)[:200]); keep('depth')
     # the past 24 to 72 hours
@@ -226,7 +346,8 @@ def main():
             raise RuntimeError('no NOHRSC analysis listed')
         for h in (24, 48, 72):
             if not same(f'past{h}', t):
-                grid = grid or Grid(); write(f'past{h}', t, past(t, h, grid), {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t)})
+                grid = grid or Grid(); arrs, smp = past(t, h, grid)
+                write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t)}, smp)
     except Exception as e:
         print('snowfall analysis failed:', repr(e)[:200]); keep('past24', 'past48', 'past72')
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
@@ -235,12 +356,22 @@ def main():
         if not all([same(f'next{h}', tag) for h in (24, 48, 72)]):
             grid = grid or Grid()
             res, issued = nxt(grid)
-            for h, (s0, s1, arrs) in res.items():
-                write(f'next{h}', tag, arrs, {'start': iso(s0), 'end': iso(s1), 'issued': iso(issued)})
+            for h, (s0, s1, arrs, smp) in res.items():
+                write(f'next{h}', tag, arrs, {'start': iso(s0), 'end': iso(s1), 'issued': iso(issued)}, smp)
     except Exception as e:
         print('snowfall forecast failed:', repr(e)[:200]); keep('next24', 'next48', 'next72')
     west, east, south, north = SAT.bounds()
     entry = {'base': 'snow/', 'bounds': {'west': west, 'east': east, 'south': south, 'north': north}, 'products': prods}
+    if areas and (vals or rebuilt):               # the values at the ski areas: new where a product was made, the last run's otherwise
+        res = []
+        for i, x in enumerate(areas):
+            v = {n: vals[n][i] if n in vals else (oldv.get(x['id']) or {}).get(n) for n in prods}
+            res.append({k: x[k] for k in ('id', 'n', 'st', 'c', 'el', 'lifts', 'web')} | {'v': {n: w for n, w in v.items() if w is not None}})
+        name = f'resorts-{now:%Y%m%d%H%M}.json'
+        json.dump({'v': 1, 'areas': res}, open(os.path.join(a.out, 'snow', name), 'w'), separators=(',', ':'))
+        entry['resorts'] = name; changed = True
+    elif oldix.get('resorts'):
+        entry['resorts'] = oldix['resorts']
     if changed:
         json.dump(entry, open(os.path.join(a.out, 'snow', 'index.json'), 'w'), separators=(',', ':'))
     if a.meta and os.path.exists(a.meta) and prods:
