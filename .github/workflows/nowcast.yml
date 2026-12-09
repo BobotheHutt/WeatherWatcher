@@ -6,7 +6,8 @@ name: Nowcast
 # reliable on this account. The 1 km loop of the map (pipeline/fine.py) goes to the R2 bucket ww-data, written before the data
 # branch names it: one file per MRMS scan in radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/
 # (kept one hour). The preview map's frames beyond 90 minutes (pipeline/longrange.py: radar extrapolation to 2 hours, then the
-# radar handed over to the HRRR to 6 hours) go to radar/v3/<issue time>/ in the same bucket (kept three hours). Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly
+# radar handed over to the HRRR to 6 hours) go to radar/v3/<issue time>/ in the same bucket (kept three hours). The preview map's cloud
+# images from the GOES satellites (pipeline/satellite.py) go to sat/v1/ (kept three hours); a failure there leaves the radar as it is. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly
 # correction); without them the map stays at 4.4 km.
 on:
   schedule:
@@ -45,6 +46,7 @@ jobs:
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/scan/ > "$RUNNER_TEMP/have2.txt" || : > "$RUNNER_TEMP/have2.txt"
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/fcst/ > "$RUNNER_TEMP/havef.txt" || : > "$RUNNER_TEMP/havef.txt"
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v3/ > "$RUNNER_TEMP/have3.txt" || : > "$RUNNER_TEMP/have3.txt"
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v1/ > "$RUNNER_TEMP/haves.txt" || : > "$RUNNER_TEMP/haves.txt"
           echo "detail=--fine $RUNNER_TEMP/detail --fine-have $RUNNER_TEMP/have2.txt --long $RUNNER_TEMP/detail" >> "$GITHUB_OUTPUT"
       - name: Compute nowcast
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
@@ -74,6 +76,24 @@ jobs:
           done
           for n in $(grep -oE 'PRE [0-9]{14}/' "$RUNNER_TEMP/have3.txt" | grep -oE '[0-9]{14}'); do
             if [ "$n" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v3/$n/" --recursive --only-show-errors || true; fi
+          done
+      - name: Cloud images from the GOES satellites (named in meta.json only once they are stored)
+        if: steps.have.outputs.detail != ''
+        continue-on-error: true      # without them the map offers precipitation only
+        timeout-minutes: 4
+        run: |
+          set -e
+          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
+          cp "$RUNNER_TEMP/out/meta.json" "$RUNNER_TEMP/meta_sat.json"
+          python pipeline/satellite.py "$RUNNER_TEMP/sat" --have "$RUNNER_TEMP/haves.txt" --meta "$RUNNER_TEMP/meta_sat.json"
+          if [ -d "$RUNNER_TEMP/sat/sat/v1" ]; then
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v1" s3://ww-data/sat/v1 --recursive --only-show-errors \
+              --content-type image/webp --cache-control "public, max-age=86400, immutable"
+          fi
+          mv "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/out/meta.json"
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
+          for n in $(grep -oE '[0-9]{12}-[nr]\.webp' "$RUNNER_TEMP/haves.txt"); do
+            if [ "${n%%-*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v1/$n" --only-show-errors || true; fi
           done
       - name: Publish to the data branch
         run: |

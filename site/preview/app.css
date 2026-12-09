@@ -421,6 +421,16 @@ footer a { color: inherit; }
 #scale i { flex: 1; }
 #snowrow { display: flex; align-items: center; gap: 6px; width: 360px; max-width: 100%; font-size: 12px; font-weight: 600; margin-top: 2px; }
 #sscale { display: flex; height: 9px; width: 42%; border-radius: 3px; overflow: hidden; } #sscale i { flex: 1; }
+#layers { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
+#layers button { background: var(--panel); border: 0; padding: 4px 11px; min-height: 30px; font-size: 13px; font-weight: 600; color: var(--muted); }
+#layers button + button { border-left: 1px solid var(--line2); }
+#layers button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+#cloudrow { display: none; align-items: center; gap: 6px; white-space: nowrap; width: 360px; max-width: 100%; font-size: 12px; font-weight: 600; margin-top: 4px; }
+#cscale { height: 9px; width: 42%; border-radius: 3px; background: linear-gradient(90deg, #7d8790, #b9c0c6, #ffffff); border: 1px solid var(--line2); }
+#cloudrow .sl { font-weight: 400; font-size: 10.5px; color: var(--muted); }
+body[data-layer="clouds"] #cloudrow { display: flex; }
+body[data-layer="clouds"] :is(#scale, #scalelabels, #scaledbz, #snowrow, #radcredit) { display: none; }
+body:not([data-layer="clouds"]) #goescredit { display: none; }
 #snowrow .sl { font-weight: 400; font-size: 10.5px; color: var(--muted); }
 #scalelabels { display: grid; grid-template-columns: 4fr 2fr 2fr 5fr; width: 360px; max-width: 100%; font-size: 12px; color: var(--text) !important; font-weight: 600; }
 #scalelabels span { padding-left: 3px; border-left: 1px solid var(--line2); white-space: nowrap; overflow: hidden; }
