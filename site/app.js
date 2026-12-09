@@ -573,7 +573,7 @@ function tiles(d, cur, h0, td, pn) {
     // precipitation now (radar or a recent station report) first, the NWS chance for the rest of today under it; otherwise the NWS chance, with
     // the amount only when one is forecast
     pn && pn.kind ? ['pop', 'Precipitation', pn.kind === 'snow' ? 'Snow now' : 'Rain now',
-      [pn.src === 'radar' ? (pn.end ? `radar: ending in about ${pn.end} min` : 'radar: continuing past 90 min') : `reported at ${pn.station}`, `rest of today: ${td.pop}% chance`], '',
+      [pn.src === 'radar' ? (pn.end ? `ending in about ${pn.end} min` : 'for at least the next 90 min') : `reported at ${pn.station}`, `rest of today: ${td.pop}% chance`], '',
       lvLine(precipSym(0, 0, pn.lv, pn.kind === 'snow'), LEVEL_WORDS.rain[pn.lv])]
     : ['pop', 'Precipitation', `${td.pop}%`, (td.qpf >= 0.005 || td.snow >= 0.05) ? `chance here; ${[td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ')}` : 'chance here, rest of today', '',
       (td.qpf >= 0.005 || td.snow >= 0.05) ? lvLine(precipSym(td.qpf, td.snow), td.snow >= 0.05 ? LEVEL_WORDS.snow[snowLevel(td.snow)] : LEVEL_WORDS.rain[rainLevel(td.qpf)]) : ''],
