@@ -1,6 +1,6 @@
 # WeatherWatcher
 
-Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). Forecasts for the rest of today, tomorrow and each day of the week, with hourly detail, current conditions, an hourly correction of the temperature, dew point and wind forecast from current station reports (experimental), and live radar with a 90-minute extrapolation built from NOAA's national radar mosaic (experimental).
+Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). Forecasts for the rest of today, tomorrow and each day of the week, with hourly detail, current conditions, an hourly correction of the temperature, dew point and wind forecast from current station reports (experimental), and live radar with a 90-minute forecast built from NOAA's national radar mosaic (experimental).
 
 **Status: early development.** The forecast page with the radar map is live at the site root, and there is an About page. Informational and educational use only; not an official source. For forecasts and warnings see the [National Weather Service](https://www.weather.gov). `docs/HANDOFF.md` has the current state and what comes next; the design and the research are in `docs/`.
 

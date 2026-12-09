@@ -498,7 +498,7 @@ function compass16(dg) { return dg == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E',
 // what is ahead: the radar at this place first, when it shows precipitation here or approaching; then the forecast's changes
 function renderAhead() {
   const d = F.data; if (!d) return;
-  const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && x.near >= RAIN_DBZ) ? ['Radar: ' + pointSentence(S.series)] : [];
+  const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && x.near >= RAIN_DBZ) ? [pointSentence(S.series)] : [];
   const items = ahead(d), end = d.days[0] ? d.days[0].t1 : Date.now() + 12 * H1;
   let head = r[0];
   if (!head) { const p = items.find((x) => x.precip && x.t < end); if (p) { head = p.s; items.splice(items.indexOf(p), 1); } else head = todaySentence(d); }
@@ -610,7 +610,7 @@ function renderRainStrip(show) {
     + `<div class="rs-plot">${[30, 40].map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
     + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(x.near, 'u')}${bar(x.at, 's')}</i>`).join('') + '</div>'
     + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`
-    + '<p class="note rs-note">Radar now, then the WeatherWatcher extrapolation (experimental). <button class="infob" type="button" data-pop="infoRain" aria-expanded="false" aria-controls="infoRain" aria-label="About this chart">i</button></p>'
+    + '<p class="note rs-note">Now, then the WeatherWatcher forecast (experimental). <button class="infob" type="button" data-pop="infoRain" aria-expanded="false" aria-controls="infoRain" aria-label="About this chart">i</button></p>'
     + '<div id="infoRain" class="pop" hidden><p>Solid bars: radar intensity at this place. Light bars: the strongest within about 10 km.</p></div>';
   el.hidden = false;
 }
@@ -1428,27 +1428,26 @@ async function pointSeries(level, frames, R) {
     return { minutes: f.minutes, kind: f.kind, at, near, covered };
   }));
 }
+// The next 90 minutes at the place in one short sentence, from the radar and the radar forecast, with the type from the same rule as the
+// precipitation tile (precipNow): "Light rain ending in about 45 minutes."
 function pointSentence(s) {
   if (!s) return 'This place is outside the radar area.';
   const now = s.find((x) => x.minutes === 0), fc = s.filter((x) => x.kind === 'fcst');
   if (!now || !now.covered) return 'No radar data at this place right now.';
-  const word = (dbz) => dbz >= 50 ? 'Heavy precipitation, possibly hail,' : dbz >= 40 ? 'Heavy precipitation' : dbz >= 30 ? 'Moderate precipitation' : 'Light precipitation';
-  if (now.at >= RAIN_DBZ) {
+  const d = F.data, pn = d && d.pn, h0 = d && (d.hours.find((h) => !h.past) || d.hours[0]);
+  const kind = pn && pn.kind ? pn.kind : h0 && isSnowy(h0) ? 'snow' : 'rain';
+  const what = (dbz) => (dbz >= 40 ? 'Heavy ' : dbz >= 30 ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 ? ', possibly hail,' : '');
+  // falling here: at the point, or within 10 km with a station report of it in the last hour (precipNow)
+  const here = now.at >= RAIN_DBZ ? now.at : pn && pn.kind && pn.src === 'radar' && now.near >= RAIN_DBZ ? RAIN_DBZ : null;
+  if (here != null) {
     const end = fc.find((x) => x.near < RAIN_DBZ);
-    return end ? `${word(now.at)} here now. The extrapolation shows it ending in about ${end.minutes} minutes.` : `${word(now.at)} here now, continuing through the next 90 minutes in the extrapolation.`;
+    return end ? `${what(here)} ending in about ${end.minutes} minutes.` : `${what(here)} for at least the next 90 minutes.`;
   }
-  // weak echo at the point, precipitation within 10 km and a station report of it in the last hour: falling here now (precipNow), so said so,
-  // not "may arrive"
-  const pn = F.data && F.data.pn, o = F.data && F.data.obs;
-  if (pn && pn.kind && pn.src === 'radar' && now.near >= RAIN_DBZ && o) {
-    const end = fc.find((x) => x.near < RAIN_DBZ), what = o.text[0] + o.text.slice(1).toLowerCase();
-    return `${what} reported at ${o.station} at ${clock(o.t)}, with precipitation on radar within about 10 km. `
-      + (end ? `The extrapolation shows it ending in about ${end.minutes} minutes.` : 'The extrapolation keeps it nearby through the next 90 minutes.');
-  }
+  const word = kind === 'snow' ? 'Snow' : 'Rain';
   const a = fc.find((x) => x.at >= RAIN_DBZ), e = fc.find((x) => x.near >= RAIN_DBZ);
-  if (!e) return now.near >= RAIN_DBZ ? 'Precipitation on radar within about 10 km; the extrapolation does not bring it here in the next 90 minutes.' : 'No precipitation on radar nearby, now or in the next 90 minutes.';
-  if (a && a.minutes !== e.minutes) return `Precipitation may arrive in ${e.minutes} to ${a.minutes} minutes.`;
-  return `Precipitation may arrive in about ${e.minutes} minutes.`;
+  if (!e) return now.near >= RAIN_DBZ ? `${word} nearby, not expected here in the next 90 minutes.` : `No ${kind} expected in the next 90 minutes.`;
+  if (a && a.minutes !== e.minutes) return `${word} likely to start in ${e.minutes} to ${a.minutes} minutes.`;
+  return `${word} likely to start in about ${e.minutes} minutes.`;
 }
 // radar at this place, for the summary line: a cheap check on the national images first
 async function loadSoon() {
