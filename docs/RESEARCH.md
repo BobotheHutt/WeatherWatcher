@@ -695,6 +695,45 @@ probability matched to itself; `displace.py` "blur") was scored on the developme
 [-0.082, -0.067] and -0.052 at 3 hours, -0.121 and -0.090 at 6 hours. Better on CSI, much worse on neighborhood skill: not adopted,
 and the held-out dates were not used. The map shows the blend as tested.
 
+## 12. Cloud forecast on the map (2026-12-09)
+
+The preview map's cloud layer (`pipeline/satellite.py`) shows the NOAA GOES Clear Sky Mask cloud probability as opacity and the 10.3 um
+brightness temperature as shade. Its forecast (`pipeline/satfcst.py`) was scored with `research/clouds.py`: 04:01 and 16:01 UTC on the
+8th and 22nd of each month of 2025 (development; 45 of 48 cases, 3 without a scan) and on the 15th (held out; 24 of 24). Images from the
+GOES-East CONUS sector on the 975 px national grid; cloudy where opacity is at least 128 (cloud probability about 0.6); scored inside the
+radar rectangle where both images have coverage. Persistence is the image at t0. Means over cases; bootstrap 95% intervals of the
+difference from persistence.
+
+Development, first run (24 cases): extrapolation (motion from the images 20 minutes apart, smoothed over 6 cells, backward trajectory
+tracing) against the radar's hand-over to the HRRR (its simulated GOES 11.2 um image, surface temperature minus brightness temperature
+mapped to the observed opacity by quantiles at the hour nearest t0, offset toward the observation, blended with weight exp(-L / TB) on
+the extrapolation). At 1 to 2 hours all variants are the extrapolation. From 3 hours, the hand-over is much worse than persistence for
+TB of 1 or 3 hours (CSI -0.154 [-0.182, -0.129] and FSS -0.151 at 3 hours with TB 3, the radar's setting), and for TB 6 from 5 hours.
+The model's cloud field one hour into its run already matches the observed mask poorly (CSI 0.43 in the first case checked). The
+extrapolation alone: CSI +0.019 [+0.013, +0.026], FSS +0.018 at 3 hours; +0.019 [+0.012, +0.027], +0.022 at 6 hours. The hand-over
+is not used.
+
+Development, second run (45 cases, extrapolation only): motion smoothed over 6, 12, 24 or 48 cells of the half-size grid. Gains over
+persistence at 6 hours: CSI +0.020, +0.020, +0.018, +0.015; FSS +0.023, +0.022, +0.021, +0.019; all intervals above zero at every
+lead. Chosen: 24 cells (about 100 km), which loses at most 0.005 CSI against 6 cells and stretches the clouds much less at long leads
+(with 6 cells the forecast at 6 hours shows marbled, sheared patterns).
+
+Held out (24 cases), extrapolation with the motion smoothed over 24 cells, gain over persistence:
+
+| Lead | CSI persistence | CSI forecast | CSI gain | FSS gain | POD | FAR | Bias |
+|---|---|---|---|---|---|---|---|
+| 1 h | 0.762 | 0.781 | +0.019 [+0.016, +0.022] | +0.010 [+0.008, +0.011] | 0.879 | 0.126 | 1.01 |
+| 2 h | 0.707 | 0.727 | +0.020 [+0.016, +0.024] | +0.015 [+0.013, +0.018] | 0.845 | 0.163 | 1.01 |
+| 3 h | 0.671 | 0.691 | +0.020 [+0.015, +0.025] | +0.018 [+0.015, +0.022] | 0.822 | 0.189 | 1.01 |
+| 4 h | 0.643 | 0.665 | +0.021 [+0.016, +0.027] | +0.020 [+0.016, +0.025] | 0.805 | 0.210 | 1.02 |
+| 5 h | 0.622 | 0.643 | +0.021 [+0.013, +0.028] | +0.021 [+0.015, +0.027] | 0.790 | 0.226 | 1.02 |
+| 6 h | 0.604 | 0.624 | +0.020 [+0.010, +0.029] | +0.021 [+0.014, +0.029] | 0.776 | 0.240 | 1.02 |
+
+FSS in 9-cell windows (about 75 km). The gain is small: clouds change slowly, so persistence is a strong baseline, and the forecast does
+not create or remove clouds (afternoon cumulus, fog that burns off). The verification uses the same cloud mask product as the input,
+which favors methods built from it; a model judged against a different cloud product might fare differently. Shown on the preview as
+experimental.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -716,6 +755,14 @@ python3 nowcast2.py A sprog resultsAsprog.json   # about 15 minutes
 python3 hgb.py train && python3 hgb.py eval A resultsAhgb.json
 python3 nowcast.py persist,dis4,dis4s resultsA.json A
 python3 compare.py resultsA.json,resultsAown.json,resultsAhgb.json,resultsAsprog.json dis4s 'sprog;trpm@{"c":0.04};hgb;persist'
+```
+
+Cloud forecast (section 12; about 4 GB downloaded per set, about an hour per set on four cores):
+
+```bash
+python3 clouds.py run dev && python3 clouds.py report dev        # with the HRRR hand-over variants
+python3 clouds.py run devsig && python3 clouds.py report devsig  # motion smoothing
+python3 clouds.py run test && python3 clouds.py report test      # held out, once
 ```
 
 Model displacement (section 4; about 4 GB, 15 minutes to download, 10 to 20 minutes per run on four cores):
