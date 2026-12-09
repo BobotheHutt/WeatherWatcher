@@ -1893,15 +1893,20 @@ function coarseProgram(gl) {
 // with the view at rest: the index of every frame, the motion fields, and the compressed tiles on screen, nearest the current time first
 function prefetchFine() {
   if (!map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
-  const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
-  const order = FN.frames.slice().sort((a, b) => Math.abs(a.t - S.T) - Math.abs(b.t - S.T));
-  (async () => {
-    for (const fr of order) {
+  const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), tok = FN.pf = (FN.pf || 0) + 1;
+  // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
+  // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
+  const F = FN.frames, i0 = Math.max(0, F.findIndex((f) => f.t >= S.T - 0.01)), order = F.slice(i0).concat(F.slice(0, i0));
+  let k = 0;
+  const worker = async () => {
+    while (k < order.length && tok === FN.pf) {
+      const fr = order[k++];
       try { await detailIndex(fr.file); } catch (e) { continue; }
       if (!FN.flowTex.has(fr.flow)) loadFlow(fr.flow);
-      await Promise.all(fineTiles([fr], dx).map((k) => tileBlob(fr, k).catch(() => {})));
+      await Promise.all(fineTiles([fr], dx).map((t) => tileBlob(fr, t).catch(() => {})));
     }
-  })();
+  };
+  for (let j = 0; j < 4; j++) worker();
 }
 function arrowsVis() {
   if (!map || !map.getLayer('motion')) return;
