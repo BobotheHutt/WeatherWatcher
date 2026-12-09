@@ -15,12 +15,18 @@ const LEVEL_ZOOM = 4.8;                 // below this zoom the coarse national i
 const RAIN_DBZ = 20;                    // threshold used in the verification work
 const STALE_MIN = 25;
 const KT_MPH = 1.150779, KMH_MPH = 1 / 1.609344;
+// One color family per kind of precipitation (MRMS precipitation type), each from light to heavy: 13 colors for 10, 15, ... 70+ dBZ.
+// Rain: light under 30 dBZ, moderate 30 to 40, heavy from 40 (about 0.1 and 0.4 in per hour). Snow reflects less than rain at the same
+// rate: light under 20 dBZ, moderate 20 to 30, heavy from 30 (near 1 in of snow per hour), pale to deep blue (pure white would not show
+// on the light map); its colors are those of the legend 10 dBZ higher. Hail (rain mixed with hail): magenta, drawn from 40 dBZ.
+// The color-vision-safe rain scale runs yellow to brown.
 const PALETTES = {
-  standard: ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'],
-  // snow (MRMS precipitation type): white-violet to indigo, apart from the rain colors in both palettes
-  snow: ['#cdc6ff', '#b3a9fb', '#9a8cf5', '#836fec', '#6d55df', '#5a3fcf', '#4a2fba', '#3d23a2', '#321b8a', '#281572', '#1f105c', '#170b47', '#ffffff'],
-  safe: ['#4b6fc4', '#3d7fc0', '#2f8fbb', '#26a0ad', '#22ad98', '#2db984', '#52c56a', '#7fd04f', '#a9d93a', '#d0df2b', '#f3e21c', '#ffc92a', '#ffffff'],
-};   // 13 colors for 10, 15, ... 70+ dBZ
+  standard: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'],
+  safe: ['#f6e27a', '#f8d35a', '#fbbf45', '#fca836', '#f48c22', '#e8731a', '#d45d12', '#bc4a0b', '#a33d07', '#8c3306', '#772a05', '#662406', '#662406'],
+  snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'],
+  hail: ['#f45ad6', '#f45ad6', '#f45ad6', '#f45ad6', '#f45ad6', '#f04ad0', '#ee3cc6', '#e02fbb', '#d021ad', '#c4149f', '#c4149f', '#c4149f', '#c4149f'],
+};
+const LEVEL_DBZ = { rain: [30, 40], snow: [20, 30] };   // light below the first, heavy from the second (map legend, Today, the summary)
 
 // ---- small helpers ----------------------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
@@ -603,13 +609,15 @@ function todaySentence(d) {
 function renderRainStrip(show) {
   const s = S.series, el = $('rainStrip');
   if (!show || !s || !S.seriesFine) { el.hidden = true; el.innerHTML = ''; return; }
-  const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[S.palette];
+  const pn = F.data && F.data.pn, h0 = F.data && (F.data.hours.find((h) => !h.past) || F.data.hours[0]);
+  const snowy = pn && pn.kind ? pn.kind === 'snow' : !!(h0 && isSnowy(h0));
+  const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[snowy ? 'snow' : S.palette], lv = LEVEL_DBZ[snowy ? 'snow' : 'rain'];
   const col = (z) => cols[Math.max(0, Math.min(12, Math.floor((z - 10) / 5)))];
   const bar = (z, tag) => z >= RAIN_DBZ - 5 ? `<${tag} style="height:${Math.max(3, y(z))}%;background:${col(z)}"></${tag}>` : '';
   const pts = s.filter((x) => x.minutes >= 0 && x.minutes <= 90), n = pts.length;
   el.innerHTML = `<div class="rs" role="img" aria-label="Radar intensity at this place for the next 90 minutes">`
-    + `<div class="rs-y" aria-hidden="true">${[[RAIN_DBZ, 'Light'], [30, 'Moderate'], [40, 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
-    + `<div class="rs-plot">${[30, 40].map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
+    + `<div class="rs-y" aria-hidden="true">${[[snowy ? lo : RAIN_DBZ, 'Light'], [lv[0], 'Moderate'], [lv[1], 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
+    + `<div class="rs-plot">${lv.map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
     + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(x.near, 'u')}${bar(x.at, 's')}</i>`).join('') + '</div>'
     + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`;
   el.hidden = false;
@@ -628,7 +636,8 @@ function precipNow(d) {
     const at = r.at >= RAIN_DBZ;
     if (!at && !(r.near >= RAIN_DBZ && oKind)) return { dry: true };
     const end = s.filter((x) => x.kind === 'fcst').find((x) => x.near < RAIN_DBZ);
-    return { kind, lv: at ? (r.at >= 40 ? 3 : r.at >= 30 ? 2 : 1) : 1, src: 'radar', end: end ? end.minutes : null };
+    const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
+    return { kind, lv: at ? (r.at >= lv[1] ? 3 : r.at >= lv[0] ? 2 : 1) : 1, src: 'radar', end: end ? end.minutes : null };
   }
   return oKind ? { kind, lv: oLv, src: 'station', station: o.station } : null;
 }
@@ -978,8 +987,12 @@ function renderWeek(d) {
   }).join('');
   const wind = days.map((x) => `<div>${windSym(windLevel(x.wind, x.gust))}<em class="wlv">${LEVEL_WORDS.wind[windLevel(x.wind, x.gust)]}</em><small class="wdl">${x.wdir != null ? compass16(x.wdir) + ' ' : ''}<span class="wmin">${U.w(x.windMin)}&ndash;</span>${U.w(x.wind)}</small>`
     + `<small>${x.gust >= x.wind + 5 ? '<span class="gw">gusts </span>' + U.w(x.gust) : '&nbsp;'}</small></div>`).join('');
-  // watches, warnings and advisories above the days they cover
-  el.innerHTML = (days.some((x) => x.hz.length) ? `<div class="wgrid wrow whz" ${g}>${hz}</div>` : '')
+  // watches, warnings and advisories above the days they cover, with a band under the names over the hours they cover (the same time
+  // scale as the chart: each day an equal width)
+  const pct = (t) => { const i = Math.max(0, Math.min(n - 1, days.findIndex((dd) => t >= dd.t0 && t < dd.t1))), dd = days[i]; return (i + Math.max(0, Math.min(1, (t - dd.t0) / (dd.t1 - dd.t0)))) / n * 100; };
+  const band = d.hz.map((z) => { const a = Math.max(z.a, days[0].t0), b = Math.min(z.b, days[n - 1].t1); if (b <= a) return '';
+    return `<i style="left:${pct(a).toFixed(2)}%;width:${Math.max(0.4, pct(b - 1) - pct(a)).toFixed(2)}%;background:${hzColor(z.sig, z.name)}" title="${esc(z.name)}, ${esc(hzSpan(z))}"></i>`; }).join('');
+  el.innerHTML = (days.some((x) => x.hz.length) ? `<div class="wgrid wrow whz" ${g}>${hz}</div><div class="hzband" aria-hidden="true">${band}</div>` : '')
     + `<div class="wgrid" ${g}>${head}</div>`
     + `<svg class="wchart" id="wchart" role="img" aria-label="Temperature and chance of precipitation through the week"></svg>`
     + `<div class="wcap">Precipitation</div><div class="wgrid wrow" ${g}>${pr}</div>`
@@ -1033,8 +1046,6 @@ function drawWeekChart(d) {
   s += `<rect id="wsel" x="${sel * dw}" y="0" width="${dw}" height="${H}" fill="var(--sel)"/>`;
   s += `<line x1="0" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="var(--line2)" stroke-dasharray="3 3"/>`;
   for (let i = 1; i < n; i++) s += `<line x1="${i * dw}" x2="${i * dw}" y1="0" y2="${H}" stroke="var(--line2)" stroke-width="1"/>`;
-  // watches, warnings and advisories: a band along the top of the hours they cover
-  for (const z of d.hz) { const a = Math.max(z.a, t0), b = Math.min(z.b, t1); if (b > a) s += `<rect x="${x(a).toFixed(1)}" y="0" width="${Math.max(2, x(b - 1) - x(a)).toFixed(1)}" height="4" fill="${hzColor(z.sig, z.name)}"/>`; }
   // temperature line, colored by temperature
   const gid = 'tg' + Math.random().toString(36).slice(2, 7);
   s += `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(hi)}" y2="${y(lo)}">`
@@ -1425,7 +1436,8 @@ function pointSentence(s) {
   if (!now || !now.covered) return 'No radar data at this place right now.';
   const d = F.data, pn = d && d.pn, h0 = d && (d.hours.find((h) => !h.past) || d.hours[0]);
   const kind = pn && pn.kind ? pn.kind : h0 && isSnowy(h0) ? 'snow' : 'rain';
-  const what = (dbz) => (dbz >= 40 ? 'Heavy ' : dbz >= 30 ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 ? ', possibly hail,' : '');
+  const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
+  const what = (dbz) => (dbz >= lv[1] ? 'Heavy ' : dbz >= lv[0] ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 && kind === 'rain' ? ', possibly hail,' : '');
   // falling here: at the point, or within 10 km with a station report of it in the last hour (precipNow)
   const here = now.at >= RAIN_DBZ ? now.at : pn && pn.kind && pn.src === 'radar' && now.near >= RAIN_DBZ ? RAIN_DBZ : null;
   if (here != null) {
@@ -1613,7 +1625,7 @@ const OVERLAY = {
   lut(gl) {        // the color table, shared by both layers
     const lk = S.palette + '/' + S.smooth; if (this.flutKey === lk) return;
     this.flut = this.flut || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.flut);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     this.flutKey = lk;
   },
@@ -1819,8 +1831,8 @@ function loadFlow(file) {
   }).catch(() => {}).finally(() => { delete FN.flowLoading[file]; });
 }
 // the color table of the 1 km layer, over 0 to 100 dBZ: the palette's 5 dBZ steps, or a continuous ramp through the same colors
-function fineLut() {          // two rows: rain (the chosen palette), then snow
-  return new Uint8Array([...lutRow(PALETTES[S.palette]), ...lutRow(PALETTES.snow)]);
+function fineLut() {          // three rows: rain (the chosen palette), snow, hail
+  return new Uint8Array([...lutRow(PALETTES[S.palette]), ...lutRow(PALETTES.snow), ...lutRow(PALETTES.hail)]);
 }
 function lutRow(pal) {
   const out = new Uint8Array(256 * 4), cols = pal.map(hex), smooth = S.smooth === 'ramp';
@@ -1844,23 +1856,31 @@ function fineProgram(gl) {
     uniform sampler2D u_f; uniform sampler2D u_lut; uniform vec4 u_w; uniform vec4 u_o; uniform float u_op; uniform float u_close; uniform float u_bs;
     const float TS = ${FT_SIZE}.0; const float AP = ${FT_AP}.0; const float CS = ${FT_SIZE - 2 * FT_AP}.0;
     vec2 tuv(vec2 w) { return ((w - u_r.xy) / (u_r.zw - u_r.xy) * CS + AP) / TS; }
-    vec4 samp(sampler2D s, vec2 uv) {        // cubic B-spline from four bilinear reads (smooth edges without the blocks of single cells)
-      if (u_bs < 0.5) return texture2D(s, uv);
+    // cubic B-spline from four bilinear reads (smooth edges without the blocks of single cells); lo = the lowest alpha of the reads, which
+    // marks the edge of a hail area (there the alpha passes the snow value on its way from rain to hail)
+    vec4 samp(sampler2D s, vec2 uv, out float lo) {
+      if (u_bs < 0.5) { vec4 c = texture2D(s, uv); lo = c.a; return c; }
       vec2 p = uv * TS - 0.5; vec2 i = floor(p); vec2 f = p - i; vec2 f2 = f * f; vec2 f3 = f2 * f;
       vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0; vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
       vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0; vec2 w3 = f3 / 6.0;
       vec2 g0 = w0 + w1; vec2 g1 = w2 + w3; vec2 h0 = (i - 1.0 + w1 / g0 + 0.5) / TS; vec2 h1 = (i + 1.0 + w3 / g1 + 0.5) / TS;
-      return g0.y * (g0.x * texture2D(s, h0) + g1.x * texture2D(s, vec2(h1.x, h0.y))) + g1.y * (g0.x * texture2D(s, vec2(h0.x, h1.y)) + g1.x * texture2D(s, h1));
+      vec4 a = texture2D(s, h0), b = texture2D(s, vec2(h1.x, h0.y)), c = texture2D(s, vec2(h0.x, h1.y)), d = texture2D(s, h1);
+      lo = min(min(a.a, b.a), min(c.a, d.a));
+      return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
     }
     void main() {
       vec2 w = mix(u_r.xy, u_r.zw, v_t);
       vec2 v = (texture2D(u_f, (w - u_fr.xy) / (u_fr.zw - u_fr.xy)).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0;   // motion per 10 minutes
-      vec4 m = u_w.y * samp(u_a, tuv(w + u_o.y * v)) + u_w.z * samp(u_b, tuv(w + u_o.z * v));
-      m += u_w.x * samp(u_a0, tuv(w + u_o.x * v)) + u_w.w * samp(u_b1, tuv(w + u_o.w * v));
+      float l0, l1, l2, l3;
+      vec4 m = u_w.y * samp(u_a, tuv(w + u_o.y * v), l1) + u_w.z * samp(u_b, tuv(w + u_o.z * v), l2);
+      m += u_w.x * samp(u_a0, tuv(w + u_o.x * v), l0) + u_w.w * samp(u_b1, tuv(w + u_o.w * v), l3);
+      vec4 l = vec4(l0, l1, l2, l3); float edge = dot(u_w, step(l, vec4(250.0 / 255.0)) * step(vec4(150.0 / 255.0), l));   // not at the edge of coverage (alpha 0)
       float dbz = 5.0 + (m.r * 255.0 - 1.0) * 0.5;
-      float sn = m.a > 0.9 ? smoothstep(0.35, 0.65, (1.0 - m.a) * 255.0) : 0.0;     // alpha 254 = snow (see pipeline/fine.py)
+      float u = (1.0 - m.a) * 255.0;          // alpha 255 rain, 254 snow, 204 rain mixed with hail (see pipeline/fine.py)
+      float sn = smoothstep(0.35, 0.65, u) * (1.0 - smoothstep(1.35, 1.65, u)) * (1.0 - edge);
+      float hl = smoothstep(2.0, 40.0, u) * smoothstep(38.0, 42.0, dbz);
       float x = clamp(dbz / 100.0, 0.0, 1.0);
-      vec4 c = mix(texture2D(u_lut, vec2(x, 0.25)), texture2D(u_lut, vec2(x, 0.75)), sn);
+      vec4 c = mix(mix(texture2D(u_lut, vec2(x, 0.5 / 3.0)), texture2D(u_lut, vec2(x, 1.5 / 3.0)), sn), texture2D(u_lut, vec2(x, 2.5 / 3.0)), hl);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -1978,30 +1998,29 @@ function coarseTex(level, f) {        // the texture of a frame, or null while i
   const k = level + '/' + f.name + '/' + version(), gl = OVERLAY.gl; if (!gl) return null;
   if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
   if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
-    snowBlob(level, f.name).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null)]).then(([bmp, sb]) => {
-    const gl = OVERLAY.gl; if (!gl) { bmp.close(); if (sb) sb.close(); return; }
-    CT.tex.set(k, texLA(gl, bmp, sb));
+    ...['snow', 'hail'].map((kind) => typeBlob(kind, level, f.name).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null))]).then(([bmp, sb, hb]) => {
+    const gl = OVERLAY.gl; if (!gl) { [bmp, sb, hb].forEach((b) => b && b.close()); return; }
+    CT.tex.set(k, texLA(gl, bmp, sb, hb));
     while (CT.tex.size > CT.cap) { const [k0, t0] = CT.tex.entries().next().value; gl.deleteTexture(t0); CT.tex.delete(k0); }
     if (map) map.triggerRepaint();
   }).catch(() => {}).finally(() => { delete CT.loading[k]; });
   return null;
 }
-function snowBlob(level, name) {        // the frame's snow share from the run's packed file, or null
-  const L = S.meta && S.meta.long, file = L && L.snow && L.snow[level]; if (!file) return Promise.resolve(null);
+function typeBlob(kind, level, name) {        // the frame's share of snow or hail from the run's packed file, or null
+  const L = S.meta && S.meta.long, file = L && L[kind] && L[kind][level]; if (!file) return Promise.resolve(null);
   return detailIndex(file).then(async (ix) => {
     const e = ix.frames && ix.frames[name]; if (!e) return null;
     const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
     let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
   });
 }
-function texLA(gl, bmp, sb) {          // gray = 1 + dBZ (0 = no coverage), alpha = snow share
+function texLA(gl, bmp, sb, hb) {          // red = 1 + dBZ (0 = no coverage), green = hail share, alpha = snow share
   const w = bmp.width, h = bmp.height, px = (b) => { const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
-  const v = px(bmp), s = sb ? px(sb) : null, out = new Uint8Array(w * h * 2);
-  for (let i = 0, j = 0; j < out.length; i += 4, j += 2) { out[j] = v[i]; out[j + 1] = s ? s[i] : 0; }
-  bmp.close(); if (sb) sb.close();
-  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, w, h, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, out);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  const v = px(bmp), s = sb ? px(sb) : null, hh = hb ? px(hb) : null, out = new Uint8Array(w * h * 4);
+  for (let i = 0; i < out.length; i += 4) { out[i] = v[i]; out[i + 1] = hh ? hh[i] : 0; out[i + 3] = s ? s[i] : 0; }
+  [bmp, sb, hb].forEach((b) => b && b.close());
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
   for (const [p, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, q);
   return t;
 }
@@ -2032,8 +2051,9 @@ function coarseProgram(gl) {
       float cov = dot(u_w, cv);
       float dbz = dot(u_w, c4) * 255.0 / max(cov, 0.001) - 1.0;
       float sn = smoothstep(0.4, 0.6, dot(u_w * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(cov, 0.001));    // share of snow (alpha)
+      float hl = smoothstep(0.15, 0.35, dot(u_w * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(cov, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
       float x = clamp(dbz / 100.0, 0.0, 1.0);
-      vec4 c = mix(texture2D(u_lut, vec2(x, 0.25)), texture2D(u_lut, vec2(x, 0.75)), sn);
+      vec4 c = mix(mix(texture2D(u_lut, vec2(x, 0.5 / 3.0)), texture2D(u_lut, vec2(x, 1.5 / 3.0)), sn), texture2D(u_lut, vec2(x, 2.5 / 3.0)), hl);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -2166,7 +2186,7 @@ function setRange() {
 function setLayer(l) {
   S.layer = l === 'clouds' ? 'clouds' : 'precip'; document.body.dataset.layer = S.layer;
   document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
-  $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Radar reflectivity';
+  $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Precipitation';
   if (!S.meta || !S.frames.length) return;
   setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T));
   notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
@@ -2320,9 +2340,10 @@ $('toNow').onclick = () => { setPlaying(false); S.T = nowT(); showFrame(); };
 document.querySelectorAll('#layers button').forEach((b) => { b.onclick = () => setLayer(b.dataset.layer); });
 $('slider').oninput = (e) => { setPlaying(false); S.T = posT(+e.target.value); showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || S.view !== 'radar') return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
-function drawScale() {
-  $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join('');
-  if ($('sscale')) $('sscale').innerHTML = PALETTES.snow.slice(0, 7).map((c) => `<i style="background:${c}"></i>`).join('');
+function drawScale() {          // the legend: rain from 10 to 55 dBZ and snow from 0 to 45, under the words light, moderate and heavy
+  const bar = (p) => p.slice(0, 10).map((c) => `<i style="background:${c}"></i>`).join('');
+  $('rscale').innerHTML = bar(PALETTES[S.palette]); $('sscale').innerHTML = bar(['#dbe8f9', '#c6dbf6', ...PALETTES.snow]);
+  $('hscale').innerHTML = `<i style="background:${PALETTES.hail[7]}"></i>`;
 }
 drawScale();
 dragScroll($('hours')); railDrag();

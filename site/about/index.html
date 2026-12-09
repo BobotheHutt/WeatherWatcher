@@ -45,9 +45,12 @@ ul { padding-left: 22px; }
 a { color: var(--accent); }
 .lede { color: var(--muted); font-size: 17px; margin-top: 4px; }
 .note { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 20px 0; }
-.scale { display: flex; height: 12px; max-width: 360px; border-radius: 3px; overflow: hidden; margin: 10px 0 4px; }
+.scale { display: flex; height: 12px; flex: 1; border-radius: 3px; overflow: hidden; margin: 3px 0; }
+.scalerow { display: flex; align-items: center; gap: 8px; max-width: 420px; font-size: 13px; font-weight: 600; } .scalerow > span { flex: none; width: 40px; }
+.scale.hail { flex: none; width: 20%; margin-left: calc((100% - 48px) * 0.6); }
+.scalerow .scalelabels { flex: 1; display: grid; grid-template-columns: 4fr 2fr 3fr 1fr; } .scalerow .scalelabels.dbz { font-size: 12px; } .scalerow .scalelabels.dbz span:last-child { text-align: right; white-space: nowrap; }
 .scale i { flex: 1; }
-.scalelabels { display: flex; justify-content: space-between; max-width: 360px; font-size: 13px; color: var(--muted); }
+.scalelabels { font-size: 13px; color: var(--muted); }
 footer { padding: 28px 16px 40px; color: var(--muted); font-size: 14px; }
 .disc { --dbg: #fff8e6; display: flex; gap: 10px; align-items: flex-start; background: var(--dbg); border: 1px solid #e8b54a; border-radius: 12px; padding: 12px 16px; font-size: 13.5px; line-height: 1.5; color: #4a3a12; }
 .disc svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: #c98a00; } .disc p { margin: 0; } .disc b { color: #6b4b00; } .disc a { color: #6b4b00; text-decoration: underline; }
@@ -110,9 +113,14 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The national radar network at 1 km</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
       <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid about every two minutes. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
-      <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale is in dBZ; values under 10 dBZ are not drawn, and the shaded part of the map is outside the radar area. A color-vision-safe scale is available in the settings. Snow has its own violet scale, from the MRMS precipitation type; MRMS has no class for freezing rain or sleet, so they are drawn as rain.</p>
-      <div class="scale" aria-hidden="true" id="scale"></div>
-      <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
+      <p>The colors come from two MRMS products. Radar reflectivity, how strongly the precipitation reflects the radar beam, measured in dBZ, sets the intensity: stronger reflectivity generally means heavier precipitation. The MRMS precipitation type sets the color family: rain runs from green through yellow to red, snow from pale to deep blue, and rain mixed with hail is drawn in magenta where the reflectivity is 40 dBZ or more. Values under 10 dBZ are not drawn, and the shaded part of the map is outside the radar area. A color-vision-safe rain scale, yellow to brown, is available in the settings.</p>
+      <p>Light, moderate and heavy follow the reflectivity. For rain, light is under 30 dBZ, moderate 30 to 40 dBZ, and heavy 40 dBZ and above, about 0.1 and 0.4 in per hour. Snow reflects less than rain falling at the same rate, so its steps are 10 dBZ lower: light under 20 dBZ, moderate 20 to 30 dBZ, and heavy 30 dBZ and above. MRMS has no class for freezing rain or sleet, so they are drawn as rain or snow.</p>
+      <div class="scalerow"><span>Rain</span><div class="scale" aria-hidden="true" id="scale"></div></div>
+      <div class="scalerow"><span>Snow</span><div class="scale" aria-hidden="true" id="sscale"></div></div>
+      <div class="scalerow"><span>Hail</span><div class="scale hail" aria-hidden="true"><i style="background:#e02fbb"></i></div></div>
+      <div class="scalerow"><span></span><div class="scalelabels"><span>Light</span><span>Moderate</span><span>Heavy</span></div></div>
+      <div class="scalerow"><span></span><div class="scalelabels dbz"><span>Rain: 10</span><span>30</span><span>40</span><span>60 dBZ</span></div></div>
+      <div class="scalerow"><span></span><div class="scalelabels dbz"><span>Snow: 0</span><span>20</span><span>30</span><span>50 dBZ</span></div></div>
       <p>Zoomed in, the map uses the full MRMS grid of about 1 km, with every radar scan of the past hour; values between grid cells are interpolated with a cubic spline. At regional zoom the images are on a grid of about 4.4 km, and a smoothed version of about 18 km is used for the national view.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
@@ -200,8 +208,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 </main>
 <footer><div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div><p><a href="/">Back to the forecast</a></p></footer>
 <script>
-var c = ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'];
-document.getElementById('scale').innerHTML = c.map(function (x) { return '<i style="background:' + x + '"></i>'; }).join('');
+var bar = function (id, c) { document.getElementById(id).innerHTML = c.map(function (x) { return '<i style="background:' + x + '"></i>'; }).join(''); };
+bar('scale', ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a']);
+bar('sscale', ['#dbe8f9', '#c6dbf6', '#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3']);
 // sections remember whether they were left open or closed; first visit: features open on wide screens, sources open, the rest closed
 [['inside-box', matchMedia('(min-width: 701px)').matches], ['src-box', true], ['how-box', false], ['lim-box', false]].forEach(function (x) {
   var d = document.getElementById(x[0]), k = 'ww.about.' + x[0], v = null; if (!d) return;
