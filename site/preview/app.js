@@ -1604,6 +1604,7 @@ const OVERLAY = {
     this.gl = gl; this.map = m;
   },
   render(gl, matrix) {
+    if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
     const P = this.prog, z = this.map.getZoom(), mid = (COORDS[0][0] + COORDS[1][0]) / 2;
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
@@ -1683,6 +1684,35 @@ const OVERLAY = {
     const fl = satFlow(q.flow); gl.uniform1f(U('u_hf'), fl ? 1 : 0);
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.activeTexture(gl.TEXTURE0);
+  },
+  // the snow map chosen (snow on the ground, or snowfall in the past or next 24 to 72 hours): one image, colored by the snowfall scale
+  renderSnow(gl, matrix) {
+    const e = snowEntry(); if (!e) return;
+    const lv = S.level === 'national' ? 'n' : 'r', t = snowTex(e.file, lv); if (!t) return;
+    if (!this.nprog) this.nprog = snowProgram(gl);
+    const P = this.nprog, U = (n) => gl.getUniformLocation(P, n), R = snowRect();
+    if (this.nbufKey !== R.join()) {
+      const quad = (x0, x1, y0, y1) => [x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1, x0, y1, 0, 1];
+      this.nbuf = this.nbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.nbuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad(R[0], R[2], R[1], R[3])), gl.STATIC_DRAW); this.nbufKey = R.join();
+    }
+    if (!this.nlut) {
+      this.nlut = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.nlut);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, snowLut());
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+    }
+    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.nbuf);
+    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
+    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
+    gl.uniformMatrix4fv(U('u_m'), false, matrix);
+    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
+    gl.uniform1f(U('u_op'), 0.8);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(U('u_s'), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.nlut); gl.uniform1i(U('u_lut'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
   },
@@ -1986,6 +2016,87 @@ function cloudProgram(gl) {
     }`));
   gl.linkProgram(P); return P;
 }
+// ---- snow maps (pipeline/snowmap.py): snow on the ground (SNODAS), snowfall in the past 24 to 72 hours (NOHRSC National Snowfall
+// Analysis) and the NWS forecast snowfall for the next 24 to 72 hours; one gray image each, the amount in a code (snowDec) -----------
+const SNOW_BINS = [0.1, 1, 2, 3, 4, 6, 8, 12, 18, 24, 36, 48, 72, 96];          // inches: the NWS and NOHRSC snowfall scale
+const SNOW_CM = ['0.3', '2.5', '5', '8', '10', '15', '20', '30', '46', '61', '91', '122', '183', '244'];
+const SNOW_COLS = ['#bdd7e7', '#6baed6', '#3182bd', '#08519c', '#082694', '#ffff96', '#ffc400', '#ff8700', '#db1400', '#9e0000', '#690000', '#ccccff', '#9f8cd8', '#7c52a5'];
+const snowDec = (k) => (k <= 100 ? k / 10 : k <= 200 ? 10 + (k - 100) / 2 : 60 + (k - 200) * 2);
+const SNW = { tex: new Map(), loading: {}, blob: {}, prod: store.get('ww.snowmap') || 'depth', here: null };
+const SNOW_TITLES = { depth: 'Snow on the ground', past: 'Snowfall, past', next: 'Snowfall forecast, next' };
+function snowEntry() { const m = S.meta && S.meta.snowmap; return m && m.products && m.products[SNW.prod] || null; }
+function snowRect() {
+  const b = S.meta.snowmap.bounds, a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
+  return [a.x, a.y, c.x, c.y];
+}
+function snowBlob(file, lv) {
+  const k = file + '-' + lv;
+  if (!SNW.blob[k]) SNW.blob[k] = fetch(`${DATA}/${S.meta.snowmap.base}${k}.png`).then((r) => { if (!r.ok) throw new Error('snow ' + r.status); return r.blob(); })
+    .catch((e) => { delete SNW.blob[k]; throw e; });
+  return SNW.blob[k];
+}
+function snowTex(file, lv) {
+  const k = file + '-' + lv, gl = OVERLAY.gl; if (!gl) return null;
+  if (SNW.tex.has(k)) return SNW.tex.get(k);
+  if (!SNW.loading[k]) SNW.loading[k] = snowBlob(file, lv).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+    if (OVERLAY.gl !== gl) { bmp.close(); return; }
+    if (SNW.tex.size >= 6) for (const [k0, t0] of SNW.tex) { gl.deleteTexture(t0); SNW.tex.delete(k0); break; }
+    SNW.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE)); if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete SNW.loading[k]; });
+  return null;
+}
+function snowLut() {          // code -> the color of its bin of the scale; under 0.1 in, nothing
+  const out = new Uint8Array(256 * 4);
+  for (let k = 0; k < 255; k++) { const v = snowDec(k) + 1e-6; let i = -1; SNOW_BINS.forEach((b, j) => { if (v >= b) i = j; }); if (i >= 0) out.set([...hex(SNOW_COLS[i]), 255], k * 4); }
+  return out;
+}
+function snowProgram(gl) {
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
+  gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
+    + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
+  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_s, u_lut; uniform float u_op;
+    void main() {
+      float k = texture2D(u_s, v_t).r * 255.0;
+      vec4 c = texture2D(u_lut, vec2((k + 0.5) / 256.0, 0.5));
+      float a = c.a * u_op; gl_FragColor = vec4(c.rgb * a, a);
+    }`));
+  gl.linkProgram(P); return P;
+}
+// the controls, the legend, the time the map covers and the amount at the place
+function snowUI() {
+  const p = SNW.prod, kind = p === 'depth' ? 'depth' : p.slice(0, 4), h = kind === 'depth' ? null : p.slice(4);
+  document.querySelectorAll('#snowpick [data-k]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === kind));
+  document.querySelectorAll('#snowhrs [data-h]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.h === h));
+  $('snowhrs').hidden = kind === 'depth';
+  $('snbar').innerHTML = SNOW_COLS.map((c) => `<i style="background:${c}"></i>`).join('') + '<b></b>';
+  $('snlab').innerHTML = (S.units === 'si' ? SNOW_CM : SNOW_BINS.map(String)).map((x) => `<span>${x}</span>`).join('') + `<b>${S.units === 'si' ? 'cm' : 'in'}</b>`;
+  if (S.layer !== 'snow') return;
+  $('mtitle').textContent = kind === 'depth' ? SNOW_TITLES.depth : `${SNOW_TITLES[kind]} ${h} hours`;
+  $('sub').textContent = '';
+  const e = snowEntry(), f = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  $('snowwhen').textContent = !e ? '' : kind === 'depth' ? `Analysis for ${f(e.time)}` : `${f(e.start)} to ${f(e.end)}` + (e.issued ? `, issued ${f(e.issued)}` : '');
+  notice(S.meta && !e ? 'The snow maps are not available right now.' : '');
+  snowHere(e);
+}
+async function snowHere(e) {
+  const el = $('snowhere'); el.textContent = '';
+  if (!e || !S.loc) return;
+  const b = S.meta.snowmap.bounds, W = 2925, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
+  const x = (S.loc.lon - b.west) / (b.east - b.west), y = (my(b.north) - my(S.loc.lat)) / (my(b.north) - my(b.south));
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  try {
+    const bmp = await createImageBitmap(await snowBlob(e.file, 'r'), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const c = new OffscreenCanvas(1, 1), g = c.getContext('2d'); g.drawImage(bmp, Math.floor(x * bmp.width), Math.floor(y * bmp.height), 1, 1, 0, 0, 1, 1); bmp.close();
+    if (snowEntry() !== e) return;
+    const v = snowDec(g.getImageData(0, 0, 1, 1).data[0]), name = S.loc.name ? S.loc.name.split(',')[0] : 'this place';
+    el.textContent = v < 0.1 ? `None at ${name}` : `${U.sn(v)} at ${name}`;
+  } catch (err) {}
+}
+function setSnow(p) {
+  SNW.prod = p; store.set('ww.snowmap', p); snowUI(); if (map) map.triggerRepaint();
+}
+document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); setSnow(k === 'depth' ? 'depth' : k + h); }; });
+document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () => { if (SNW.prod !== 'depth') setSnow(SNW.prod.slice(0, 4) + b.dataset.h); }; });
 function texFromBitmap(gl, bmp, fmt) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -2063,7 +2174,7 @@ function coarseProgram(gl) {
 }
 // with the view at rest: the index of every frame, the motion fields, and the compressed tiles on screen, nearest the current time first
 function prefetchFine() {
-  if (S.layer === 'clouds' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
+  if (S.layer !== 'precip' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), tok = FN.pf = (FN.pf || 0) + 1;
   // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
   // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
@@ -2126,6 +2237,7 @@ function updateLabels() {
 }
 function preload() {
   if (S.layer === 'clouds') { satPreload(); return; }
+  if (S.layer === 'snow') return;
   const order = S.frames.map((f, i) => [Math.abs(f.minutes) + (f.minutes < 0 ? 1000 : 0), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const level = S.level; let i = 0;
   const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await blobFor(level, f.name); coarseTex(level, f); } catch (e) {} } };
@@ -2147,7 +2259,7 @@ function setPlaying(on) {
   S.raf = requestAnimationFrame(tick);
 }
 function canAdvance(T) {
-  if (!map || !S.meta) return true;
+  if (!map || !S.meta || S.layer === 'snow') return true;
   if (S.layer === 'clouds') {            // the two cloud images either side of T; their neighbors and the next two start loading
     const q = satQuad(T); if (!q) return true;
     const lv = satLevel(), ok = !!(satTex(lv, q.frames[1]) && satTex(lv, q.frames[2]) && (!q.flow || satFlow(q.flow))); satTex(lv, q.frames[0]); satTex(lv, q.frames[3]);
@@ -2184,9 +2296,10 @@ function setRange() {
   $('slider').min = tPos(S.Tmin); $('slider').max = tPos(S.Tmax);
 }
 function setLayer(l) {
-  S.layer = l === 'clouds' ? 'clouds' : 'precip'; document.body.dataset.layer = S.layer;
+  S.layer = ['clouds', 'snow'].includes(l) ? l : 'precip'; document.body.dataset.layer = S.layer;
   document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
   $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Precipitation';
+  if (S.layer === 'snow') { if (S.playing) setPlaying(false); arrowsVis(); snowUI(); if (map) map.triggerRepaint(); return; }
   if (!S.meta || !S.frames.length) return;
   setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T));
   notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
@@ -2194,6 +2307,7 @@ function setLayer(l) {
 }
 async function refreshHeadline() {
   if (!S.meta) return;
+  if (S.layer === 'snow') { snowUI(); return; }
   const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
@@ -2209,7 +2323,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
     if (changed && !first) loadSoon();
-    if (first && !reduceMotion) setTimeout(() => setPlaying(true), 1500);
+    if (first && !reduceMotion) setTimeout(() => { if (S.layer !== 'snow') setPlaying(true); }, 1500);
   } catch (e) {
     if (!S.meta) notice('The radar service is not reachable right now. Try again in a few minutes.');
   }
@@ -2275,7 +2389,7 @@ document.addEventListener('click', (e) => { if (!$('settings').hidden && !e.targ
 $('settings').onclick = (e) => {
   const b = e.target.closest('.seg button'); if (!b) return;
   const k = b.closest('.seg').dataset.set, v = b.dataset.v;
-  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); }
+  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); snowUI(); }
   if (k === 'theme' && v !== S.themePref) { S.themePref = v; store.set('ww.theme', v); applyTheme(); restyle(); }
   syncSettings();
 };

@@ -107,6 +107,33 @@ jobs:
           if aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v1/ | grep -q webp; then
             aws s3 rm --endpoint-url "$R2" s3://ww-data/sat/v1/ --recursive --only-show-errors || true
           fi
+      - name: Snow maps (snow on the ground, past and forecast snowfall; made only when a source has a new issue)
+        if: steps.have.outputs.detail != ''
+        continue-on-error: true      # without them the map's Snow layer says the maps are not available
+        timeout-minutes: 4
+        run: |
+          set -e
+          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
+          cp "$RUNNER_TEMP/out/meta.json" "$RUNNER_TEMP/meta_snow.json"
+          python pipeline/snowmap.py "$RUNNER_TEMP/snowmap" --meta "$RUNNER_TEMP/meta_snow.json"
+          d="$RUNNER_TEMP/snowmap/snow"
+          if ls "$d"/*.png > /dev/null 2>&1; then
+            aws s3 cp --endpoint-url "$R2" "$d" s3://ww-data/snow --recursive --exclude '*' --include '*.png' --only-show-errors \
+              --content-type image/png --cache-control "public, max-age=86400, immutable"
+          fi
+          if [ -f "$d/index.json" ]; then
+            aws s3 cp --endpoint-url "$R2" "$d/index.json" s3://ww-data/snow/index.json --only-show-errors \
+              --content-type application/json --cache-control "no-cache"
+          fi
+          mv "$RUNNER_TEMP/meta_snow.json" "$RUNNER_TEMP/out/meta.json"
+          # files no longer named in meta.json, 6 hours after their own time
+          keep=$(python -c "import json,sys; m=json.load(open(sys.argv[1])).get('snowmap') or {}; print(' '.join(p['file'] for p in (m.get('products') or {}).values()))" "$RUNNER_TEMP/out/meta.json")
+          old=$(date -u -d '6 hours ago' +%Y%m%d%H)
+          for n in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/snow/ | grep -oE '[a-z0-9]+-[0-9]{10}-[nr]\.png'); do
+            f="${n%-*}"; t="${f##*-}"
+            case " $keep " in *" $f "*) continue;; esac
+            if [ "$t" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/snow/$n" --only-show-errors || true; fi
+          done
       - name: Publish to the data branch
         run: |
           set -e

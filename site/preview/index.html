@@ -111,12 +111,16 @@
     <div id="mapwait">Loading the radar map</div>
     <div id="mtop">
       <div id="mhead" class="panel">
-        <div id="layers" role="group" aria-label="Map layer"><button type="button" data-layer="precip" aria-pressed="true">Precipitation</button><button type="button" data-layer="clouds" aria-pressed="false">Clouds</button></div>
+        <div id="layers" role="group" aria-label="Map layer"><button type="button" data-layer="precip" aria-pressed="true">Precipitation</button><button type="button" data-layer="clouds" aria-pressed="false">Clouds</button><button type="button" data-layer="snow" aria-pressed="false">Snow</button></div>
         <div><b id="mtitle">Precipitation</b><span id="sub"></span></div>
         <div id="ptype" aria-hidden="true"><span>Rain</span><div class="pbar" id="rscale"></div><span>Snow</span><div class="pbar" id="sscale"></div>
           <span></span><div id="plevels"><span>Light</span><span>Moderate</span><span>Heavy</span></div><span>Hail</span><div class="pbar" id="hscale"></div></div>
         <div id="cloudrow" aria-hidden="true"><span>Cloud tops</span><div id="cscale"></div><span class="sl">low to high</span></div>
         <div id="cloudnote">The cloud forecast is experimental.</div>
+        <div id="snowwhen"></div>
+        <div id="snowpick"><div class="seg" role="group" aria-label="Snow map"><button type="button" data-k="depth">On the ground</button><button type="button" data-k="past">Past</button><button type="button" data-k="next">Forecast</button></div><div class="seg" id="snowhrs" role="group" aria-label="Hours"><button type="button" data-h="24">24 h</button><button type="button" data-h="48">48 h</button><button type="button" data-h="72">72 h</button></div></div>
+        <div id="snowscale" aria-hidden="true"><div id="snbar"></div><div id="snlab"></div></div>
+        <div id="snowhere"></div>
       </div>
       <div id="mtools">
         <button class="mb" id="home" type="button" aria-label="National view" title="National view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
@@ -133,7 +137,7 @@
         <input id="slider" type="range" min="-60" max="90" value="0" step="0.1" aria-label="Time">
         <div id="time"><b id="tlabel">-</b><span id="tclock"></span></div>
       </div>
-      <div id="mcredit"><span id="radcredit">Radar: NOAA MRMS. </span><span id="goescredit">Satellite: NOAA GOES-19 and GOES-18. </span><span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
+      <div id="mcredit"><span id="radcredit">Radar: NOAA MRMS. </span><span id="goescredit">Satellite: NOAA GOES-19 and GOES-18. </span><span id="snowcredit">Snow: NOAA NOHRSC (SNODAS, National Snowfall Analysis), NWS forecast. </span><span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
     </div>
   </section>
 
