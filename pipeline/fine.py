@@ -11,7 +11,8 @@ File layout (both kinds): 8 ASCII digits giving the length of a JSON index, the 
      "frames": {"5": {"x/y": [off, len]}, ...}, "leads": [5, ...]    forecast file, instead of "tiles"
 A tile is a two-channel (gray + alpha) PNG of (size + 2 apron) pixels square: the apron repeats the neighboring tiles' edges, so
 the page can smooth and morph across tile edges. Gray: 0 = no echo, otherwise 1 + 2 x (reflectivity - 5 dBZ), in half-dBZ
-steps from 5 dBZ (1) to 95 dBZ (181). Alpha: 255 where the radars cover the cell, 0 where they do not. Gaps in coverage of a
+steps from 5 dBZ (1) to 95 dBZ (181). Alpha: 255 where the radars cover the cell, 0 where they do not, and 254 where MRMS
+classifies the precipitation as snow (PrecipFlag 3; a page that reads alpha only as coverage sees no difference). Gaps in coverage of a
 few kilometers (beam blockage by terrain) are filled from the neighboring cells. Tiles with no echo of 8 dBZ or more and full
 coverage are left out; tiles with no coverage at all are listed in "nodata".
 Flow: an RGB PNG on the 8.8 km Web Mercator grid of the 4.4 km images, covering the same bounds: R and G = 128 + 2 x the
@@ -75,8 +76,8 @@ def gray(z):
     return g.astype(np.uint8)
 
 
-def tiles_of(z_m, cov_m):
-    """mosaic arrays -> ({"x/y": png bytes}, [no-data tiles])"""
+def tiles_of(z_m, cov_m, snow_m=None):
+    """mosaic arrays (and the snow mask) -> ({"x/y": png bytes}, [no-data tiles])"""
     m = mosaic_maps()
     out, nodata = {}, []
     S = DSIZE + 2 * APRON
@@ -92,10 +93,19 @@ def tiles_of(z_m, cov_m):
             if inner.all() and c.all() and zz.max() < ECHO_MIN:
                 continue
             g = gray(zz); g[~c] = 0
+            a = np.where(c, 255, 0).astype(np.uint8)
+            if snow_m is not None:
+                a[c & snow_m[sl]] = 254
             b = io.BytesIO()
-            Image.fromarray(np.dstack([g, np.where(c, 255, 0).astype(np.uint8)]), 'LA').save(b, 'PNG', compress_level=6)
+            Image.fromarray(np.dstack([g, a]), 'LA').save(b, 'PNG', compress_level=6)
             out[key] = b.getvalue()
     return out, nodata
+
+
+def snow_mosaic(snow):
+    """snow mask (bool, full grid) on the tile mosaic"""
+    m = mosaic_maps()
+    return cv2.remap(snow.astype(np.uint8), m['fx'], m['fy'], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0) > 0
 
 
 def to_mosaic(z, cov):
@@ -151,20 +161,22 @@ class Writer:
         return r
 
 
-def scan_file(v, flow, merc, when):
-    """one scan: raw MRMS values, its motion field -> file bytes, number of tiles"""
+def scan_file(v, flow, merc, when, snow=None):
+    """one scan: raw MRMS values, its motion field (and snow mask) -> file bytes, number of tiles"""
     z, cov = prepare(v)
     zm, cm = to_mosaic(z, cov)
-    tl, nodata = tiles_of(zm, cm)
+    tl, nodata = tiles_of(zm, cm, snow_mosaic(snow) if snow is not None else None)
     w = Writer()
     idx = {'v': 2, 'z': DZ, 'size': DSIZE, 'apron': APRON, 'time': when, 'flow': w.add(flow_png(flow, merc)), 'nodata': nodata,
            'tiles': {k: w.add(b) for k, b in tl.items()}}
     return pack(idx, w.blobs), len(tl)
 
 
-def forecast_file(v, flow, maps_by_lead, merc, issued, c_blur, prob_match, pool=None):
-    """1 km forecast: the newest scan carried along the same trajectories as the 4.4 km forecast, blurred with lead time as there"""
+def forecast_file(v, flow, maps_by_lead, merc, issued, c_blur, prob_match, pool=None, snow=None):
+    """1 km forecast: the newest scan carried along the same trajectories as the 4.4 km forecast, blurred with lead time as there;
+    its snow mask is carried and blurred the same way (snow where at least half)"""
     z, cov = prepare(v)
+    sf = snow.astype(np.float32) if snow is not None else None
     m = mosaic_maps()
     h, w = flow.shape[:2]
     wx = (m['fx'] + 0.5) / 4 - 0.5
@@ -178,11 +190,14 @@ def forecast_file(v, flow, maps_by_lead, merc, issued, c_blur, prob_match, pool=
         dx = cv2.remap(px - gxw, wx, wy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         dy = cv2.remap(py - gyw, wx, wy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         f = cv2.remap(z, m['fx'] + 4 * dx, m['fy'] + 4 * dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        sn = cv2.remap(sf, m['fx'] + 4 * dx, m['fy'] + 4 * dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0) if sf is not None else None
         del dx, dy
         s = c_blur * L * 4                                             # the 4.4 km blur, in 1 km pixels
         if s > 0.3:
             f = prob_match_fast(cv2.GaussianBlur(f, (0, 0), s), f)
-        tl, nd = tiles_of(f, cm)
+            if sn is not None:
+                sn = cv2.GaussianBlur(sn, (0, 0), s)
+        tl, nd = tiles_of(f, cm, sn >= 0.5 if sn is not None else None)
         nodata = nd
         frames[str(L)] = {k: wr.add(b) for k, b in tl.items()}
     idx = {'v': 2, 'z': DZ, 'size': DSIZE, 'apron': APRON, 'issued': issued, 'leads': sorted(maps_by_lead), 'flow': wr.add(flow_png(flow, merc)),

@@ -32,6 +32,7 @@ from PIL import Image
 
 BASE = 'https://noaa-mrms-pds.s3.amazonaws.com'
 PFX = 'CONUS/MergedReflectivityQCComposite_00.50/'
+FLAG_PFX = 'CONUS/PrecipFlag_00.00/'               # MRMS precipitation type, same grid, every 2 minutes (3 = snow)
 NS = {'s': 'http://s3.amazonaws.com/doc/2006-03-01/'}
 LAT_TOP, LAT_BOT, LON_W, LON_E = 55.0, 20.0, -130.0, -60.0
 CELL = 0.04                                   # degrees, after 4 x 4 max pooling of the 0.01 degree grid
@@ -54,10 +55,10 @@ def http(url, tries=3):
             time.sleep(1 + k)
 
 
-def list_day(day):
+def list_day(day, pfx=PFX):
     keys, tok = [], None
     while True:
-        u = f"{BASE}/?list-type=2&prefix={PFX}{day:%Y%m%d}/&max-keys=1000"
+        u = f"{BASE}/?list-type=2&prefix={pfx}{day:%Y%m%d}/&max-keys=1000"
         if tok:
             u += '&continuation-token=' + urllib.parse.quote(tok)
         r = ET.fromstring(http(u))
@@ -92,6 +93,29 @@ def raw(key):
     return np.asarray(pygrib.fromstring(gzip.decompress(http(f'{BASE}/{key}'))).values, dtype=np.float32)
 
 
+def flag_raw(key):
+    """one MRMS precipitation-type field at full resolution (-3 no coverage, 0 none, 3 snow, others rain or hail)"""
+    import pygrib
+    return np.asarray(pygrib.fromstring(gzip.decompress(http(f'{BASE}/{key}'))).values, dtype=np.int16)
+
+
+def snow_frac(key):
+    """share of the precipitating 0.01 degree cells classified as snow, per 4.4 km working-grid cell (None without a field)"""
+    if not key:
+        return None
+    v = flag_raw(key)
+    sn = (v == 3).reshape(875, 4, 1750, 4).sum(axis=(1, 3))
+    pr = (v > 0).reshape(875, 4, 1750, 4).sum(axis=(1, 3))
+    return (sn / np.maximum(pr, 1)).astype(np.float32)
+
+
+def nearest_key(keys, t, tol=150):
+    if not keys:
+        return None
+    c = min(keys, key=lambda x: abs((x - t).total_seconds()))
+    return keys[c] if abs((c - t).total_seconds()) <= tol else None
+
+
 def pooled(v):
     return np.rint(np.clip(v, 0, 95).reshape(875, 4, 1750, 4).max(axis=(1, 3))).astype(np.float32)
 
@@ -106,7 +130,7 @@ def pair_flow(a, b, minutes):
     return cv2.resize(f, (1750, 875), interpolation=cv2.INTER_AREA) / 2 * (10 / minutes)
 
 
-def scan_job(key, key_prev, path, when, minutes):
+def scan_job(key, key_prev, path, when, minutes, flag_key=None):
     """version 2 detail of one scan (see fine.py), written to path; the motion comes from the scan about 4 minutes earlier"""
     import fine
     cv2.setNumThreads(1)
@@ -115,7 +139,13 @@ def scan_job(key, key_prev, path, when, minutes):
         flow = pair_flow(raw(key_prev), v, minutes)
     else:
         flow = np.zeros((875, 1750, 2), np.float32)
-    blob, n = fine.scan_file(v, flow, mercator_maps(), when)
+    snow = None
+    if flag_key:
+        try:
+            snow = flag_raw(flag_key) == 3
+        except Exception as e:
+            print('precipitation type unavailable:', repr(e)[:120])
+    blob, n = fine.scan_file(v, flow, mercator_maps(), when, snow)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, 'wb').write(blob)
     return len(blob), n
@@ -259,7 +289,7 @@ def pick_frames(keys_by_time, t0):
 FINE_PAST_MIN = 60                            # scans kept in the version 2 loop
 
 
-def fine_outputs(fdir, keys, t0, tmaps, flow, maps):
+def fine_outputs(fdir, keys, t0, tmaps, flow, maps, flags=None):
     """version 2 detail: one file per scan of the last hour (written once) and one forecast file per run; returns the meta entry"""
     import fine
     have = set()
@@ -272,14 +302,21 @@ def fine_outputs(fdir, keys, t0, tmaps, flow, maps):
         c = min(allt, key=lambda x: abs((x - m).total_seconds()))
         return (keys[c], (t - c).total_seconds() / 60) if abs((c - m).total_seconds()) <= 90 else (None, 4.0)
     name = lambda t: f'radar/v2/scan/{t:%Y%m%d%H%M%S}.bin'
-    jobs = [(keys[t], *prev_of(t)[:1], f'{fdir}/{name(t)}', t.isoformat() + 'Z', prev_of(t)[1]) for t in stamps if f'{t:%Y%m%d%H%M%S}' not in have]
+    jobs = [(keys[t], *prev_of(t)[:1], f'{fdir}/{name(t)}', t.isoformat() + 'Z', prev_of(t)[1], nearest_key(flags, t))
+            for t in stamps if f'{t:%Y%m%d%H%M%S}' not in have]
     if jobs:
         with mp.get_context('spawn').Pool(min(4, len(jobs))) as pool:     # not fork: OpenCV's threads in this process can deadlock a forked child
-            for (k, _, pth, _, _), (nb, nt) in zip(jobs, pool.starmap(scan_job, jobs)):
+            for (k, _, pth, _, _, _), (nb, nt) in zip(jobs, pool.starmap(scan_job, jobs)):
                 print(f'scan {os.path.basename(pth)}: {nt} tiles, {nb / 1e6:.2f} MB')
     issued = t0.isoformat() + 'Z'
     fname = f'radar/v2/fcst/{t0:%Y%m%d%H%M%S}.bin'
-    blob, n = fine.forecast_file(raw(keys[t0]), flow, tmaps, maps, issued, C_BLUR, None)
+    snow0, k0 = None, nearest_key(flags, t0)
+    if k0:
+        try:
+            snow0 = flag_raw(k0) == 3
+        except Exception as e:
+            print('precipitation type unavailable:', repr(e)[:120])
+    blob, n = fine.forecast_file(raw(keys[t0]), flow, tmaps, maps, issued, C_BLUR, None, snow=snow0)
     os.makedirs(f'{fdir}/radar/v2/fcst', exist_ok=True)
     open(f'{fdir}/{fname}', 'wb').write(blob)
     print(f'forecast {fname}: {n} tiles, {blob.__len__() / 1e6:.2f} MB')
@@ -307,6 +344,16 @@ def main():
     age = (now - t0).total_seconds() / 60
     if age > MAX_AGE_MIN:
         print(f'newest file is {age:.0f} min old; nothing written'); return 0
+    flags = {}
+    if '--long' in sys.argv or '--fine' in sys.argv:            # precipitation type: preview only; without it there is no snow coloring
+        try:
+            for d in days:
+                for k in list_day(d, FLAG_PFX):
+                    t = key_time(k)
+                    if t and t <= now:
+                        flags[t] = k
+        except Exception as e:
+            print('precipitation type listing failed:', repr(e)[:120]); flags = {}
     chosen = pick_frames(keys, t0)
     have = dict(chosen)
     if 0 not in have or -10 not in have:
@@ -340,6 +387,17 @@ def main():
         emit(f'f{L}', L, 'fcst', t0 + dt.timedelta(minutes=L), fc[L], cov0)
     long_meta, t_long = None, time.time()
     if long_dir:
+        snow = {}
+        try:                                                        # snow share per frame: the scans' own, carried along for the forecast
+            with mp.Pool(4) as pool:
+                fr = pool.map(snow_frac, [nearest_key(flags, t0 + dt.timedelta(minutes=off)) for off in sorted(frames)])
+            snow = {f'o{off}': f for off, f in zip(sorted(frames), fr) if f is not None}
+            if 'o0' in snow:
+                for L, (px, py) in tmaps.items():
+                    f = cv2.remap(snow['o0'], px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+                    snow[f'f{L}'] = cv2.GaussianBlur(f, (0, 0), C_BLUR * L) if C_BLUR * L > 0.3 else f
+        except Exception as e:
+            print('snow share failed:', repr(e)[:160]); snow = {}
         def extrap_at(L):                                           # the radar forecast at any multiple of 5 minutes
             if L not in fc:
                 px, py = trace_maps(flow, (L,))[L]
@@ -347,7 +405,7 @@ def main():
                 fc[L] = prob_match(cv2.GaussianBlur(f, (0, 0), C_BLUR * L), f)
             return fc[L]
         try:                                                        # preview only; never block the radar
-            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at)
+            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow)
         except Exception as e:
             print('long range failed:', repr(e))
     t_long = time.time() - t_long
@@ -356,7 +414,7 @@ def main():
     fine_meta, t_fine = None, time.time()
     if '--fine' in sys.argv:
         try:                                                        # the version 2 files only feed the preview page; never block the radar
-            fine_meta = fine_outputs(sys.argv[sys.argv.index('--fine') + 1], keys, t0, tmaps, flow, maps)
+            fine_meta = fine_outputs(sys.argv[sys.argv.index('--fine') + 1], keys, t0, tmaps, flow, maps, flags)
         except Exception as e:
             print('version 2 detail failed:', repr(e))
     t_fine = time.time() - t_fine

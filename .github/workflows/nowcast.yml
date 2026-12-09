@@ -60,8 +60,10 @@ jobs:
             done)
           fi
           if [ -d "$RUNNER_TEMP/detail/radar/v3" ]; then
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/v3" s3://ww-data/radar/v3 --recursive --only-show-errors \
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --only-show-errors \
               --content-type image/png --cache-control "public, max-age=86400, immutable"
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*.bin' \
+              --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
           fi
           old2=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S); oldf=$(date -u -d '1 hour ago' +%Y%m%d%H%M%S)
           for n in $(grep -oE '[0-9]{14}\.bin' "$RUNNER_TEMP/have2.txt"); do

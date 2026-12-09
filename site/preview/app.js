@@ -17,6 +17,8 @@ const STALE_MIN = 25;
 const KT_MPH = 1.150779, KMH_MPH = 1 / 1.609344;
 const PALETTES = {
   standard: ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'],
+  // snow (MRMS precipitation type): white-violet to indigo, apart from the rain colors in both palettes
+  snow: ['#cdc6ff', '#b3a9fb', '#9a8cf5', '#836fec', '#6d55df', '#5a3fcf', '#4a2fba', '#3d23a2', '#321b8a', '#281572', '#1f105c', '#170b47', '#ffffff'],
   safe: ['#4b6fc4', '#3d7fc0', '#2f8fbb', '#26a0ad', '#22ad98', '#2db984', '#52c56a', '#7fd04f', '#a9d93a', '#d0df2b', '#f3e21c', '#ffc92a', '#ffffff'],
 };   // 13 colors for 10, 15, ... 70+ dBZ
 
@@ -1610,7 +1612,7 @@ const OVERLAY = {
   lut(gl) {        // the color table, shared by both layers
     const lk = S.palette + '/' + S.smooth; if (this.flutKey === lk) return;
     this.flut = this.flut || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.flut);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     this.flutKey = lk;
   },
@@ -1785,8 +1787,11 @@ function loadFlow(file) {
   }).catch(() => {}).finally(() => { delete FN.flowLoading[file]; });
 }
 // the color table of the 1 km layer, over 0 to 100 dBZ: the palette's 5 dBZ steps, or a continuous ramp through the same colors
-function fineLut() {
-  const out = new Uint8Array(256 * 4), cols = PALETTES[S.palette].map(hex), smooth = S.smooth === 'ramp';
+function fineLut() {          // two rows: rain (the chosen palette), then snow
+  return new Uint8Array([...lutRow(PALETTES[S.palette]), ...lutRow(PALETTES.snow)]);
+}
+function lutRow(pal) {
+  const out = new Uint8Array(256 * 4), cols = pal.map(hex), smooth = S.smooth === 'ramp';
   const tier = (d) => d < 20 ? 170 : d < 30 ? 195 : 215, ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < 256; i++) {
     const d = (i + 0.5) / 256 * 100;
@@ -1821,7 +1826,9 @@ function fineProgram(gl) {
       vec4 m = u_w.y * samp(u_a, tuv(w + u_o.y * v)) + u_w.z * samp(u_b, tuv(w + u_o.z * v));
       m += u_w.x * samp(u_a0, tuv(w + u_o.x * v)) + u_w.w * samp(u_b1, tuv(w + u_o.w * v));
       float dbz = 5.0 + (m.r * 255.0 - 1.0) * 0.5;
-      vec4 c = texture2D(u_lut, vec2(clamp(dbz / 100.0, 0.0, 1.0), 0.5));
+      float sn = m.a > 0.9 ? smoothstep(0.35, 0.65, (1.0 - m.a) * 255.0) : 0.0;     // alpha 254 = snow (see pipeline/fine.py)
+      float x = clamp(dbz / 100.0, 0.0, 1.0);
+      vec4 c = mix(texture2D(u_lut, vec2(x, 0.25)), texture2D(u_lut, vec2(x, 0.75)), sn);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -1850,13 +1857,33 @@ function texFromBitmap(gl, bmp, fmt) {
 function coarseTex(level, f) {        // the texture of a frame, or null while it loads (loading starts here)
   const k = level + '/' + f.name + '/' + version(), gl = OVERLAY.gl; if (!gl) return null;
   if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
-  if (!CT.loading[k]) CT.loading[k] = blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
-    const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
-    CT.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE));
+  if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
+    snowBlob(level, f.name).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null)]).then(([bmp, sb]) => {
+    const gl = OVERLAY.gl; if (!gl) { bmp.close(); if (sb) sb.close(); return; }
+    CT.tex.set(k, texLA(gl, bmp, sb));
     while (CT.tex.size > CT.cap) { const [k0, t0] = CT.tex.entries().next().value; gl.deleteTexture(t0); CT.tex.delete(k0); }
     if (map) map.triggerRepaint();
   }).catch(() => {}).finally(() => { delete CT.loading[k]; });
   return null;
+}
+function snowBlob(level, name) {        // the frame's snow share from the run's packed file, or null
+  const L = S.meta && S.meta.long, file = L && L.snow && L.snow[level]; if (!file) return Promise.resolve(null);
+  return detailIndex(file).then(async (ix) => {
+    const e = ix.frames && ix.frames[name]; if (!e) return null;
+    const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
+    let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
+  });
+}
+function texLA(gl, bmp, sb) {          // gray = 1 + dBZ (0 = no coverage), alpha = snow share
+  const w = bmp.width, h = bmp.height, px = (b) => { const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
+  const v = px(bmp), s = sb ? px(sb) : null, out = new Uint8Array(w * h * 2);
+  for (let i = 0, j = 0; j < out.length; i += 4, j += 2) { out[j] = v[i]; out[j + 1] = s ? s[i] : 0; }
+  bmp.close(); if (sb) sb.close();
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, w, h, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, out);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (const [p, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, q);
+  return t;
 }
 function coarseFlow(name) {
   const L = S.meta && S.meta.long, gl = OVERLAY.gl; if (!L || !name || !gl) return null;
@@ -1879,10 +1906,14 @@ function coarseProgram(gl) {
     uniform vec4 u_w; uniform vec4 u_o; uniform vec2 u_sc; uniform float u_hf; uniform float u_op; uniform float u_close;
     void main() {
       vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
-      vec4 c4 = vec4(texture2D(u_s0, v_t + u_o.x * v).r, texture2D(u_s1, v_t + u_o.y * v).r, texture2D(u_s2, v_t + u_o.z * v).r, texture2D(u_s3, v_t + u_o.w * v).r);
-      float cov = dot(u_w, step(vec4(0.5 / 255.0), c4));
+      vec4 t0 = texture2D(u_s0, v_t + u_o.x * v), t1 = texture2D(u_s1, v_t + u_o.y * v), t2 = texture2D(u_s2, v_t + u_o.z * v), t3 = texture2D(u_s3, v_t + u_o.w * v);
+      vec4 c4 = vec4(t0.r, t1.r, t2.r, t3.r);
+      vec4 cv = step(vec4(0.5 / 255.0), c4);
+      float cov = dot(u_w, cv);
       float dbz = dot(u_w, c4) * 255.0 / max(cov, 0.001) - 1.0;
-      vec4 c = texture2D(u_lut, vec2(clamp(dbz / 100.0, 0.0, 1.0), 0.5));
+      float sn = smoothstep(0.4, 0.6, dot(u_w * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(cov, 0.001));    // share of snow (alpha)
+      float x = clamp(dbz / 100.0, 0.0, 1.0);
+      vec4 c = mix(texture2D(u_lut, vec2(x, 0.25)), texture2D(u_lut, vec2(x, 0.75)), sn);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -2147,7 +2178,10 @@ $('play').onclick = () => setPlaying(!S.playing);
 $('toNow').onclick = () => { setPlaying(false); S.T = 0; showFrame(); };
 $('slider').oninput = (e) => { setPlaying(false); S.T = posT(+e.target.value); showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || S.view !== 'radar') return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
-function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); }
+function drawScale() {
+  $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join('');
+  if ($('sscale')) $('sscale').innerHTML = PALETTES.snow.slice(0, 7).map((c) => `<i style="background:${c}"></i>`).join('');
+}
 drawScale();
 dragScroll($('hours')); railDrag();
 let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { setHH(); if (F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); renderNext(F.data); } if (map) map.resize(); }, 150); });

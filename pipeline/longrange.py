@@ -6,6 +6,10 @@ Used by nowcast.py --long DIR. Writes, for one nowcast run issued at t0, to DIR/
     national/...                        the same frames on the coarse grid
     flow/fc.png                         the motion of the radar forecast (the page moves the 4.4 km frames along it between frames)
     flow/mNNN.png                       the motion from the frame before mNNN to mNNN (optical flow between the two frames)
+    snow-regional.bin, snow-national.bin   the share of precipitation that is snow for every frame of the run (past, radar forecast,
+                                        model hours), one gray PNG per frame (0 to 255) on the grid of that level, packed as fine.pack
+                                        does with the index {"v": 3, "frames": {name: [offset, length]}}. From MRMS PrecipFlag for the
+                                        scans, carried along with the radar forecast, and the HRRR's categorical snow for the model hours.
 Flow images use the encoding of fine.flow_png. Returns the entry nowcast.py puts in meta.json under "long".
 
 The blend is the method chosen and tested in docs/RESEARCH.md section 4, with the settings frozen there
@@ -77,6 +81,39 @@ def pool4(v):
     return v.reshape(875, 4, 1750, 4).max(axis=(1, 3))
 
 
+def message(run, fh, name):
+    """one message of the HRRR wrfsfc file, by the text of its .idx line"""
+    import pygrib
+    url = hrrr_url(run, fh)
+    idx = http(url + '.idx').decode().splitlines()
+    k = next(i for i, l in enumerate(idx) if name in l)
+    a = int(idx[k].split(':')[1]); b = int(idx[k + 1].split(':')[1]) - 1 if k + 1 < len(idx) else ''
+    return pygrib.fromstring(http(url, (a, b)))
+
+
+def csnow(run, fh):
+    """the HRRR's categorical snow (0 or 1) as a share per 0.04 degree cell"""
+    g = message(run, fh, ':CSNOW:surface:')
+    jj, ii, ok = target_maps(g)
+    v = (np.ma.filled(g.values, 0)[jj, ii] > 0.5) & ok
+    return v.reshape(875, 4, 1750, 4).mean(axis=(1, 3)).astype(np.float32)
+
+
+def snow_pack(snow, maps, level):
+    """{frame name: share on the 0.04 degree grid} -> the packed file for one level"""
+    import fine, io
+    mx, my, H, W = maps
+    wr, idx = fine.Writer(), {}
+    for name, f in snow.items():
+        m = cv2.remap(f.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        if level == 'national':
+            m = m[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4).mean(axis=(1, 3))
+        b = io.BytesIO()
+        Image.fromarray(np.clip(np.rint(m * 255), 0, 255).astype(np.uint8), 'L').save(b, 'PNG', compress_level=9)
+        idx[name] = wr.add(b.getvalue())
+    return fine.pack({'v': 3, 'frames': idx}, wr.blobs)
+
+
 def refc(run, fh):
     """HRRR composite reflectivity (the first field of the wrfsfc file) on the 0.04 degree grid: uint8 dBZ, 255 outside the domain"""
     import pygrib
@@ -145,7 +182,7 @@ def pair_motion(a, b, minutes):
     return cv2.GaussianBlur(fl, (0, 0), SIG_FLOW) * (10 / minutes)
 
 
-def build(out_dir, t0, cur, cov0, flow, maps, extrap_at):
+def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None):
     """everything under radar/v3/<t0>/; extrap_at(minutes) gives the radar extrapolation (0.04 degree grid) at a multiple of 5 minutes"""
     import nowcast as N, fine
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/'
@@ -193,9 +230,22 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at):
             emit(name, g, ((cov0 > 0) & inside & mask0).astype(np.uint8))
             save_flow(name, pair_motion(prev, g, mins - prev_m))
             mframes.append({'name': name, 'minutes': int(round(mins)), 'kind': 'model', 'time': v.isoformat() + 'Z', 'flow': name})
+            if snow is not None:
+                try:
+                    snow[name] = csnow(run, fhs[v])
+                except Exception as e:
+                    print('HRRR snow category unavailable:', repr(e)[:120])
             prev, prev_m = g, mins
         out['model'] = {'run': run.isoformat() + 'Z', 'now': now_h.isoformat() + 'Z', 'frames': mframes}
         out['frames'] += mframes
     except Exception as e:
         print('long range: no model frames:', repr(e)[:200])
+    if snow:
+        try:
+            out['snow'] = {}
+            for level in ('regional', 'national'):
+                p = os.path.join(root, f'snow-{level}.bin'); open(p, 'wb').write(snow_pack(snow, maps, level))
+                out['snow'][level] = base + f'snow-{level}.bin'
+        except Exception as e:
+            print('snow files failed:', repr(e)[:160]); out.pop('snow', None)
     return out

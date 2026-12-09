@@ -419,6 +419,9 @@ footer a { color: inherit; }
 #mbottom > * { pointer-events: auto; }
 #scale { display: flex; height: 9px; width: 360px; max-width: 100%; border-radius: 3px; overflow: hidden; margin: 4px 0; }
 #scale i { flex: 1; }
+#snowrow { display: flex; align-items: center; gap: 6px; width: 360px; max-width: 100%; font-size: 12px; font-weight: 600; margin-top: 2px; }
+#sscale { display: flex; height: 9px; width: 42%; border-radius: 3px; overflow: hidden; } #sscale i { flex: 1; }
+#snowrow .sl { font-weight: 400; font-size: 10.5px; color: var(--muted); }
 #scalelabels { display: grid; grid-template-columns: 4fr 2fr 2fr 5fr; width: 360px; max-width: 100%; font-size: 12px; color: var(--text) !important; font-weight: 600; }
 #scalelabels span { padding-left: 3px; border-left: 1px solid var(--line2); white-space: nowrap; overflow: hidden; }
 #scaledbz { position: relative; width: 360px; max-width: 100%; height: 14px; font-size: 10.5px; color: var(--muted); }
