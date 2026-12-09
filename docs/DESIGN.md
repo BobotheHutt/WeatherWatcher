@@ -105,6 +105,8 @@ Cloudflare Worker (cron) -- workflow_dispatch --------+
   run's files written after midnight (6 to 13 hours ahead) arrive together at about 00:45 to 00:55 UTC (checked 2026-12-05 to 12-08), past
   the job's 00:32 deadline, while NOMADS has them within minutes. `hourly.py` now tries the AWS copy and then NOMADS for each HRRR file
   (`corrlib.hrrr_urls`); the files are identical (all five fields checked).
+  The radar forecast's handover (`longrange.py`) does the same (`source()`): without it, the run picker fell back to the 22 UTC run for
+  about 50 minutes each night.
 - **Training gate (2026-12-09).** `train.py` holds out the newest 7 days of the archive, trains the new model on the days before them only,
   and scores the new model, the live model and the plain NBM on the held-out days (MAE over leads 1 to 12, 95% bootstrap interval over
   whole days, as in the research). For each variable the new model replaces the live one only if it beats both with an interval that

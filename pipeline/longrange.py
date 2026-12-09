@@ -30,6 +30,7 @@ import numpy as np, cv2
 from PIL import Image
 
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
+HRRR_NOMADS = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/hrrr/prod'      # NCEP's own server: the same files, kept about 2 days
 EXT_LEADS = tuple(range(95, 121, 5))          # radar extrapolation beyond the 90 minutes of the main frames
 RADAR_END = 120                               # minutes: the radar forecast ends here, the blend starts after
 LONG_END = 360                                # minutes: the last blend frame is the first whole hour at or after this
@@ -52,8 +53,25 @@ def http(url, rng=None, tries=3):
                 raise
 
 
-def hrrr_url(run, fh):
-    return f'{HRRR}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf{fh:02d}.grib2'
+def hrrr_url(run, fh, base=HRRR):
+    return f'{base}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf{fh:02d}.grib2'
+
+
+_src = {}
+def source(run, fh):
+    """(url, .idx lines) of a published file: the AWS copy, else NOMADS (in the AWS copy, the 23 UTC run's files written after midnight
+    arrive about 50 minutes late every night; NOMADS has them within minutes); None if neither has it yet"""
+    k = (run, fh)
+    if k not in _src:
+        for base in (HRRR, HRRR_NOMADS):
+            url = hrrr_url(run, fh, base)
+            try:
+                _src[k] = (url, http(url + '.idx').decode().splitlines()); break
+            except Exception:
+                continue
+        else:
+            return None
+    return _src[k]
 
 
 _maps = None
@@ -86,8 +104,9 @@ def pool4(v):
 def message(run, fh, name):
     """one message of the HRRR wrfsfc file, by the text of its .idx line"""
     import pygrib
-    url = hrrr_url(run, fh)
-    idx = http(url + '.idx').decode().splitlines()
+    url, idx = source(run, fh) or (None, None)
+    if url is None:
+        raise RuntimeError(f'HRRR {run:%Y%m%d%H} f{fh:02d} is not published')
     k = next(i for i, l in enumerate(idx) if name in l)
     a = int(idx[k].split(':')[1]); b = int(idx[k + 1].split(':')[1]) - 1 if k + 1 < len(idx) else ''
     return pygrib.fromstring(http(url, (a, b)))
@@ -119,8 +138,9 @@ def snow_pack(snow, maps, level):
 def refc(run, fh):
     """HRRR composite reflectivity (the first field of the wrfsfc file) on the 0.04 degree grid: uint8 dBZ, 255 outside the domain"""
     import pygrib
-    url = hrrr_url(run, fh)
-    idx = http(url + '.idx').decode().splitlines()
+    url, idx = source(run, fh) or (None, None)
+    if url is None:
+        raise RuntimeError(f'HRRR {run:%Y%m%d%H} f{fh:02d} is not published')
     if 'REFC' not in idx[0]:
         raise RuntimeError('REFC is not the first field')
     g = pygrib.fromstring(http(url, (0, int(idx[1].split(':')[1]) - 1)))
@@ -132,11 +152,7 @@ def refc(run, fh):
 
 
 def published(run, fh):
-    try:
-        http(hrrr_url(run, fh) + '.idx')
-        return True
-    except Exception:
-        return False
+    return source(run, fh) is not None
 
 
 def pick_run(t0, valid_hours):
