@@ -254,7 +254,8 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .tile b { display: flex; align-items: center; gap: 5px; font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 2px; }
 .tile b svg { width: 15px; height: 15px; flex: none; }
 .tile span { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#now .note { grid-column: 1 / -1; margin-top: 4px; }
+#nowMain { grid-row: 1 / span 2; }
+#now .note { grid-column: 2; grid-row: 2; align-self: end; text-align: right; margin: 4px 0 0; }   /* under the tiles, at the bottom right */
 #ahead { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 9px; font-size: 15px; color: var(--muted); }
 #ahead li { padding-left: 16px; position: relative; }
 #ahead li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -367,6 +368,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .wbar { position: relative; display: block; width: 72%; max-width: 110px; height: 5px; margin: 5px auto 4px; border-radius: 3px; background: var(--line); } .wbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
 .hzb { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--at); text-align: center; line-height: 1.15; min-height: 16px; }
 .hzb em { font-style: normal; }
+.whz { margin-bottom: 2px; }
 .hzb i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--a); transform: rotate(45deg); }
 .wchart { display: block; width: 100%; cursor: pointer; }
 .wcap { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 16px 0 4px; }
