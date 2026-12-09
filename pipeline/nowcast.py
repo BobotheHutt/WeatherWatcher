@@ -32,7 +32,7 @@ from PIL import Image
 
 BASE = 'https://noaa-mrms-pds.s3.amazonaws.com'
 PFX = 'CONUS/MergedReflectivityQCComposite_00.50/'
-FLAG_PFX = 'CONUS/PrecipFlag_00.00/'               # MRMS precipitation type, same grid, every 2 minutes (3 = snow)
+FLAG_PFX = 'CONUS/PrecipFlag_00.00/'               # MRMS precipitation type, same grid, every 2 minutes (3 = snow, 7 = rain and hail)
 NS = {'s': 'http://s3.amazonaws.com/doc/2006-03-01/'}
 LAT_TOP, LAT_BOT, LON_W, LON_E = 55.0, 20.0, -130.0, -60.0
 CELL = 0.04                                   # degrees, after 4 x 4 max pooling of the 0.01 degree grid
@@ -94,19 +94,19 @@ def raw(key):
 
 
 def flag_raw(key):
-    """one MRMS precipitation-type field at full resolution (-3 no coverage, 0 none, 3 snow, others rain or hail)"""
+    """one MRMS precipitation-type field at full resolution (-3 no coverage, 0 none, 3 snow, 7 rain mixed with hail, others rain)"""
     import pygrib
     return np.asarray(pygrib.fromstring(gzip.decompress(http(f'{BASE}/{key}'))).values, dtype=np.int16)
 
 
-def snow_frac(key):
-    """share of the precipitating 0.01 degree cells classified as snow, per 4.4 km working-grid cell (None without a field)"""
+def type_frac(key):
+    """shares of the precipitating 0.01 degree cells classified as snow and as hail, per 4.4 km working-grid cell (None without a field)"""
     if not key:
         return None
     v = flag_raw(key)
-    sn = (v == 3).reshape(875, 4, 1750, 4).sum(axis=(1, 3))
-    pr = (v > 0).reshape(875, 4, 1750, 4).sum(axis=(1, 3))
-    return (sn / np.maximum(pr, 1)).astype(np.float32)
+    pr = np.maximum((v > 0).reshape(875, 4, 1750, 4).sum(axis=(1, 3)), 1)
+    share = lambda c: ((v == c).reshape(875, 4, 1750, 4).sum(axis=(1, 3)) / pr).astype(np.float32)
+    return share(3), share(7)
 
 
 def nearest_key(keys, t, tol=150):
@@ -139,13 +139,13 @@ def scan_job(key, key_prev, path, when, minutes, flag_key=None):
         flow = pair_flow(raw(key_prev), v, minutes)
     else:
         flow = np.zeros((875, 1750, 2), np.float32)
-    snow = None
+    snow = hail = None
     if flag_key:
         try:
-            snow = flag_raw(flag_key) == 3
+            fl = flag_raw(flag_key); snow, hail = fl == 3, fl == 7
         except Exception as e:
             print('precipitation type unavailable:', repr(e)[:120])
-    blob, n = fine.scan_file(v, flow, mercator_maps(), when, snow)
+    blob, n = fine.scan_file(v, flow, mercator_maps(), when, snow, hail)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, 'wb').write(blob)
     return len(blob), n
@@ -310,13 +310,14 @@ def fine_outputs(fdir, keys, t0, tmaps, flow, maps, flags=None):
                 print(f'scan {os.path.basename(pth)}: {nt} tiles, {nb / 1e6:.2f} MB')
     issued = t0.isoformat() + 'Z'
     fname = f'radar/v2/fcst/{t0:%Y%m%d%H%M%S}.bin'
-    snow0, k0 = None, nearest_key(flags, t0)
+    snow0 = hail0 = None
+    k0 = nearest_key(flags, t0)
     if k0:
         try:
-            snow0 = flag_raw(k0) == 3
+            fl = flag_raw(k0); snow0, hail0 = fl == 3, fl == 7
         except Exception as e:
             print('precipitation type unavailable:', repr(e)[:120])
-    blob, n = fine.forecast_file(raw(keys[t0]), flow, tmaps, maps, issued, C_BLUR, None, snow=snow0)
+    blob, n = fine.forecast_file(raw(keys[t0]), flow, tmaps, maps, issued, C_BLUR, None, snow=snow0, hail=hail0)
     os.makedirs(f'{fdir}/radar/v2/fcst', exist_ok=True)
     open(f'{fdir}/{fname}', 'wb').write(blob)
     print(f'forecast {fname}: {n} tiles, {blob.__len__() / 1e6:.2f} MB')
@@ -387,17 +388,19 @@ def main():
         emit(f'f{L}', L, 'fcst', t0 + dt.timedelta(minutes=L), fc[L], cov0)
     long_meta, t_long = None, time.time()
     if long_dir:
-        snow = {}
-        try:                                                        # snow share per frame: the scans' own, carried along for the forecast
+        snow, hail = {}, {}
+        try:                                                        # snow and hail shares per frame: the scans' own, carried along for the forecast
             with mp.Pool(4) as pool:
-                fr = pool.map(snow_frac, [nearest_key(flags, t0 + dt.timedelta(minutes=off)) for off in sorted(frames)])
-            snow = {f'o{off}': f for off, f in zip(sorted(frames), fr) if f is not None}
-            if 'o0' in snow:
-                for L, (px, py) in tmaps.items():
-                    f = cv2.remap(snow['o0'], px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-                    snow[f'f{L}'] = cv2.GaussianBlur(f, (0, 0), C_BLUR * L) if C_BLUR * L > 0.3 else f
+                fr = pool.map(type_frac, [nearest_key(flags, t0 + dt.timedelta(minutes=off)) for off in sorted(frames)])
+            snow = {f'o{off}': f[0] for off, f in zip(sorted(frames), fr) if f is not None}
+            hail = {f'o{off}': f[1] for off, f in zip(sorted(frames), fr) if f is not None}
+            for d in (snow, hail):
+                if 'o0' in d:
+                    for L, (px, py) in tmaps.items():
+                        f = cv2.remap(d['o0'], px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+                        d[f'f{L}'] = cv2.GaussianBlur(f, (0, 0), C_BLUR * L) if C_BLUR * L > 0.3 else f
         except Exception as e:
-            print('snow share failed:', repr(e)[:160]); snow = {}
+            print('snow and hail shares failed:', repr(e)[:160]); snow, hail = {}, {}
         def extrap_at(L):                                           # the radar forecast at any multiple of 5 minutes
             if L not in fc:
                 px, py = trace_maps(flow, (L,))[L]
@@ -405,7 +408,7 @@ def main():
                 fc[L] = prob_match(cv2.GaussianBlur(f, (0, 0), C_BLUR * L), f)
             return fc[L]
         try:                                                        # preview only; never block the radar
-            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow)
+            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow, hail)
         except Exception as e:
             print('long range failed:', repr(e))
     t_long = time.time() - t_long

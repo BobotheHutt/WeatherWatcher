@@ -112,10 +112,9 @@
     <div id="mtop">
       <div id="mhead" class="panel">
         <div id="layers" role="group" aria-label="Map layer"><button type="button" data-layer="precip" aria-pressed="true">Precipitation</button><button type="button" data-layer="clouds" aria-pressed="false">Clouds</button></div>
-        <div><b id="mtitle">Radar reflectivity</b><span id="sub"></span></div>
-        <div id="scale" aria-hidden="true"></div>
-        <div id="scalelabels" aria-hidden="true"><span>Light</span><span>Moderate</span><span>Heavy</span><span>Hail possible</span></div><div id="scaledbz" aria-hidden="true"><span style="left:0">10</span><span style="left:30.8%">30</span><span style="left:46.2%">40</span><span style="left:61.5%">50</span><span style="left:100%">75 dBZ</span></div>
-        <div id="snowrow" aria-hidden="true"><span>Snow</span><div id="sscale"></div><span class="sl">light to heavy</span></div>
+        <div><b id="mtitle">Precipitation</b><span id="sub"></span></div>
+        <div id="ptype" aria-hidden="true"><span>Rain</span><div class="pbar" id="rscale"></div><span>Snow</span><div class="pbar" id="sscale"></div>
+          <span></span><div id="plevels"><span>Light</span><span>Moderate</span><span>Heavy</span></div><span>Hail</span><div class="pbar" id="hscale"></div></div>
         <div id="cloudrow" aria-hidden="true"><span>Cloud tops</span><div id="cscale"></div><span class="sl">low to high</span></div>
         <div id="cloudnote">The cloud forecast is experimental.</div>
       </div>

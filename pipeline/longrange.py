@@ -10,6 +10,8 @@ Used by nowcast.py --long DIR. Writes, for one nowcast run issued at t0, to DIR/
                                         model hours), one gray PNG per frame (0 to 255) on the grid of that level, packed as fine.pack
                                         does with the index {"v": 3, "frames": {name: [offset, length]}}. From MRMS PrecipFlag for the
                                         scans, carried along with the radar forecast, and the HRRR's categorical snow for the model hours.
+    hail-regional.bin, hail-national.bin   the same for the share that is rain mixed with hail (PrecipFlag 7), for the scans and the
+                                        radar forecast only (the HRRR has no hail category).
 Flow images use the encoding of fine.flow_png. Returns the entry nowcast.py puts in meta.json under "long".
 
 The blend is the method chosen and tested in docs/RESEARCH.md section 4, with the settings frozen there
@@ -182,7 +184,7 @@ def pair_motion(a, b, minutes):
     return cv2.GaussianBlur(fl, (0, 0), SIG_FLOW) * (10 / minutes)
 
 
-def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None):
+def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None):
     """everything under radar/v3/<t0>/; extrap_at(minutes) gives the radar extrapolation (0.04 degree grid) at a multiple of 5 minutes"""
     import nowcast as N, fine
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/'
@@ -240,12 +242,14 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None):
         out['frames'] += mframes
     except Exception as e:
         print('long range: no model frames:', repr(e)[:200])
-    if snow:
+    for kind, d in (('snow', snow), ('hail', hail)):                  # hail: radar frames only (the HRRR has no hail category)
+        if not d:
+            continue
         try:
-            out['snow'] = {}
+            out[kind] = {}
             for level in ('regional', 'national'):
-                p = os.path.join(root, f'snow-{level}.bin'); open(p, 'wb').write(snow_pack(snow, maps, level))
-                out['snow'][level] = base + f'snow-{level}.bin'
+                p = os.path.join(root, f'{kind}-{level}.bin'); open(p, 'wb').write(snow_pack(d, maps, level))
+                out[kind][level] = base + f'{kind}-{level}.bin'
         except Exception as e:
-            print('snow files failed:', repr(e)[:160]); out.pop('snow', None)
+            print(f'{kind} files failed:', repr(e)[:160]); out.pop(kind, None)
     return out
