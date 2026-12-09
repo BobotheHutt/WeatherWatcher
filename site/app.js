@@ -32,7 +32,7 @@ const H1 = 3600e3;
 
 const S = {
   meta: null, frames: [], idx: 0, level: 'national', playing: false, timer: null, T: 0, Tmin: -60, Tmax: 90, raf: 0,
-  smooth: ['off', 'steps', 'ramp'].includes(params.get('look')) ? params.get('look') : 'steps', morph: params.get('morph') !== '0',
+  smooth: ['off', 'steps', 'ramp'].includes(params.get('look')) ? params.get('look') : 'steps', morph: params.get('morph') !== '0', tsm: params.get('tsm') !== '0',
   palette: store.get('ww.palette') === 'safe' ? 'safe' : 'standard', sat: store.get('ww.sat') === '1',
   themePref: store.get('ww.theme') || 'auto', theme: 'light', units: store.get('ww.units') === 'si' ? 'si' : 'us',
   loc: null, marker: null, blobs: {}, urls: {}, motion: null, series: null, mapReady: false, token: 0,
@@ -1359,7 +1359,11 @@ async function refreshAlerts() {
 
 // ---- radar: images, the point series, the map ------------------------------------------------------------------------
 const version = () => S.meta.rev || S.meta.issued;
-function frameUrl(level, name) { return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(version())}`; }
+function frameUrl(level, name) {
+  const L = S.meta && S.meta.long;
+  if (L && S.longNames && S.longNames.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
+  return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(version())}`;
+}
 function blobFor(level, name) {
   const k = level + '/' + name;
   if (!S.blobs[k]) {
@@ -1370,16 +1374,6 @@ function blobFor(level, name) {
     S.blobs[k] = get(2).catch((e) => { delete S.blobs[k]; throw e; });
   }
   return S.blobs[k];
-}
-function lut() {
-  const out = new Uint8ClampedArray(256 * 4), cols = PALETTES[S.palette].map(hex);
-  for (let v = 0; v < 256; v++) {
-    if (v === 0) continue;
-    const dbz = v - 1; if (dbz < 10) continue;
-    const c = cols[Math.min(12, Math.floor((dbz - 10) / 5))];
-    out.set([c[0], c[1], c[2], dbz < 20 ? 170 : dbz < 30 ? 195 : 215], v * 4);
-  }
-  return out;
 }
 const decoded = {};
 async function decode(level, name) {
@@ -1392,24 +1386,19 @@ async function decode(level, name) {
   })().catch((e) => { delete decoded[k]; throw e; });
   return decoded[k];
 }
-async function coloredUrl(level, name) {
-  const k = [level, name, S.palette, S.theme].join('/');
-  if (!S.urls[k]) S.urls[k] = (async () => {
-    const d = await decode(level, name), c = document.createElement('canvas'); c.width = d.w; c.height = d.h;
-    const x = c.getContext('2d'), img = d.ctx.getImageData(0, 0, d.w, d.h), L = lut(), p = img.data;
-    for (let i = 0; i < p.length; i += 4) { const v = p[i] * 4; p[i] = L[v]; p[i + 1] = L[v + 1]; p[i + 2] = L[v + 2]; p[i + 3] = L[v + 3]; }
-    x.putImageData(img, 0, 0);
-    return new Promise((res, rej) => c.toBlob((b) => b ? res(URL.createObjectURL(b)) : rej(new Error('encode')), 'image/png'));
-  })().catch((e) => { delete S.urls[k]; throw e; });
-  return S.urls[k];
-}
 function clearUrls() { for (const k in S.urls) S.urls[k].then(URL.revokeObjectURL).catch(() => {}); S.urls = {}; }
 async function getMeta() {      // true when the radar cycle changed
   const r = await fetch(`${API}/v1/meta.json`); if (!r.ok) throw new Error('meta ' + r.status);
   const meta = await r.json();
   if (S.meta && (meta.rev || meta.issued) === version()) return false;
   S.meta = meta; S.blobs = {}; for (const k in decoded) delete decoded[k]; clearUrls();
+  const gl = OVERLAY.gl, ver = '/' + version();       // textures of the previous cycle
+  for (const [k, t] of CT.tex) if (!k.endsWith(ver)) { if (gl) gl.deleteTexture(t); CT.tex.delete(k); }
+  // the frames to 90 minutes (the Today chart reads these), then the radar forecast to 2 hours and the model hours (map only)
   S.frames = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
+  const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > S.frames[S.frames.length - 1].minutes) : [];
+  S.longNames = new Set(L.map((f) => f.name));
+  S.frames = S.frames.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
   return true;
 }
 // reflectivity at the place, for the given frames: at the point and the strongest within R cells
@@ -1455,10 +1444,10 @@ async function loadSoon() {
   const loc = S.loc, ver = version();
   let s = null, fine = false;
   try {
-    const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0), 2);
+    const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2);
     // the regional images only when something is near on the national ones
     fine = !!nat && Math.max(...nat.map((x) => x.near)) >= 15;
-    s = fine ? await pointSeries('regional', S.frames.filter((f) => f.minutes >= 0), 2) : nat;
+    s = fine ? await pointSeries('regional', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2) : nat;
   } catch (e) { s = null; fine = false; }
   if (loc !== S.loc || ver !== version()) return;
   S.series = s; S.seriesFine = fine;
@@ -1486,6 +1475,7 @@ function startMap() {
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
   map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState); map.on('moveend', prefetchFine);
+  let pf; map.on('moveend', () => { clearTimeout(pf); pf = setTimeout(prefetchFine, 400); });
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
 }
@@ -1579,7 +1569,7 @@ function setSatellite() {
 // The map scrolls around the world without end, but our data exists once (EarthTracker js/map/wrap.js): the radar image and the tint outside
 // the radar area are drawn by this small WebGL layer at the copy of the world nearest the middle of the view.
 const OVERLAY = {
-  id: 'overlay', type: 'custom', renderingMode: '2d', url: null, img: null, veil: [0, 0, 0, 0],
+  id: 'overlay', type: 'custom', renderingMode: '2d', veil: [0, 0, 0, 0],
   onAdd(m, gl) {
     const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
     this.prog = gl.createProgram();
@@ -1597,22 +1587,7 @@ const OVERLAY = {
     this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([].concat(quad(x0, x1, y0, y1),
       quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
-    this.tex = gl.createTexture(); this.gl = gl; this.map = m; this.has = false;
-    if (this.img) this.upload();
-  },
-  setImage(url) {
-    if (url === this.url) return;
-    this.url = url; const img = new Image();
-    img.onload = () => { if (this.url !== url) return; this.img = img; if (this.gl) this.upload(); };
-    img.src = url;
-  },
-  upload() {
-    const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.img);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    this.has = true; this.map.triggerRepaint();
+    this.gl = gl; this.map = m;
   },
   render(gl, matrix) {
     const P = this.prog, z = this.map.getZoom(), mid = (COORDS[0][0] + COORDS[1][0]) / 2;
@@ -1630,45 +1605,75 @@ const OVERLAY = {
     // more transparent when zoomed in: 0.82 at national view, 0.6 at zoom 9, 0.4 from zoom 15
     const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
     if (this.renderFine(gl, matrix, z, op)) return;
-    if (!this.has) return;
+    this.renderCoarse(gl, matrix, z, op);
+  },
+  lut(gl) {        // the color table, shared by both layers
+    const lk = S.palette + '/' + S.smooth; if (this.flutKey === lk) return;
+    this.flut = this.flut || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.flut);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
+    for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+    this.flutKey = lk;
+  },
+  // the 4.4 km (regional) or 17.6 km (national) frames: the same smooth path in time as the 1 km layer (see finePair), each frame moved
+  // along the motion to time T; frames that are not loaded yet are left out and the weights of the others scaled up
+  renderCoarse(gl, matrix, z, op) {
+    const q = coarseQuad(S.T); if (!q) return;
+    const texs = q.frames.map((f) => coarseTex(S.level, f));
+    let w = q.w.map((x, i) => (texs[i] ? x : 0)); const sw = w[0] + w[1] + w[2] + w[3]; if (sw < 0.3) return;
+    w = w.map((x) => x / sw);
+    if (!this.cprog) this.cprog = coarseProgram(gl);
+    const P = this.cprog, U = (n) => gl.getUniformLocation(P, n);
+    this.lut(gl);
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    gl.uniform1i(gl.getUniformLocation(P, 'u_s'), 0); gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 1);
-    gl.uniform1f(gl.getUniformLocation(P, 'u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
-    gl.uniform4f(gl.getUniformLocation(P, 'u_c'), 0, 0, 0, op);
+    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
+    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
+    gl.uniformMatrix4fv(U('u_m'), false, matrix);
+    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
+    const fl = coarseFlow(q.flow);
+    gl.uniform4f(U('u_w'), ...w); gl.uniform4f(U('u_o'), ...q.frames.map((f) => (f.minutes - S.T) / 10)); gl.uniform1f(U('u_hf'), fl ? 1 : 0);
+    const C = FN.rect || (fineSetupRect(), FN.rect); gl.uniform2f(U('u_sc'), 1 / (C[2] - C[0]), 1 / (C[3] - C[1]));
+    gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
+    texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.activeTexture(gl.TEXTURE0);
   },
   // version 2: the 1 km frames either side of the time S.T, each moved part of the way along the motion between them and blended
   renderFine(gl, matrix, z, op) {
     const fm = S.meta && S.meta.fine; if (!fm || z < DETAIL_MIN || !FN.frames.length) return false;
-    const pr = finePair(S.T); if (!pr) return false;
-    const { A, B, k } = pr, a = S.morph ? pr.a : (pr.a < 1 ? 0 : 1), dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
-    if (!fineReady(A, B, dx, true)) return false;
+    const pr = finePair(S.T); if (!pr || S.T > FN.frames[FN.frames.length - 1].t + 0.01) return false;
+    const { A0, A, B, B1 } = pr, a = S.morph ? pr.a : (pr.a < 1 ? 0 : 1), dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
+    if (!fineReady([A, B], dx, true)) return false;
+    const has0 = A0 === A || fineReady([A0], dx, true), has1 = B1 === B || fineReady([B1], dx, true);
     if (!this.fprog) this.fprog = fineProgram(gl);
     const P = this.fprog, U = (n) => gl.getUniformLocation(P, n);
-    const lk = S.palette + '/' + S.smooth; if (this.flutKey !== lk) { this.flut = this.flut || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.flut);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
-      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v); this.flutKey = lk; }
+    this.lut(gl);
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.ubuf);
     const at = gl.getAttribLocation(P, 'a_t'); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 8, 0);
     gl.uniformMatrix4fv(U('u_m'), false, matrix); gl.uniform1f(U('u_dx'), dx);
     gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
-    gl.uniform1f(U('u_al'), a); gl.uniform1f(U('u_k'), k); gl.uniform1f(U('u_bs'), S.smooth === 'off' ? 0 : 1);
+    // weights of A0, A, B, B1 (uniform cubic B-spline at a; with smoothing in time off, A and B only) and their times from T in 10 minutes
+    let w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
+    if (!has0) w[0] = 0; if (!has1) w[3] = 0; const sw = w[0] + w[1] + w[2] + w[3]; w = w.map((x) => x / sw);
+    gl.uniform4f(U('u_w'), ...w); gl.uniform4f(U('u_o'), ...[A0, A, B, B1].map((f) => (f.t - S.T) / 10));
+    gl.uniform1f(U('u_bs'), S.smooth === 'off' ? 0 : 1);
     const C = FN.rect; gl.uniform4f(U('u_fr'), C[0], C[1], C[2], C[3]);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 3);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, FN.flowTex.get(B.flow)); gl.uniform1i(U('u_f'), 2);
-    gl.uniform1i(U('u_a'), 0); gl.uniform1i(U('u_b'), 1);
+    gl.uniform1i(U('u_a'), 0); gl.uniform1i(U('u_b'), 1); gl.uniform1i(U('u_a0'), 4); gl.uniform1i(U('u_b1'), 5);
     const n = 2 ** DETAIL_Z, ur = U('u_r');
-    for (const t of fineTiles(A, B, dx)) {
+    for (const t of fineTiles([has0 ? A0 : A, A, B, has1 ? B1 : B], dx)) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fineTex(A, t)); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fineTex(B, t));
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fineTex(has0 ? A0 : A, t)); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, fineTex(has1 ? B1 : B, t));
       const [x, y] = t.split('/').map(Number); gl.uniform4f(ur, x / n, y / n, (x + 1) / n, (y + 1) / n);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
     gl.activeTexture(gl.TEXTURE0);
     return true;
   },
-  onRemove() { this.gl = null; this.has = false; this.fprog = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; },
+  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); },
 };
 // ---- 1 km files in the R2 bucket: each starts with an index, read first; then only the tiles on screen, by range requests ----
 const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
@@ -1693,37 +1698,45 @@ function fineSetup() {
   if (!fm) return;
   const t0 = Date.parse(S.meta.issued);
   for (const sc of fm.scans) FN.frames.push({ t: (Date.parse(sc.time) - t0) / 60000, file: sc.file, key: sc.file, flow: sc.file });
-  for (const L of fm.forecast.leads) FN.frames.push({ t: L, file: fm.forecast.file, lead: String(L), key: fm.forecast.file + '#' + L, flow: fm.forecast.file });
+  for (const L of fm.forecast.leads_all || fm.forecast.leads) FN.frames.push({ t: L, file: fm.forecast.file, lead: String(L), key: fm.forecast.file + '#' + L, flow: fm.forecast.file });
   FN.frames.sort((a, b) => a.t - b.t);
   const live = new Set(FN.frames.map((f) => f.file));        // forget the indexes of files that left the loop (a page can stay open for days)
   for (const k in DT.idx) if (!live.has(k)) { delete DT.idx[k]; delete DT.ready[k]; }
-  if (!FN.rect) { const C = COORDS.map(([lon, lat]) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat })); FN.rect = [C[0].x, C[0].y, C[1].x, C[2].y]; }
+  fineSetupRect();
 }
-function finePair(T) {        // the frames either side of T, the fraction of the way from A to B, and the interval in units of 10 minutes
-  const F = FN.frames; if (!F.length) return null;
-  if (T <= F[0].t) return { A: F[0], B: F[0], a: 0, k: 0 };
-  for (let i = 0; i < F.length - 1; i++) if (T <= F[i + 1].t) { const A = F[i], B = F[i + 1], d = B.t - A.t; return { A, B, a: d > 0 ? (T - A.t) / d : 0, k: d / 10 }; }
-  const L = F[F.length - 1]; return { A: L, B: L, a: 0, k: 0 };
+function fineSetupRect() { if (!FN.rect) { const C = COORDS.map(([lon, lat]) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat })); FN.rect = [C[0].x, C[0].y, C[1].x, C[2].y]; } }
+// The frames either side of T (A, B), their neighbors (A0 before A, B1 after B) and the fraction of the way from A to B. The image at T is
+// a cubic B-spline in time over these four, each moved along the motion to time T: a smooth path through the scans that evens out
+// the changes from one scan to the next (the composite changes shape every 2 minutes), while each scan keeps its detail.
+function finePair(T) {
+  const F = FN.frames, n = F.length; if (!n) return null;
+  const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
+  if (T <= F[0].t) return { A0: F[0], A: F[0], B: F[0], B1: F[0], a: 0, list: [F[0]] };
+  for (let i = 0; i < n - 1; i++) if (T <= F[i + 1].t) {
+    const A = F[i], B = F[i + 1], d = B.t - A.t, A0 = at(i - 1), B1 = at(i + 2);
+    return { A0, A, B, B1, a: d > 0 ? (T - A.t) / d : 0, list: [...new Set([A0, A, B, B1])] };
+  }
+  const L = F[n - 1]; return { A0: L, A: L, B: L, B1: L, a: 0, list: [L] };
 }
 const fineIx = (fr) => DT.ready[fr.file];
 const fineSet = (fr) => { const ix = fineIx(fr); return ix ? (fr.lead ? ix.frames[fr.lead] : ix.tiles) : null; };
-function fineTiles(A, B, dx) {     // tile keys on screen that hold something in A or B
-  const b = map.getBounds(), n = 2 ** DETAIL_Z, out = [], ta = fineSet(A), tb = fineSet(B);
+function fineTiles(list, dx) {     // tile keys on screen that hold something in any frame of the list
+  const b = map.getBounds(), n = 2 ** DETAIL_Z, out = [], sets = list.map(fineSet);
   const tx = (lon) => Math.floor(((lon - dx * 360) + 180) / 360 * n);
   const ty = (lat) => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) / Math.PI) / 2 * n);
-  for (let x = tx(b.getWest()); x <= tx(b.getEast()); x++) for (let y = ty(b.getNorth()); y <= ty(b.getSouth()); y++) { const k = `${x}/${y}`; if ((ta && ta[k]) || (tb && tb[k])) out.push(k); }
+  for (let x = tx(b.getWest()); x <= tx(b.getEast()); x++) for (let y = ty(b.getNorth()); y <= ty(b.getSouth()); y++) { const k = `${x}/${y}`; if (sets.some((s) => s && s[k])) out.push(k); }
   return out;
 }
 function fineTex(fr, k) { const s = fineSet(fr); return s && s[k] ? FN.tex.get(fr.key + '|' + k) : FN.empty; }
-// true when A and B can be drawn; otherwise starts what is missing. With draw set, the textures are made from the stored PNGs.
-function fineReady(A, B, dx, draw) {
+// true when the frames of the list can be drawn; otherwise starts what is missing. With draw set, the textures are made from the stored PNGs.
+function fineReady(list, dx, draw) {
   const gl = OVERLAY.gl; if (!gl) return false;
   let ok = true;
-  for (const fr of A === B ? [A] : [A, B]) if (!fineIx(fr)) { ok = false; detailIndex(fr.file).then(() => map.triggerRepaint()).catch(() => {}); }
+  for (const fr of list) if (!fineIx(fr)) { ok = false; detailIndex(fr.file).then(() => map.triggerRepaint()).catch(() => {}); }
   if (!ok) return false;
-  if (!FN.flowTex.has(B.flow)) { loadFlow(B.flow); ok = false; }
+  for (const fr of list) if (!FN.flowTex.has(fr.flow)) { loadFlow(fr.flow); ok = false; }
   if (!FN.empty) { FN.empty = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, FN.empty); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, 1, 1, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, new Uint8Array([0, 255])); }
-  for (const t of fineTiles(A, B, dx)) for (const fr of [A, B]) {
+  for (const t of fineTiles(list, dx)) for (const fr of list) {
     const s = fineSet(fr); if (!s[t]) continue;
     const key = fr.key + '|' + t;
     if (FN.tex.has(key)) { const x = FN.tex.get(key); FN.tex.delete(key); FN.tex.set(key, x); continue; }
@@ -1790,8 +1803,8 @@ function fineProgram(gl) {
   gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_t; uniform mat4 u_m; uniform vec4 u_r; uniform float u_dx; varying vec2 v_t;'
     + 'void main() { v_t = a_t; gl_Position = u_m * vec4(mix(u_r.x, u_r.z, a_t.x) + u_dx, mix(u_r.y, u_r.w, a_t.y), 0.0, 1.0); }'));
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
-    uniform vec4 u_r; uniform vec4 u_fr; uniform sampler2D u_a; uniform sampler2D u_b; uniform sampler2D u_f; uniform sampler2D u_lut;
-    uniform float u_al; uniform float u_k; uniform float u_op; uniform float u_close; uniform float u_bs;
+    uniform vec4 u_r; uniform vec4 u_fr; uniform sampler2D u_a0; uniform sampler2D u_a; uniform sampler2D u_b; uniform sampler2D u_b1;
+    uniform sampler2D u_f; uniform sampler2D u_lut; uniform vec4 u_w; uniform vec4 u_o; uniform float u_op; uniform float u_close; uniform float u_bs;
     const float TS = ${FT_SIZE}.0; const float AP = ${FT_AP}.0; const float CS = ${FT_SIZE - 2 * FT_AP}.0;
     vec2 tuv(vec2 w) { return ((w - u_r.xy) / (u_r.zw - u_r.xy) * CS + AP) / TS; }
     vec4 samp(sampler2D s, vec2 uv) {        // cubic B-spline from four bilinear reads (smooth edges without the blocks of single cells)
@@ -1804,8 +1817,9 @@ function fineProgram(gl) {
     }
     void main() {
       vec2 w = mix(u_r.xy, u_r.zw, v_t);
-      vec2 d = (texture2D(u_f, (w - u_fr.xy) / (u_fr.zw - u_fr.xy)).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_k;
-      vec4 m = mix(samp(u_a, tuv(w - u_al * d)), samp(u_b, tuv(w + (1.0 - u_al) * d)), u_al);
+      vec2 v = (texture2D(u_f, (w - u_fr.xy) / (u_fr.zw - u_fr.xy)).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0;   // motion per 10 minutes
+      vec4 m = u_w.y * samp(u_a, tuv(w + u_o.y * v)) + u_w.z * samp(u_b, tuv(w + u_o.z * v));
+      m += u_w.x * samp(u_a0, tuv(w + u_o.x * v)) + u_w.w * samp(u_b1, tuv(w + u_o.w * v));
       float dbz = 5.0 + (m.r * 255.0 - 1.0) * 0.5;
       vec4 c = texture2D(u_lut, vec2(clamp(dbz / 100.0, 0.0, 1.0), 0.5));
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
@@ -1815,18 +1829,84 @@ function fineProgram(gl) {
   gl.linkProgram(P); if (!gl.getProgramParameter(P, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(P));
   return P;
 }
+// ---- the 4.4 km and 17.6 km frames as data (1 + dBZ per pixel, 0 = no coverage), colored and moved along the motion on the GPU ----
+const CT = { tex: new Map(), loading: {}, flow: new Map(), flowLoading: {}, cap: 48 };
+function coarseQuad(T) {      // the frames around T (as finePair) and the motion that carries them: the radar forecast's, or the model hour's
+  const F = S.frames, n = F.length; if (!n) return null;
+  const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
+  let i = 0; while (i < n - 2 && T > F[i + 1].minutes) i++;
+  const A = F[i], B = F[i + 1] || A, d = B.minutes - A.minutes, a = Math.max(0, Math.min(1, d > 0 ? (T - A.minutes) / d : 0));
+  const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
+  return { frames: [at(i - 1), A, B, at(i + 2)], w, flow: B.kind === 'model' ? B.flow : 'fc' };
+}
+function texFromBitmap(gl, bmp, fmt) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, fmt, fmt, gl.UNSIGNED_BYTE, bmp); bmp.close();
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+  for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+  return t;
+}
+function coarseTex(level, f) {        // the texture of a frame, or null while it loads (loading starts here)
+  const k = level + '/' + f.name + '/' + version(), gl = OVERLAY.gl; if (!gl) return null;
+  if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
+  if (!CT.loading[k]) CT.loading[k] = blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+    const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
+    CT.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE));
+    while (CT.tex.size > CT.cap) { const [k0, t0] = CT.tex.entries().next().value; gl.deleteTexture(t0); CT.tex.delete(k0); }
+    if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete CT.loading[k]; });
+  return null;
+}
+function coarseFlow(name) {
+  const L = S.meta && S.meta.long, gl = OVERLAY.gl; if (!L || !name || !gl) return null;
+  const k = L.base + name; if (CT.flow.has(k)) return CT.flow.get(k);
+  if (!CT.flowLoading[k]) CT.flowLoading[k] = fetch(`${DATA}/${L.base}flow/${name}.png`).then((r) => { if (!r.ok) throw new Error('flow ' + r.status); return r.blob(); })
+    .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+      const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
+      if (CT.flow.size > 12) { for (const [k0, t0] of CT.flow) { gl.deleteTexture(t0); CT.flow.delete(k0); break; } }
+      CT.flow.set(k, texFromBitmap(gl, bmp, gl.RGB)); if (map) map.triggerRepaint();
+    }).catch(() => {}).finally(() => { delete CT.flowLoading[k]; });
+  return null;
+}
+function coarseProgram(gl) {
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+  const P = gl.createProgram();
+  gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
+    + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
+  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
+    uniform sampler2D u_s0; uniform sampler2D u_s1; uniform sampler2D u_s2; uniform sampler2D u_s3; uniform sampler2D u_f; uniform sampler2D u_lut;
+    uniform vec4 u_w; uniform vec4 u_o; uniform vec2 u_sc; uniform float u_hf; uniform float u_op; uniform float u_close;
+    void main() {
+      vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
+      vec4 c4 = vec4(texture2D(u_s0, v_t + u_o.x * v).r, texture2D(u_s1, v_t + u_o.y * v).r, texture2D(u_s2, v_t + u_o.z * v).r, texture2D(u_s3, v_t + u_o.w * v).r);
+      float cov = dot(u_w, step(vec4(0.5 / 255.0), c4));
+      float dbz = dot(u_w, c4) * 255.0 / max(cov, 0.001) - 1.0;
+      vec4 c = texture2D(u_lut, vec2(clamp(dbz / 100.0, 0.0, 1.0), 0.5));
+      float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
+      float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
+      gl_FragColor = vec4(c.rgb * a, a);
+    }`));
+  gl.linkProgram(P); if (!gl.getProgramParameter(P, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(P));
+  return P;
+}
 // with the view at rest: the index of every frame, the motion fields, and the compressed tiles on screen, nearest the current time first
 function prefetchFine() {
   if (!map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
-  const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
-  const order = FN.frames.slice().sort((a, b) => Math.abs(a.t - S.T) - Math.abs(b.t - S.T));
-  (async () => {
-    for (const fr of order) {
+  const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), tok = FN.pf = (FN.pf || 0) + 1;
+  // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
+  // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
+  const F = FN.frames, i0 = Math.max(0, F.findIndex((f) => f.t >= S.T - 0.01)), order = F.slice(i0).concat(F.slice(0, i0));
+  let k = 0;
+  const worker = async () => {
+    while (k < order.length && tok === FN.pf) {
+      const fr = order[k++];
       try { await detailIndex(fr.file); } catch (e) { continue; }
       if (!FN.flowTex.has(fr.flow)) loadFlow(fr.flow);
-      await Promise.all(fineTiles(fr, fr, dx).map((k) => tileBlob(fr, k).catch(() => {})));
+      await Promise.all(fineTiles([fr], dx).map((t) => tileBlob(fr, t).catch(() => {})));
     }
-  })();
+  };
+  for (let j = 0; j < 4; j++) worker();
 }
 function arrowsVis() {
   if (!map || !map.getLayer('motion')) return;
@@ -1851,38 +1931,37 @@ function setMarker() {
   if (S.marker) S.marker.remove();
   S.marker = new maplibregl.Marker({ color: '#0b6bcb' }).setLngLat([S.loc.lon, S.loc.lat]).addTo(map);
 }
-async function showFrame() {
+function showFrame() {
   if (!S.meta || !S.mapReady) return;
   S.idx = nearestFrame(S.T);
-  const f = S.frames[S.idx], level = S.level, tok = ++S.token;
-  updateLabels(); OVERLAY.frame = f; if (map) map.triggerRepaint();
-  try {
-    const url = await coloredUrl(level, f.name);
-    if (tok !== S.token) return;
-    OVERLAY.setImage(url);
-    if (S.frameErr) { S.frameErr = false; notice(''); }
-  } catch (e) { S.frameErr = true; notice('A radar image could not be loaded. It will be tried again.'); setTimeout(() => { if (S.frameErr) { notice(''); S.frameErr = false; } }, 4000); }
+  updateLabels(); if (map) map.triggerRepaint();
 }
 function nearestFrame(T) { let b = 0; S.frames.forEach((f, i) => { if (Math.abs(f.minutes - T) < Math.abs(S.frames[b].minutes - T)) b = i; }); return b; }
+// The timeline: the past hour and the radar forecast to 2 hours at full scale, the model hours after that at a quarter, so the loop
+// spends its time where the frames are 2 to 5 minutes apart. Slider positions are in these units.
+const RADAR_END = 120, MODEL_K = 0.25;
+const tPos = (T) => (T <= RADAR_END ? T : RADAR_END + (T - RADAR_END) * MODEL_K);
+const posT = (p) => (p <= RADAR_END ? p : RADAR_END + (p - RADAR_END) / MODEL_K);
 function updateLabels() {
-  if (document.activeElement !== $('slider')) $('slider').value = S.T;
+  if (document.activeElement !== $('slider')) $('slider').value = tPos(S.T);
   const T = S.T, m = Math.round(T), t = new Date(Date.parse(S.meta.issued) + T * 60000);
   // two lines in every state, so the box never changes size: the clock time, then what the frame is
   $('tlabel').textContent = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  $('tclock').textContent = m === 0 ? 'Latest observation' : (m < 0 ? `Observed ${-m} min ago` : `Forecast, in ${m} min`);
+  const ahead = m < 120 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+  $('tclock').textContent = m === 0 ? 'Latest observation' : (m < 0 ? `Observed ${-m} min ago` : `Forecast, in ${ahead}`);
   $('tclock').classList.toggle('fc', m > 0); $('toNow').disabled = Math.abs(T) < 0.05;
-  const p = (0 - S.Tmin) / (S.Tmax - S.Tmin) * 100;
-  $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% 100%)`;
+  const a = tPos(S.Tmin), span = tPos(S.Tmax) - a, p = (0 - a) / span * 100, q = (tPos(Math.min(S.Tmax, RADAR_END)) - a) / span * 100;
+  $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% ${q}%, var(--model-bg) ${q}% 100%)`;
 }
 function preload() {
   const order = S.frames.map((f, i) => [Math.abs(f.minutes) + (f.minutes < 0 ? 1000 : 0), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const level = S.level; let i = 0;
-  const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await coloredUrl(level, f.name); } catch (e) {} } };
+  const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await blobFor(level, f.name); coarseTex(level, f); } catch (e) {} } };
   next(); next();
 }
 // The loop runs on a continuous clock: S.T in minutes from the newest scan. At detail zoom the 1 km frames are morphed, so it plays as motion;
 // zoomed out, the 4.4 km frame nearest the clock is shown. The clock waits when the next 1 km frames are not loaded yet.
-const PLAY_RATE = 150 / 12000;            // minutes of weather per millisecond: the whole loop in about 12 seconds
+const PLAY_RATE = 240 / 14000;            // timeline units per millisecond: the whole loop (past hour to 6 hours ahead) in about 14 seconds
 function setPlaying(on) {
   S.playing = on; $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; cancelAnimationFrame(S.raf);
   if (!on) return;
@@ -1890,24 +1969,34 @@ function setPlaying(on) {
   const tick = (now) => {
     const dt = Math.min(100, now - last); last = now;
     if (hold > 0) { hold -= dt; if (hold <= 0) S.T = S.Tmin; }
-    else if (canAdvance(S.T + dt * PLAY_RATE)) { S.T = Math.min(S.Tmax, S.T + dt * PLAY_RATE); if (S.T >= S.Tmax) hold = 1600; }
+    else { const nT = Math.min(S.Tmax, posT(tPos(S.T) + dt * PLAY_RATE)); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
     showFrame(); S.raf = requestAnimationFrame(tick);
   };
   S.raf = requestAnimationFrame(tick);
 }
 function canAdvance(T) {
-  if (!map || !S.meta || !S.meta.fine || map.getZoom() < DETAIL_MIN || !FN.frames.length) return true;
+  if (!map || !S.meta) return true;
+  const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
+  if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
+    const q = coarseQuad(T); if (!q) return true;
+    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !!coarseFlow(q.flow));
+    const i = S.frames.indexOf(q.frames[3]); for (const f of S.frames.slice(i + 1, i + 3)) coarseTex(S.level, f);
+    return held(ok);
+  }
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T); if (!p) return true;
   // textures: the frames on screen and up to six ahead (scans come every 2 minutes, a new one about six times a second), within a budget of
   // about 96 MB (160 tiles); zoomed out, with many tiles on screen, fewer frames are prepared ahead, so the frames being drawn are never evicted
-  const nt = Math.max(1, fineTiles(p.A, p.B, dx).length), ahead = Math.max(0, Math.min(6, Math.floor(160 / nt) - 3));
-  FN.cap = Math.max(160, nt * 4);
-  const ok = fineReady(p.A, p.B, dx, true);
-  const i = FN.frames.indexOf(p.B);
-  for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + ahead); j++) fineReady(FN.frames[j], FN.frames[j + 1], dx, true);
+  const nt = Math.max(1, fineTiles(p.list, dx).length), ahead = Math.max(2, Math.min(6, Math.floor(160 / nt) - 4));
+  FN.cap = Math.max(160, nt * (4 + ahead));
+  const ok = fineReady([p.A, p.B], dx, true); fineReady([p.A0, p.B1], dx, true);
+  const i = FN.frames.indexOf(p.B1);
+  for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + ahead); j++) fineReady([FN.frames[j + 1]], dx, true);
+  return held(ok);
+}
+function held(ok) {        // the clock waits for frames that are loading; after 1.5 s it moves on (what is loaded is drawn)
   if (ok) { FN.held = 0; return true; }
   if (!FN.held) FN.held = performance.now();
-  return performance.now() - FN.held > 1500;     // after 1.5 s the clock moves on (the 4.4 km image is shown where 1 km is not ready)
+  return performance.now() - FN.held > 1500;
 }
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
 async function refreshHeadline() {
@@ -1921,7 +2010,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
     if (!changed && !first) return;
     fineSetup();
     S.Tmin = Math.min(S.frames[0].minutes, FN.frames.length ? FN.frames[0].t : 0); S.Tmax = S.frames[S.frames.length - 1].minutes;
-    $('slider').min = S.Tmin; $('slider').max = S.Tmax;
+    $('slider').min = tPos(S.Tmin); $('slider').max = tPos(S.Tmax);
     S.T = first ? 0 : Math.max(S.Tmin, Math.min(S.Tmax, S.T || 0));
     prefetchFine();
     notice('');
@@ -2056,7 +2145,7 @@ $('home').onclick = () => { if (!map) return;
   if (homeBack()) map.flyTo({ center: [S.loc.lon, S.loc.lat], zoom: 7.5 }); else map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
 $('play').onclick = () => setPlaying(!S.playing);
 $('toNow').onclick = () => { setPlaying(false); S.T = 0; showFrame(); };
-$('slider').oninput = (e) => { setPlaying(false); S.T = +e.target.value; showFrame(); };
+$('slider').oninput = (e) => { setPlaying(false); S.T = posT(+e.target.value); showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || S.view !== 'radar') return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
 function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); }
 drawScale();
