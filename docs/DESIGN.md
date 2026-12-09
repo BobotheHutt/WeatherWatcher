@@ -101,6 +101,10 @@ Cloudflare Worker (cron) -- workflow_dispatch --------+
 - `pipeline/train.py` (workflow `train.yml`, Mondays): retrains on the newest 60 days of the archive once it holds 14 days. The starting
   model was trained the same way on the 2026 research data (NBM version 5; issue hours 03, 09, 15, 21 UTC only, so other hours use the
   nearest of these until the archive covers them); its training rows match the research run exactly.
+- **HRRR from NOMADS when the AWS copy is late (2026-12-09).** The 00 UTC issue failed every night: in the AWS copy, the 23 UTC HRRR
+  run's files written after midnight (6 to 13 hours ahead) arrive together at about 00:45 to 00:55 UTC (checked 2026-12-05 to 12-08), past
+  the job's 00:32 deadline, while NOMADS has them within minutes. `hourly.py` now tries the AWS copy and then NOMADS for each HRRR file
+  (`corrlib.hrrr_urls`); the files are identical (all five fields checked).
 - **Training gate (2026-12-09).** `train.py` holds out the newest 7 days of the archive, trains the new model on the days before them only,
   and scores the new model, the live model and the plain NBM on the held-out days (MAE over leads 1 to 12, 95% bootstrap interval over
   whole days, as in the research). For each variable the new model replaces the live one only if it beats both with an interval that

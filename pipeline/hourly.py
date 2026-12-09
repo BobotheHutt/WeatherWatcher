@@ -42,17 +42,24 @@ def log(*a):
     print(f'[{time.strftime("%H:%M:%S")}]', *a, flush=True)
 
 
-def patient(fun, url, names, until):
+def patient(fun, urls, names, until):
     """messages of a file that may not be published yet: NOAA's copy to the bucket sometimes runs late (an HRRR file 27 minutes after T
-    on 2026-12-06), so a missing file or a failed download is tried again every 30 s until the deadline; then None (that lead is left out)"""
+    on 2026-12-06; the 23 UTC HRRR run's files after midnight about 50 minutes late every night), so each place in urls is tried in turn
+    (the AWS copy, then NOMADS for the HRRR), again every 30 s until the deadline; then None (that lead is left out)"""
+    urls = [urls] if isinstance(urls, str) else urls
     while True:
-        try:
-            return fun(url, names)
-        except Exception as e:
-            if time.time() > until:
-                log('left out:', url.rsplit('/', 1)[-1], '-', str(e)[-60:])
-                return None
-            time.sleep(30)
+        for k, url in enumerate(urls):
+            try:
+                out = fun(url, names)
+                if k:
+                    log('from the second source:', url.split('/')[2], url.rsplit('/', 1)[-1])
+                return out
+            except Exception as e:
+                err = e
+        if time.time() > until:
+            log('left out:', urls[0].rsplit('/', 1)[-1], '-', str(err)[-60:])
+            return None
+        time.sleep(30)
 
 
 def fetch_models(T):
@@ -61,7 +68,7 @@ def fetch_models(T):
     until = max((T + dt.timedelta(minutes=WAIT_MIN)).replace(tzinfo=dt.timezone.utc).timestamp(), time.time() + 60)
     with ThreadPoolExecutor(2 * len(C.LEADS)) as ex:
         n = [ex.submit(patient, C.messages, C.nbm_url(ni, L), C.NBM_NAMES, until) for L in C.LEADS]
-        h = [ex.submit(patient, C.messages, C.hrrr_url(hi, L), C.HRRR_NAMES, until) for L in C.LEADS]
+        h = [ex.submit(patient, C.messages, C.hrrr_urls(hi, L), C.HRRR_NAMES, until) for L in C.LEADS]
         return ni, hi, [f.result() for f in n], [f.result() for f in h]
 
 

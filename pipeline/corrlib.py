@@ -19,6 +19,7 @@ import numpy as np, pygrib
 from scipy.spatial import cKDTree
 
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
+HRRR_NOMADS = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/hrrr/prod'      # NCEP's own server: the same files, kept about 2 days
 NBM = 'https://noaa-nbm-grib2-pds.s3.amazonaws.com'
 HLAG, NLAG = 1, 2                  # HRRR run started at T-1h, NBM at T-2h: the newest complete runs at T+10 min
 LEADS = tuple(range(0, 13))
@@ -57,8 +58,14 @@ def nbm_url(run, L):
     return f'{NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{NLAG + L:03d}.co.grib2'
 
 
-def hrrr_url(run, L):
-    return f'{HRRR}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf{HLAG + L:02d}.grib2'
+def hrrr_url(run, L, base=HRRR):
+    return f'{base}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf{HLAG + L:02d}.grib2'
+
+
+def hrrr_urls(run, L):
+    """the AWS copy first, then NOMADS: in the AWS copy, the files of the 23 UTC run written after midnight arrive together at about 00:45
+    to 00:55 UTC every night (checked 2026-12-05 to 12-08), while NOMADS has them within minutes of being written"""
+    return [hrrr_url(run, L), hrrr_url(run, L, HRRR_NOMADS)]
 
 
 NBM_NAMES = [':TMP:2 m above ground:', ':DPT:2 m above ground:', ':WIND:10 m above ground:']
