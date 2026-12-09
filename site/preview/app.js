@@ -987,8 +987,12 @@ function renderWeek(d) {
   }).join('');
   const wind = days.map((x) => `<div>${windSym(windLevel(x.wind, x.gust))}<em class="wlv">${LEVEL_WORDS.wind[windLevel(x.wind, x.gust)]}</em><small class="wdl">${x.wdir != null ? compass16(x.wdir) + ' ' : ''}<span class="wmin">${U.w(x.windMin)}&ndash;</span>${U.w(x.wind)}</small>`
     + `<small>${x.gust >= x.wind + 5 ? '<span class="gw">gusts </span>' + U.w(x.gust) : '&nbsp;'}</small></div>`).join('');
-  // watches, warnings and advisories above the days they cover
-  el.innerHTML = (days.some((x) => x.hz.length) ? `<div class="wgrid wrow whz" ${g}>${hz}</div>` : '')
+  // watches, warnings and advisories above the days they cover, with a band under the names over the hours they cover (the same time
+  // scale as the chart: each day an equal width)
+  const pct = (t) => { const i = Math.max(0, Math.min(n - 1, days.findIndex((dd) => t >= dd.t0 && t < dd.t1))), dd = days[i]; return (i + Math.max(0, Math.min(1, (t - dd.t0) / (dd.t1 - dd.t0)))) / n * 100; };
+  const band = d.hz.map((z) => { const a = Math.max(z.a, days[0].t0), b = Math.min(z.b, days[n - 1].t1); if (b <= a) return '';
+    return `<i style="left:${pct(a).toFixed(2)}%;width:${Math.max(0.4, pct(b - 1) - pct(a)).toFixed(2)}%;background:${hzColor(z.sig, z.name)}" title="${esc(z.name)}, ${esc(hzSpan(z))}"></i>`; }).join('');
+  el.innerHTML = (days.some((x) => x.hz.length) ? `<div class="wgrid wrow whz" ${g}>${hz}</div><div class="hzband" aria-hidden="true">${band}</div>` : '')
     + `<div class="wgrid" ${g}>${head}</div>`
     + `<svg class="wchart" id="wchart" role="img" aria-label="Temperature and chance of precipitation through the week"></svg>`
     + `<div class="wcap">Precipitation</div><div class="wgrid wrow" ${g}>${pr}</div>`
@@ -1042,8 +1046,6 @@ function drawWeekChart(d) {
   s += `<rect id="wsel" x="${sel * dw}" y="0" width="${dw}" height="${H}" fill="var(--sel)"/>`;
   s += `<line x1="0" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="var(--line2)" stroke-dasharray="3 3"/>`;
   for (let i = 1; i < n; i++) s += `<line x1="${i * dw}" x2="${i * dw}" y1="0" y2="${H}" stroke="var(--line2)" stroke-width="1"/>`;
-  // watches, warnings and advisories: a band along the top of the hours they cover
-  for (const z of d.hz) { const a = Math.max(z.a, t0), b = Math.min(z.b, t1); if (b > a) s += `<rect x="${x(a).toFixed(1)}" y="0" width="${Math.max(2, x(b - 1) - x(a)).toFixed(1)}" height="4" fill="${hzColor(z.sig, z.name)}"/>`; }
   // temperature line, colored by temperature
   const gid = 'tg' + Math.random().toString(36).slice(2, 7);
   s += `<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${y(hi)}" y2="${y(lo)}">`
