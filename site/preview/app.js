@@ -2125,16 +2125,26 @@ function skiVis() {
   if (S.layer !== 'snow') skiClose();
   if (S.layer === 'snow') skiLoad();
 }
+function skiIcon() {        // a dark mountain with a white snowcap and a white outline, readable on every snow color (drawn at 2x)
+  const w = 52, h = 40, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const hill = () => { g.beginPath(); g.moveTo(4, 36); g.lineTo(19, 8); g.lineTo(27, 21); g.lineTo(33, 13); g.lineTo(48, 36); g.closePath(); };
+  g.lineJoin = 'round'; hill(); g.lineWidth = 7; g.strokeStyle = 'rgba(255,255,255,0.95)'; g.stroke();
+  hill(); g.fillStyle = '#1d3557'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#0d1b2e'; g.stroke();
+  g.beginPath(); g.moveTo(19, 8); g.lineTo(25.5, 18.8); g.lineTo(22, 16.5); g.lineTo(19, 19); g.lineTo(16, 16.5); g.lineTo(12.9, 19.4); g.closePath(); g.fillStyle = '#fff'; g.fill();
+  g.beginPath(); g.moveTo(33, 13); g.lineTo(37.3, 19.5); g.lineTo(35, 18.3); g.lineTo(33, 20); g.lineTo(31, 18.3); g.lineTo(29.6, 18.8); g.closePath(); g.fill();
+  return g.getImageData(0, 0, w, h);
+}
 function skiLayers() {
   const d = S.theme === 'dark';
   if (!map.getSource('ski')) map.addSource('ski', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({ id: 'ski-dot', type: 'circle', source: 'ski', layout: { visibility: 'none' },
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 2.5, 7, 5, 11, 7], 'circle-color': '#ffffff', 'circle-stroke-color': d ? '#9fb3c8' : '#1d3557', 'circle-stroke-width': 1.6 } });
+  if (!map.hasImage('ski-mtn')) map.addImage('ski-mtn', skiIcon(), { pixelRatio: 2 });
+  map.addLayer({ id: 'ski-dot', type: 'symbol', source: 'ski', layout: { visibility: 'none', 'icon-image': 'ski-mtn', 'icon-anchor': 'bottom',
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.55, 6, 0.8, 9, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'ski-sel', type: 'circle', source: 'ski', filter: ['==', ['get', 'i'], SKI.sel == null ? -1 : SKI.sel], layout: { visibility: 'none' },
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 7, 7, 10, 11, 12], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': d ? '#4aa3ff' : '#0b6bcb', 'circle-stroke-width': 3 } });
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 9, 6, 13, 9, 16], 'circle-translate': ['interpolate', ['linear'], ['zoom'], 3, ['literal', [0, -5]], 6, ['literal', [0, -8]], 9, ['literal', [0, -10]]], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': d ? '#4aa3ff' : '#0b6bcb', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'ski-label', type: 'symbol', source: 'ski', minzoom: 6.5, layout: { visibility: 'none',
     'text-field': ['case', ['==', ['get', 'amt'], ''], ['get', 'n'], ['concat', ['get', 'n'], '  ', ['get', 'amt']]],
-    'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true },
+    'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 0.25], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true },
     paint: { 'text-color': d ? '#e6edf3' : '#1b2633', 'text-halo-color': d ? 'rgba(8,12,17,0.9)' : 'rgba(255,255,255,0.92)', 'text-halo-width': 1.3 } });
   skiSet(); skiVis();
   if (SKI.bound) return; SKI.bound = true;
