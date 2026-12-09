@@ -29,7 +29,7 @@ EXT_LEADS = tuple(range(10, 121, 10)) + tuple(range(150, 361, 30))   # every 10 
 MODEL_HOURS = False                            # the hand-over to the HRRR scored worse than the extrapolation (RESEARCH.md section 12)
 MOTION_MIN = 20                                # minutes between the two images the motion is measured from
 # lengths in cells of the half-size grid of the 2925 px image (about 5 km)
-SIG_MOT = 6.0                                  # smoothing of the motion
+SIG_MOT = 24.0                                 # smoothing of the motion (about 100 km; chosen on the development dates, RESEARCH.md section 12)
 SIG_OFF, CAP_OFF = 16.0, 40.0                  # model-to-observation offset: smoothing and cap, as the radar's
 EDGE = 15.0                                    # width of the change from model to extrapolation at the HRRR domain edge
 TAU, TB = 6.0, 3.0                             # hours: decay of the offset, weight of the extrapolation (the radar's frozen settings)

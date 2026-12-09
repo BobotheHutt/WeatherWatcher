@@ -10,7 +10,8 @@ national image grid (975 px wide). Forecast frames are scored at 60 and 120 minu
 Second development run (devsig): the extrapolation alone with the motion smoothed over 6, 12, 24 or 48 cells of the half-size grid
 (about 10 to 80 km at the national image's density), scored at 1 to 6 hours.
 
-Held out: the extrapolation alone (the choice from the development dates), scored at 1 to 6 hours.
+Held out: the extrapolation alone with the motion smoothed over 24 cells (the choice from the development dates), scored at 1 to 6
+hours.
 
 Variants (development only, with the model hours on): the weight on the extrapolation exp(-L / TB) for TB in 1, 3 (the radar's), 6 and 12 hours, extrapolation only
 (TB infinite) and model only (TB 0).
@@ -93,7 +94,7 @@ def run_case(t0):
             m = rect & c0 & cv
             res.setdefault(L, {})[name] = scores(op, ob, m)
             res[L].setdefault('persist', scores(op0, ob, m))
-    F.TB, F.SIG_MOT = 3.0, 6.0
+    F.TB, F.SIG_MOT = 3.0, 24.0
     out['leads'] = {str(L): v for L, v in sorted(res.items())}
     return out
 
