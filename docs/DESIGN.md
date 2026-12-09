@@ -172,9 +172,9 @@ view went to GitHub Pages, about 0.5 s), and every place change a full page load
      Browser TTL 1 year (`app.js?v=<hash>` and `app.css?v=<hash>` change address with every version).
   The deploy (`pages.yml`) purges the zone's cache afterwards, so a new version is served at once.
 - **Deploys from the repository:** `worker.yml` runs the Worker tests and deploys `worker/` with Wrangler on change (as decided in the
-  architecture table, instead of pasting). Both need repository secrets: `CLOUDFLARE_API_TOKEN` (one token with Account: Workers Scripts
-  Edit; Zone weatherwatcher.net: Workers Routes Edit, Cache Purge), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`. Without them both steps
-  are skipped.
+  architecture table, instead of pasting). It needs the repository secret `CLOUDFLARE_API_TOKEN`, made from Cloudflare's "Edit Cloudflare
+  Workers" token template; Wrangler finds the account through it. The cache rules and the purge after a site deploy (which would need Cache
+  Purge and `CLOUDFLARE_ZONE_ID`) are not set up; the purge step skips without them.
 - **Still slow, not part of this step:** the radar status file (`/v1/meta.json`, 0.4 to 1.2 s) is read from GitHub through the API on every
   request; it moves to R2 with the nowcast (architecture plan).
 

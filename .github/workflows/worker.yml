@@ -1,8 +1,8 @@
 name: Deploy Worker
 
 # Deploys worker/ (api.weatherwatcher.net) with Wrangler when it changes, after its tests pass, so the Worker is never pasted
-# by hand. Needs the secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, Workers Routes: Edit) and CLOUDFLARE_ACCOUNT_ID;
-# skipped without them. The Worker's own secret GH_TOKEN is kept by Wrangler.
+# by hand. Needs the secret CLOUDFLARE_API_TOKEN (Cloudflare's "Edit Cloudflare Workers" token template); skipped without it.
+# Wrangler finds the account through the token; CLOUDFLARE_ACCOUNT_ID is optional. The Worker's own secret GH_TOKEN is kept.
 on:
   push:
     branches: [main]
@@ -33,5 +33,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "Cloudflare secrets not set; not deployed"; exit 0; fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "CLOUDFLARE_API_TOKEN not set; not deployed"; exit 0; fi
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
           cd worker && npx --yes wrangler@4 deploy
