@@ -152,23 +152,71 @@ async function alertsPart(lat, lon, ctx) {
     return [al.features.map((x) => Object.fromEntries(ALERT.map((k) => [k, x.properties[k] ?? null]))).filter((a) => a.status !== 'Test'), 60];
   }, ctx);
 }
-// the station report as the page shows it (deg F, mph), or null with the reason
+// The station report as the page shows it (deg F, mph), or null with the reason. Two sources for each station, the newer report used: the NWS
+// observations, and the METAR from aviationweather.gov, which has the hourly report minutes after it is sent while the NWS feed can lag by over
+// an hour (Tri-Cities Airport, 2026-12-09: the 7:53 AM report on aviationweather.gov, the NWS feed still at 6:50 AM at 8:21 AM).
 async function obsPart(st, lat, lon, elev, ctx) {
   if (!st) return { obs: null, why: 'none' };
-  let why = 'none';
+  let why = 'none', old = false;
   for (const s of st) {
     if (kmBetween(lat, lon, s.lat, s.lon) > 30) { why = 'elev'; continue; }
     if (elev != null && s.elev != null && Math.abs(s.elev - elev) > 300) { why = 'elev'; continue; }
-    const p = await cached(`ob/${s.id}`, async () => [(await nws(`${NWS}/stations/${s.id}/observations/latest`, 1)).properties, 120], ctx).catch(() => null);
-    if (!p || p.temperature.value == null || Date.now() - Date.parse(p.timestamp) > 90 * 60e3) continue;
+    const [p, mt] = await Promise.all([
+      cached(`ob/${s.id}`, async () => [(await nws(`${NWS}/stations/${s.id}/observations/latest`, 1)).properties, 120], ctx).catch(() => null),
+      /^[A-Z][A-Z0-9]{3}$/.test(s.id) ? metars(s.id, ctx).catch(() => null) : null]);
+    const fresh = (t) => Date.now() - t <= 90 * 60e3;
+    const pt = p && p.temperature && p.temperature.value != null ? Date.parse(p.timestamp) : 0;
+    const m = (mt || []).find((x) => x.temp != null), mtT = m ? m.t : 0;
+    if (!fresh(Math.max(pt, mtT))) { if (pt || mtT) old = true; continue; }
+    if (mtT > pt) return { obs: fromMetar(m, mt, s.name), why: 'metar' };
     const v = (k) => p[k] && p[k].value;
-    return { obs: { t: Date.parse(p.timestamp), station: s.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
+    return { obs: { t: pt, station: s.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
       dpt: v('dewpoint') == null ? null : v('dewpoint') * 1.8 + 32, rh: v('relativeHumidity'), wdir: v('windDirection'),
       wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
       pres: v('seaLevelPressure') ?? v('barometricPressure'), vis: v('visibility'),
       feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null, dp3: await pres3h(s.id, p, ctx) } };
   }
-  return { obs: null, why };
+  return { obs: null, why: old ? 'old' : why };
+}
+// the last 4 hours of METARs of one station, newest first
+async function metars(id, ctx) {
+  return cached(`mt/${id}`, async () => {
+    const r = await fetch(`https://aviationweather.gov/api/data/metar?ids=${id}&hours=4&format=json`, { headers: { 'User-Agent': 'weatherwatcher.net' } });
+    if (r.status === 204) return [[], 120];
+    if (!r.ok) throw new Error('metar ' + r.status);
+    const a = await r.json();
+    return [a.map((m) => ({ t: m.obsTime * 1000, temp: m.temp, dewp: m.dewp, wdir: m.wdir, wspd: m.wspd, wgst: m.wgst, visib: m.visib, slp: m.slp,
+      altim: m.altim, wx: m.wxString || null, clouds: (m.clouds || []).map((c) => c.cover) })).sort((x, y) => y.t - x.t), 120];
+  }, ctx);
+}
+const WX_PH = { RA: 'Rain', DZ: 'Drizzle', SN: 'Snow', SG: 'Snow Grains', PL: 'Ice Pellets', GR: 'Hail', GS: 'Small Hail', IC: 'Ice Crystals', UP: 'Precipitation',
+  FG: 'Fog', BR: 'Mist', HZ: 'Haze', FU: 'Smoke', DU: 'Dust', SA: 'Sand', VA: 'Volcanic Ash', SQ: 'Squalls', FC: 'Funnel Cloud', DS: 'Dust Storm', SS: 'Sandstorm', PO: 'Dust Whirls' };
+const WX_PRE = { FZ: 'Freezing ', BL: 'Blowing ', DR: 'Drifting ', MI: 'Shallow ', BC: 'Patches of ', PR: 'Partial ' };
+// METAR present weather and cloud cover in the words of the NWS observations ("-RA BR" as "Light Rain and Mist")
+export function metarText(wx, clouds) {
+  const one = (g) => {
+    if (/^VC/.test(g)) return null;                              // in the vicinity, not at the station
+    const i = g[0] === '-' ? 'Light ' : g[0] === '+' ? 'Heavy ' : '', codes = g.replace(/^[-+]/, '').match(/[A-Z]{2}/g) || [];
+    const ph = codes.filter((c) => WX_PH[c]).map((c) => WX_PH[c]).join(' and '), pre = codes.filter((c) => WX_PRE[c]).map((c) => WX_PRE[c]).join('');
+    if (codes.includes('TS')) return `Thunderstorm${ph ? `, ${(i + ph).toLowerCase()}` : ''}`;
+    return ph ? `${i}${pre}${ph}${codes.includes('SH') ? ' Showers' : ''}` : null;
+  };
+  const w = String(wx || '').split(/\s+/).filter(Boolean).map(one).filter(Boolean).slice(0, 2);
+  if (w.length) return w.join(' and ');
+  const rank = { CLR: 0, SKC: 0, CAVOK: 0, NSC: 0, FEW: 1, SCT: 2, BKN: 3, OVC: 4, OVX: 4, VV: 4 }, c = Math.max(-1, ...(clouds || []).map((x) => rank[x] ?? -1));
+  return c < 0 ? null : ['Clear', 'A Few Clouds', 'Partly Cloudy', 'Mostly Cloudy', 'Overcast'][c];
+}
+export function fromMetar(m, all, station) {
+  const F = (c) => c == null ? null : c * 1.8 + 32, es = (x) => Math.exp(17.625 * x / (243.04 + x));
+  const temp = F(m.temp), dpt = F(m.dewp), rh = m.dewp == null ? null : Math.max(1, Math.min(100, 100 * es(m.dewp) / es(m.temp)));
+  const wind = m.wspd == null ? null : m.wspd * KT_MPH, gust = m.wgst == null ? null : m.wgst * KT_MPH;
+  const vis = m.visib == null ? null : /\+/.test(String(m.visib)) ? 16093.44 : parseFloat(m.visib) * 1609.344;
+  let feels = null;
+  if (temp <= 50 && wind > 3) feels = 35.74 + 0.6215 * temp - 35.75 * Math.pow(wind, 0.16) + 0.4275 * temp * Math.pow(wind, 0.16);
+  else if (temp >= 80 && rh != null) { const t = temp, R = rh; feels = -42.379 + 2.04901523 * t + 10.14333127 * R - 0.22475541 * t * R - 0.00683783 * t * t - 0.05481717 * R * R + 0.00122874 * t * t * R + 0.00085282 * t * R * R - 0.00000199 * t * t * R * R; }
+  const before = all.filter((x) => x.slp != null && Math.abs(m.t - x.t - 3 * H1) <= 40 * 60e3).sort((a, b) => Math.abs(m.t - a.t - 3 * H1) - Math.abs(m.t - b.t - 3 * H1))[0];
+  return { t: m.t, station, text: metarText(m.wx, m.clouds), temp, dpt, rh, wdir: typeof m.wdir === 'number' ? m.wdir : null, wind, gust,
+    pres: m.slp != null ? m.slp * 100 : m.altim != null ? m.altim * 100 : null, vis, feels, dp3: m.slp != null && before ? (m.slp - before.slp) * 100 : null };
 }
 async function pres3h(id, p, ctx) {
   const pr = (q) => q.seaLevelPressure && q.seaLevelPressure.value != null ? q.seaLevelPressure.value : q.barometricPressure && q.barometricPressure.value;

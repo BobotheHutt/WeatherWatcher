@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText } from './index.js';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
 let calls = [], refSha = SHA1, refOk = true;
@@ -95,5 +95,37 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
   assert.equal(parts.obs.v.obs.station, 'KBBB'); assert.equal(parts.obs.v.obs.temp, 41);
   assert.equal(parts.ours.v, null);                                    // an old correction is not given
   assert.equal((await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=x'), {})).status, 400);
+
+  // a METAR newer than the NWS feed is used (with the pressure change from the METAR 3 hours before); both too old gives "old"
+  const prev = globalThis.fetch, t = (min) => Math.round((Date.now() - min * 60e3) / 1000);
+  globalThis.fetch = async (url) => {
+    url = String(url);
+    if (url.includes('aviationweather.gov') && url.includes('KBBB')) return Response.json([
+      { obsTime: t(5), temp: 8.3, dewp: 7.2, wdir: 150, wspd: 8, visib: '10+', slp: 1028.2, wxString: '-RA', clouds: [{ cover: 'OVC' }] },
+      { obsTime: t(185), temp: 8.9, dewp: 4.4, wdir: 'VRB', wspd: 2, visib: '10+', slp: 1028.7, wxString: null, clouds: [{ cover: 'BKN' }] }]);
+    if (url.includes('aviationweather.gov')) return Response.json([{ obsTime: t(200), temp: 9, dewp: 1, wspd: 0, clouds: [] }]);
+    return prev(url);
+  };
+  r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil() {} });
+  let o = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'obs').v;
+  assert.equal(o.why, 'metar'); assert.equal(o.obs.station, 'KBBB'); assert.equal(o.obs.text, 'Light Rain');
+  assert.equal(Math.round(o.obs.temp * 10), 469); assert.equal(Math.round(o.obs.wind * 10), 92); assert.equal(o.obs.vis, 16093.44); assert.equal(Math.round(o.obs.dp3), -50);
+  globalThis.fetch = async (url) => {
+    url = String(url);
+    if (url.includes('aviationweather.gov')) return Response.json([{ obsTime: t(120), temp: 9, dewp: 1, wspd: 0, clouds: [] }]);
+    if (url.includes('/observations/latest')) return Response.json({ properties: { timestamp: new Date(Date.now() - 3 * 3600e3).toISOString(), temperature: { value: 9 } } });
+    return prev(url);
+  };
+  r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil() {} });
+  o = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'obs').v;
+  assert.deepEqual(o, { obs: null, why: 'old' });
+  globalThis.fetch = prev;
 }
+assert.equal(metarText('-RA BR', ['OVC']), 'Light Rain and Mist');
+assert.equal(metarText('+TSRA', []), 'Thunderstorm, heavy rain');
+assert.equal(metarText('-SHSN', []), 'Light Snow Showers');
+assert.equal(metarText('-FZDZ', []), 'Light Freezing Drizzle');
+assert.equal(metarText('VCSH', ['SCT', 'BKN']), 'Mostly Cloudy');
+assert.equal(metarText(null, ['CLR']), 'Clear');
+assert.equal(metarText(null, []), null);
 console.log('worker tests passed');

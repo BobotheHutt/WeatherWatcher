@@ -368,6 +368,7 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 .wbar { position: relative; display: block; width: 72%; max-width: 110px; height: 5px; margin: 5px auto 4px; border-radius: 3px; background: var(--line); } .wbar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
 .hzb { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; color: var(--at); text-align: center; line-height: 1.15; min-height: 16px; }
 .hzb em { font-style: normal; }
+.whz { margin-bottom: 2px; }
 .hzb i { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--a); transform: rotate(45deg); }
 .wchart { display: block; width: 100%; cursor: pointer; }
 .wcap { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 16px 0 4px; }
