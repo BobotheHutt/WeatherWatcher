@@ -2098,7 +2098,7 @@ function setSnow(p) {
 }
 // Ski areas (OpenSkiMap, from OpenStreetMap: operating downhill areas with lifts), in the Snow layer: a dot with the name and the amount
 // of the chosen map; a tap opens a card with every map's lowest and highest amount over the area (pipeline/snowmap.py)
-const SKI = { file: null, data: null, loading: null, sel: null, bound: false };
+const SKI = { file: null, data: null, loading: null, sel: null, bound: false, on: store.get('ww.ski') === '1' };        // off until turned on
 const skiAmt = (v) => { const r = (x) => S.units === 'si' ? Math.round(x * 2.54) : x < 1 ? Math.round(x * 10) / 10 : Math.round(x); return r(v); };
 function skiRange(w) {
   if (!w) return 'No data';
@@ -2120,11 +2120,13 @@ function skiSet() {
   if (SKI.sel != null) skiCard();
 }
 function skiVis() {
-  if (!map) return; const v = S.layer === 'snow' ? 'visible' : 'none';
-  for (const id of ['ski-sel', 'ski-dot', 'ski-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
-  if (S.layer !== 'snow') skiClose();
-  if (S.layer === 'snow') skiLoad();
+  const on = S.layer === 'snow' && SKI.on, b = $('skiBtn');
+  b.setAttribute('aria-pressed', SKI.on); b.title = SKI.on ? 'Hide ski areas' : 'Show ski areas';
+  if (!map) return;
+  for (const id of ['ski-sel', 'ski-dot', 'ski-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  if (!on) skiClose(); else skiLoad();
 }
+$('skiBtn').onclick = () => { SKI.on = !SKI.on; store.set('ww.ski', SKI.on ? '1' : '0'); skiVis(); };
 // the map legend can be folded away to leave the map clear; remembered, and folded by default on phones
 function legendSet(open, save) {
   document.body.dataset.legend = open ? 'open' : 'closed';
@@ -2430,7 +2432,7 @@ function setLayer(l) {
 }
 async function refreshHeadline() {
   if (!S.meta) return;
-  if (S.layer === 'snow') { snowUI(); skiLoad(); return; }
+  if (S.layer === 'snow') { snowUI(); if (SKI.on) skiLoad(); return; }
   const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }

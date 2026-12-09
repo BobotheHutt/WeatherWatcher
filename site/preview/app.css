@@ -412,6 +412,11 @@ footer a { color: inherit; }
 #mhead b { font-size: 14px; }
 #mtrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #legBtn { flex: none; width: 28px; height: 28px; margin: -2px -4px -2px 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+#mtrow > div:first-child { flex: 1; min-width: 0; }
+#skiBtn { flex: none; display: none; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 7px; border: 1px solid var(--line2); border-radius: 13px; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+#skiBtn svg { width: 15px; height: 15px; } #skiBtn:hover { border-color: var(--accent); color: var(--text); }
+#skiBtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+body[data-layer="snow"] #skiBtn { display: inline-flex; }
 #legBtn:hover { background: var(--line); color: var(--text); } #legBtn svg { width: 18px; height: 18px; transition: transform .15s; }
 body[data-legend="closed"] #legBtn svg { transform: rotate(180deg); }
 body[data-legend="closed"] :is(#ptype, #cloudrow, #cloudnote, #snowwhen, #snowpick, #snowscale, #snowhere) { display: none !important; }
