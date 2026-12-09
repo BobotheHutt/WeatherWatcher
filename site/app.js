@@ -1513,6 +1513,7 @@ function addLayers() {
   map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 1 } });
   arrowsVis();
   if (S.motion) setMotion();
+  skiLayers();
   tune();
   styleLabels();
 }
@@ -1604,6 +1605,7 @@ const OVERLAY = {
     this.gl = gl; this.map = m;
   },
   render(gl, matrix) {
+    if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
     const P = this.prog, z = this.map.getZoom(), mid = (COORDS[0][0] + COORDS[1][0]) / 2;
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
@@ -1683,6 +1685,35 @@ const OVERLAY = {
     const fl = satFlow(q.flow); gl.uniform1f(U('u_hf'), fl ? 1 : 0);
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.activeTexture(gl.TEXTURE0);
+  },
+  // the snow map chosen (snow on the ground, or snowfall in the past or next 24 to 72 hours): one image, colored by the snowfall scale
+  renderSnow(gl, matrix) {
+    const e = snowEntry(); if (!e) return;
+    const lv = S.level === 'national' ? 'n' : 'r', t = snowTex(e.file, lv); if (!t) return;
+    if (!this.nprog) this.nprog = snowProgram(gl);
+    const P = this.nprog, U = (n) => gl.getUniformLocation(P, n), R = snowRect();
+    if (this.nbufKey !== R.join()) {
+      const quad = (x0, x1, y0, y1) => [x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1, x0, y1, 0, 1];
+      this.nbuf = this.nbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.nbuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad(R[0], R[2], R[1], R[3])), gl.STATIC_DRAW); this.nbufKey = R.join();
+    }
+    if (!this.nlut) {
+      this.nlut = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.nlut);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, snowLut());
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+    }
+    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.nbuf);
+    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
+    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
+    gl.uniformMatrix4fv(U('u_m'), false, matrix);
+    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
+    gl.uniform1f(U('u_op'), 0.8);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(U('u_s'), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.nlut); gl.uniform1i(U('u_lut'), 1);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
   },
@@ -1986,6 +2017,184 @@ function cloudProgram(gl) {
     }`));
   gl.linkProgram(P); return P;
 }
+// ---- snow maps (pipeline/snowmap.py): snow on the ground (SNODAS), snowfall in the past 24 to 72 hours (NOHRSC National Snowfall
+// Analysis) and the NWS forecast snowfall for the next 24 to 72 hours; one gray image each, the amount in a code (snowDec) -----------
+const SNOW_BINS = [0.1, 1, 2, 3, 4, 6, 8, 12, 18, 24, 36, 48, 72, 96];          // inches: the NWS and NOHRSC snowfall scale
+const SNOW_CM = ['0.3', '2.5', '5', '8', '10', '15', '20', '30', '46', '61', '91', '122', '183', '244'];
+const SNOW_COLS = ['#bdd7e7', '#6baed6', '#3182bd', '#08519c', '#082694', '#ffff96', '#ffc400', '#ff8700', '#db1400', '#9e0000', '#690000', '#ccccff', '#9f8cd8', '#7c52a5'];
+const snowDec = (k) => (k <= 100 ? k / 10 : k <= 200 ? 10 + (k - 100) / 2 : 60 + (k - 200) * 2);
+const SNW = { tex: new Map(), loading: {}, blob: {}, prod: store.get('ww.snowmap') || 'depth', here: null };
+const SNOW_TITLES = { depth: 'Snow on the ground', past: 'Snowfall, past', next: 'Snowfall forecast, next' };
+function snowEntry() { const m = S.meta && S.meta.snowmap; return m && m.products && m.products[SNW.prod] || null; }
+function snowRect() {
+  const b = S.meta.snowmap.bounds, a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
+  return [a.x, a.y, c.x, c.y];
+}
+function snowBlob(file, lv) {
+  const k = file + '-' + lv;
+  if (!SNW.blob[k]) SNW.blob[k] = fetch(`${DATA}/${S.meta.snowmap.base}${k}.png`).then((r) => { if (!r.ok) throw new Error('snow ' + r.status); return r.blob(); })
+    .catch((e) => { delete SNW.blob[k]; throw e; });
+  return SNW.blob[k];
+}
+function snowTex(file, lv) {
+  const k = file + '-' + lv, gl = OVERLAY.gl; if (!gl) return null;
+  if (SNW.tex.has(k)) return SNW.tex.get(k);
+  if (!SNW.loading[k]) SNW.loading[k] = snowBlob(file, lv).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+    if (OVERLAY.gl !== gl) { bmp.close(); return; }
+    if (SNW.tex.size >= 6) for (const [k0, t0] of SNW.tex) { gl.deleteTexture(t0); SNW.tex.delete(k0); break; }
+    SNW.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE)); if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete SNW.loading[k]; });
+  return null;
+}
+function snowLut() {          // code -> the color of its bin of the scale; under 0.1 in, nothing
+  const out = new Uint8Array(256 * 4);
+  for (let k = 0; k < 255; k++) { const v = snowDec(k) + 1e-6; let i = -1; SNOW_BINS.forEach((b, j) => { if (v >= b) i = j; }); if (i >= 0) out.set([...hex(SNOW_COLS[i]), 255], k * 4); }
+  return out;
+}
+function snowProgram(gl) {
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
+  gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
+    + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
+  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_s, u_lut; uniform float u_op;
+    void main() {
+      float k = texture2D(u_s, v_t).r * 255.0;
+      vec4 c = texture2D(u_lut, vec2((k + 0.5) / 256.0, 0.5));
+      float a = c.a * u_op; gl_FragColor = vec4(c.rgb * a, a);
+    }`));
+  gl.linkProgram(P); return P;
+}
+// the controls, the legend, the time the map covers and the amount at the place
+function snowUI() {
+  const p = SNW.prod, kind = p === 'depth' ? 'depth' : p.slice(0, 4), h = kind === 'depth' ? null : p.slice(4);
+  document.querySelectorAll('#snowpick [data-k]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === kind));
+  document.querySelectorAll('#snowhrs [data-h]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.h === h));
+  $('snowhrs').hidden = kind === 'depth';
+  $('snbar').innerHTML = SNOW_COLS.map((c) => `<i style="background:${c}"></i>`).join('') + '<b></b>';
+  $('snlab').innerHTML = (S.units === 'si' ? SNOW_CM : SNOW_BINS.map(String)).map((x) => `<span>${x}</span>`).join('') + `<b>${S.units === 'si' ? 'cm' : 'in'}</b>`;
+  if (S.layer !== 'snow') return;
+  $('mtitle').textContent = kind === 'depth' ? SNOW_TITLES.depth : `${SNOW_TITLES[kind]} ${h} hours`;
+  $('sub').textContent = '';
+  const e = snowEntry(), f = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  $('snowwhen').textContent = !e ? '' : kind === 'depth' ? `Analysis for ${f(e.time)}` : `${f(e.start)} to ${f(e.end)}` + (e.issued ? `, issued ${f(e.issued)}` : '');
+  notice(S.meta && !e ? 'The snow maps are not available right now.' : '');
+  snowHere(e);
+}
+async function snowHere(e) {
+  const el = $('snowhere'); el.textContent = '';
+  if (!e || !S.loc) return;
+  const b = S.meta.snowmap.bounds, W = 2925, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
+  const x = (S.loc.lon - b.west) / (b.east - b.west), y = (my(b.north) - my(S.loc.lat)) / (my(b.north) - my(b.south));
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  try {
+    const bmp = await createImageBitmap(await snowBlob(e.file, 'r'), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const c = new OffscreenCanvas(1, 1), g = c.getContext('2d'); g.drawImage(bmp, Math.floor(x * bmp.width), Math.floor(y * bmp.height), 1, 1, 0, 0, 1, 1); bmp.close();
+    if (snowEntry() !== e) return;
+    const v = snowDec(g.getImageData(0, 0, 1, 1).data[0]), name = S.loc.name ? S.loc.name.split(',')[0] : 'this place';
+    el.textContent = v < 0.1 ? `None at ${name}` : `${U.sn(v)} at ${name}`;
+  } catch (err) {}
+}
+function setSnow(p) {
+  SNW.prod = p; store.set('ww.snowmap', p); snowUI(); skiSet(); if (map) map.triggerRepaint();
+}
+// Ski areas (OpenSkiMap, from OpenStreetMap: operating downhill areas with lifts), in the Snow layer: a dot with the name and the amount
+// of the chosen map; a tap opens a card with every map's lowest and highest amount over the area (pipeline/snowmap.py)
+const SKI = { file: null, data: null, loading: null, sel: null, bound: false };
+const skiAmt = (v) => { const r = (x) => S.units === 'si' ? Math.round(x * 2.54) : x < 1 ? Math.round(x * 10) / 10 : Math.round(x); return r(v); };
+function skiRange(w) {
+  if (!w) return 'No data';
+  const u = S.units === 'si' ? 'cm' : 'in', a = skiAmt(w[0]), b = skiAmt(w[1]);
+  if (w[1] < 0.1) return 'None';
+  return a === b ? `${b} ${u}` : `${a}&ndash;${b} ${u}`;
+}
+function skiLoad() {
+  const m = S.meta && S.meta.snowmap, f = m && m.resorts; if (!f || SKI.file === f || SKI.loading === f) return;
+  SKI.loading = f;
+  fetch(`${DATA}/${m.base}${f}`).then((r) => { if (!r.ok) throw new Error('ski ' + r.status); return r.json(); })
+    .then((d) => { SKI.file = f; SKI.data = d.areas; skiSet(); }).catch(() => {}).finally(() => { if (SKI.loading === f) SKI.loading = null; });
+}
+function skiSet() {
+  if (!map || !map.getSource('ski') || !SKI.data) return;
+  const u = S.units === 'si' ? ' cm' : '"';
+  map.getSource('ski').setData({ type: 'FeatureCollection', features: SKI.data.map((a, i) => { const w = a.v && a.v[SNW.prod];
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: a.c }, properties: { i, n: a.n, amt: w && w[1] >= 0.1 ? skiAmt(w[1]) + u : '' } }; }) });
+  if (SKI.sel != null) skiCard();
+}
+function skiVis() {
+  if (!map) return; const v = S.layer === 'snow' ? 'visible' : 'none';
+  for (const id of ['ski-sel', 'ski-dot', 'ski-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
+  if (S.layer !== 'snow') skiClose();
+  if (S.layer === 'snow') skiLoad();
+}
+function skiIcon() {        // a white mountain with a blue outline, readable on every snow color and on the bare map (drawn at 2x)
+  const w = 52, h = 40, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.beginPath(); g.moveTo(5, 35); g.lineTo(19, 9); g.lineTo(27, 22); g.lineTo(33, 14); g.lineTo(47, 35); g.closePath();
+  g.lineJoin = 'round'; g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = 4.5; g.strokeStyle = '#1565c0'; g.stroke();
+  return g.getImageData(0, 0, w, h);
+}
+function skiLayers() {
+  const d = S.theme === 'dark';
+  if (!map.getSource('ski')) map.addSource('ski', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  if (!map.hasImage('ski-mtn')) map.addImage('ski-mtn', skiIcon(), { pixelRatio: 2 });
+  map.addLayer({ id: 'ski-dot', type: 'symbol', source: 'ski', layout: { visibility: 'none', 'icon-image': 'ski-mtn', 'icon-anchor': 'bottom',
+    'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.55, 6, 0.8, 9, 1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  map.addLayer({ id: 'ski-sel', type: 'circle', source: 'ski', filter: ['==', ['get', 'i'], SKI.sel == null ? -1 : SKI.sel], layout: { visibility: 'none' },
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 9, 6, 13, 9, 16], 'circle-translate': ['interpolate', ['linear'], ['zoom'], 3, ['literal', [0, -5]], 6, ['literal', [0, -8]], 9, ['literal', [0, -10]]], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': d ? '#4aa3ff' : '#0b6bcb', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'ski-label', type: 'symbol', source: 'ski', minzoom: 6.5, layout: { visibility: 'none',
+    'text-field': ['case', ['==', ['get', 'amt'], ''], ['get', 'n'], ['concat', ['get', 'n'], '  ', ['get', 'amt']]],
+    'text-font': ['Noto Sans Regular'], 'text-size': 11.5, 'text-offset': [0, 0.25], 'text-anchor': 'top', 'text-max-width': 9, 'text-optional': true },
+    paint: { 'text-color': d ? '#e6edf3' : '#1b2633', 'text-halo-color': d ? 'rgba(8,12,17,0.9)' : 'rgba(255,255,255,0.92)', 'text-halo-width': 1.3 } });
+  skiSet(); skiVis();
+  if (SKI.bound) return; SKI.bound = true;
+  map.on('click', 'ski-dot', (e) => { const f = e.features && e.features[0]; if (f) skiOpen(f.properties.i); });
+  map.on('mouseenter', 'ski-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'ski-dot', () => { map.getCanvas().style.cursor = ''; });
+}
+const skiCol = (v) => { let c = null; SNOW_BINS.forEach((b, j) => { if (v >= b) c = SNOW_COLS[j]; }); return c; };
+function skiOpen(i) {
+  SKI.sel = i; skiCard();
+  if (map.getLayer('ski-sel')) map.setFilter('ski-sel', ['==', ['get', 'i'], i]);
+  const a = SKI.data && SKI.data[i], card = $('skicard'); if (!a || card.hidden) return;
+  requestAnimationFrame(() => {        // keep the resort's dot clear of the card
+    const pt = map.project(a.c), r = card.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect();
+    const x = pt.x + m.left, y = pt.y + m.top, pad = 40;
+    if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
+    if (r.width > m.width * 0.8) map.panBy([0, y - (m.top + (r.top - m.top) / 2)], { duration: 300 });
+    else map.panBy([x - (m.left + (r.left - m.left) / 2), 0], { duration: 300 });
+  });
+}
+function skiClose() {
+  SKI.sel = null; const card = $('skicard'); card.hidden = true; card.innerHTML = '';
+  if (map && map.getLayer('ski-sel')) map.setFilter('ski-sel', ['==', ['get', 'i'], -1]);
+}
+function skiCard() {
+  const card = $('skicard'), a = SKI.sel == null || !SKI.data ? null : SKI.data[SKI.sel];
+  if (!a || S.layer !== 'snow') { if (!card.hidden) skiClose(); return; }
+  const P = (S.meta && S.meta.snowmap && S.meta.snowmap.products) || {}, si = S.units === 'si';
+  const num = (m) => si ? Math.round(m).toLocaleString() : Math.round(m * 3.28084).toLocaleString(), u = si ? 'm' : 'ft';
+  const e0 = a.el && a.el[0] != null, e1 = a.el && a.el[1] != null;
+  const elev = e0 && e1 ? `${num(a.el[0])}&ndash;${num(a.el[1])} ${u}` : e1 ? `${num(a.el[1])} ${u}` : e0 ? `${num(a.el[0])} ${u}` : '';
+  const sub = [a.st, elev, a.lifts ? `${a.lifts} lift${a.lifts > 1 ? 's' : ''}` : ''].filter(Boolean).join(' &middot; ');
+  const p = SNW.prod, w = a.v && a.v[p], kind = p === 'depth' ? 'depth' : p.slice(0, 4);
+  const big = !w ? 'No data' : w[1] < 0.1 ? 'None' : skiRange(w).replace(/ (in|cm)$/, '<small> $1</small>');
+  const lab = kind === 'depth' ? 'Snow on the ground' : `${kind === 'past' ? 'Snowfall, past' : 'Forecast, next'} ${p.slice(4)} hours`;
+  const tile = (k, l, cls) => { if (!P[k]) return ''; const v = a.v && a.v[k], c = v && v[1] >= 0.1 ? skiCol(v[1]) : null;
+    return `<button type="button" class="sk-t${cls || ''}" data-p="${k}" aria-pressed="${k === p}"${c ? ` style="--sc:${c}"` : ''}><span>${l}</span><b>${skiRange(v)}</b></button>`; };
+  const web = a.web && /^https?:\/\//.test(a.web) ? `<a href="${esc(a.web)}" target="_blank" rel="noopener">Resort website</a>` : '';
+  card.innerHTML = `<div class="sk-h"><div class="sk-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 19.5 9 8.5l3.6 6 2.4-3.6 6.5 8.6z" fill="currentColor"/><path d="m7.4 11.2 1.6-2.7 1.6 2.7-.8.5-.8-.6-.8.6z" fill="#fff"/></svg></div>`
+    + `<div class="sk-n"><h3>${esc(a.n)}</h3><div>${sub}</div></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
+    + `<div class="sk-hero"${w && w[1] >= 0.1 ? ` style="--sc:${skiCol(w[1])}"` : ''}><span>${lab}</span><b>${big}</b><em>From the lowest to the highest part of the area</em></div>`
+    + tile('depth', 'On the ground', ' sk-wide')
+    + `<div class="sk-g"><h4>Past</h4>${['24', '48', '72'].map((h) => tile('past' + h, h + ' h')).join('')}<h4>Forecast</h4>${['24', '48', '72'].map((h) => tile('next' + h, h + ' h')).join('')}</div>`
+    + `<p>Natural snow from the NOAA analyses and the NWS forecast; snowmaking is not included.</p>`
+    + `<div class="sk-act"><button type="button" class="btn" id="skiFc">Forecast for this resort</button>${web}</div>`;
+  card.hidden = false;
+  card.querySelector('.sk-x').onclick = skiClose;
+  card.querySelectorAll('.sk-t').forEach((t) => { t.onclick = () => setSnow(t.dataset.p); });
+  $('skiFc').onclick = () => { skiClose(); setLocation(a.c[1], a.c[0], a.st ? `${a.n}, ${a.st}` : a.n); };
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SKI.sel != null) skiClose(); });
+document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); setSnow(k === 'depth' ? 'depth' : k + h); }; });
+document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () => { if (SNW.prod !== 'depth') setSnow(SNW.prod.slice(0, 4) + b.dataset.h); }; });
 function texFromBitmap(gl, bmp, fmt) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -2063,7 +2272,7 @@ function coarseProgram(gl) {
 }
 // with the view at rest: the index of every frame, the motion fields, and the compressed tiles on screen, nearest the current time first
 function prefetchFine() {
-  if (S.layer === 'clouds' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
+  if (S.layer !== 'precip' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), tok = FN.pf = (FN.pf || 0) + 1;
   // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
   // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
@@ -2126,6 +2335,7 @@ function updateLabels() {
 }
 function preload() {
   if (S.layer === 'clouds') { satPreload(); return; }
+  if (S.layer === 'snow') return;
   const order = S.frames.map((f, i) => [Math.abs(f.minutes) + (f.minutes < 0 ? 1000 : 0), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const level = S.level; let i = 0;
   const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await blobFor(level, f.name); coarseTex(level, f); } catch (e) {} } };
@@ -2147,7 +2357,7 @@ function setPlaying(on) {
   S.raf = requestAnimationFrame(tick);
 }
 function canAdvance(T) {
-  if (!map || !S.meta) return true;
+  if (!map || !S.meta || S.layer === 'snow') return true;
   if (S.layer === 'clouds') {            // the two cloud images either side of T; their neighbors and the next two start loading
     const q = satQuad(T); if (!q) return true;
     const lv = satLevel(), ok = !!(satTex(lv, q.frames[1]) && satTex(lv, q.frames[2]) && (!q.flow || satFlow(q.flow))); satTex(lv, q.frames[0]); satTex(lv, q.frames[3]);
@@ -2184,9 +2394,11 @@ function setRange() {
   $('slider').min = tPos(S.Tmin); $('slider').max = tPos(S.Tmax);
 }
 function setLayer(l) {
-  S.layer = l === 'clouds' ? 'clouds' : 'precip'; document.body.dataset.layer = S.layer;
+  S.layer = ['clouds', 'snow'].includes(l) ? l : 'precip'; document.body.dataset.layer = S.layer;
   document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
   $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Precipitation';
+  skiVis();
+  if (S.layer === 'snow') { if (S.playing) setPlaying(false); arrowsVis(); snowUI(); if (map) map.triggerRepaint(); return; }
   if (!S.meta || !S.frames.length) return;
   setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T));
   notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
@@ -2194,6 +2406,7 @@ function setLayer(l) {
 }
 async function refreshHeadline() {
   if (!S.meta) return;
+  if (S.layer === 'snow') { snowUI(); skiLoad(); return; }
   const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
@@ -2209,7 +2422,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
     if (changed && !first) loadSoon();
-    if (first && !reduceMotion) setTimeout(() => setPlaying(true), 1500);
+    if (first && !reduceMotion) setTimeout(() => { if (S.layer !== 'snow') setPlaying(true); }, 1500);
   } catch (e) {
     if (!S.meta) notice('The radar service is not reachable right now. Try again in a few minutes.');
   }
@@ -2275,7 +2488,7 @@ document.addEventListener('click', (e) => { if (!$('settings').hidden && !e.targ
 $('settings').onclick = (e) => {
   const b = e.target.closest('.seg button'); if (!b) return;
   const k = b.closest('.seg').dataset.set, v = b.dataset.v;
-  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); }
+  if (k === 'units' && v !== S.units) { S.units = v; store.set('ww.units', v); renderAll(); snowUI(); skiSet(); }
   if (k === 'theme' && v !== S.themePref) { S.themePref = v; store.set('ww.theme', v); applyTheme(); restyle(); }
   syncSettings();
 };

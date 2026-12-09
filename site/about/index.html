@@ -75,7 +75,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p>In these tests, the hourly correction had lower temperature, dew point and wind errors than the official NWS forecast at every lead from 1 to 12 hours, including on a year it never saw. The radar forecast performed on par with pysteps, an established open-source nowcasting system.</p>
   <p>These are WeatherWatcher's own tests, not an independent evaluation, and any single forecast can be wrong.</p>
 
-  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 15 features</span></h2></summary>
+  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 17 features</span></h2></summary>
   <div class="fx-grid">
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌡️</span><span class="fx-name">Current conditions</span><span class="fx-short">The nearest station that represents the place</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
@@ -153,22 +153,30 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚙️</span><span class="fx-name">Place and display</span><span class="fx-short">Search, units, theme and map options</span></summary>
-      <p>Search for a place in the United States or use your device's location. Choose US or metric units and a light, dark or automatic theme, and on the map, precipitation or clouds, satellite imagery of the ground, motion arrows and a color-vision-safe radar scale. Every page has its own address, so the back button and shared links open the same view.</p></details>
+      <p>Search for a place in the United States or use your device's location. Choose US or metric units and a light, dark or automatic theme, and on the map, precipitation, clouds or snow, satellite imagery of the ground, motion arrows and a color-vision-safe radar scale. Every page has its own address, so the back button and shared links open the same view.</p></details>
 
-  </div>
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Satellite cloud images and a 6-hour cloud forecast</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
       <p>The map's Clouds layer comes from the GOES-19 (GOES-East) and GOES-18 (GOES-West) geostationary satellites, which scan the country every five minutes. Two NOAA products are combined on their grid of about 2 km: the Clear Sky Mask gives the probability that a place is cloudy, drawn as the opacity of the cloud, and the 10.3 &micro;m infrared brightness temperature gives the temperature of the cloud tops, drawn from gray for low, warm tops to white for high, cold ones. The cloud mask uses visible, near-infrared and infrared channels, so snow on the ground is not mistaken for cloud during the day, and it works the same at night. GOES-West is used in the West and GOES-East in the East, blended between 110&deg; W and 104&deg; W.</p>
       <p>The cloud forecast moves the newest image along the cloud motion, estimated with an optical-flow method from images 20 minutes apart and smoothed over about 100 km, every 10 minutes to 2 hours and every 30 minutes to 6 hours. Like the radar extrapolation, it moves the clouds that exist; it does not form new clouds or clear existing ones.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span><span class="fx-tag exp">experimental</span></div></details>
 
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">❄️</span><span class="fx-name">Snow</span><span class="fx-short">Snow on the ground, past snowfall, forecast snowfall and ski areas</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="ours"></i></span></summary>
+      <p>The map's Snow layer shows three official products. Snow on the ground is the snow depth from SNODAS, the Snow Data Assimilation System of NOAA's National Operational Hydrologic Remote Sensing Center (NOHRSC), which combines a snow model with satellite, airborne and ground observations on a 1 km grid, once a day for 06 UTC. Snowfall in the past 24, 48 or 72 hours is the NOHRSC National Snowfall Analysis, which interpolates snowfall reports from observers and stations with guidance from radar and models on a 4 km grid, ending at 00 and 12 UTC. Forecast snowfall for the next 24, 48 or 72 hours is the National Weather Service forecast from the National Digital Forecast Database (2.5 km), summed from its 6-hour amounts. Each map is drawn with the NWS snowfall color scale, and the amount at the chosen place is given under the legend.</p>
+      <p>Ski areas are marked with a mountain symbol. The list comes from OpenSkiMap, which is built from OpenStreetMap: operating downhill ski areas in the 48 states with at least one lift. For each area, each map is read at points about 500 m apart inside the area's outline, on the product's own grid, and the lowest and highest values are shown, often near the base and near the summit. These are natural snow amounts; snowmaking is not included.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span><span class="fx-tag ours">our calculation</span></div></details>
+
+  </div>
+
   <p class="fx-legend">The tags show where each part comes from: <span class="fx-tag ok">official data</span> unchanged from the agency; <span class="fx-tag ours">our calculation</span> plain sums, averages, rankings and thresholds applied to official data; <span class="fx-tag exp">experimental</span> WeatherWatcher's own models.</p>
   </details>
 
-  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 9 sources</span></h2></summary>
+  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 11 sources</span></h2></summary>
   <ul>
     <li><b>Forecasts, alerts and station reports:</b> <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
     <li><b>Radar:</b> NOAA Multi-Radar Multi-Sensor (MRMS), through NOAA's open data program.</li>
     <li><b>Satellite:</b> NOAA GOES-19 and GOES-18 Clear Sky Mask and infrared imagery, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
+    <li><b>Snow:</b> NOAA National Operational Hydrologic Remote Sensing Center (NOHRSC): SNODAS snow depth, through the <a href="https://nsidc.org/data/g02158" rel="noopener">National Snow and Ice Data Center</a>, and the <a href="https://www.nohrsc.noaa.gov/snowfall/" rel="noopener">National Snowfall Analysis</a>; forecast snowfall from the NWS National Digital Forecast Database.</li>
+    <li><b>Ski areas:</b> <a href="https://openskimap.org" rel="noopener">OpenSkiMap</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</li>
     <li><b>Models for the hourly correction and the radar forecast:</b> NOAA National Blend of Models and HRRR, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Station reports for the correction:</b> <a href="https://aviationweather.gov" rel="noopener">aviationweather.gov</a>.</li>
     <li><b>Climate records, daily observations and 1991 to 2020 normals:</b> NOAA Regional Climate Centers, <a href="https://www.rcc-acis.org" rel="noopener">Applied Climate Information System (ACIS)</a>.</li>
@@ -182,8 +190,8 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p>WeatherWatcher is a static website with no server of its own. The work is divided between the browser, GitHub and Cloudflare, each doing what it does best:</p>
   <ul>
     <li><b>Your browser asks the agencies directly.</b> The forecast, alerts, station reports and climate records come straight from the National Weather Service and NOAA, and the charts are drawn on your device.</li>
-    <li><b>GitHub does the heavy computing.</b> Every five minutes a GitHub Actions job reads the newest national radar, estimates its motion and computes the radar forecast, and builds the satellite cloud images and the cloud forecast. Every hour another job measures the current model errors at stations across the country and computes the correction for the whole country; the model behind it is retrained each week.</li>
-    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, and serves the radar images. The 1 km radar, the cloud images and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
+    <li><b>GitHub does the heavy computing.</b> Every five minutes a GitHub Actions job reads the newest national radar, estimates its motion and computes the radar forecast, and builds the satellite cloud images and the cloud forecast; the snow maps and the ski area amounts are rebuilt in the same job whenever NOAA or the NWS issues a new analysis or forecast. Every hour another job measures the current model errors at stations across the country and computes the correction for the whole country; the model behind it is retrained each week.</li>
+    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, and serves the radar images. The 1 km radar, the cloud images, the snow maps and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
     <li><b>Only the piece you need.</b> The correction for the whole country is one large file; your browser reads only the small tile that holds your place. The 1 km radar is read the same way, one part of the map at a time.</li>
     <li><b>If a part fails, the page still works.</b> Without the correction, the hours show the NWS forecast; without the 1 km radar, the map uses the 4.4 km images; if the radar is late, the page says how old it is.</li>
   </ul>
@@ -196,6 +204,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li>Radar detects precipitation, not clouds. Radar coverage is limited near the ground at long range, in mountainous terrain, and near the edges of the national grid. Light precipitation and precipitation below the lowest radar beam may be missed.</li>
     <li>Satellites see clouds from above. Low clouds under higher ones are hidden, and thin high cloud can look like a clear sky to the cloud mask.</li>
     <li>Reflectivity is not rainfall rate. The relationship depends on the kind of precipitation, and strong echoes can include hail or non-weather targets that were not fully removed.</li>
+    <li>The snow maps are 1 to 4 km grids, so they smooth out isolated summits and narrow ridges; on small, steep ski areas the highest value can be lower than what is measured on the mountain.</li>
     <li>Records and normals describe one station, which can be several miles from the place and at a different elevation.</li>
   </ul>
   </details>
