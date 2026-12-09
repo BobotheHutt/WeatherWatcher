@@ -110,19 +110,20 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The national radar network at 1 km</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
       <p>Observations come from the Multi-Radar Multi-Sensor (MRMS) system run by NOAA, which merges the reflectivity measured by the national network of weather radars into a single national grid about every two minutes. WeatherWatcher reads the newest files about every five minutes, so what you see is typically a few minutes old. The time shown is the time of the radar observation.</p>
-      <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale is in dBZ; values under 10 dBZ are not drawn, and the shaded part of the map is outside the radar area. A color-vision-safe scale is available in the settings.</p>
+      <p>The colors show radar reflectivity: how strongly the atmosphere reflects the radar beam. Stronger reflectivity generally means heavier precipitation. The scale is in dBZ; values under 10 dBZ are not drawn, and the shaded part of the map is outside the radar area. A color-vision-safe scale is available in the settings. Snow has its own violet scale, from the MRMS precipitation type; MRMS has no class for freezing rain or sleet, so they are drawn as rain.</p>
       <div class="scale" aria-hidden="true" id="scale"></div>
       <div class="scalelabels"><span>10</span><span>30</span><span>50</span><span>70 dBZ</span></div>
       <p>Zoomed in, the map uses the full MRMS grid of about 1 km, with every radar scan of the past hour; values between grid cells are interpolated with a cubic spline. At regional zoom the images are on a grid of about 4.4 km, and a smoothed version of about 18 km is used for the national view.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
-    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🧭</span><span class="fx-name">Radar forecast</span><span class="fx-short">The next 90 minutes, extrapolated</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
-      <p>The 90-minute radar forecast is an extrapolation, not a weather model; it does not simulate the atmosphere.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🧭</span><span class="fx-name">Radar forecast</span><span class="fx-short">Extrapolated to 2 hours, then handed over to a weather model to 6 hours</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>For the first 2 hours the radar forecast is an extrapolation, not a weather model; it does not simulate the atmosphere. The Today page uses its first 90 minutes.</p>
       <ul>
         <li>The motion of the precipitation is estimated from the most recent radar images with an optical-flow method, which finds how the pattern moved between two images ten minutes apart. The motion field is smoothed so that it describes the movement of larger areas, not of single pixels. The arrows on the map show its direction and speed where there is precipitation.</li>
-        <li>The latest observation is carried along the paths implied by that motion field, in five-minute steps, out to 90 minutes.</li>
+        <li>The latest observation is carried along the paths implied by that motion field, in five-minute steps, out to 2 hours.</li>
         <li>Prediction becomes less certain with time, so the forecast is progressively smoothed, and its intensities are adjusted so that the distribution of values stays realistic and does not wash out. Fine detail in later frames is therefore less reliable than in early ones.</li>
       </ul>
+      <p>From 2 to 6 hours the map shows one frame per hour that hands over from the extrapolation to the High-Resolution Rapid Refresh (HRRR), NOAA's hourly weather model. The model's simulated reflectivity is shifted by the difference between its current field and the radar, its values are adjusted to the distribution the radar measures now, and it is averaged with the extrapolation, with the model's weight growing with lead time. Outside the model's area the map shows no forecast after 2 hours.</p>
       <p>The loop is drawn as continuous motion. An image between two frames is formed from both, each moved part of the way along the estimated motion and then blended. The frames themselves are shown as measured or computed; the images between them are interpolations.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
@@ -144,17 +145,23 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚙️</span><span class="fx-name">Place and display</span><span class="fx-short">Search, units, theme and map options</span></summary>
-      <p>Search for a place in the United States or use your device's location. Choose US or metric units and a light, dark or automatic theme, and on the map, satellite imagery, motion arrows and a color-vision-safe radar scale. Every page has its own address, so the back button and shared links open the same view.</p></details>
+      <p>Search for a place in the United States or use your device's location. Choose US or metric units and a light, dark or automatic theme, and on the map, precipitation or clouds, satellite imagery of the ground, motion arrows and a color-vision-safe radar scale. Every page has its own address, so the back button and shared links open the same view.</p></details>
 
   </div>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Satellite cloud images and a 6-hour cloud forecast</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>The map's Clouds layer comes from the GOES-19 (GOES-East) and GOES-18 (GOES-West) geostationary satellites, which scan the country every five minutes. Two NOAA products are combined on their grid of about 2 km: the Clear Sky Mask gives the probability that a place is cloudy, drawn as the opacity of the cloud, and the 10.3 &micro;m infrared brightness temperature gives the temperature of the cloud tops, drawn from gray for low, warm tops to white for high, cold ones. The cloud mask uses visible, near-infrared and infrared channels, so snow on the ground is not mistaken for cloud during the day, and it works the same at night. GOES-West is used in the West and GOES-East in the East, blended between 110&deg; W and 104&deg; W.</p>
+      <p>The cloud forecast moves the newest image along the cloud motion, estimated with an optical-flow method from images 20 minutes apart and smoothed over about 100 km, every 10 minutes to 2 hours and every 30 minutes to 6 hours. Like the radar extrapolation, it moves the clouds that exist; it does not form new clouds or clear existing ones.</p>
+      <div class="fx-tags"><span class="fx-tag ok">official data</span><span class="fx-tag exp">experimental</span></div></details>
+
   <p class="fx-legend">The tags show where each part comes from: <span class="fx-tag ok">official data</span> unchanged from the agency; <span class="fx-tag ours">our calculation</span> plain sums, averages, rankings and thresholds applied to official data; <span class="fx-tag exp">experimental</span> WeatherWatcher's own models.</p>
   </details>
 
-  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 8 sources</span></h2></summary>
+  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 9 sources</span></h2></summary>
   <ul>
     <li><b>Forecasts, alerts and station reports:</b> <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
     <li><b>Radar:</b> NOAA Multi-Radar Multi-Sensor (MRMS), through NOAA's open data program.</li>
-    <li><b>Models for the hourly correction:</b> NOAA National Blend of Models and HRRR, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
+    <li><b>Satellite:</b> NOAA GOES-19 and GOES-18 Clear Sky Mask and infrared imagery, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
+    <li><b>Models for the hourly correction and the radar forecast:</b> NOAA National Blend of Models and HRRR, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Station reports for the correction:</b> <a href="https://aviationweather.gov" rel="noopener">aviationweather.gov</a>.</li>
     <li><b>Climate records, daily observations and 1991 to 2020 normals:</b> NOAA Regional Climate Centers, <a href="https://www.rcc-acis.org" rel="noopener">Applied Climate Information System (ACIS)</a>.</li>
     <li><b>Base map:</b> <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. Drawn with <a href="https://maplibre.org" rel="noopener">MapLibre GL JS</a>.</li>
@@ -167,8 +174,8 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p>WeatherWatcher is a static website with no server of its own. The work is divided between the browser, GitHub and Cloudflare, each doing what it does best:</p>
   <ul>
     <li><b>Your browser asks the agencies directly.</b> The forecast, alerts, station reports and climate records come straight from the National Weather Service and NOAA, and the charts are drawn on your device.</li>
-    <li><b>GitHub does the heavy computing.</b> Every five minutes a GitHub Actions job reads the newest national radar, estimates its motion and computes the 90-minute radar forecast. Every hour another job measures the current model errors at stations across the country and computes the correction for the whole country; the model behind it is retrained each week.</li>
-    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, and serves the radar images. The 1 km radar and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
+    <li><b>GitHub does the heavy computing.</b> Every five minutes a GitHub Actions job reads the newest national radar, estimates its motion and computes the radar forecast, and builds the satellite cloud images and the cloud forecast. Every hour another job measures the current model errors at stations across the country and computes the correction for the whole country; the model behind it is retrained each week.</li>
+    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, and serves the radar images. The 1 km radar, the cloud images and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
     <li><b>Only the piece you need.</b> The correction for the whole country is one large file; your browser reads only the small tile that holds your place. The 1 km radar is read the same way, one part of the map at a time.</li>
     <li><b>If a part fails, the page still works.</b> Without the correction, the hours show the NWS forecast; without the 1 km radar, the map uses the 4.4 km images; if the radar is late, the page says how old it is.</li>
   </ul>
@@ -179,6 +186,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li>Forecasts are uncertain, and more so further ahead. A chance of precipitation is a probability for the place, not a statement that it will or will not rain.</li>
     <li>Extrapolation moves what already exists. It does not predict the growth of new storms, the decay of existing ones, or changes in their direction and speed. These are the main sources of error, and they matter most for small and fast-changing cells.</li>
     <li>Radar detects precipitation, not clouds. Radar coverage is limited near the ground at long range, in mountainous terrain, and near the edges of the national grid. Light precipitation and precipitation below the lowest radar beam may be missed.</li>
+    <li>Satellites see clouds from above. Low clouds under higher ones are hidden, and thin high cloud can look like a clear sky to the cloud mask.</li>
     <li>Reflectivity is not rainfall rate. The relationship depends on the kind of precipitation, and strong echoes can include hail or non-weather targets that were not fully removed.</li>
     <li>Records and normals describe one station, which can be several miles from the place and at a different elevation.</li>
   </ul>

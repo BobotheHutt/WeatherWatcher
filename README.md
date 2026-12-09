@@ -1,6 +1,6 @@
 # WeatherWatcher
 
-Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). Forecasts for the rest of today, tomorrow and each day of the week, with hourly detail, current conditions, an hourly correction of the temperature, dew point and wind forecast from current station reports (experimental), and live radar with a 90-minute forecast built from NOAA's national radar mosaic (experimental).
+Observation-first weather for the United States, at [weatherwatcher.net](https://weatherwatcher.net). Forecasts for the rest of today, tomorrow and each day of the week, with hourly detail, current conditions, an hourly correction of the temperature, dew point and wind forecast from current station reports (experimental), live radar with a forecast built from NOAA's national radar mosaic, handed over to NOAA's HRRR model after 2 hours, to 6 hours (experimental), and satellite cloud images from GOES with a 6-hour cloud forecast (experimental).
 
 **Status: early development.** The forecast page with the radar map is live at the site root, and there is an About page. Informational and educational use only; not an official source. For forecasts and warnings see the [National Weather Service](https://www.weather.gov). `docs/HANDOFF.md` has the current state and what comes next; the design and the research are in `docs/`.
 
@@ -14,7 +14,7 @@ Observation-first weather for the United States, at [weatherwatcher.net](https:/
 | `docs/HANDOFF.md` | Current state, decisions, next steps and pitfalls, for a new session |
 | `research/results/` | Small result files that reproduce the tables in RESEARCH.md |
 | `research/` | The scripts behind that research (Python) |
-| `pipeline/` | The nowcast pipeline (Python): MRMS in, small images and JSON out |
+| `pipeline/` | The nowcast pipeline (Python): MRMS and GOES in, small images and JSON out |
 | `worker/` | The Cloudflare Worker: starts the pipeline every 5 minutes and serves its files |
 | `site/` | The static site: the forecast and radar page (`index.html`) and the About page (`about/`) |
 | `.github/workflows/` | Site deploy and the nowcast job |

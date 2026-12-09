@@ -111,9 +111,13 @@
     <div id="mapwait">Loading the radar map</div>
     <div id="mtop">
       <div id="mhead" class="panel">
-        <div><b>Radar reflectivity</b><span id="sub"></span></div>
+        <div id="layers" role="group" aria-label="Map layer"><button type="button" data-layer="precip" aria-pressed="true">Precipitation</button><button type="button" data-layer="clouds" aria-pressed="false">Clouds</button></div>
+        <div><b id="mtitle">Radar reflectivity</b><span id="sub"></span></div>
         <div id="scale" aria-hidden="true"></div>
         <div id="scalelabels" aria-hidden="true"><span>Light</span><span>Moderate</span><span>Heavy</span><span>Hail possible</span></div><div id="scaledbz" aria-hidden="true"><span style="left:0">10</span><span style="left:30.8%">30</span><span style="left:46.2%">40</span><span style="left:61.5%">50</span><span style="left:100%">75 dBZ</span></div>
+        <div id="snowrow" aria-hidden="true"><span>Snow</span><div id="sscale"></div><span class="sl">light to heavy</span></div>
+        <div id="cloudrow" aria-hidden="true"><span>Cloud tops</span><div id="cscale"></div><span class="sl">low to high</span></div>
+        <div id="cloudnote">The cloud forecast is experimental.</div>
       </div>
       <div id="mtools">
         <button class="mb" id="home" type="button" aria-label="National view" title="National view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
@@ -130,7 +134,7 @@
         <input id="slider" type="range" min="-60" max="90" value="0" step="0.1" aria-label="Time">
         <div id="time"><b id="tlabel">-</b><span id="tclock"></span></div>
       </div>
-      <div id="mcredit">Radar: NOAA MRMS. <span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
+      <div id="mcredit"><span id="radcredit">Radar: NOAA MRMS. </span><span id="goescredit">Satellite: NOAA GOES-19 and GOES-18. </span><span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
     </div>
   </section>
 
@@ -159,7 +163,7 @@
 
   <footer>
     <div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div>
-    <p class="credits"><a href="/about/">About</a> &middot; Forecast data: National Weather Service. Radar: NOAA MRMS. Climate records: NOAA ACIS.</p>
+    <p class="credits"><a href="/about/">About</a> &middot; Forecast data: National Weather Service. Radar: NOAA MRMS. Satellite: NOAA GOES. Climate records: NOAA ACIS.</p>
   </footer>
 </main>
 <nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button><button type="button" data-view="almanac" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></button></nav>

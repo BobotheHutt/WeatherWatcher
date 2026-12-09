@@ -17,6 +17,8 @@ const STALE_MIN = 25;
 const KT_MPH = 1.150779, KMH_MPH = 1 / 1.609344;
 const PALETTES = {
   standard: ['#a3e0f5', '#5cb8ea', '#38d26a', '#1fa84a', '#ffe933', '#ffb52e', '#ff7a1f', '#f2362a', '#c1121f', '#8e0b2e', '#e040c8', '#b04de0', '#ffffff'],
+  // snow (MRMS precipitation type): white-violet to indigo, apart from the rain colors in both palettes
+  snow: ['#cdc6ff', '#b3a9fb', '#9a8cf5', '#836fec', '#6d55df', '#5a3fcf', '#4a2fba', '#3d23a2', '#321b8a', '#281572', '#1f105c', '#170b47', '#ffffff'],
   safe: ['#4b6fc4', '#3d7fc0', '#2f8fbb', '#26a0ad', '#22ad98', '#2db984', '#52c56a', '#7fd04f', '#a9d93a', '#d0df2b', '#f3e21c', '#ffc92a', '#ffffff'],
 };   // 13 colors for 10, 15, ... 70+ dBZ
 
@@ -36,7 +38,7 @@ const S = {
   palette: store.get('ww.palette') === 'safe' ? 'safe' : 'standard', sat: store.get('ww.sat') === '1',
   themePref: store.get('ww.theme') || 'auto', theme: 'light', units: store.get('ww.units') === 'si' ? 'si' : 'us',
   loc: null, marker: null, blobs: {}, urls: {}, motion: null, series: null, mapReady: false, token: 0,
-  view: null, day: null, more: store.get('ww.more') === '1', arrows: store.get('ww.arrows') !== '0',
+  view: null, day: null, more: store.get('ww.more') === '1', arrows: store.get('ww.arrows') !== '0', layer: 'precip',
 };
 try { S.loc = JSON.parse(store.get('ww.loc') || 'null'); if (!S.loc || !isFinite(S.loc.lat) || !isFinite(S.loc.lon)) S.loc = null; } catch (e) { S.loc = null; }
 // a place page (/weather/<slug>/) carries its place, so its address can be shared and found by search engines
@@ -1602,6 +1604,7 @@ const OVERLAY = {
     gl.uniform1f(gl.getUniformLocation(P, 'u_tex'), 0);
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
+    if (S.layer === 'clouds') { this.renderClouds(gl, matrix); return; }
     // more transparent when zoomed in: 0.82 at national view, 0.6 at zoom 9, 0.4 from zoom 15
     const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
     if (this.renderFine(gl, matrix, z, op)) return;
@@ -1610,7 +1613,7 @@ const OVERLAY = {
   lut(gl) {        // the color table, shared by both layers
     const lk = S.palette + '/' + S.smooth; if (this.flutKey === lk) return;
     this.flut = this.flut || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.flut);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     this.flutKey = lk;
   },
@@ -1637,6 +1640,37 @@ const OVERLAY = {
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.activeTexture(gl.TEXTURE0);
+  },
+  // the cloud images either side of T and their neighbors, each moved along the cloud motion to time T and blended with the same cubic
+  // B-spline in time as the radar. Under them, a slate shade over the map (stronger in the light theme) makes white clouds stand out.
+  renderClouds(gl, matrix) {
+    const q = satQuad(S.T); if (!q) return;
+    const lv = satLevel(), texs = q.frames.map((f) => satTex(lv, f)), a = q.a;
+    let w = [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6];
+    w = w.map((x, i) => (texs[i] ? x : 0)); const sw = w[0] + w[1] + w[2] + w[3]; if (sw < 0.3) return;
+    w = w.map((x) => x / sw);
+    if (!this.sprog) this.sprog = cloudProgram(gl);
+    const P = this.sprog, U = (n) => gl.getUniformLocation(P, n), R = satRect();
+    if (this.sbufKey !== R.join()) {      // the cloud images cover the radar rectangle and a margin around it
+      const quad = (x0, x1, y0, y1) => [x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1, x0, y1, 0, 1];
+      this.sbuf = this.sbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad(R[0], R[2], R[1], R[3])), gl.STATIC_DRAW); this.sbufKey = R.join();
+    }
+    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
+    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
+    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
+    gl.uniformMatrix4fv(U('u_m'), false, matrix);
+    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
+    gl.uniform4f(U('u_w'), ...w); gl.uniform1f(U('u_dim'), S.theme === 'dark' ? 0.15 : 0.5);
+    gl.uniform4f(U('u_o'), ...q.frames.map((f) => (f.t - S.T) / 10));
+    gl.uniform2f(U('u_sc'), 1 / (R[2] - R[0]), 1 / (R[3] - R[1]));
+    gl.uniform1f(U('u_hp'), 0.5 / (2 * S.meta.sat.levels[lv].height));
+    const fl = satFlow(q.flow); gl.uniform1f(U('u_hf'), fl ? 1 : 0);
+    texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
   },
@@ -1673,7 +1707,7 @@ const OVERLAY = {
     gl.activeTexture(gl.TEXTURE0);
     return true;
   },
-  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); },
+  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); },
 };
 // ---- 1 km files in the R2 bucket: each starts with an index, read first; then only the tiles on screen, by range requests ----
 const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
@@ -1785,8 +1819,11 @@ function loadFlow(file) {
   }).catch(() => {}).finally(() => { delete FN.flowLoading[file]; });
 }
 // the color table of the 1 km layer, over 0 to 100 dBZ: the palette's 5 dBZ steps, or a continuous ramp through the same colors
-function fineLut() {
-  const out = new Uint8Array(256 * 4), cols = PALETTES[S.palette].map(hex), smooth = S.smooth === 'ramp';
+function fineLut() {          // two rows: rain (the chosen palette), then snow
+  return new Uint8Array([...lutRow(PALETTES[S.palette]), ...lutRow(PALETTES.snow)]);
+}
+function lutRow(pal) {
+  const out = new Uint8Array(256 * 4), cols = pal.map(hex), smooth = S.smooth === 'ramp';
   const tier = (d) => d < 20 ? 170 : d < 30 ? 195 : 215, ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < 256; i++) {
     const d = (i + 0.5) / 256 * 100;
@@ -1821,7 +1858,9 @@ function fineProgram(gl) {
       vec4 m = u_w.y * samp(u_a, tuv(w + u_o.y * v)) + u_w.z * samp(u_b, tuv(w + u_o.z * v));
       m += u_w.x * samp(u_a0, tuv(w + u_o.x * v)) + u_w.w * samp(u_b1, tuv(w + u_o.w * v));
       float dbz = 5.0 + (m.r * 255.0 - 1.0) * 0.5;
-      vec4 c = texture2D(u_lut, vec2(clamp(dbz / 100.0, 0.0, 1.0), 0.5));
+      float sn = m.a > 0.9 ? smoothstep(0.35, 0.65, (1.0 - m.a) * 255.0) : 0.0;     // alpha 254 = snow (see pipeline/fine.py)
+      float x = clamp(dbz / 100.0, 0.0, 1.0);
+      vec4 c = mix(texture2D(u_lut, vec2(x, 0.25)), texture2D(u_lut, vec2(x, 0.75)), sn);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -1839,6 +1878,94 @@ function coarseQuad(T) {      // the frames around T (as finePair) and the motio
   const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
   return { frames: [at(i - 1), A, B, at(i + 2)], w, flow: B.kind === 'model' ? B.flow : 'fc' };
 }
+// ---- clouds from the GOES satellites (pipeline/satellite.py): one image per 5-minute scan, in the R2 bucket; the top half is the cloud
+// opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). Then the cloud forecast (pipeline/satfcst.py):
+// one packed file per image size, read by range requests like the 1 km radar, with the motion images -----------------------------------
+const SAT = { frames: [], nowT: 0, tex: new Map(), loading: {}, blob: {}, flow: new Map(), flowLoading: {}, cap: 8, tok: 0 };
+function satSetup() {
+  const sm = S.meta && S.meta.sat; SAT.frames = []; const tok = ++SAT.tok;
+  if (!sm || !Array.isArray(sm.frames) || !sm.frames.length) return;
+  const t0 = Date.parse(S.meta.issued), fc = sm.fcst;
+  SAT.frames = sm.frames.map((f) => ({ name: f.name, key: f.name, t: (Date.parse(f.time) - t0) / 60000, flow: fc ? 'fc' : null })).sort((a, b) => a.t - b.t);
+  SAT.nowT = SAT.frames[SAT.frames.length - 1].t;
+  const live = () => { const k = new Set(SAT.frames.map((f) => f.key)); for (const b of Object.keys(SAT.blob)) if (!k.has(b.slice(2))) delete SAT.blob[b]; };
+  live();
+  if (!fc) return;
+  detailIndex(fc.n).then((ix) => {
+    if (tok !== SAT.tok || !Array.isArray(ix.list)) return;
+    const add = ix.list.map((f) => ({ name: f.name, key: fc.n + '#' + f.name, fc: true, t: (Date.parse(f.time) - t0) / 60000, flow: f.flow }))
+      .filter((f) => f.t > SAT.nowT);
+    SAT.frames = SAT.frames.concat(add); live();
+    if (S.layer === 'clouds') { setRange(); updateLabels(); }
+  }).catch(() => {});
+}
+const satLevel = () => (S.level === 'national' ? 'n' : 'r');
+function satRect() {          // the cloud images' rectangle in Mercator units: x0, y0 (north), x1, y1
+  const b = S.meta.sat.bounds || { west: COORDS[0][0], east: COORDS[1][0], north: COORDS[0][1], south: COORDS[2][1] };
+  const a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
+  return [a.x, a.y, c.x, c.y];
+}
+async function packed(file, name) {       // one entry of a packed file, by a range request
+  const ix = await detailIndex(file), e = ix.frames && ix.frames[name]; if (!e) throw new Error('not in ' + file);
+  const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
+  if (!r.ok) throw new Error('satellite ' + r.status);
+  let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
+}
+function satBlob(lv, f) {
+  const k = lv + '/' + f.key;
+  if (!SAT.blob[k]) SAT.blob[k] = (f.fc ? packed(S.meta.sat.fcst[lv], f.name)
+    : fetch(`${DATA}/${S.meta.sat.base}${f.name}-${lv}.webp`).then((r) => { if (!r.ok) throw new Error('satellite ' + r.status); return r.blob(); }))
+    .catch((e) => { delete SAT.blob[k]; throw e; });
+  return SAT.blob[k];
+}
+function satTex(lv, f) {             // the texture of a frame, or null while it loads (loading starts here); at most SAT.cap are kept
+  const k = lv + '/' + f.key, gl = OVERLAY.gl; if (!gl) return null;
+  if (SAT.tex.has(k)) { const t = SAT.tex.get(k); SAT.tex.delete(k); SAT.tex.set(k, t); return t; }
+  if (!SAT.loading[k]) SAT.loading[k] = satBlob(lv, f).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+    if (OVERLAY.gl !== gl) { bmp.close(); return; }
+    SAT.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE));
+    while (SAT.tex.size > SAT.cap) { const [o, t] = SAT.tex.entries().next().value; gl.deleteTexture(t); SAT.tex.delete(o); }
+    if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete SAT.loading[k]; });
+  return null;
+}
+function satFlow(name) {            // the motion image of the forecast run, or null (while it loads, or without a forecast)
+  const fc = S.meta && S.meta.sat && S.meta.sat.fcst, gl = OVERLAY.gl; if (!fc || !name || !gl) return null;
+  const k = fc.n + '#' + name; if (SAT.flow.has(k)) return SAT.flow.get(k);
+  if (!SAT.flowLoading[k]) SAT.flowLoading[k] = packed(fc.n, 'flow/' + name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+    if (OVERLAY.gl !== gl) { bmp.close(); return; }
+    if (SAT.flow.size > 10) for (const [k0, t0] of SAT.flow) { gl.deleteTexture(t0); SAT.flow.delete(k0); break; }
+    SAT.flow.set(k, texFromBitmap(gl, bmp, gl.RGB)); if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete SAT.flowLoading[k]; });
+  return null;
+}
+function satQuad(T) {                // the frames either side of T, their neighbors, the fraction of the way between the two, and the motion
+  const F = SAT.frames, n = F.length; if (!n) return null;
+  const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
+  let i = 0; while (i < n - 2 && T > F[i + 1].t) i++;
+  const A = F[i], B = at(i + 1), d = B.t - A.t;
+  return { frames: [at(i - 1), A, B, at(i + 2)], a: d > 0 ? Math.max(0, Math.min(1, (T - A.t) / d)) : 0, flow: B.flow };
+}
+function satPreload() {        // the observed hour and the first hour of the forecast, nearest the current time first
+  if (!S.meta || !S.meta.sat) return; const lv = satLevel();
+  SAT.frames.filter((f) => f.t <= SAT.nowT + 60).sort((a, b) => Math.abs(a.t - S.T) - Math.abs(b.t - S.T)).forEach((f) => satBlob(lv, f).catch(() => {}));
+}
+function cloudProgram(gl) {
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
+  gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
+    + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
+  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_s0, u_s1, u_s2, u_s3, u_f;
+    uniform vec4 u_w, u_o; uniform vec2 u_sc; uniform float u_dim, u_hp, u_hf;
+    vec2 s(sampler2D t, vec2 p) { float y = clamp(p.y * 0.5, u_hp, 0.5 - u_hp); return vec2(texture2D(t, vec2(p.x, y)).r, texture2D(t, vec2(p.x, y + 0.5)).r); }
+    void main() {
+      vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
+      vec2 m = u_w.x * s(u_s0, v_t + u_o.x * v) + u_w.y * s(u_s1, v_t + u_o.y * v) + u_w.z * s(u_s2, v_t + u_o.z * v) + u_w.w * s(u_s3, v_t + u_o.w * v);
+      float a = clamp(m.x, 0.0, 1.0) * mix(0.55, 0.95, m.y);
+      vec3 c = vec3(mix(0.70, 1.0, m.y), mix(0.72, 1.0, m.y), mix(0.75, 1.0, m.y));
+      gl_FragColor = vec4(c * a + vec3(0.10, 0.13, 0.18) * u_dim * (1.0 - a), a + (1.0 - a) * u_dim);
+    }`));
+  gl.linkProgram(P); return P;
+}
 function texFromBitmap(gl, bmp, fmt) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -1850,13 +1977,33 @@ function texFromBitmap(gl, bmp, fmt) {
 function coarseTex(level, f) {        // the texture of a frame, or null while it loads (loading starts here)
   const k = level + '/' + f.name + '/' + version(), gl = OVERLAY.gl; if (!gl) return null;
   if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
-  if (!CT.loading[k]) CT.loading[k] = blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
-    const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
-    CT.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE));
+  if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
+    snowBlob(level, f.name).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null)]).then(([bmp, sb]) => {
+    const gl = OVERLAY.gl; if (!gl) { bmp.close(); if (sb) sb.close(); return; }
+    CT.tex.set(k, texLA(gl, bmp, sb));
     while (CT.tex.size > CT.cap) { const [k0, t0] = CT.tex.entries().next().value; gl.deleteTexture(t0); CT.tex.delete(k0); }
     if (map) map.triggerRepaint();
   }).catch(() => {}).finally(() => { delete CT.loading[k]; });
   return null;
+}
+function snowBlob(level, name) {        // the frame's snow share from the run's packed file, or null
+  const L = S.meta && S.meta.long, file = L && L.snow && L.snow[level]; if (!file) return Promise.resolve(null);
+  return detailIndex(file).then(async (ix) => {
+    const e = ix.frames && ix.frames[name]; if (!e) return null;
+    const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
+    let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
+  });
+}
+function texLA(gl, bmp, sb) {          // gray = 1 + dBZ (0 = no coverage), alpha = snow share
+  const w = bmp.width, h = bmp.height, px = (b) => { const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
+  const v = px(bmp), s = sb ? px(sb) : null, out = new Uint8Array(w * h * 2);
+  for (let i = 0, j = 0; j < out.length; i += 4, j += 2) { out[j] = v[i]; out[j + 1] = s ? s[i] : 0; }
+  bmp.close(); if (sb) sb.close();
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, w, h, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, out);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (const [p, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, q);
+  return t;
 }
 function coarseFlow(name) {
   const L = S.meta && S.meta.long, gl = OVERLAY.gl; if (!L || !name || !gl) return null;
@@ -1879,10 +2026,14 @@ function coarseProgram(gl) {
     uniform vec4 u_w; uniform vec4 u_o; uniform vec2 u_sc; uniform float u_hf; uniform float u_op; uniform float u_close;
     void main() {
       vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
-      vec4 c4 = vec4(texture2D(u_s0, v_t + u_o.x * v).r, texture2D(u_s1, v_t + u_o.y * v).r, texture2D(u_s2, v_t + u_o.z * v).r, texture2D(u_s3, v_t + u_o.w * v).r);
-      float cov = dot(u_w, step(vec4(0.5 / 255.0), c4));
+      vec4 t0 = texture2D(u_s0, v_t + u_o.x * v), t1 = texture2D(u_s1, v_t + u_o.y * v), t2 = texture2D(u_s2, v_t + u_o.z * v), t3 = texture2D(u_s3, v_t + u_o.w * v);
+      vec4 c4 = vec4(t0.r, t1.r, t2.r, t3.r);
+      vec4 cv = step(vec4(0.5 / 255.0), c4);
+      float cov = dot(u_w, cv);
       float dbz = dot(u_w, c4) * 255.0 / max(cov, 0.001) - 1.0;
-      vec4 c = texture2D(u_lut, vec2(clamp(dbz / 100.0, 0.0, 1.0), 0.5));
+      float sn = smoothstep(0.4, 0.6, dot(u_w * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(cov, 0.001));    // share of snow (alpha)
+      float x = clamp(dbz / 100.0, 0.0, 1.0);
+      vec4 c = mix(texture2D(u_lut, vec2(x, 0.25)), texture2D(u_lut, vec2(x, 0.75)), sn);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -1892,7 +2043,7 @@ function coarseProgram(gl) {
 }
 // with the view at rest: the index of every frame, the motion fields, and the compressed tiles on screen, nearest the current time first
 function prefetchFine() {
-  if (!map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
+  if (S.layer === 'clouds' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), tok = FN.pf = (FN.pf || 0) + 1;
   // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
   // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
@@ -1911,7 +2062,7 @@ function prefetchFine() {
 function arrowsVis() {
   if (!map || !map.getLayer('motion')) return;
   const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
-  const on = S.arrows && world * (1 - span) >= map.getCanvas().clientWidth;
+  const on = S.arrows && S.layer === 'precip' && world * (1 - span) >= map.getCanvas().clientWidth;
   map.setLayoutProperty('motion', 'visibility', on ? 'visible' : 'none');
 }
 function restyle() {
@@ -1949,11 +2100,12 @@ function updateLabels() {
   $('tlabel').textContent = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const ahead = m < 120 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
   $('tclock').textContent = m === 0 ? 'Latest observation' : (m < 0 ? `Observed ${-m} min ago` : `Forecast, in ${ahead}`);
-  $('tclock').classList.toggle('fc', m > 0); $('toNow').disabled = Math.abs(T) < 0.05;
-  const a = tPos(S.Tmin), span = tPos(S.Tmax) - a, p = (0 - a) / span * 100, q = (tPos(Math.min(S.Tmax, RADAR_END)) - a) / span * 100;
+  $('tclock').classList.toggle('fc', m > 0); $('toNow').disabled = Math.abs(T - nowT()) < 0.05;
+  const a = tPos(S.Tmin), span = tPos(S.Tmax) - a, p = (nowT() - a) / span * 100, q = (tPos(Math.min(S.Tmax, RADAR_END)) - a) / span * 100;
   $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% ${q}%, var(--model-bg) ${q}% 100%)`;
 }
 function preload() {
+  if (S.layer === 'clouds') { satPreload(); return; }
   const order = S.frames.map((f, i) => [Math.abs(f.minutes) + (f.minutes < 0 ? 1000 : 0), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const level = S.level; let i = 0;
   const next = async () => { while (i < order.length && S.level === level) { const f = order[i++]; try { await blobFor(level, f.name); coarseTex(level, f); } catch (e) {} } };
@@ -1976,6 +2128,12 @@ function setPlaying(on) {
 }
 function canAdvance(T) {
   if (!map || !S.meta) return true;
+  if (S.layer === 'clouds') {            // the two cloud images either side of T; their neighbors and the next two start loading
+    const q = satQuad(T); if (!q) return true;
+    const lv = satLevel(), ok = !!(satTex(lv, q.frames[1]) && satTex(lv, q.frames[2]) && (!q.flow || satFlow(q.flow))); satTex(lv, q.frames[0]); satTex(lv, q.frames[3]);
+    const i = SAT.frames.indexOf(q.frames[3]); for (const f of SAT.frames.slice(i + 1, i + 3)) satTex(lv, f);
+    return held(ok);
+  }
   const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
   if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
     const q = coarseQuad(T); if (!q) return true;
@@ -1999,21 +2157,34 @@ function held(ok) {        // the clock waits for frames that are loading; after
   return performance.now() - FN.held > 1500;
 }
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
+// the time range of the loop: the past hour and the forecast for precipitation, the past hour of satellite images for clouds
+function setRange() {
+  if (S.layer === 'clouds' && SAT.frames.length) { S.Tmin = SAT.frames[0].t; S.Tmax = SAT.frames[SAT.frames.length - 1].t; }
+  else { S.Tmin = Math.min(S.frames[0].minutes, FN.frames.length ? FN.frames[0].t : 0); S.Tmax = S.frames[S.frames.length - 1].minutes; }
+  $('slider').min = tPos(S.Tmin); $('slider').max = tPos(S.Tmax);
+}
+function setLayer(l) {
+  S.layer = l === 'clouds' ? 'clouds' : 'precip'; document.body.dataset.layer = S.layer;
+  document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
+  $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Radar reflectivity';
+  if (!S.meta || !S.frames.length) return;
+  setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T));
+  notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
+  arrowsVis(); preload(); prefetchFine(); refreshHeadline(); showFrame();
+}
 async function refreshHeadline() {
   if (!S.meta) return;
-  const issued = new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
+  const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
 async function radarCycle(first) {      // the map's frames: on first load and when the radar cycle changes
   try {
     const changed = await getMeta();
     if (!changed && !first) return;
-    fineSetup();
-    S.Tmin = Math.min(S.frames[0].minutes, FN.frames.length ? FN.frames[0].t : 0); S.Tmax = S.frames[S.frames.length - 1].minutes;
-    $('slider').min = tPos(S.Tmin); $('slider').max = tPos(S.Tmax);
-    S.T = first ? 0 : Math.max(S.Tmin, Math.min(S.Tmax, S.T || 0));
+    fineSetup(); satSetup(); setRange();
+    S.T = first ? nowT() : Math.max(S.Tmin, Math.min(S.Tmax, S.T || 0));
     prefetchFine();
-    notice('');
+    notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
     fetch(`${API}/v1/motion.json?v=${encodeURIComponent(version())}`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); }).catch(() => {});
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
@@ -2144,10 +2315,15 @@ function homeState() {
 $('home').onclick = () => { if (!map) return;
   if (homeBack()) map.flyTo({ center: [S.loc.lon, S.loc.lat], zoom: 7.5 }); else map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
 $('play').onclick = () => setPlaying(!S.playing);
-$('toNow').onclick = () => { setPlaying(false); S.T = 0; showFrame(); };
+const nowT = () => (S.layer === 'clouds' && SAT.frames.length ? SAT.nowT : 0);
+$('toNow').onclick = () => { setPlaying(false); S.T = nowT(); showFrame(); };
+document.querySelectorAll('#layers button').forEach((b) => { b.onclick = () => setLayer(b.dataset.layer); });
 $('slider').oninput = (e) => { setPlaying(false); S.T = posT(+e.target.value); showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || S.view !== 'radar') return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
-function drawScale() { $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join(''); }
+function drawScale() {
+  $('scale').innerHTML = PALETTES[S.palette].map((c) => `<i style="background:${c}"></i>`).join('');
+  if ($('sscale')) $('sscale').innerHTML = PALETTES.snow.slice(0, 7).map((c) => `<i style="background:${c}"></i>`).join('');
+}
 drawScale();
 dragScroll($('hours')); railDrag();
 let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { setHH(); if (F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); renderNext(F.data); } if (map) map.resize(); }, 150); });
