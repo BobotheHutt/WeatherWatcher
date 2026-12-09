@@ -2125,13 +2125,10 @@ function skiVis() {
   if (S.layer !== 'snow') skiClose();
   if (S.layer === 'snow') skiLoad();
 }
-function skiIcon() {        // a dark mountain with a white snowcap and a white outline, readable on every snow color (drawn at 2x)
+function skiIcon() {        // a white mountain with a blue outline, readable on every snow color and on the bare map (drawn at 2x)
   const w = 52, h = 40, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-  const hill = () => { g.beginPath(); g.moveTo(4, 36); g.lineTo(19, 8); g.lineTo(27, 21); g.lineTo(33, 13); g.lineTo(48, 36); g.closePath(); };
-  g.lineJoin = 'round'; hill(); g.lineWidth = 7; g.strokeStyle = 'rgba(255,255,255,0.95)'; g.stroke();
-  hill(); g.fillStyle = '#1d3557'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#0d1b2e'; g.stroke();
-  g.beginPath(); g.moveTo(19, 8); g.lineTo(25.5, 18.8); g.lineTo(22, 16.5); g.lineTo(19, 19); g.lineTo(16, 16.5); g.lineTo(12.9, 19.4); g.closePath(); g.fillStyle = '#fff'; g.fill();
-  g.beginPath(); g.moveTo(33, 13); g.lineTo(37.3, 19.5); g.lineTo(35, 18.3); g.lineTo(33, 20); g.lineTo(31, 18.3); g.lineTo(29.6, 18.8); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(5, 35); g.lineTo(19, 9); g.lineTo(27, 22); g.lineTo(33, 14); g.lineTo(47, 35); g.closePath();
+  g.lineJoin = 'round'; g.fillStyle = '#ffffff'; g.fill(); g.lineWidth = 4.5; g.strokeStyle = '#1565c0'; g.stroke();
   return g.getImageData(0, 0, w, h);
 }
 function skiLayers() {
