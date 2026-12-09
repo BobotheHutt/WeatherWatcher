@@ -272,13 +272,15 @@ export function forecast(url, ctx) {
 }
 
 // which workflows to start at a cron time (every 5 minutes): the nowcast always, the hourly correction at :10 (the NBM run
-// started at T-2h and the HRRR run started at T-1h are complete by then), the retraining on Mondays at 03:10 UTC
+// started at T-2h and the HRRR run started at T-1h are complete by then), the retraining on Mondays at 03:10 UTC, and the daily
+// scoring of the published correction at 13:20 UTC (the 12 hours after the last issue of the day before are in the archive by then)
 export function workflowsAt(ms) {
   const t = new Date(ms), m = t.getUTCMinutes(), out = [WORKFLOW];
   if (m >= 10 && m < 15) {
     out.push('hourly.yml');
     if (t.getUTCDay() === 1 && t.getUTCHours() === 3) out.push('train.yml');
   }
+  if (m >= 20 && m < 25 && t.getUTCHours() === 13) out.push('score.yml');
   return out;
 }
 

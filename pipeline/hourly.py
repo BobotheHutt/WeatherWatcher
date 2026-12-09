@@ -19,7 +19,8 @@ Output in OUT_DIR, laid out as the keys in the R2 bucket:
     corr/YYYYmmddHH/meta.json   issue time, grid (Lambert conformal, from the NBM file), tile offsets, the model used
     corr/latest.json            pointer to the newest issue
     archive/YYYY/mm/dd/HH.npz   the station table of this hour (observations at T, NBM and HRRR at the stations for T to T+12h, cloud cover):
-                                the weekly training reads these
+                                and the published forecast at the stations (the value of grid.bin at each station's nearest grid point, T+1h to
+                                T+12h, NaN where missing): the weekly training reads these, and score.py scores the published forecast with them
 A model file still missing at T+32 min (NOAA's copy to the bucket sometimes runs late) leaves only that forecast hour out: it is written as
 missing (the page then keeps the NWS value for that hour) and listed in meta.json. Nothing is written, and the exit code is 1, only without the
 files for T itself, with fewer than 6 of the 12 hours, or with too few observations.
@@ -74,8 +75,10 @@ def main():
     slat = np.array([s['lat'] for s in st]); slon = np.array([s['lon'] for s in st])
     meta_m = json.load(open(os.path.join(a.models, 'meta.json')))
     models = {v: joblib.load(os.path.join(a.models, f'{v}.joblib')) for v in C.VARS}
-    hour = C.model_hour(T.hour, meta_m['hours'])
-    log('issue', T, 'model hour', hour, 'model', meta_m.get('trained'))
+    vmeta = meta_m.get('vars') or {}
+    hours = {v: C.model_hour(T.hour, (vmeta.get(v) or {}).get('hours', meta_m['hours'])) for v in C.VARS}
+    hour = hours['temp']
+    log('issue', T, 'model hours', hours, 'model', meta_m.get('trained'))
 
     obs = C.fetch_obs(st, T)
     nobs = {v: int(np.isfinite(obs[v]).sum()) for v in C.VARS}
@@ -127,7 +130,7 @@ def main():
         for L in C.LEADS[1:]:
             if L in missing:
                 res.append(np.full(shape, np.nan, np.float32)); continue
-            X = C.predictors(*F, Ng, Hg, TCg, hour, L)
+            X = C.predictors(*F, Ng, Hg, TCg, hours[v], L)
             c = models[v].predict(X).astype(np.float32).reshape(gshape)
             full = filled(N[L][v]) + up(c, shape)
             res.append(full)
@@ -166,7 +169,7 @@ def main():
                  'lad': float(g['LaDInDegrees']), 'radius_m': float(g.projparams.get('R', g.projparams.get('a', 6371229.0))),
                  'j_scans_positively': int(g['jScansPositively']), 'first_point_is_row_0': True},
         'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'tile_dtype': 'int16 little-endian', 'tile_shape': [len(C.VARS), 12, TILE, TILE],
-        'offsets': offsets, 'observations': nobs, 'model': meta_m.get('trained'), 'model_hour': hour,
+        'offsets': offsets, 'observations': nobs, 'model': meta_m.get('trained'), 'model_hour': hour, 'model_hours': hours,
         'method': 'NBM corrected with current station errors (docs/RESEARCH.md sections 5 to 9)',
     }
     json.dump(meta, open(os.path.join(a.out, key, 'meta.json'), 'w'), separators=(',', ':'))
@@ -174,9 +177,12 @@ def main():
               open(os.path.join(a.out, 'corr', 'latest.json'), 'w'))
     ak = f'archive/{T:%Y/%m/%d/%H}.npz'
     os.makedirs(os.path.dirname(os.path.join(a.out, ak)), exist_ok=True)
+    pub = out.reshape(len(C.VARS), 12, -1)[:, :, s_n]          # the published values at the stations, as the page reads them
+    pub = np.where(pub == -32768, np.nan, pub / SCALE).astype(np.float32)
     np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'),
                         **{f'obs_{v}': obs[v] for v in C.VARS}, **{f'nbm_{v}': Nst[v] for v in C.VARS},
-                        **{f'hrrr_{v}': Hst[v] for v in C.VARS}, tcdc=TCst)
+                        **{f'hrrr_{v}': Hst[v] for v in C.VARS}, tcdc=TCst,
+                        **{f'corr_{v}': pub[vi] for vi, v in enumerate(C.VARS)}, model=str(meta_m.get('trained')))
     log('written', key, 'grid.bin', round(pos / 1e6, 1), 'MB', ak)
 
 

@@ -60,6 +60,9 @@ assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 5)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml']);   // a Monday
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 15)), ['nowcast.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 20)), ['nowcast.yml', 'score.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 25)), ['nowcast.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 12, 20)), ['nowcast.yml']);
 const n0 = calls.length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
 await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(calls.length - n0, 2);
 

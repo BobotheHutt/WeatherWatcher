@@ -1,8 +1,11 @@
 name: Weekly retraining
 
 # Retrains the hourly correction on the newest 60 days of the hourly archive in R2 (docs/RESEARCH.md section 9: training on
-# the current NBM version matters most). Does nothing until the archive holds 14 days. Started by the Cloudflare Worker on
-# Mondays at 03:10 UTC; GitHub's schedule is a backup. The previous model is kept under models/YYYYmmdd/.
+# the current NBM version matters most). Does nothing until the archive holds 14 days. The gate in pipeline/train.py holds out
+# the newest 7 days and replaces the live model, variable by variable, only where the new one beats both the live model and the
+# NBM on them with an interval that excludes zero; its report is kept as models/gate/YYYYmmdd.json and shown in the job summary.
+# Started by the Cloudflare Worker on Mondays at 03:10 UTC; GitHub's schedule is a backup. The previous model is kept under
+# models/YYYYmmdd-previous/.
 on:
   schedule:
     - cron: '40 3 * * 1'
@@ -41,14 +44,18 @@ jobs:
         run: |
           aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/ "$RUNNER_TEMP/archive/" --only-show-errors
           aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          aws s3 cp --endpoint-url "$R2" --recursive s3://ww-data/models/current/ "$RUNNER_TEMP/current/" --only-show-errors
       - name: Train
         if: steps.cfg.outputs.skip != '1'
-        run: python pipeline/train.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/models" --stations "$RUNNER_TEMP/stations.json"
+        run: python pipeline/train.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/models" --stations "$RUNNER_TEMP/stations.json" --current "$RUNNER_TEMP/current" --md "$GITHUB_STEP_SUMMARY"
       - name: Upload
         if: steps.cfg.outputs.skip != '1'
         run: |
           set -e
-          if [ ! -f "$RUNNER_TEMP/models/meta.json" ]; then echo "no new model"; exit 0; fi
           D=$(date -u +%Y%m%d)
+          if [ -f "$RUNNER_TEMP/models/gate.json" ]; then
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/models/gate.json" "s3://ww-data/models/gate/$D.json" --only-show-errors --content-type application/json
+          fi
+          if [ ! -f "$RUNNER_TEMP/models/meta.json" ]; then echo "no new model"; exit 0; fi
           aws s3 cp --endpoint-url "$R2" --recursive s3://ww-data/models/current/ "s3://ww-data/models/$D-previous/" --only-show-errors
-          aws s3 cp --endpoint-url "$R2" --recursive "$RUNNER_TEMP/models/" s3://ww-data/models/current/ --only-show-errors
+          aws s3 cp --endpoint-url "$R2" --recursive "$RUNNER_TEMP/models/" s3://ww-data/models/current/ --exclude gate.json --only-show-errors

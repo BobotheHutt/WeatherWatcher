@@ -101,13 +101,25 @@ Cloudflare Worker (cron) -- workflow_dispatch --------+
 - `pipeline/train.py` (workflow `train.yml`, Mondays): retrains on the newest 60 days of the archive once it holds 14 days. The starting
   model was trained the same way on the 2026 research data (NBM version 5; issue hours 03, 09, 15, 21 UTC only, so other hours use the
   nearest of these until the archive covers them); its training rows match the research run exactly.
+- **Training gate (2026-12-09).** `train.py` holds out the newest 7 days of the archive, trains the new model on the days before them only,
+  and scores the new model, the live model and the plain NBM on the held-out days (MAE over leads 1 to 12, 95% bootstrap interval over
+  whole days, as in the research). For each variable the new model replaces the live one only if it beats both with an interval that
+  excludes zero; otherwise the live model stays for that variable. The model that ships is the one that was scored (trained without the
+  held-out week; the next week's run includes it). `meta.json` gains `vars` (which model each variable uses, its training period and
+  issue hours; `hourly.py` reads the hours per variable). The report is kept as `models/gate/YYYYmmdd.json` and shown in the job summary.
+- **Daily scoring (2026-12-09).** `hourly.py` also stores the published forecast at every station in the archive table (`corr_*`: the
+  value of `grid.bin` at the station's nearest grid point, T+1h to T+12h), because `corr/` is deleted after a day. `pipeline/score.py`
+  (workflow `score.yml`, started by the Worker at 13:20 UTC) compares it and the plain NBM with the observations at T+L for the two newest
+  complete issue days, writes `scores/daily/YYYYmmdd.json` (sums by variable and lead) and `scores/summary.json` (the last 30 days: MAE,
+  bias, change and its 95% interval over days), and shows the table in the job summary. Caveat: the scores are at the stations the
+  correction uses, and each station's own error at T is part of the correction around it, so they are better than the figure for a place
+  between stations; they show whether the correction keeps helping as the NBM and the weather change.
 - `pipeline/corrlib.py`: data access, quality control and predictors, shared by both, so the live model sees exactly the inputs it was
   trained on.
 - R2 bucket `ww-data` (created 2026-12-04): `config/stations.json`, `models/current/`; lifecycle rules delete `corr/` after 1 day and
   `archive/` after 120 days. No public domain yet.
-- Worker: `workflowsAt()` starts `hourly.yml` at :10 each hour and `train.yml` Mondays 03:10 UTC (needs pasting into the Worker).
-- Next: the point answer in the Worker (Lambert conformal lookup, one tile by range request), a verification job that scores the live
-  output against the archived observations, then the Today strip on the site.
+- Worker: `workflowsAt()` starts `hourly.yml` at :10 each hour, `train.yml` Mondays 03:10 UTC and `score.yml` daily at 13:20 UTC.
+- Next: the point answer in the Worker (Lambert conformal lookup, one tile by range request), then the Today strip on the site.
 
 ### Built today
 

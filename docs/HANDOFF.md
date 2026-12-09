@@ -101,11 +101,11 @@ If asked to put a handoff in EarthTracker, ask first; the owner said nothing fro
 
 ## Next steps (in order)
 
-**Owner reminder, due before Monday 2026-12-21 03:10 UTC** (the first weekly retraining that will run, once the hourly archive spans 14
-days; the owner asked to be reminded and will schedule it): the retraining in `pipeline/train.py` replaces `models/current` without checking it.
-Before that date: (a) a gate in `train.py` that holds out the newest week, scores the new model, the current model and the plain NBM on it, and
-replaces the model only if the new one is better with an interval that excludes zero; (b) a nightly job that scores the published corrections
-against the archived station reports, by lead.
+**Done 2026-12-09 (was the owner reminder for 2026-12-21):** the training gate in `pipeline/train.py` (the newest week held out; a variable's
+model is replaced only if the new one beats the live model and the NBM with an interval that excludes zero) and the daily scoring of the
+published correction (`pipeline/score.py`, `score.yml` at 13:20 UTC; `hourly.py` now stores the published values at the stations in the
+archive). See `docs/DESIGN.md`, "Training gate" and "Daily scoring". The first retraining that can run is Monday 2026-12-21 03:10 UTC; its
+gate report will be in `models/gate/20261221.json` and in the job summary.
 
 1. The architecture review and approval described at the top.
 2. Build the approved storage and serving (R2 or what the review decides), then 1 km tiled observations so detail increases with zoom.
