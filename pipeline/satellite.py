@@ -1,6 +1,6 @@
 """Cloud images for the map from the GOES-East (GOES-19) and GOES-West (GOES-18) satellites, every 5 minutes.
 
-Each frame combines two NOAA products of the CONUS sector (PACUS for GOES-West), both on the 2 km ABI fixed grid:
+Each frame (the radar rectangle and a margin of MARGIN degrees around it) combines two NOAA products of the CONUS sector (PACUS for GOES-West), both on the 2 km ABI fixed grid:
   - the Clear Sky Mask (ABI-L2-ACMC), whose cloud probability sets where clouds are drawn and how opaque (it uses the visible,
     near-infrared and infrared bands, so snow on the ground is not taken for cloud by day, and it works the same at night);
   - the 10.3 um infrared band (ABI-L2-CMIPC, channel 13), whose brightness temperature sets the shade: cold, high cloud tops white,
@@ -8,7 +8,7 @@ Each frame combines two NOAA products of the CONUS sector (PACUS for GOES-West),
 GOES-West is used west of 110 W, GOES-East east of 104 W, with a linear blend between, and each satellite's edge of coverage is
 feathered. The result is resampled to the map's Web Mercator rectangle (the MRMS bounds) at two sizes.
 
-Output: one WebP image per frame and size, sat/v1/<YYYYmmddHHMM>-<n|r>.webp; the top half holds the cloud opacity, the bottom half
+Output: one WebP image per frame and size, sat/v2/<YYYYmmddHHMM>-<n|r>.webp; the top half holds the cloud opacity, the bottom half
 the shade (two gray images, so that lossy compression does not mix them). main() adds the list of frames to meta.json as meta['sat'].
 """
 import os, io, json, re, argparse, datetime as dt, urllib.request, urllib.parse
@@ -17,8 +17,10 @@ from pyproj import Transformer
 
 R_EARTH = 6378137.0
 LAT_TOP, LAT_BOT, LON_W, LON_E = 55.0, 20.0, -130.0, -60.0
-SATS = {'G19': ('noaa-goes19', -75.0), 'G18': ('noaa-goes18', -137.0)}
-SIZES = {'n': 875, 'r': 2625}                 # national view and closer (the second is about the satellite's 2 km)
+SATS = {'G19': 'noaa-goes19', 'G18': 'noaa-goes18'}
+MARGIN = 4.0                                   # degrees of longitude beyond the radar rectangle on each side (the same distance in
+                                               # Mercator north and south), so that clouds moving in come from real images
+SIZES = {'n': 975, 'r': 2925}                 # national view and closer (the second is about the satellite's 2 km): 37.5 px a degree
 WEST_END, EAST_START = -110.0, -104.0          # GOES-West only west of WEST_END, GOES-East only east of EAST_START
 KEEP_MIN = 180                                  # stored frames
 LOOP_MIN = 60                                   # frames named in meta.json
@@ -54,7 +56,7 @@ def start_of(key):
 
 def scans(sat, product, now, minutes, part=''):
     """{start time: key} for the scans of the last `minutes` minutes"""
-    bucket = SATS[sat][0]; hours = set()
+    bucket = SATS[sat]; hours = set()
     t = now - dt.timedelta(minutes=minutes + 10)
     while t <= now + dt.timedelta(hours=1):
         hours.add(t.strftime('%Y/%j/%H')); t += dt.timedelta(hours=1)
@@ -74,24 +76,35 @@ def nearest(keys, t, tol=150):
     return keys[best] if best is not None and abs((best - t).total_seconds()) <= tol else None
 
 
+def bounds():
+    """west, east, south, north of the cloud images: the radar rectangle and MARGIN around it"""
+    k = np.radians(MARGIN)
+    y0 = np.log(np.tan(np.pi / 4 + np.radians(LAT_BOT) / 2)) - k; y1 = np.log(np.tan(np.pi / 4 + np.radians(LAT_TOP) / 2)) + k
+    lat = lambda y: float(np.degrees(2 * np.arctan(np.exp(y)) - np.pi / 2))
+    return LON_W - MARGIN, LON_E + MARGIN, lat(y0), lat(y1)
+
+
 def target_grid(W):
-    dx = R_EARTH * np.radians(LON_E - LON_W) / W
-    y0 = R_EARTH * np.log(np.tan(np.pi / 4 + np.radians(LAT_BOT) / 2)); y1 = R_EARTH * np.log(np.tan(np.pi / 4 + np.radians(LAT_TOP) / 2))
+    west, east, south, north = bounds()
+    dx = R_EARTH * np.radians(east - west) / W
+    y0 = R_EARTH * np.log(np.tan(np.pi / 4 + np.radians(south) / 2)); y1 = R_EARTH * np.log(np.tan(np.pi / 4 + np.radians(north) / 2))
     H = int(round((y1 - y0) / dx))
-    X = R_EARTH * np.radians(LON_W) + (np.arange(W) + 0.5) * dx
+    X = R_EARTH * np.radians(west) + (np.arange(W) + 0.5) * dx
     Y = y1 - (np.arange(H) + 0.5) * (y1 - y0) / H
     return np.meshgrid(X, Y)
 
 
 class Geo:
     """remap coordinates from the Mercator grid into one satellite's fixed grid"""
-    def __init__(self, sat, XX, YY):
-        self.t = Transformer.from_crs('EPSG:3857', f'+proj=geos +h={H_SAT} +lon_0={SATS[sat][1]} +sweep=x +ellps=GRS80', always_xy=True)
-        self.gx, self.gy = self.t.transform(XX, YY)
-        self.key = None
+    def __init__(self, XX, YY):
+        self.XX, self.YY, self.lon0, self.key = XX, YY, None, None
 
     def maps(self, f):
         xs, ys = f['x'].attrs, f['y'].attrs
+        lon0 = float(f['goes_imager_projection'].attrs['longitude_of_projection_origin'][0])
+        if lon0 != self.lon0:
+            t = Transformer.from_crs('EPSG:3857', f'+proj=geos +h={H_SAT} +lon_0={lon0} +sweep=x +ellps=GRS80', always_xy=True)
+            self.gx, self.gy = t.transform(self.XX, self.YY); self.lon0 = lon0; self.key = None
         k = (float(xs['add_offset'][0]), float(ys['add_offset'][0]), f['x'].shape[0], f['y'].shape[0])
         if k != self.key:
             col = (self.gx / H_SAT - xs['add_offset'][0]) / xs['scale_factor'][0]
@@ -103,7 +116,7 @@ class Geo:
 
 
 def read_pair(sat, acm_key, c13_key):
-    bucket = SATS[sat][0]
+    bucket = SATS[sat]
     a = h5py.File(io.BytesIO(http(f'https://{bucket}.s3.amazonaws.com/{acm_key}')), 'r')
     c = h5py.File(io.BytesIO(http(f'https://{bucket}.s3.amazonaws.com/{c13_key}')), 'r')
     p = a['Cloud_Probabilities']; pr = p[:].astype(np.float32)
@@ -154,9 +167,11 @@ def encode(op, sh, W, quality=80):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('out', help='directory for sat/v1/*.webp (uploaded by the workflow)')
-    ap.add_argument('--have', help='listing of sat/v1/ in the bucket (aws s3 ls)')
+    ap.add_argument('out', help='directory for sat/v2/*.webp (uploaded by the workflow)')
+    ap.add_argument('--have', help='listing of sat/v2/ in the bucket (aws s3 ls)')
     ap.add_argument('--meta', help='meta.json to add the frame list to')
+    ap.add_argument('--have-fc', help='listing of sat/v2/fc/ in the bucket (aws s3 ls)')
+    ap.add_argument('--data', default='https://data.weatherwatcher.net', help='where stored frames are read from')
     ap.add_argument('--now', help='UTC time, for tests (YYYY-mm-ddTHH:MM)')
     a = ap.parse_args()
     now = dt.datetime.strptime(a.now, '%Y-%m-%dT%H:%M').replace(tzinfo=dt.timezone.utc) if a.now else dt.datetime.now(dt.timezone.utc)
@@ -166,7 +181,7 @@ def main():
     c13 = {k: scans(sat, 'ABI-L2-CMIP' + sec, now, LOOP_MIN + 15, 'C13_') for k, (sat, sec) in SRC.items()}
     W = SIZES['r']; XX, YY = target_grid(W); lon = np.degrees(XX / R_EARTH)
     geo, cache = {}, {}
-    frames, made = [], 0
+    frames, made, imgs = [], 0, {}
     for t in sorted(acm['G19'], reverse=True):
         name = t.strftime('%Y%m%d%H%M')
         if now - t > dt.timedelta(minutes=LOOP_MIN + 5):
@@ -189,26 +204,60 @@ def main():
                     f, p, bt = read_pair(sat, ka, kc)
                 except Exception as e:
                     print('satellite', k, name, 'skipped:', e); continue
-                g = geo.setdefault(k, Geo(sat, XX, YY)); col, row = g.maps(f)
+                g = geo.setdefault(k, Geo(XX, YY)); col, row = g.maps(f)
                 cache[(ka, kc)] = (cv2.remap(p, col, row, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan),
                                    cv2.remap(bt, col, row, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=np.nan))
             parts[k] = cache[(ka, kc)]
         if 'G19' not in parts:
             continue
         op, sh = frame(parts, lon, W)
-        os.makedirs(os.path.join(a.out, 'sat/v1'), exist_ok=True)
+        os.makedirs(os.path.join(a.out, 'sat/v2'), exist_ok=True)
         for lv, w in SIZES.items():
             b, _ = encode(op, sh, w)
-            open(os.path.join(a.out, f'sat/v1/{name}-{lv}.webp'), 'wb').write(b)
-        frames.append(name); made += 1
+            open(os.path.join(a.out, f'sat/v2/{name}-{lv}.webp'), 'wb').write(b)
+        frames.append(name); made += 1; imgs[name] = (op, sh)
         print('satellite', name, ' '.join(sorted(parts)))
     print('satellite frames made', made, 'listed', len(frames))
+    fc = None
+    if frames:
+        try:
+            fc = cloud_forecast(a, sorted(frames), imgs, XX, YY, W)
+        except Exception as e:
+            print('cloud forecast failed:', repr(e)[:300])
     if a.meta and frames:
         m = json.load(open(a.meta))
         H = {lv: int(round(XX.shape[0] * w / W)) for lv, w in SIZES.items()}
-        m['sat'] = {'base': 'sat/v1/', 'levels': {lv: {'width': w, 'height': H[lv]} for lv, w in SIZES.items()},
+        w_, e_, s_, n_ = bounds()
+        m['sat'] = {'base': 'sat/v2/', 'bounds': {'west': w_, 'east': e_, 'south': s_, 'north': n_}, 'levels': {lv: {'width': w, 'height': H[lv]} for lv, w in SIZES.items()},
+                    'fcst': fc,
                     'frames': [{'name': n, 'time': dt.datetime.strptime(n, '%Y%m%d%H%M').strftime('%Y-%m-%dT%H:%M:00Z')} for n in sorted(frames)]}
         json.dump(m, open(a.meta, 'w'), separators=(',', ':'))
+
+
+def stored(a, name):
+    im = cv2.imdecode(np.frombuffer(http(f'{a.data}/sat/v2/{name}-r.webp'), np.uint8), cv2.IMREAD_GRAYSCALE)
+    h = im.shape[0] // 2
+    return im[:h], im[h:]
+
+
+def cloud_forecast(a, frames, imgs, XX, YY, W):
+    """the forecast from the newest frame (pipeline/satfcst.py): reused when it is stored already; {level: file}"""
+    import satfcst
+    t = lambda n: dt.datetime.strptime(n, '%Y%m%d%H%M').replace(tzinfo=dt.timezone.utc)
+    new = frames[-1]
+    files = {lv: f'sat/v2/fc/{new}-{lv}.bin' for lv in SIZES}
+    if a.have_fc and os.path.exists(a.have_fc) and f'{new}-r.bin' in open(a.have_fc).read():
+        return files
+    before = [n for n in frames if 10 <= (t(new) - t(n)).total_seconds() / 60 <= 30]
+    if not before:
+        print('cloud forecast: no image 10 to 30 minutes before the newest'); return None
+    prev = min(before, key=lambda n: abs((t(new) - t(n)).total_seconds() / 60 - satfcst.MOTION_MIN))
+    get = lambda n: tuple(x.astype(np.float32) for x in (imgs[n] if n in imgs else stored(a, n)))
+    fr, flows, _ = satfcst.forecast(t(new), get(new), get(prev), (t(new) - t(prev)).total_seconds() / 60, satfcst.HRRRGrid(XX, YY))
+    for lv, b in satfcst.packs(t(new), fr, flows, SIZES, W).items():
+        p = os.path.join(a.out, files[lv]); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(b)
+    print('cloud forecast', new, 'frames', len(fr))
+    return files
 
 
 if __name__ == '__main__':
