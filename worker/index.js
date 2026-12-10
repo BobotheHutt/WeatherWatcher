@@ -55,7 +55,15 @@ function reply(body, type, cache) {
   return new Response(body, { headers: { ...CORS, 'Content-Type': type, 'Cache-Control': cache } });
 }
 
+// Every answer carries X-Robots-Tag: noindex, so search engines leave the API out of their results (Google listed the bare
+// address as a soft 404). Crawling stays allowed (no robots.txt block): Google reads the API when it renders the site's pages.
 export async function handleFetch(request, env = {}, ctx = { waitUntil() {} }) {
+  const r = await route(request, env, ctx);
+  const out = new Response(r.body, r);
+  out.headers.set('X-Robots-Tag', 'noindex');
+  return out;
+}
+async function route(request, env, ctx) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: CORS });

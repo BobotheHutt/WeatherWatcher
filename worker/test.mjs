@@ -160,4 +160,6 @@ assert.equal(metarText(null, []), null);
   assert.equal(r.status, 502); assert.ok((await r.json()).err);
   globalThis.fetch = prev;
 }
+// every answer is kept out of search results
+for (const path of ['/', '/nothing']) assert.equal((await get(path)).headers.get('x-robots-tag'), 'noindex');
 console.log('worker tests passed');
