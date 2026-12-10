@@ -2098,7 +2098,7 @@ function setSnow(p) {
 }
 // Ski areas (OpenSkiMap, from OpenStreetMap: operating downhill areas with lifts), in the Snow layer: a dot with the name and the amount
 // of the chosen map; a tap opens a card with every map's lowest and highest amount over the area (pipeline/snowmap.py)
-const SKI = { file: null, data: null, loading: null, sel: null, bound: false };
+const SKI = { file: null, data: null, loading: null, sel: null, bound: false, on: store.get('ww.ski') === '1' };        // off until turned on
 const skiAmt = (v) => { const r = (x) => S.units === 'si' ? Math.round(x * 2.54) : x < 1 ? Math.round(x * 10) / 10 : Math.round(x); return r(v); };
 function skiRange(w) {
   if (!w) return 'No data';
@@ -2120,11 +2120,22 @@ function skiSet() {
   if (SKI.sel != null) skiCard();
 }
 function skiVis() {
-  if (!map) return; const v = S.layer === 'snow' ? 'visible' : 'none';
-  for (const id of ['ski-sel', 'ski-dot', 'ski-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v);
-  if (S.layer !== 'snow') skiClose();
-  if (S.layer === 'snow') skiLoad();
+  const on = S.layer === 'snow' && SKI.on, b = $('skiBtn');
+  b.setAttribute('aria-pressed', SKI.on); b.title = SKI.on ? 'Hide ski areas' : 'Show ski areas';
+  if (!map) return;
+  for (const id of ['ski-sel', 'ski-dot', 'ski-label']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  if (!on) skiClose(); else skiLoad();
 }
+$('skiBtn').onclick = () => { SKI.on = !SKI.on; store.set('ww.ski', SKI.on ? '1' : '0'); skiVis(); };
+// the map legend can be folded away to leave the map clear; remembered, and folded by default on phones
+function legendSet(open, save) {
+  document.body.dataset.legend = open ? 'open' : 'closed';
+  const b = $('legBtn'), t = open ? 'Hide the legend' : 'Show the legend';
+  b.setAttribute('aria-expanded', open); b.title = t; b.setAttribute('aria-label', t);
+  if (save) store.set('ww.legend', open ? 'open' : 'closed');
+}
+legendSet(store.get('ww.legend') ? store.get('ww.legend') === 'open' : !matchMedia('(max-width: 640px)').matches, false);
+$('legBtn').onclick = () => legendSet(document.body.dataset.legend === 'closed', true);
 function skiIcon() {        // a white mountain with a blue outline, readable on every snow color and on the bare map (drawn at 2x)
   const w = 52, h = 40, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
   g.beginPath(); g.moveTo(5, 35); g.lineTo(19, 9); g.lineTo(27, 22); g.lineTo(33, 14); g.lineTo(47, 35); g.closePath();
@@ -2146,6 +2157,7 @@ function skiLayers() {
   skiSet(); skiVis();
   if (SKI.bound) return; SKI.bound = true;
   map.on('click', 'ski-dot', (e) => { const f = e.features && e.features[0]; if (f) skiOpen(f.properties.i); });
+  map.on('move', skiPlace); SKI_SHEET.addEventListener('change', skiPlace);
   map.on('mouseenter', 'ski-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'ski-dot', () => { map.getCanvas().style.cursor = ''; });
 }
@@ -2154,16 +2166,29 @@ function skiOpen(i) {
   SKI.sel = i; skiCard();
   if (map.getLayer('ski-sel')) map.setFilter('ski-sel', ['==', ['get', 'i'], i]);
   const a = SKI.data && SKI.data[i], card = $('skicard'); if (!a || card.hidden) return;
-  requestAnimationFrame(() => {        // keep the resort's dot clear of the card
-    const pt = map.project(a.c), r = card.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect();
-    const x = pt.x + m.left, y = pt.y + m.top, pad = 40;
-    if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
-    if (r.width > m.width * 0.8) map.panBy([0, y - (m.top + (r.top - m.top) / 2)], { duration: 300 });
-    else map.panBy([x - (m.left + (r.left - m.left) / 2), 0], { duration: 300 });
-  });
+  if (SKI_SHEET.matches) {        // phones: a bottom sheet; keep the resort's icon clear of it
+    requestAnimationFrame(() => {
+      const pt = map.project(a.c), r = card.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect();
+      if (pt.y + m.top > r.top - 30) map.panBy([0, pt.y + m.top - (m.top + (r.top - m.top) / 2)], { duration: 300 });
+    });
+  } else skiPlace();
+}
+// wider screens: the card opens beside the icon, on the side with room, with a pointer to it, and follows the map
+const SKI_SHEET = matchMedia('(max-width: 640px)');
+function skiPlace() {
+  const card = $('skicard'), tip = $('skitip'), a = SKI.sel == null || !SKI.data ? null : SKI.data[SKI.sel];
+  if (!a || card.hidden || SKI_SHEET.matches) { tip.hidden = true; card.style.left = card.style.top = ''; card.style.visibility = ''; return; }
+  const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight, w = card.offsetWidth, h = card.offsetHeight;
+  const p = map.project(a.c), x = p.x, y = p.y - 11;        // the middle of the icon (anchored at its foot)
+  const off = x < -10 || x > W + 10 || y < -10 || y > H + 10;
+  card.style.visibility = off ? 'hidden' : ''; tip.hidden = off; if (off) return;
+  const right = x + 22 + w <= W - 8 || x < W / 2, left = right ? Math.min(x + 22, W - 8 - w) : x - 22 - w;
+  const top = Math.max(8, Math.min(H - h - 8, y - h / 2));
+  card.style.left = `${Math.max(8, left)}px`; card.style.top = `${top}px`;
+  tip.className = right ? 'r' : 'l'; tip.style.left = `${right ? x + 15 : x - 29}px`; tip.style.top = `${y - 7}px`;
 }
 function skiClose() {
-  SKI.sel = null; const card = $('skicard'); card.hidden = true; card.innerHTML = '';
+  SKI.sel = null; const card = $('skicard'); card.hidden = true; card.innerHTML = ''; skiPlace();
   if (map && map.getLayer('ski-sel')) map.setFilter('ski-sel', ['==', ['get', 'i'], -1]);
 }
 function skiCard() {
@@ -2191,6 +2216,7 @@ function skiCard() {
   card.querySelector('.sk-x').onclick = skiClose;
   card.querySelectorAll('.sk-t').forEach((t) => { t.onclick = () => setSnow(t.dataset.p); });
   $('skiFc').onclick = () => { skiClose(); setLocation(a.c[1], a.c[0], a.st ? `${a.n}, ${a.st}` : a.n); };
+  skiPlace();
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SKI.sel != null) skiClose(); });
 document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); setSnow(k === 'depth' ? 'depth' : k + h); }; });
@@ -2406,7 +2432,7 @@ function setLayer(l) {
 }
 async function refreshHeadline() {
   if (!S.meta) return;
-  if (S.layer === 'snow') { snowUI(); skiLoad(); return; }
+  if (S.layer === 'snow') { snowUI(); if (SKI.on) skiLoad(); return; }
   const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
 }
