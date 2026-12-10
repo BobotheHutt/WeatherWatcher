@@ -107,8 +107,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p>Drops, flakes and wind lines fill one, two or three of three steps. For a day: rain under 0.10 in, 0.10 to 0.50 in, and over 0.50 in; snow under 1 in, 1 to 4 in, and over 4 in; wind breezy at 15 to 19 mph, windy at 20 to 29 mph, and very windy at 30 mph or more or with gusts of 40 mph or more. For an hour: rain under 0.10 in, 0.10 to 0.30 in, and over 0.30 in; snow under 0.5 in, 0.5 to 1 in, and over 1 in.</p>
       <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
 
-    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚠️</span><span class="fx-name">Watches, warnings and advisories</span><span class="fx-short">The official statements, in the NWS colors</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚠️</span><span class="fx-name">Watches, warnings and advisories</span><span class="fx-short">The official statements, in the NWS colors, for the place and on the map</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
       <p>Watches, warnings and advisories come from two NWS sources: the hazards listed in the forecast grid, which give their timing in the days ahead, and the active alerts for the place, which give the official statements and what to do. Each hazard is drawn in the color the National Weather Service assigns to it, on the hours and days it covers.</p>
+      <p>The map shows the active alerts for the whole country, except marine alerts. Warnings for a single storm, such as tornado, severe thunderstorm and flash flood warnings, are drawn with the area the forecaster outlined. Other alerts cover NWS forecast zones, fire weather zones or counties, and those areas are colored from the NWS boundary files. Where alerts overlap, the most serious one sets the color. Selecting an area lists every alert in effect there, with its full text.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The national radar network at 1 km</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
@@ -170,9 +171,10 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p class="fx-legend">The tags show where each part comes from: <span class="fx-tag ok">official data</span> unchanged from the agency; <span class="fx-tag ours">our calculation</span> plain sums, averages, rankings and thresholds applied to official data; <span class="fx-tag exp">experimental</span> WeatherWatcher's own models.</p>
   </details>
 
-  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 11 sources</span></h2></summary>
+  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 12 sources</span></h2></summary>
   <ul>
     <li><b>Forecasts, alerts and station reports:</b> <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
+    <li><b>Alert areas on the map:</b> NWS forecast zone, fire weather zone and county boundaries, from the <a href="https://www.weather.gov/gis/" rel="noopener">NWS GIS data</a>.</li>
     <li><b>Radar:</b> NOAA Multi-Radar Multi-Sensor (MRMS), through NOAA's open data program.</li>
     <li><b>Satellite:</b> NOAA GOES-19 and GOES-18 Clear Sky Mask and infrared imagery, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Snow:</b> NOAA National Operational Hydrologic Remote Sensing Center (NOHRSC): SNODAS snow depth, through the <a href="https://nsidc.org/data/g02158" rel="noopener">National Snow and Ice Data Center</a>, and the <a href="https://www.nohrsc.noaa.gov/snowfall/" rel="noopener">National Snowfall Analysis</a>; forecast snowfall from the NWS National Digital Forecast Database.</li>
@@ -191,7 +193,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <ul>
     <li><b>Your browser asks the agencies directly.</b> The forecast, alerts, station reports and climate records come straight from the National Weather Service and NOAA, and the charts are drawn on your device.</li>
     <li><b>GitHub does the heavy computing.</b> Every five minutes a GitHub Actions job reads the newest national radar, estimates its motion and computes the radar forecast, and builds the satellite cloud images and the cloud forecast; the snow maps and the ski area amounts are rebuilt in the same job whenever NOAA or the NWS issues a new analysis or forecast. Every hour another job measures the current model errors at stations across the country and computes the correction for the whole country; the model behind it is retrained each week.</li>
-    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, and serves the radar images. The 1 km radar, the cloud images, the snow maps and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
+    <li><b>Cloudflare keeps it on time and close to you.</b> A Cloudflare Worker starts the jobs on a fixed schedule, because GitHub's own scheduler is not dependable, serves the radar images, and gathers the active alerts for the map once a minute. The 1 km radar, the cloud images, the snow maps, the alert area boundaries and the hourly correction are stored in Cloudflare R2 and delivered from its cache.</li>
     <li><b>Only the piece you need.</b> The correction for the whole country is one large file; your browser reads only the small tile that holds your place. The 1 km radar is read the same way, one part of the map at a time.</li>
     <li><b>If a part fails, the page still works.</b> Without the correction, the hours show the NWS forecast; without the 1 km radar, the map uses the 4.4 km images; if the radar is late, the page says how old it is.</li>
   </ul>
