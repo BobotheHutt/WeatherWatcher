@@ -5,6 +5,7 @@
 //     is not reliable on this account (see docs/DESIGN.md). Needs a Worker secret GH_TOKEN: a fine-grained token for
 //     this repository only, Actions: read and write. It expires; renew it before then.
 //  2. /v1/forecast?lat=&lon=: everything the page needs for a place in one streamed response (see forecast() below).
+//     /v1/alerts: the active NWS alerts in the country, trimmed for the alert layer of the map (see mapAlerts() below).
 //  3. Fetch: serves the published nowcast files from the "data" branch. raw.githubusercontent.com caches a branch
 //     path for 5 minutes and ignores the query string, so the Worker first looks up which commit the branch points to
 //     (cached 20 seconds) and then reads every file from that exact commit. Commit URLs never change, so they can be
@@ -85,6 +86,7 @@ export async function handleFetch(request, env = {}, ctx = { waitUntil() {} }) {
   }
 
   if (url.pathname === '/v1/forecast') return forecast(url, ctx);
+  if (url.pathname === '/v1/alerts') return mapAlerts(ctx);
 
   if (url.pathname === '/') return new Response('WeatherWatcher API', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
   return new Response('Not found', { status: 404, headers: CORS });
@@ -151,6 +153,50 @@ async function alertsPart(lat, lon, ctx) {
     const al = await nws(`${NWS}/alerts/active?point=${lat},${lon}`);
     return [al.features.map((x) => Object.fromEntries(ALERT.map((k) => [k, x.properties[k] ?? null]))).filter((a) => a.status !== 'Test'), 60];
   }, ctx);
+}
+
+// ---- /v1/alerts -----------------------------------------------------------------------------------------------------
+// The active alerts in the country for the map: about 2 MB from the NWS, about 10 KB here once compressed. Each alert has
+// its id, event, headline, area, severity, start and end, and where it applies: its own polygon (g) for storm-based
+// warnings, otherwise the codes of the forecast zones (z), fire weather zones (f) and counties (c) it names, which the page
+// matches to its zone tiles (pipeline/alertzones.py). Marine alerts are left out, as are marine zones in an alert that also
+// covers land. Kept 1 minute in the data center's cache, like the alerts of a place.
+const MARINE_UGC = /^(AM|AN|GM|LC|LE|LH|LM|LO|LS|PH|PK|PM|PS|PZ|SL)Z/;
+const KIND = { forecast: 'z', fire: 'f', county: 'c' };
+const r4 = (c) => (typeof c[0] === 'number' ? c.map((x) => Math.round(x * 1e4) / 1e4) : c.map(r4));
+export function trimAlerts(fc) {
+  const out = [];
+  for (const x of fc.features || []) {
+    const p = x.properties || {};
+    if (p.status !== 'Actual') continue;
+    const ugc = (p.geocode && p.geocode.UGC) || [];
+    if (ugc.length && ugc.every((u) => MARINE_UGC.test(u))) continue;
+    const a = { id: p.id, e: p.event, h: p.headline || null, area: p.areaDesc || null, s: p.severity || null,
+      on: p.onset || p.effective || null, end: p.ends || p.expires || null, sent: p.sent || null };
+    if (x.geometry) a.g = { type: x.geometry.type, coordinates: r4(x.geometry.coordinates) };
+    else {
+      const k = { z: [], f: [], c: [] };
+      for (const u of p.affectedZones || []) {
+        const m = String(u).match(/\/zones\/(forecast|fire|county)\/([A-Z]{2}[ZC]\d{3})$/);
+        if (m && !MARINE_UGC.test(m[2])) k[KIND[m[1]]].push(m[2]);
+      }
+      if (!k.z.length && !k.f.length && !k.c.length) {          // no zone links: the UGC codes, counties by their C
+        for (const u of ugc) if (!MARINE_UGC.test(u)) k[u[2] === 'C' ? 'c' : 'z'].push(u);
+      }
+      if (!k.z.length && !k.f.length && !k.c.length) continue;
+      for (const t of ['z', 'f', 'c']) if (k[t].length) a[t] = k[t];
+    }
+    out.push(a);
+  }
+  return out;
+}
+async function mapAlerts(ctx) {
+  try {
+    const v = await cached('al/all', async () => [{ t: new Date().toISOString(), a: trimAlerts(await nws(`${NWS}/alerts/active?status=actual`)) }, 60], ctx);
+    return reply(JSON.stringify(v), 'application/json', 'public, max-age=60');
+  } catch (e) {
+    return new Response(JSON.stringify({ err: String(e.message || e) }), { status: 502, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
 }
 // The station report as the page shows it (deg F, mph), or null with the reason. Two sources for each station, the newer report used: the NWS
 // observations, and the METAR from aviationweather.gov, which has the hourly report minutes after it is sent while the NWS feed can lag by over

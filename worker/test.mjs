@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts } from './index.js';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
 let calls = [], refSha = SHA1, refOk = true;
@@ -131,4 +131,33 @@ assert.equal(metarText('-FZDZ', []), 'Light Freezing Drizzle');
 assert.equal(metarText('VCSH', ['SCT', 'BKN']), 'Mostly Cloudy');
 assert.equal(metarText(null, ['CLR']), 'Clear');
 assert.equal(metarText(null, []), null);
+// /v1/alerts: marine alerts and test messages left out, zones sorted by kind, marine zones dropped from a land alert,
+// storm-based polygons kept (rounded), UGC codes used when there are no zone links
+{
+  const Z = (k, c) => `https://api.weather.gov/zones/${k}/${c}`;
+  const F = (props, geometry = null) => ({ geometry, properties: { status: 'Actual', id: 'urn:x', event: 'E', sent: 's', onset: 'o', expires: 'x', ...props } });
+  const fc = { features: [
+    F({ id: 'a', event: 'Small Craft Advisory', geocode: { UGC: ['ANZ330', 'PZZ130'] }, affectedZones: [Z('forecast', 'ANZ330')] }),
+    F({ id: 'b', status: 'Test', geocode: { UGC: ['TXZ211'] }, affectedZones: [Z('forecast', 'TXZ211')] }),
+    F({ id: 'c', event: 'Coastal Flood Advisory', ends: 'e', geocode: { UGC: ['NJZ012', 'ANZ450'] }, affectedZones: [Z('forecast', 'NJZ012'), Z('forecast', 'ANZ450'), Z('county', 'NJC029')] }),
+    F({ id: 'd', event: 'Red Flag Warning', geocode: { UGC: ['HIZ328'] }, affectedZones: [Z('fire', 'HIZ328')] }),
+    F({ id: 'e', event: 'Tornado Warning', geocode: { UGC: ['OKC109'] }, affectedZones: [Z('county', 'OKC109')] }, { type: 'Polygon', coordinates: [[[-97.123456, 35.1], [-97, 35.2], [-97.1, 35.3], [-97.123456, 35.1]]] }),
+    F({ id: 'f', event: 'Tornado Watch', geocode: { UGC: ['KSC001', 'KSC003'] }, affectedZones: [] }),
+    F({ id: 'g', event: 'Special Marine Warning', geocode: { UGC: ['GMZ655'] } }, { type: 'Polygon', coordinates: [[[-90, 29], [-89, 29], [-89, 30], [-90, 29]]] })] };
+  const t = trimAlerts(fc);
+  assert.deepEqual(t.map((a) => a.id), ['c', 'd', 'e', 'f']);
+  assert.deepEqual([t[0].z, t[0].c, t[0].f, t[0].end], [['NJZ012'], ['NJC029'], undefined, 'e']);
+  assert.deepEqual(t[1].f, ['HIZ328']); assert.equal(t[1].end, 'x');
+  assert.equal(t[2].g.coordinates[0][0][0], -97.1235); assert.equal(t[2].c, undefined);
+  assert.deepEqual(t[3].c, ['KSC001', 'KSC003']);
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url) => (String(url).includes('/alerts/active?status=actual') ? Response.json(fc) : prev(url));
+  r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/alerts'), {}, { waitUntil() {} });
+  assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
+  const body = await r.json(); assert.equal(body.a.length, 4); assert.ok(body.t);
+  globalThis.fetch = async (url) => (String(url).includes('/alerts/active') ? new Response('x', { status: 503 }) : prev(url));
+  r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/alerts'), {}, { waitUntil() {} });
+  assert.equal(r.status, 502); assert.ok((await r.json()).err);
+  globalThis.fetch = prev;
+}
 console.log('worker tests passed');

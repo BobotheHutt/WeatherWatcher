@@ -1513,6 +1513,7 @@ function addLayers() {
   map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 1 } });
   arrowsVis();
   if (S.motion) setMotion();
+  alLayers();
   skiLayers();
   tune();
   styleLabels();
@@ -2163,6 +2164,7 @@ function skiLayers() {
 }
 const skiCol = (v) => { let c = null; SNOW_BINS.forEach((b, j) => { if (v >= b) c = SNOW_COLS[j]; }); return c; };
 function skiOpen(i) {
+  if (AL.sel) alClose();
   SKI.sel = i; skiCard();
   if (map.getLayer('ski-sel')) map.setFilter('ski-sel', ['==', ['get', 'i'], i]);
   const a = SKI.data && SKI.data[i], card = $('skicard'); if (!a || card.hidden) return;
@@ -2221,6 +2223,150 @@ function skiCard() {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SKI.sel != null) skiClose(); });
 document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); setSnow(k === 'depth' ? 'depth' : k + h); }; });
 document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () => { if (SNW.prod !== 'depth') setSnow(SNW.prod.slice(0, 4) + b.dataset.h); }; });
+// Alerts on the map: the active NWS watches, warnings and advisories of the whole country (marine alerts left out), in the NWS
+// colors. Storm-based warnings are drawn with their own polygon; the others color the forecast zones, fire weather zones or
+// counties they name, from vector tiles of the NWS zone shapefiles (pipeline/alertzones.py). The list comes from the Worker
+// (/v1/alerts, kept 1 minute) and is fetched again every 2 minutes while the page is shown. A tap lists the alerts at that spot.
+// Outlooks (hazardous weather, hydrologic) are not drawn: they cover large areas on most days and are not alerts in effect.
+const AL = { on: store.get('ww.alerts') !== '0', zones: null, zonesLoading: null, list: [], by: {}, at: 0, loading: false, bound: false, sel: null };
+const AL_KINDS = ['z', 'f', 'c'], AL_SEV = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
+const alRank = (a) => hzRank(sigOf(a.e)) * 10 + (AL_SEV[a.s] || 0);
+const alCol = (a) => hzColor(sigOf(a.e), a.e);
+function alLoad(force) {
+  if (!AL.on || AL.loading || (!force && Date.now() - AL.at < 2 * MIN)) return;
+  AL.loading = true;
+  if (!AL.zones && !AL.zonesLoading) AL.zonesLoading = fetch(`${DATA}/alerts/zones.json`).then((r) => r.ok ? r.json() : null).then((z) => { AL.zones = z; alLayers(); }).catch(() => {}).finally(() => { AL.zonesLoading = null; });
+  fetch(`${API}/v1/alerts`).then((r) => { if (!r.ok) throw new Error('alerts ' + r.status); return r.json(); })
+    .then((d) => { AL.list = (d.a || []).filter((a) => !/outlook/i.test(a.e) && Date.parse(a.end || 0) > Date.now()); AL.at = Date.now(); alSet(); })
+    .catch(() => {}).finally(() => { AL.loading = false; });
+}
+// for each zone the alert drawn there is the most serious one (warning, then watch, then advisory, then statement)
+function alSet() {
+  const by = {}, top = { z: {}, f: {}, c: {} };
+  AL.list.forEach((a, i) => { for (const k of AL_KINDS) for (const id of a[k] || []) {
+    (by[k + id] = by[k + id] || []).push(i);
+    const t = top[k][id]; if (t == null || alRank(a) > alRank(AL.list[t])) top[k][id] = i;
+  } });
+  AL.by = by;
+  if (!map || !map.getSource('al-poly')) return;
+  for (const k of AL_KINDS) {
+    const ids = Object.keys(top[k]); if (!map.getLayer('al-' + k + '-fill')) continue;
+    const col = ids.length ? ['match', ['get', 'id'], ...ids.flatMap((id) => [id, alCol(AL.list[top[k][id]])]), 'rgba(0,0,0,0)'] : 'rgba(0,0,0,0)';
+    const filt = ids.length ? ['match', ['get', 'id'], ids, true, false] : ['==', ['get', 'id'], ''];
+    for (const t of ['fill', 'line']) {
+      const id = 'al-' + k + '-' + t;
+      map.setFilter(id, filt); map.setPaintProperty(id, t + '-color', col);
+      map.setLayoutProperty(id, 'visibility', AL.on && ids.length ? 'visible' : 'none');        // tiles of a kind load only while it is in use
+    }
+  }
+  map.getSource('al-poly').setData({ type: 'FeatureCollection', features: AL.list.map((a, i) => a.g ? { type: 'Feature', geometry: a.g, properties: { i, col: alCol(a), r: alRank(a) } } : null).filter(Boolean) });
+  for (const id of ['al-poly-fill', 'al-poly-line']) map.setLayoutProperty(id, 'visibility', AL.on ? 'visible' : 'none');
+  if (AL.sel) alCard();
+}
+function alLayers() {
+  if (!map || !map.getLayer('overlay')) return;
+  const d = S.theme === 'dark', fillOp = d ? 0.26 : 0.22, firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
+  if (!map.getSource('al-poly')) {
+    map.addSource('al-poly', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    // fills under the radar, outlines over it and under the place names
+    map.addLayer({ id: 'al-poly-fill', type: 'fill', source: 'al-poly', layout: { visibility: 'none', 'fill-sort-key': ['get', 'r'] }, paint: { 'fill-color': ['get', 'col'], 'fill-opacity': fillOp } }, 'overlay');
+    map.addLayer({ id: 'al-poly-line', type: 'line', source: 'al-poly', layout: { visibility: 'none', 'line-sort-key': ['get', 'r'], 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'col'], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 8, 2.8] } }, firstSym);
+  }
+  if (AL.zones && !map.getSource('al-z')) {
+    for (const k of AL_KINDS) {
+      map.addSource('al-' + k, { type: 'vector', tiles: [`${DATA}/${AL.zones.base}${k}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: AL.zones.maxzoom || 8 });
+      map.addLayer({ id: `al-${k}-fill`, type: 'fill', source: 'al-' + k, 'source-layer': k, filter: ['==', ['get', 'id'], ''], layout: { visibility: 'none' },
+        paint: { 'fill-color': 'rgba(0,0,0,0)', 'fill-opacity': fillOp } }, 'al-poly-fill');
+      map.addLayer({ id: `al-${k}-line`, type: 'line', source: 'al-' + k, 'source-layer': k, filter: ['==', ['get', 'id'], ''], layout: { visibility: 'none', 'line-join': 'round' },
+        paint: { 'line-color': 'rgba(0,0,0,0)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 1.4], 'line-opacity': 0.9 } }, 'al-poly-line');
+    }
+  }
+  alSet(); alLoad();
+  if (AL.bound) return; AL.bound = true;
+  const fills = () => ['al-poly-fill', ...AL_KINDS.map((k) => `al-${k}-fill`)].filter((id) => map.getLayer(id));
+  map.on('click', (e) => {
+    if (!AL.on || (map.getLayer('ski-dot') && map.queryRenderedFeatures(e.point, { layers: ['ski-dot'] }).length)) return;
+    const hit = new Set();
+    for (const f of map.queryRenderedFeatures(e.point, { layers: fills() })) {
+      if (f.layer.id === 'al-poly-fill') hit.add(f.properties.i);
+      else for (const i of AL.by[f.layer.id[3] + f.properties.id] || []) hit.add(i);
+    }
+    if (!hit.size) { if (AL.sel) alClose(); return; }
+    skiClose(); alOpen([...hit].map((i) => AL.list[i]), [e.lngLat.lng, e.lngLat.lat]);
+  });
+  map.on('mousemove', (e) => {
+    if (!AL.on || SKI_SHEET.matches) return;
+    const on = map.queryRenderedFeatures(e.point, { layers: fills() }).length > 0, c = map.getCanvas();
+    if (on && !c.style.cursor) { c.style.cursor = 'pointer'; c.dataset.al = '1'; } else if (!on && c.dataset.al) { c.style.cursor = ''; delete c.dataset.al; }
+  });
+  map.on('move', alPlace); SKI_SHEET.addEventListener('change', alPlace);
+  // zone tiles exist only where there are zones; a missing tile (open ocean) is empty. Other map errors are logged as before
+  map.on('error', (e) => { if (!(e.sourceId && e.sourceId.startsWith('al-') && e.error && e.error.status === 404)) console.error(e.error || e); });
+}
+function alVis() {
+  const b = $('alBtn'); b.setAttribute('aria-pressed', AL.on); b.title = AL.on ? 'Hide alerts' : 'Show alerts';
+  $('alcredit').hidden = !AL.on;
+  if (!AL.on) alClose(); else if (map) alLoad(true);
+  if (map) alSet();
+}
+$('alBtn').onclick = () => { AL.on = !AL.on; store.set('ww.alerts', AL.on ? '1' : '0'); alVis(); };
+alVis();
+function alOpen(list, c) {
+  AL.sel = { ids: list.map((a) => a.id), c }; alCard();
+  const card = $('alcard'); if (card.hidden) return;
+  if (SKI_SHEET.matches) requestAnimationFrame(() => {
+    const pt = map.project(c), r = card.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect();
+    if (pt.y + m.top > r.top - 30) map.panBy([0, pt.y + m.top - (m.top + (r.top - m.top) / 2)], { duration: 300 });
+  });
+}
+function alClose() { AL.sel = null; const card = $('alcard'); card.hidden = true; card.innerHTML = ''; alPlace(); }
+// the card beside the spot on wider screens, as for a ski area
+function alPlace() {
+  const card = $('alcard'), tip = $('altip');
+  if (!AL.sel || card.hidden || SKI_SHEET.matches) { tip.hidden = true; card.style.left = card.style.top = ''; card.style.visibility = ''; return; }
+  const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight, w = card.offsetWidth, h = card.offsetHeight;
+  const p = map.project(AL.sel.c), x = p.x, y = p.y;
+  const off = x < -10 || x > W + 10 || y < -10 || y > H + 10;
+  card.style.visibility = off ? 'hidden' : ''; tip.hidden = off; if (off) return;
+  const right = x + 18 + w <= W - 8 || x < W / 2, left = right ? Math.min(x + 18, W - 8 - w) : x - 18 - w;
+  card.style.left = `${Math.max(8, left)}px`; card.style.top = `${Math.max(8, Math.min(H - h - 8, y - h / 2))}px`;
+  tip.className = right ? 'r' : 'l'; tip.style.left = `${right ? x + 11 : x - 25}px`; tip.style.top = `${y - 7}px`;
+}
+const alWhen = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+function alCard() {
+  const card = $('alcard'), list = AL.sel ? AL.sel.ids.map((id) => AL.list.find((a) => a.id === id)).filter(Boolean) : [];
+  if (!list.length) { alClose(); return; }
+  list.sort((a, b) => alRank(b) - alRank(a));
+  const TRI = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="#fff"/></svg>';
+  const now = Date.now();
+  card.innerHTML = `<div class="sk-h"><div class="sk-ic al-ic" style="--a:${alCol(list[0])}" aria-hidden="true">${TRI}</div>`
+    + `<div class="sk-n"><h3>${list.length === 1 ? esc(list[0].e) : `${list.length} alerts`}</h3><div>National Weather Service</div></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
+    + list.map((a) => { const on = Date.parse(a.on || 0);
+      return `<div class="al-i" style="--a:${alCol(a)}">${list.length > 1 ? `<b>${esc(a.e)}</b>` : ''}`
+        + `<span>${on > now ? `From ${esc(alWhen(on))} until ` : 'Until '}${esc(alWhen(Date.parse(a.end)))}</span>`
+        + (a.area ? `<span class="al-area">${esc(a.area)}</span>` : '')
+        + `<button type="button" class="al-more" data-id="${esc(a.id)}" aria-expanded="false">Full text</button><div class="al-txt" hidden></div></div>`; }).join('')
+    + `<div class="sk-act"><button type="button" class="btn" id="alFc">Forecast for this place</button></div>`;
+  card.hidden = false;
+  card.querySelector('.sk-x').onclick = alClose;
+  card.querySelectorAll('.al-more').forEach((b) => { b.onclick = () => alText(b); });
+  $('alFc').onclick = () => { const c = AL.sel.c; alClose(); setLocation(c[1], c[0], ''); };
+  alPlace();
+}
+// the full text of an alert, from the NWS when asked for
+async function alText(b) {
+  const box = b.nextElementSibling, open = b.getAttribute('aria-expanded') !== 'true';
+  b.setAttribute('aria-expanded', open); b.textContent = open ? 'Hide the text' : 'Full text'; box.hidden = !open;
+  if (!open || box.dataset.done) { alPlace(); return; }
+  box.textContent = 'Loading…'; alPlace();
+  try {
+    const p = (await getJSON(`https://api.weather.gov/alerts/${encodeURIComponent(b.dataset.id)}`)).properties;
+    box.innerHTML = `<p>${esc(p.description || '')}</p>${p.instruction ? `<p><strong>What to do:</strong> ${esc(p.instruction)}</p>` : ''}`; box.dataset.done = '1';
+  } catch (e) { box.textContent = 'The text is not available right now.'; }
+  alPlace();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && AL.sel) alClose(); });
 function texFromBitmap(gl, bmp, fmt) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -2601,6 +2747,7 @@ function refreshDue(back) {
     else if (age(P.alertsAt) >= 2 * MIN) refreshAlerts();
     if (age(R.soon) >= 5 * MIN || (back && age(R.soon) >= 2 * MIN)) loadSoon();
   }
+  if (map && AL.on && age(AL.at) >= 2 * MIN) alLoad();
   if (age(R.verAt) >= 60 * MIN) checkVersion();
 }
 // the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
