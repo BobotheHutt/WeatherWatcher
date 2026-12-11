@@ -835,6 +835,42 @@ Differences, median [95% interval over dates]:
 - As in 2025, the station correction is measured at stations only. The NBM-alone comparison holds everywhere; the combined gain applies to
   places between stations only after the spreading test.
 
+### 13b. Spreading the station bias to places between stations (2026-12-11)
+
+Question: the station bias correction of 13 and 13a uses each station's own past errors. Does it carry to a place without a station?
+Method (`spread`): for each station, the same sums from the other stations with Gaussian weights (sigma in km), the station itself left out,
+shrunk toward zero: sum of w * error / (sum of w * count + k). W as chosen in 13. sigma (25, 50, 100 km) and k (8, 32, 128) chosen on the 19th
+of each month of 2025; scored once on the 2025 held-out dates (A, NBM version 4) and on the 2026 dates (C, NBM version 5, bias from the 2026
+development dates). `dayahead.py score spread`, `results/dayahead_spread.json.gz`.
+
+On the development dates every setting made temperature and dew point worse than the NBM alone; the least bad was the strongest shrink
+(sigma 25 km, k = 128: +0.006 deg F temperature, +0.012 dew point), which is close to applying no correction. Wind: sigma 100 km, k = 128,
+-0.013 kt.
+
+Change in MAE against the NBM alone, median [95% interval over dates]; the station's own bias (at stations) for comparison:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| 2025, temperature, spread | +0.008 [+0.002, +0.013] | +0.002 [-0.005, +0.008] | +0.006 [-0.002, +0.014] |
+| 2025, temperature, station's own | -0.032 [-0.047, -0.015] | -0.036 [-0.050, -0.021] | -0.021 [-0.033, -0.006] |
+| 2025, dew point, spread | +0.005 [-0.011, +0.021] | +0.004 [-0.011, +0.020] | -0.002 [-0.017, +0.013] |
+| 2025, wind, spread | -0.010 [-0.025, +0.003] | -0.015 [-0.035, +0.001] | -0.016 [-0.032, -0.004] |
+| 2026, temperature, spread | -0.010 [-0.021, +0.001] | -0.004 [-0.016, +0.009] | +0.003 [-0.009, +0.015] |
+| 2026, temperature, station's own | -0.066 [-0.091, -0.039] | -0.050 [-0.077, -0.025] | -0.033 [-0.058, -0.013] |
+| 2026, dew point, spread | -0.016 [-0.036, -0.003] | -0.010 [-0.031, +0.006] | -0.011 [-0.047, +0.014] |
+| 2026, wind, spread | +0.019 [+0.006, +0.030] | +0.017 [+0.003, +0.030] | +0.018 [+0.002, +0.036] |
+
+**Findings.**
+
+- **The station bias does not carry to places between stations.** Spread from neighbors it is within about 0.02 of the NBM alone for all
+  three variables in both years, with no consistent sign: wind gained slightly in 2025 and lost in 2026; dew point day 1 gained 0.016 deg F
+  (under 1%) in 2026 only. None of it passes the shipping rule consistently.
+- What the station's own bias removes is local to the sensor and its site (exposure, siting, the mismatch between a point and a 2.5 km grid
+  cell), not a regional error of the NBM. Unlike the hourly correction, whose current errors are shared by neighbors for a few hours, this
+  part of the error is not shared.
+- Consequence for the site: on days 1 to 3, a place between stations can get the NBM, not the station correction. The station correction
+  applies at the station's own location only.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -941,7 +977,8 @@ Section 13 (days 1 to 3; NBM about 80 MB per issue time, NDFD about 135 MB):
 python3 dayahead.py nbm A && python3 dayahead.py nbm dev19 && python3 dayahead.py ndfd A
 python3 dayahead.py score
 python3 dayahead.py nbm C && python3 dayahead.py ndfd C && python3 dayahead.py score C
+python3 dayahead.py score spread
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
