@@ -24,6 +24,7 @@ about 64 hours) and at 24, 48 and 63 hours; the 95% interval of each difference 
     python3 dayahead.py score              tune on dev19, score A
     python3 dayahead.py nbm C; python3 dayahead.py ndfd C; python3 dayahead.py score C
                                            NBM version 5: the 15th of May to November 2026, with the 2025 settings
+    python3 dayahead.py score spread       the station bias spread between stations (station left out): sigma, k on dev19; A and C
 Writes $WW_DATA/temps/day_YYYYmmddHH.npz (nbm_*) and dayndfd_YYYYmmddHH.npz (ndfd_*), shape leads x stations; results/dayahead.json.
 """
 import sys, os, json, datetime as dt, tempfile, multiprocessing as mp
@@ -139,14 +140,32 @@ def short_sums(day):
 
 
 SRC = {}
-def bias(v, T, W, k):
-    """station bias for each valid hour of day, from development dates before T's date and within W days"""
+GS = {}
+def bias(v, T, W, *p):
+    """station bias for each valid hour of day, from development dates before T's date and within W days. p = (k,): the station's own;
+    p = (sigma, k): spread from nearby stations with Gaussian weights, the station itself left out"""
     S = np.zeros((24, NST)); N = np.zeros((24, NST))
     for d in SRC:
         if d < T.date() and (T.date() - d).days <= W:
             S += SRC[d][v][0]; N += SRC[d][v][1]
     S3 = S + np.roll(S, 1, 0) + np.roll(S, -1, 0); N3 = N + np.roll(N, 1, 0) + np.roll(N, -1, 0)
-    return S3 / (N3 + k)
+    if len(p) == 2:
+        G = GS[p[0]]
+        return (S3 @ G.T) / (N3 @ G.T + p[1])
+    return S3 / (N3 + p[0])
+
+
+def gauss(sig):
+    st = json.load(open(f'{OUT}/stations.json'))
+    lat, lon = np.array([s['lat'] for s in st]), np.array([s['lon'] for s in st])
+    dx = (lon[None] - lon[:, None]) * 111.32 * np.cos(np.radians(lat[:, None])); dy = (lat[None] - lat[:, None]) * 111.2
+    G = np.exp(-(dx * dx + dy * dy) / (2.0 * sig * sig))
+    np.fill_diagonal(G, 0)
+    return G
+
+
+def sname(s):
+    return 'sbias W={} k={}'.format(*s) if len(s) == 2 else 'spread W={} sigma={} k={}'.format(*s)
 
 
 def rows(which, settings):
@@ -172,7 +191,7 @@ def rows(which, settings):
                         ok &= np.isfinite(off[i])
                     m = {'nbm': nbm[i], 'official': off[i]}
                     for s, b in bs.items():
-                        m[f'sbias W={s[0]} k={s[1]}'] = nbm[i] + np.nan_to_num(b[V.hour])
+                        m[sname(s)] = nbm[i] + np.nan_to_num(b[V.hour])
                     for name, f in m.items():
                         a = acc.setdefault((name, v, L), [0.0, 0])
                         a[0] += float(np.abs(o[ok] - f[ok]).sum()); a[1] += int(ok.sum())
@@ -223,6 +242,47 @@ def score_c():
     json.dump(res, open(f'{RES}/dayahead_C.json', 'w'), indent=1)
 
 
+def score_spread():
+    """the station bias spread to places between stations: Gaussian weights over the other stations, the scored station left out. W as chosen
+    in 2025; sigma and k chosen on dev19 (2025); scored on A (2025) and C (2026, bias from the 2026 development dates)"""
+    chosen = json.load(open(f'{RES}/dayahead.json'))['chosen']
+    SIG = (25, 50, 100); KS = (8, 32, 128)
+    for sg in SIG:
+        GS[sg] = gauss(sg)
+    for m in range(1, 13):
+        for d in (8, 11, 19, 22):
+            SRC[dt.date(2025, m, d)] = short_sums(dt.date(2025, m, d))
+    grid = {v: [(chosen[v][0], sg, k) for sg in SIG for k in KS] for v in VARS}
+    dev = rows('dev19', grid)
+    res = {'dev19': {}, 'chosen': {}}
+    for v in VARS:
+        base = mae(dev, dev, 'nbm', v, LL)[0]
+        tried = {sname(s): round(mae(dev, dev, sname(s), v, LL)[0] - base, 4) for s in grid[v]}
+        best = min(grid[v], key=lambda s: tried[sname(s)])
+        res['dev19'][v] = {'nbm': round(base, 3), 'change by setting': tried}; res['chosen'][v] = best
+        print(v, 'dev19', round(base, 3), 'best', best, tried[sname(best)], flush=True)
+    for which in ('A', 'C'):
+        if which == 'C':
+            SRC.clear()
+            for d in FT.dates('devC'):
+                SRC[d] = short_sums(d)
+        specs = {v: [tuple(chosen[v]), tuple(res['chosen'][v])] for v in VARS}
+        held = rows(which, specs)
+        res[which] = {}
+        for v in VARS:
+            sb, sp = sname(specs[v][0]), sname(specs[v][1])
+            res[which][v] = {}
+            for g, Ls in GROUPS.items():
+                r = {name: round(mae(held, held, name, v, Ls)[0], 3) for name in ('official', 'nbm', sb, sp)}
+                r['rows'] = mae(held, held, 'nbm', v, Ls)[1]
+                r['spread - nbm'] = boot(held, sp, 'nbm', v, Ls)
+                r['spread - official'] = boot(held, sp, 'official', v, Ls)
+                r['station - nbm'] = boot(held, sb, 'nbm', v, Ls)
+                res[which][v][g] = r
+                print(which, v, g, json.dumps(r), flush=True)
+    json.dump(res, open(f'{RES}/dayahead_spread.json', 'w'), indent=1)
+
+
 def score():
     global SRC
     for m in range(1, 13):
@@ -261,7 +321,7 @@ if __name__ == '__main__':
     lat, lon = [s['lat'] for s in st], [s['lon'] for s in st]
     what = sys.argv[1]
     if what == 'score':
-        score_c() if sys.argv[2:] == ['C'] else score(); sys.exit()
+        score_c() if sys.argv[2:] == ['C'] else score_spread() if sys.argv[2:] == ['spread'] else score(); sys.exit()
     jobs = [(d, h) for d in dates(sys.argv[2]) for h in FT.ISSUES]
     if what == 'nbm':
         g = FT.field(f'{FT.NBM}/blend.20251115/18/core/blend.t18z.core.f042.co.grib2', [NBM_NAME['temp']])[0]
