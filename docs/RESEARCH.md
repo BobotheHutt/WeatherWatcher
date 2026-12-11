@@ -786,6 +786,55 @@ Differences, median [95% interval over dates]:
 - The gains are small next to the hourly correction in its first hours (about 30% at 1 hour), as expected: current errors fade within hours,
   and what remains is each place's habitual error and the lag of the official grid between forecasters' edits.
 
+### 13a. Rerun with NBM version 5 (2026)
+
+The 2025 test above used NBM version 4. Version 5 has been operational since late April 2026, and in the first 12 hours it is much closer to
+the official forecast (section 9). Same method, rerun on the 15th of May to November 2026 (set C, 28 issue times, about 62,000 rows per
+lead), with nothing tuned on 2026: the settings chosen on 2025 (W = 120 days for temperature and wind, 365 for dew point, k = 32). The station
+bias comes from the 2026 development dates only (the 8th and 22nd, before each issue date), so that version 4 errors are not applied to
+version 5; this means the bias had little history early in the period (one date for 15 May). `dayahead.py score C`, `results/dayahead_C.json.gz`.
+
+MAE (deg F, kt):
+
+| | Day 1 (15-24 h) | Day 2 (27-48 h) | Day 3 (51-63 h) |
+|---|---|---|---|
+| Temperature, official | 2.41 | 2.56 | 2.79 |
+| NBM v5 | 2.37 | 2.49 | 2.70 |
+| NBM v5 + station bias | 2.30 | 2.44 | 2.67 |
+| Dew point, official | 2.51 | 2.70 | 3.00 |
+| NBM v5 | 2.51 | 2.66 | 2.92 |
+| NBM v5 + station bias | 2.42 | 2.59 | 2.84 |
+| Wind, official | 2.30 | 2.44 | 2.60 |
+| NBM v5 | 2.25 | 2.39 | 2.55 |
+| NBM v5 + station bias | 2.24 | 2.38 | 2.54 |
+
+Differences, median [95% interval over dates]:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature, NBM - official | -0.041 [-0.086, 0.007] | -0.073 [-0.123, -0.022] | -0.087 [-0.155, -0.035] |
+| Temperature, station bias - NBM | -0.066 [-0.091, -0.039] | -0.050 [-0.077, -0.025] | -0.033 [-0.058, -0.013] |
+| Temperature, station bias - official | -0.107 [-0.151, -0.066] | -0.123 [-0.171, -0.080] | -0.120 [-0.193, -0.065] |
+| Dew point, NBM - official | 0.002 [-0.074, 0.133] | -0.037 [-0.093, 0.055] | -0.078 [-0.118, -0.040] |
+| Dew point, station bias - NBM | -0.091 [-0.119, -0.070] | -0.074 [-0.105, -0.051] | -0.077 [-0.130, -0.037] |
+| Dew point, station bias - official | -0.090 [-0.153, 0.018] | -0.110 [-0.160, -0.044] | -0.156 [-0.207, -0.102] |
+| Wind, NBM - official | -0.050 [-0.068, -0.038] | -0.043 [-0.061, -0.025] | -0.048 [-0.073, -0.031] |
+| Wind, station bias - NBM | -0.012 [-0.022, -0.004] | -0.015 [-0.023, -0.006] | -0.012 [-0.023, -0.001] |
+| Wind, station bias - official | -0.062 [-0.079, -0.048] | -0.058 [-0.081, -0.036] | -0.061 [-0.092, -0.033] |
+
+**Findings (2026).**
+
+- **NBM version 5 alone is no longer clearly better on day 1.** Its margin over the official forecast shrank to about a third of the 2025
+  margin. Temperature: 2% better on day 1 (interval includes zero), 3% on days 2 and 3 (excluding zero). Dew point: equal on day 1, no
+  clear difference on day 2, 3% better on day 3. Wind: 2% better on all three days (excluding zero). The official forecast now starts from
+  version 5, which explains most of the change.
+- **The station bias correction still helps, and more than in 2025 for temperature:** 3% on day 1, 2% on day 2, 1% on day 3 against the NBM;
+  dew point 3 to 4%; wind about 0.5%. All intervals exclude zero, even with the short bias history.
+- **NBM + station bias against the official forecast:** temperature 4 to 5% better on all three days, wind 2 to 3%, dew point 4 to 5% on
+  days 2 and 3, all excluding zero; dew point on day 1 is 4% better but the interval includes zero.
+- As in 2025, the station correction is measured at stations only. The NBM-alone comparison holds everywhere; the combined gain applies to
+  places between stations only after the spreading test.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -891,7 +940,8 @@ Section 13 (days 1 to 3; NBM about 80 MB per issue time, NDFD about 135 MB):
 ```bash
 python3 dayahead.py nbm A && python3 dayahead.py nbm dev19 && python3 dayahead.py ndfd A
 python3 dayahead.py score
+python3 dayahead.py nbm C && python3 dayahead.py ndfd C && python3 dayahead.py score C
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.

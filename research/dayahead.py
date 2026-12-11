@@ -22,6 +22,8 @@ about 64 hours) and at 24, 48 and 63 hours; the 95% interval of each difference 
     python3 dayahead.py nbm dev19|A        fetch the NBM
     python3 dayahead.py ndfd dev19|A       fetch the official forecast
     python3 dayahead.py score              tune on dev19, score A
+    python3 dayahead.py nbm C; python3 dayahead.py ndfd C; python3 dayahead.py score C
+                                           NBM version 5: the 15th of May to November 2026, with the 2025 settings
 Writes $WW_DATA/temps/day_YYYYmmddHH.npz (nbm_*) and dayndfd_YYYYmmddHH.npz (ndfd_*), shape leads x stations; results/dayahead.json.
 """
 import sys, os, json, datetime as dt, tempfile, multiprocessing as mp
@@ -199,6 +201,28 @@ def boot(R, a, b, v, Ls, n=2000, seed=0):
     return [round(float(x), 3) for x in np.percentile(out, [50, 2.5, 97.5])]
 
 
+def score_c():
+    """NBM version 5 (2026): the 15th of May to November 2026, with the settings chosen on the 2025 development dates (nothing is tuned on
+    2026); the station bias comes from the 2026 development dates (the 8th and 22nd) before each issue date"""
+    for d in FT.dates('devC'):
+        SRC[d] = short_sums(d)
+    chosen = json.load(open(f'{RES}/dayahead.json'))['chosen']
+    held = rows('C', {v: [tuple(chosen[v])] for v in VARS})
+    res = {'chosen (from 2025)': chosen, 'C': {}}
+    for v in VARS:
+        sb = 'sbias W={} k={}'.format(*chosen[v])
+        res['C'][v] = {}
+        for g, Ls in GROUPS.items():
+            r = {name: round(mae(held, held, name, v, Ls)[0], 3) for name in ('official', 'nbm', sb)}
+            r['rows'] = mae(held, held, 'nbm', v, Ls)[1]
+            r['nbm - official'] = boot(held, 'nbm', 'official', v, Ls)
+            r['sbias - nbm'] = boot(held, sb, 'nbm', v, Ls)
+            r['sbias - official'] = boot(held, sb, 'official', v, Ls)
+            res['C'][v][g] = r
+            print(v, g, json.dumps(r), flush=True)
+    json.dump(res, open(f'{RES}/dayahead_C.json', 'w'), indent=1)
+
+
 def score():
     global SRC
     for m in range(1, 13):
@@ -237,7 +261,7 @@ if __name__ == '__main__':
     lat, lon = [s['lat'] for s in st], [s['lon'] for s in st]
     what = sys.argv[1]
     if what == 'score':
-        score(); sys.exit()
+        score_c() if sys.argv[2:] == ['C'] else score(); sys.exit()
     jobs = [(d, h) for d in dates(sys.argv[2]) for h in FT.ISSUES]
     if what == 'nbm':
         g = FT.field(f'{FT.NBM}/blend.20251115/18/core/blend.t18z.core.f042.co.grib2', [NBM_NAME['temp']])[0]
