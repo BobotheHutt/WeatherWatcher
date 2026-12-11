@@ -734,6 +734,58 @@ not create or remove clouds (afternoon cumulus, fog that burns off). The verific
 which favors methods built from it; a model judged against a different cloud product might fare differently. Shown on the preview as
 experimental.
 
+## 13. Days 1 to 3: the NBM against the official forecast, and a station bias correction (2026-12-11)
+
+Question: past the 12 hours of the hourly correction the site shows the official NWS forecast (NDFD). Is the NBM better there too, as it is in
+the first 12 hours (section 9), and does removing each station's habitual error help? `dayahead.py`.
+
+**Setup.** Issue times 03, 09, 15 and 21 UTC; leads 15 to 72 hours in 3-hour steps; same 2,425 stations and observations as sections 5 and 8.
+NBM: the run started at T-3h (past 36 hours the NBM is 3-hourly, and only the 00/06/12/18 UTC runs reach the steps that line up with T), so it
+is one hour older than in section 9. Official: the newest NDFD file at least 10 minutes before T. The NDFD files used end at about 64 hours,
+so day 3 is scored at 51 to 63 hours. Station bias correction (`sbias`): for each station, variable and hour of the day (within an hour), the
+mean error of the NBM's 1- to 12-hour forecasts on development dates before the issue date and at most W days before it, shrunk toward zero
+(sum / (n + k)), added to the NBM. Chosen on the 19th of each month: W = 120 days (temperature, wind) and 365 days (dew point), k = 32 for all
+three. k = 32 was the largest value tried, so a stronger shrink might do slightly better. Held-out: the 15th of each month of 2025, 48 issue
+times, about 106,000 scored rows per lead; every method on the same rows (where the official forecast exists); intervals from resampling dates.
+
+MAE (deg F, kt):
+
+| | Day 1 (15-24 h) | Day 2 (27-48 h) | Day 3 (51-63 h) |
+|---|---|---|---|
+| Temperature, official | 2.41 | 2.58 | 2.76 |
+| NBM | 2.28 | 2.44 | 2.64 |
+| NBM + station bias | 2.24 | 2.41 | 2.62 |
+| Dew point, official | 2.51 | 2.75 | 3.02 |
+| NBM | 2.40 | 2.63 | 2.88 |
+| NBM + station bias | 2.33 | 2.56 | 2.79 |
+| Wind, official | 2.48 | 2.52 | 2.59 |
+| NBM | 2.35 | 2.42 | 2.52 |
+| NBM + station bias | 2.30 | 2.37 | 2.47 |
+
+Differences, median [95% interval over dates]:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature, NBM - official | -0.133 [-0.160, -0.104] | -0.135 [-0.166, -0.108] | -0.123 [-0.174, -0.079] |
+| Temperature, station bias - NBM | -0.032 [-0.047, -0.015] | -0.036 [-0.050, -0.021] | -0.021 [-0.033, -0.006] |
+| Dew point, NBM - official | -0.100 [-0.130, -0.078] | -0.113 [-0.134, -0.098] | -0.142 [-0.195, -0.103] |
+| Dew point, station bias - NBM | -0.077 [-0.107, -0.041] | -0.071 [-0.097, -0.041] | -0.083 [-0.105, -0.063] |
+| Wind, NBM - official | -0.122 [-0.179, -0.085] | -0.096 [-0.127, -0.070] | -0.073 [-0.091, -0.058] |
+| Wind, station bias - NBM | -0.052 [-0.065, -0.038] | -0.056 [-0.073, -0.040] | -0.048 [-0.063, -0.034] |
+
+**Findings.**
+
+- **The NBM beats the official forecast on days 1 to 3** for all three variables, with intervals that exclude zero: 4 to 6% lower error for
+  temperature and dew point, 3 to 5% for wind, even with an NBM run one hour older. This holds at every grid point, not only at stations: the
+  comparison involves no station data.
+- **The station bias correction adds a further 1 to 3%** (temperature about 1%, dew point about 3%, wind about 2%), intervals excluding zero.
+  Together, against the official forecast: about 7% on day 1 for all three variables, 5 to 7% on day 3.
+- **The station correction is measured at stations only.** It uses each station's own past errors, so it says nothing yet about a place
+  between stations; spreading it there (as the hourly correction does) needs its own test with stations held out. The NBM result needs no
+  such test.
+- The gains are small next to the hourly correction in its first hours (about 30% at 1 hour), as expected: current errors fade within hours,
+  and what remains is each place's habitual error and the lag of the official grid between forecasters' edits.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -834,5 +886,12 @@ python3 fetch_ndfd.py C
 python3 tempstack.py nbm5_temp_train2026C.json var=temp set=C train=devC ndfd     # train=dev for the 2025-trained run
 ```
 
-Committed results: `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Section 13 (days 1 to 3; NBM about 80 MB per issue time, NDFD about 135 MB):
+
+```bash
+python3 dayahead.py nbm A && python3 dayahead.py nbm dev19 && python3 dayahead.py ndfd A
+python3 dayahead.py score
+```
+
+Committed results: `results/dayahead.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
