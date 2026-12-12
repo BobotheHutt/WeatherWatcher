@@ -1531,7 +1531,7 @@ function startMap() {
   map.touchZoomRotate.disableRotation();
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
-  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState); map.on('moveend', prefetchFine);
+  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState);
   let pf; map.on('moveend', () => { clearTimeout(pf); pf = setTimeout(prefetchFine, 400); });
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
@@ -1677,7 +1677,7 @@ const OVERLAY = {
   },
   // the 4.4 km (regional) or 17.6 km (national) frames: the same smooth path in time as the 1 km layer (see finePair), each frame moved
   // along the motion to time T; frames that are not loaded yet are left out and the weights of the others scaled up
-  renderCoarse(gl, matrix, z, op) {
+  renderCoarse(gl, matrix, z, op, clip) {
     const q = coarseQuad(S.T); if (!q) return;
     const texs = q.frames.map((f) => coarseTex(S.level, f));
     let w = q.w.map((x, i) => (texs[i] ? x : 0)); const sw = w[0] + w[1] + w[2] + w[3]; if (sw < 0.3) return;
@@ -1685,7 +1685,21 @@ const OVERLAY = {
     if (!this.cprog) this.cprog = coarseProgram(gl);
     const P = this.cprog, U = (n) => gl.getUniformLocation(P, n);
     this.lut(gl);
-    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    const C = FN.rect || (fineSetupRect(), FN.rect);
+    let nv = 6;
+    if (clip) {        // the same image coordinates as the full rectangle, so each piece lines up with the rest of the image
+      const v = [];
+      for (const [a0, b0, a1, b1] of clip) {
+        const x0 = Math.max(a0, C[0]), x1 = Math.min(a1, C[2]), y0 = Math.max(b0, C[1]), y1 = Math.min(b1, C[3]);
+        if (x1 <= x0 || y1 <= y0) continue;
+        const u = (x) => (x - C[0]) / (C[2] - C[0]), w2 = (y) => (y - C[1]) / (C[3] - C[1]);
+        v.push(x0, y0, u(x0), w2(y0), x1, y0, u(x1), w2(y0), x0, y1, u(x0), w2(y1), x1, y0, u(x1), w2(y0), x1, y1, u(x1), w2(y1), x0, y1, u(x0), w2(y1));
+      }
+      if (!v.length) return;
+      this.cbuf = this.cbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW); nv = v.length / 4;
+    }
+    gl.useProgram(P); if (!clip) gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
     gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
     gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
@@ -1693,12 +1707,12 @@ const OVERLAY = {
     gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
     const fl = coarseFlow(q.flow);
     gl.uniform4f(U('u_w'), ...w); gl.uniform4f(U('u_o'), ...q.frames.map((f) => (f.minutes - S.T) / 10)); gl.uniform1f(U('u_hf'), fl ? 1 : 0);
-    const C = FN.rect || (fineSetupRect(), FN.rect); gl.uniform2f(U('u_sc'), 1 / (C[2] - C[0]), 1 / (C[3] - C[1]));
+    gl.uniform2f(U('u_sc'), 1 / (C[2] - C[0]), 1 / (C[3] - C[1]));
     gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.drawArrays(gl.TRIANGLES, 0, nv);
     gl.activeTexture(gl.TEXTURE0);
   },
   // the cloud images either side of T and their neighbors, each moved along the cloud motion to time T and blended with the same cubic
@@ -1766,8 +1780,19 @@ const OVERLAY = {
     const fm = S.meta && S.meta.fine; if (!fm || z < DETAIL_MIN || !FN.frames.length) return false;
     const pr = finePair(S.T); if (!pr || S.T > FN.frames[FN.frames.length - 1].t + 0.01) return false;
     const { A0, A, B, B1 } = pr, a = S.morph ? pr.a : (pr.a < 1 ? 0 : 1), dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
-    if (!fineReady([A, B], dx, true)) return false;
-    const has0 = A0 === A || fineReady([A0], dx, true), has1 = B1 === B || fineReady([B1], dx, true);
+    if (!fineBase([A, B])) return false;
+    fineEmpty(gl);
+    const base0 = A0 !== A && fineBase([A0]), base1 = B1 !== B && fineBase([B1]);
+    // each tile on screen is drawn at 1 km once both frames either side of T are loaded there; the neighbors A0 and B1 join the blend
+    // in the tiles where they are loaded too. Tiles still loading show the 4.4 km image, so moving the map never blurs what was sharp.
+    const draw = [], wait = [];
+    for (const t of fineTiles([A0, A, B, B1], dx)) {
+      const okA = fineTileOk(A, t, true), okB = fineTileOk(B, t, true);
+      if (!okA || !okB) { wait.push(t); continue; }
+      draw.push([t, base0 && fineTileOk(A0, t, true), base1 && fineTileOk(B1, t, true)]);
+    }
+    if (!draw.length) return false;       // nothing at 1 km yet (a new area): the 4.4 km image everywhere
+    if (!S.playing) for (const t of fineTiles([A, B], dx, 1)) { fineTileOk(A, t, true); fineTileOk(B, t, true); }   // a ring beyond the view, for small moves
     if (!this.fprog) this.fprog = fineProgram(gl);
     const P = this.fprog, U = (n) => gl.getUniformLocation(P, n);
     this.lut(gl);
@@ -1776,22 +1801,24 @@ const OVERLAY = {
     gl.uniformMatrix4fv(U('u_m'), false, matrix); gl.uniform1f(U('u_dx'), dx);
     gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
     // weights of A0, A, B, B1 (uniform cubic B-spline at a; with smoothing in time off, A and B only) and their times from T in 10 minutes
-    let w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
-    if (!has0) w[0] = 0; if (!has1) w[3] = 0; const sw = w[0] + w[1] + w[2] + w[3]; w = w.map((x) => x / sw);
-    gl.uniform4f(U('u_w'), ...w); gl.uniform4f(U('u_o'), ...[A0, A, B, B1].map((f) => (f.t - S.T) / 10));
+    const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
+    gl.uniform4f(U('u_o'), ...[A0, A, B, B1].map((f) => (f.t - S.T) / 10));
     gl.uniform1f(U('u_bs'), S.smooth === 'off' ? 0 : 1);
     const C = FN.rect; gl.uniform4f(U('u_fr'), C[0], C[1], C[2], C[3]);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 3);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, FN.flowTex.get(B.flow)); gl.uniform1i(U('u_f'), 2);
     gl.uniform1i(U('u_a'), 0); gl.uniform1i(U('u_b'), 1); gl.uniform1i(U('u_a0'), 4); gl.uniform1i(U('u_b1'), 5);
-    const n = 2 ** DETAIL_Z, ur = U('u_r');
-    for (const t of fineTiles([has0 ? A0 : A, A, B, has1 ? B1 : B], dx)) {
+    const n = 2 ** DETAIL_Z, ur = U('u_r'), uw = U('u_w');
+    for (const [t, has0, has1] of draw) {
+      const wt = [has0 ? w[0] : 0, w[1], w[2], has1 ? w[3] : 0], sw = wt[0] + wt[1] + wt[2] + wt[3];
+      gl.uniform4f(uw, ...wt.map((x) => x / sw));
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fineTex(A, t)); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, fineTex(B, t));
       gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fineTex(has0 ? A0 : A, t)); gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, fineTex(has1 ? B1 : B, t));
       const [x, y] = t.split('/').map(Number); gl.uniform4f(ur, x / n, y / n, (x + 1) / n, (y + 1) / n);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
     gl.activeTexture(gl.TEXTURE0);
+    if (wait.length) this.renderCoarse(gl, matrix, z, op, wait.map((t) => { const [x, y] = t.split('/').map(Number); return [x / n, y / n, (x + 1) / n, (y + 1) / n]; }));
     return true;
   },
   onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); },
@@ -1841,29 +1868,40 @@ function finePair(T) {
 }
 const fineIx = (fr) => DT.ready[fr.file];
 const fineSet = (fr) => { const ix = fineIx(fr); return ix ? (fr.lead ? ix.frames[fr.lead] : ix.tiles) : null; };
-function fineTiles(list, dx) {     // tile keys on screen that hold something in any frame of the list
+function fineTiles(list, dx, m = 0) {     // tile keys on screen (and m tiles beyond each edge) that hold something in any frame of the list
   const b = map.getBounds(), n = 2 ** DETAIL_Z, out = [], sets = list.map(fineSet);
   const tx = (lon) => Math.floor(((lon - dx * 360) + 180) / 360 * n);
   const ty = (lat) => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) / Math.PI) / 2 * n);
-  for (let x = tx(b.getWest()); x <= tx(b.getEast()); x++) for (let y = ty(b.getNorth()); y <= ty(b.getSouth()); y++) { const k = `${x}/${y}`; if (sets.some((s) => s && s[k])) out.push(k); }
+  for (let x = tx(b.getWest()) - m; x <= tx(b.getEast()) + m; x++) for (let y = ty(b.getNorth()) - m; y <= ty(b.getSouth()) + m; y++) { const k = `${x}/${y}`; if (sets.some((s) => s && s[k])) out.push(k); }
   return out;
 }
 function fineTex(fr, k) { const s = fineSet(fr); return s && s[k] ? FN.tex.get(fr.key + '|' + k) : FN.empty; }
 // true when the frames of the list can be drawn; otherwise starts what is missing. With draw set, the textures are made from the stored PNGs.
 function fineReady(list, dx, draw) {
-  const gl = OVERLAY.gl; if (!gl) return false;
+  const gl = OVERLAY.gl; if (!gl || !fineBase(list)) return false;
+  fineEmpty(gl);
+  let ok = true;
+  for (const t of fineTiles(list, dx)) for (const fr of list) if (!fineTileOk(fr, t, draw)) ok = false;
+  return ok;
+}
+// the index and the motion field of each frame of the list; starts loading what is missing
+function fineBase(list) {
   let ok = true;
   for (const fr of list) if (!fineIx(fr)) { ok = false; detailIndex(fr.file).then(() => map.triggerRepaint()).catch(() => {}); }
   if (!ok) return false;
   for (const fr of list) if (!FN.flowTex.has(fr.flow)) { loadFlow(fr.flow); ok = false; }
-  if (!FN.empty) { FN.empty = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, FN.empty); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, 1, 1, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, new Uint8Array([0, 255])); }
-  for (const t of fineTiles(list, dx)) for (const fr of list) {
-    const s = fineSet(fr); if (!s[t]) continue;
-    const key = fr.key + '|' + t;
-    if (FN.tex.has(key)) { const x = FN.tex.get(key); FN.tex.delete(key); FN.tex.set(key, x); continue; }
-    ok = false; if (draw) makeTex(fr, t);
-  }
   return ok;
+}
+// true when the frame has no data in tile t or its texture is made (the texture then counts as just used); with draw set, starts making it
+function fineTileOk(fr, t, draw) {
+  const s = fineSet(fr); if (!s || !s[t]) return true;
+  const key = fr.key + '|' + t;
+  if (FN.tex.has(key)) { const x = FN.tex.get(key); FN.tex.delete(key); FN.tex.set(key, x); return true; }
+  if (draw) makeTex(fr, t);
+  return false;
+}
+function fineEmpty(gl) {      // the texture drawn for a tile where a frame has no data
+  if (!FN.empty) { FN.empty = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, FN.empty); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, 1, 1, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, new Uint8Array([0, 255])); }
 }
 function tileBlob(fr, k) {
   const key = fr.key + '|' + k;
@@ -2492,13 +2530,16 @@ function prefetchFine() {
   // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
   // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
   const F = FN.frames, i0 = Math.max(0, F.findIndex((f) => f.t >= S.T - 0.01)), order = F.slice(i0).concat(F.slice(0, i0));
+  // first the tiles on screen for every frame; while the loop plays, then one ring of tiles beyond the view for every frame, so that small
+  // moves find their tiles already here (paused, the drawing loads the ring for the frames on screen only, which costs far less)
+  const jobs = order.map((fr) => [fr, 0]).concat(S.playing ? order.map((fr) => [fr, 1]) : []);
   let k = 0;
   const worker = async () => {
-    while (k < order.length && tok === FN.pf) {
-      const fr = order[k++];
+    while (k < jobs.length && tok === FN.pf) {
+      const [fr, m] = jobs[k++];
       try { await detailIndex(fr.file); } catch (e) { continue; }
       if (!FN.flowTex.has(fr.flow)) loadFlow(fr.flow);
-      await Promise.all(fineTiles([fr], dx).map((t) => tileBlob(fr, t).catch(() => {})));
+      await Promise.all(fineTiles([fr], dx, m).map((t) => tileBlob(fr, t).catch(() => {})));
     }
   };
   for (let j = 0; j < 4; j++) worker();
