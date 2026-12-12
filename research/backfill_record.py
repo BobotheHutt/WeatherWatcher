@@ -1,6 +1,6 @@
 """Rerun the live radar pipeline (pipeline/nowcast.py with --long, as in the nowcast workflow, without the 1 km files) at past times and
 record it with pipeline/record.py, so the live product can be scored on the winter development dates before the live record is long enough
-(RESEARCH.md section 17). Issue times 01:20, 04:20, ..., 22:20 UTC of each date of premise_precip.DATES (at 20 past the hour the HRRR
+(RESEARCH.md section 17). Issue times 01:20, 07:20, 13:20 and 19:20 UTC of each date of premise_precip.DATES (at 20 past the hour the HRRR
 run the blend picks live is the same one it picks here). Station list: config/stations.json as used live.
     python3 backfill_record.py [DATES]   ->  $WW_DATA/backfill/record/radar/YYYYmmdd/*.npz
 """
@@ -25,7 +25,7 @@ def one(at):
 
 if __name__ == '__main__':
     days = sys.argv[1:] or PP.DATES
-    jobs = [f'{d}{h:02d}20' for d in days for h in range(1, 24, 3)]
+    jobs = [f'{d}{h:02d}20' for d in days for h in (1, 7, 13, 19)]
     done = set()
     rd = os.path.join(OUT, 'record', 'radar')
     for d in os.listdir(rd) if os.path.isdir(rd) else []:
