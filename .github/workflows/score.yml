@@ -1,8 +1,9 @@
 name: Daily scoring
 
 # Scores the published hourly correction against the station reports that followed (pipeline/score.py) for the two newest complete
-# issue days, and keeps the result in R2: scores/daily/YYYYmmdd.json and scores/summary.json (the last 30 days, with intervals). The
-# job summary shows the table. Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
+# issue days, and keeps the result in R2: scores/daily/YYYYmmdd.json and scores/summary.json (the last 30 days, with intervals); and the
+# same for the day 1 to 3 forecast (pipeline/score13.py: scores/days/, against the official forecast and the NBM). The job summary
+# shows both tables. Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
 # are in the archive; GitHub's schedule is a backup. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
 on:
   schedule:
@@ -37,23 +38,31 @@ jobs:
       - name: Check that R2 is configured
         id: cfg
         run: if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
-      - name: Archive of the last four days and the stored scores
+      - name: Archive of the last seven days and the stored scores
         if: steps.cfg.outputs.skip != '1'
         run: |
           set -e
-          for k in 3 2 1 0; do
+          for k in 6 5 4 3 2 1 0; do
             d=$(date -u -d "$k days ago" +%Y/%m/%d)
             aws s3 sync --endpoint-url "$R2" "s3://ww-data/archive/$d/" "$RUNNER_TEMP/archive/$d/" --only-show-errors
+            aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/days/ "$RUNNER_TEMP/archive/days/" --only-show-errors --exclude "*" --include "$(date -u -d "$k days ago" +%Y%m%d)*"
           done
           aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/daily/ "$RUNNER_TEMP/out/scores/daily/" --only-show-errors
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/days/daily/ "$RUNNER_TEMP/out/scores/days/daily/" --only-show-errors
       - name: Score
         if: steps.cfg.outputs.skip != '1'
-        run: python pipeline/score.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY"
+        run: |
+          python pipeline/score.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY"
+          python pipeline/score13.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY"
       - name: Upload
         if: steps.cfg.outputs.skip != '1'
         run: |
           set -e
           cd "$RUNNER_TEMP/out"
+          if [ -f scores/days/summary.json ]; then
+            aws s3 sync --endpoint-url "$R2" scores/days/daily/ s3://ww-data/scores/days/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
+            aws s3 cp --endpoint-url "$R2" scores/days/summary.json s3://ww-data/scores/days/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"
+          fi
           if [ ! -f scores/summary.json ]; then echo "nothing scored yet"; exit 0; fi
           aws s3 sync --endpoint-url "$R2" scores/daily/ s3://ww-data/scores/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
           aws s3 cp --endpoint-url "$R2" scores/summary.json s3://ww-data/scores/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"

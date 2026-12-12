@@ -1,7 +1,8 @@
 name: Day 1 to 3 forecast
 
 # Temperature, dew point and wind for days 1 to 3 (docs/RESEARCH.md sections 13d to 13f, docs/DESIGN.md): the NBM and official forecast mean
-# with the GFS MOS correction spread between stations, and the NBM wind with its fixed adjustment. Writes corr/days/ to the R2 bucket ww-data.
+# with the GFS MOS correction spread between stations, and the NBM wind with its fixed adjustment. Writes corr/days/ to the R2 bucket ww-data,
+# and the station table for the daily scoring to archive/days/ (score.yml, pipeline/score13.py).
 # The Cloudflare Worker starts this workflow at 20 minutes past 03, 09, 15 and 21 UTC through workflow_dispatch; GitHub's own schedule is a
 # slow backup only. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
 on:
@@ -46,15 +47,18 @@ jobs:
           echo "t=$T" >> "$GITHUB_OUTPUT"
           if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           if aws s3 ls --endpoint-url "$R2" "s3://ww-data/corr/days/$T/meta.json" >/dev/null 2>&1; then echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Station list
+        if: steps.done.outputs.skip != '1'
+        run: aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
       - name: Compute
         if: steps.done.outputs.skip != '1'
-        run: python pipeline/days13.py "$RUNNER_TEMP/out" --config pipeline/days13.json --at "${{ steps.done.outputs.t }}"
+        run: python pipeline/days13.py "$RUNNER_TEMP/out" --config pipeline/days13.json --stations "$RUNNER_TEMP/stations.json" --at "${{ steps.done.outputs.t }}"
       - name: Upload (the pointer last, so it never names files that are not there yet)
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
           cd "$RUNNER_TEMP/out"
-          for f in $(find corr -type f ! -name latest.json); do
+          for f in $(find corr archive -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
           done
           aws s3 cp --endpoint-url "$R2" corr/days/latest.json s3://ww-data/corr/days/latest.json --only-show-errors --cache-control "public, max-age=30"

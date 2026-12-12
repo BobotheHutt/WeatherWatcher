@@ -167,8 +167,14 @@ What the tests of `RESEARCH.md` sections 13d to 13f support, built for every pla
   interpolates the 3-hourly values linearly to each hour and applies them from T+12h to T+78h; the hourly correction replaces them for its
   12 hours. Issues older than 9 hours are not used; without the file the hours are the NWS forecast. The hours are not marked (the blue
   underline stays the hourly correction's); About describes the method.
-- **Not yet done:** daily scoring of the published day 1 to 3 values (as `score.py` does for the hourly correction); a replacement for NAM
-  MOS if one appears.
+- **Daily scoring (2026-12-12):** each run also writes `archive/days/YYYYmmddHH.npz`, the station table (every station: the NBM, the
+  official forecast, the published value at the station's grid point, and for temperature and dew point the value with the station's own
+  MOS left out, which is the fair figure for places between stations). `pipeline/score13.py`, run by `score.yml` after `score.py`, scores
+  the two newest issue days whose 78 hours are all observed (the observations come from the hourly archive tables), against the official
+  forecast and the NBM by day, and keeps `scores/days/daily/YYYYmmdd.json` and `scores/days/summary.json` (last 30 days, intervals over
+  days). An issue day is complete about four days later, so the first scores appear four days after the first table. Checked here on
+  four issues of 2026-12-08 regenerated after the fact: ours below the official forecast on every day for all three variables.
+- **Not yet done:** a replacement for NAM MOS if one appears.
 
 ## Place pages and search (2026-12-05)
 

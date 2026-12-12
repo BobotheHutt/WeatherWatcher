@@ -36,6 +36,8 @@ NAMES = {'temp': 'Temperature', 'dpt': 'Dew point', 'wind': 'Wind'}
 def load(archive):
     A = {}
     for f in glob.glob(os.path.join(archive, '**', '*.npz'), recursive=True):
+        if os.path.basename(os.path.dirname(f)) == 'days':          # day 1 to 3 tables (score13.py)
+            continue
         z = np.load(f)
         A[dt.datetime.strptime(str(z['issue']), '%Y%m%d%H')] = {k: z[k] for k in z.files}
     return A

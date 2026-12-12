@@ -11,7 +11,7 @@ The official forecast is the one the visitor's page already has (the NWS gridpoi
 half the NBM plus the correction, and the page shows official / 2 + value; where the official forecast is missing the page keeps its own value.
 The official forecast enters here only at the MOS stations, to form d.
 
-    python pipeline/days13.py OUT_DIR --config pipeline/days13.json [--at YYYYmmddHH]
+    python pipeline/days13.py OUT_DIR --config pipeline/days13.json --stations FILE [--at YYYYmmddHH]
 
 Issue times T: 03, 09, 15 and 21 UTC (the job starts at about T+20 min). Inputs, at the ages used in the research:
   NBM       the run started at T-3h, valid T+12h to T+78h every 3 hours (the 3-hourly steps past 36 hours line up with these runs only)
@@ -25,6 +25,10 @@ Output in OUT_DIR, laid out as the keys in the R2 bucket (under corr/, so the bu
                                      temperature and dew point: NBM / 2 + correction (deg F); wind: the adjusted NBM wind (kt); -32768 missing
     corr/days/YYYYmmddHH/meta.json   issue time, leads, grid (as corr/), tile offsets, inputs used
     corr/days/latest.json            pointer to the newest issue
+    archive/days/YYYYmmddHH.npz      the station table for the daily scoring (pipeline/score13.py), at every station of FILE (config/stations.json),
+                                     leads x stations: the NBM, the official forecast (temperature, dew point, wind), the published forecast at
+                                     the station's grid point (pub_*: official / 2 + the file's value, and the wind), and for temperature and dew
+                                     point the same with the correction from the other MOS stations only (loo_*: what a place without MOS gets)
 Nothing is written, and the exit code is 1, if the NBM or the official forecast is missing.
 """
 import sys, os, re, json, time, zlib, argparse, urllib.parse, datetime as dt
@@ -132,7 +136,7 @@ def mos(model, run, ids, T):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('out'); ap.add_argument('--config', required=True); ap.add_argument('--at')
+    ap.add_argument('out'); ap.add_argument('--config', required=True); ap.add_argument('--stations', required=True); ap.add_argument('--at')
     a = ap.parse_args()
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     if a.at:
@@ -164,13 +168,23 @@ def main():
 
     ids = [s[0] for s in cfg['mos']['stations']]
     slat = np.array([s[1] for s in cfg['mos']['stations']]); slon = np.array([s[2] for s in cfg['mos']['stations']])
-    s_n = C.nearest(nlat, nlon, slat, slon)
-    off, ndfd_t = {}, {}
-    for v in ('temp', 'dpt'):
+    st = json.load(open(a.stations))
+    alat = np.array([x['lat'] for x in st]); alon = np.array([x['lon'] for x in st])
+    a_n = C.nearest(nlat, nlon, alat, alon)
+    stpos = {'K' + x['id']: j for j, x in enumerate(st)}
+    keep = [k for k, s_ in enumerate(ids) if s_ in stpos]                  # MOS stations that are in the station list (all of them, as built)
+    ids, slat, slon = [ids[k] for k in keep], slat[keep], slon[keep]
+    m_idx = np.array([stpos[s_] for s_ in ids])
+    s_n = a_n[m_idx]
+    off_all, ndfd_t = {}, {}
+    for v in C.VARS:
         try:
-            ndfd_t[v], off[v] = ndfd_at(v, T, slat, slon)
+            ndfd_t[v], off_all[v] = ndfd_at(v, T, alat, alon)
         except Exception as e:
-            log('official forecast missing:', v, str(e)[-80:]); sys.exit(1)
+            if v != 'wind':
+                log('official forecast missing:', v, str(e)[-80:]); sys.exit(1)
+            log('official wind missing (scoring only):', str(e)[-80:]); off_all[v] = np.full((len(LEADS), len(st)), np.nan, np.float32)
+    off = {v: off_all[v][:, m_idx] for v in ('temp', 'dpt')}
     log('official forecast files', {v: str(t) for v, t in ndfd_t.items()})
     mav, n_mav = mos('GFS', mav_run, ids, T)
 
@@ -185,6 +199,11 @@ def main():
 
     out = np.full((len(C.VARS), len(LEADS)) + shape, -32768, np.int16)
     stats = {}
+    # station table for the daily scoring: weights from every station to the MOS stations, the station's own MOS left out
+    dx = (slon[None] - alon[:, None]) * 111.32 * np.cos(np.radians(alat[:, None])); dy = (slat[None] - alat[:, None]) * 111.2
+    W2 = np.exp(-(dx * dx + dy * dy) / (2 * SIGMA * SIGMA)).astype(np.float32); W2[m_idx, np.arange(len(ids))] = 0
+    table = {f'nbm_{v}': N[v].reshape(len(LEADS), -1)[:, a_n] for v in C.VARS}
+    table.update({f'official_{v}': off_all[v] for v in C.VARS})
     for vi, v in enumerate(('temp', 'dpt')):
         nb_s = N[v].reshape(len(LEADS), -1)[:, s_n]
         blend = (nb_s + off[v]) / 2
@@ -199,6 +218,12 @@ def main():
             x = (N[v][i] / 2 + c) * SCALE
             out[vi, i] = np.where(np.isfinite(x), np.clip(np.round(x), -32767, 32767), -32768)
         log(v, 'stations with a correction at', LEADS[0], 'h:', int(has[0].sum()), 'at', LEADS[-1], 'h:', int(has[-1].sum()))
+        dz = np.where(has, d, 0).astype(np.float32)
+        c_loo = (dz @ W2.T) / (has.astype(np.float32) @ W2.T + SHRINK)
+        nb_a = table[f'nbm_{v}']
+        table[f'loo_{v}'] = (nb_a + off_all[v]) / 2 + c_loo
+        x = out[vi].reshape(len(LEADS), -1)[:, a_n]
+        table[f'pub_{v}'] = np.where(x == -32768, np.nan, off_all[v] / 2 + x / SCALE)
 
     # wind: NBM plus the fixed table, by NBM speed, local hour and day
     tab = np.array(cfg['wind']['table'], np.float32)
@@ -211,6 +236,8 @@ def main():
         x = np.maximum(w + tab[(b * 8 + lh) * 3 + g], 0) * SCALE
         out[2, i] = np.where(np.isfinite(x), np.clip(np.round(x), -32767, 32767), -32768)
     del N
+    x = out[2].reshape(len(LEADS), -1)[:, a_n]
+    table['pub_wind'] = np.where(x == -32768, np.nan, x / SCALE)
 
     ny, nx = shape; ty, tx = -(-ny // TILE), -(-nx // TILE)
     key = f'corr/days/{T:%Y%m%d%H}'
@@ -246,7 +273,11 @@ def main():
     json.dump(meta, open(os.path.join(a.out, key, 'meta.json'), 'w'), separators=(',', ':'))
     json.dump({'issue': meta['issue'], 'path': key, 'written': now.strftime('%Y-%m-%dT%H:%M:%SZ')},
               open(os.path.join(a.out, 'corr', 'days', 'latest.json'), 'w'))
-    log('written', key, 'grid.bin', round(pos / 1e6, 1), 'MB')
+    ak = f'archive/days/{T:%Y%m%d%H}.npz'
+    os.makedirs(os.path.join(a.out, 'archive', 'days'), exist_ok=True)
+    np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'), leads=np.array(LEADS),
+                        **{k: np.asarray(v, np.float32) for k, v in table.items()})
+    log('written', key, 'grid.bin', round(pos / 1e6, 1), 'MB', ak)
 
 
 if __name__ == '__main__':
