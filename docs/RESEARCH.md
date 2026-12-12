@@ -1047,6 +1047,63 @@ MAE (temperature and dew point in deg F, wind in kt), and differences (median [9
 - Why it carries when the station bias does not (13b): the station bias is a fixed property of each sensor's site, while the MOS correction
   changes with the weather and is shared over a region (how the GFS and NAM see the air mass compared with the NBM).
 
+### 13g. Highs and lows from the day 1 to 3 combined forecast (2026-12-12)
+
+Question: the combined forecast for days 1 to 3 (13f) has lower hourly errors than the official forecast, but the site's highs and lows still
+come from the official maxt and mint. Does the gain carry over to the high and the low? `hilo2.py`, `results/hilo2_C.json.gz`.
+
+**Setup.** Periods, issue times, observations, rows and quality control as in 13c; set C (the 15th of May to November 2026), scored once.
+Nothing was fitted: the spreading settings are the live ones (sigma 50 km, k 0.25, chosen in 13f). Methods:
+- `mean3`: the mean of the official high (low), the NBM's and GFS MOS's own maximum (minimum) (MAV X/N, run T-9h). MOS's periods are 7 am to
+  7 pm and 7 pm to 8 am local standard time, not quite the UTC periods. As in the hourly method, the MOS correction (mean3 - blend) is spread
+  between stations: "own" includes the station's own MOS, "between" leaves it out (what a place without MOS gets). Where a period has no MAV
+  value (part of day 3, past its 72 hours), the result is the blend of the official forecast and the NBM.
+- `shift`: the official high (low) plus the combined forecast's change at the 3-hourly step where the official hourly forecast is warmest
+  (coldest) in the period: carrying the hourly correction over.
+- `hourly max`: the warmest (coldest) 3-hourly value of the combined forecast, used directly.
+The hourly-based methods need 3-hourly steps in the period (leads 15 to 72 h), so they cover fewer day 3 rows (half of the day 3 highs, none of
+the day 3 lows). Each comparison uses the rows where both methods exist.
+
+MAE (deg F), with the official forecast on the same rows in brackets where those differ:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| High, official | 1.99 | 2.26 | 2.62 |
+| blend (official, NBM) | 1.95 | 2.21 | 2.56 |
+| mean3, own | 1.88 | 2.12 | 2.53 |
+| mean3, between | 1.90 | 2.14 | 2.53 |
+| shift, between | 1.99 | 2.29 | 2.57 (2.53) |
+| hourly max | 3.29 | 2.67 | 2.87 (2.53) |
+| Low, official | 2.56 | 2.59 | 2.93 |
+| blend (official, NBM) | 2.58 | 2.57 | 2.88 |
+| mean3, own | 2.43 | 2.42 | 2.84 |
+| mean3, between | 2.46 | 2.45 | 2.85 |
+| shift, between | 2.47 | 2.45 | - |
+| hourly max (min) | 2.70 | 2.52 | - |
+
+Differences from the official forecast, median [95% interval over dates]:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| High, mean3 own | -0.112 [-0.173, -0.022] | -0.134 [-0.186, -0.079] | -0.098 [-0.117, -0.077] |
+| High, mean3 between | -0.097 [-0.158, -0.019] | -0.117 [-0.167, -0.066] | -0.093 [-0.114, -0.072] |
+| High, shift between | -0.000 [-0.038, +0.047] | +0.030 [-0.048, +0.088] | +0.043 [-0.055, +0.129] |
+| High, hourly max | +1.298 [+1.079, +1.537] | +0.414 [+0.274, +0.529] | +0.346 [+0.109, +0.533] |
+| Low, mean3 own | -0.138 [-0.176, -0.089] | -0.177 [-0.212, -0.138] | -0.087 [-0.103, -0.069] |
+| Low, mean3 between | -0.107 [-0.145, -0.060] | -0.145 [-0.176, -0.107] | -0.080 [-0.096, -0.063] |
+| Low, shift between | -0.097 [-0.136, -0.055] | -0.148 [-0.215, -0.067] | - |
+| Low, hourly min | +0.141 [-0.105, +0.351] | -0.075 [-0.200, +0.040] | - |
+
+At the stations with MOS of their own, mean3 is lower than the official forecast by 0.11 to 0.16 deg F for highs and 0.20 to 0.29 for lows.
+
+- **Pass:** mean3, at stations and between them, for highs and lows on all three days. It is 3 to 6% below the official forecast's
+  error (between stations), about as much as the hourly method gains at days 1 to 3.
+- The hourly values used directly are much worse for highs: biased 1.3 to 2.5 deg F low. Three-hourly steps miss the peak, the hourly values
+  are spot readings while the observed high is a continuous maximum, and averaging flattens the extremes. The official hourly forecast's own
+  maximum has the same problem (+1.19 on day 1), so the separate maxt and mint grids, not the hourly values, are the right base.
+- Shifting the official high by the hourly correction does not help highs (bias -0.36 to -0.57) but helps lows about as much as mean3.
+- Limits: no winter dates (set C is May to November); MOS covers part of day 3 only, where the result falls back to the blend.
+
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
 Question: the station bias of 13a is one number per station and hour of day. Does a model that learns how the NBM's error depends on the
@@ -1331,9 +1388,10 @@ python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && 
 python3 satellite.py fetch && python3 satellite.py score
 python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && python3 consensus.py mos cached && python3 consensus.py score
 python3 mosspread.py && python3 mosspread.py mav
+python3 hilo2.py                   # needs the hilo_ files above and the mos_raw cache
 python3 days13_config.py           # the wind table and MOS station list of pipeline/days13.json
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
