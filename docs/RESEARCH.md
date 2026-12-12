@@ -1491,6 +1491,39 @@ about 30 minutes after the HRRR.
 5 to 20 dBZ, 45% against 58%. The same holds in the East alone, where most of the staffed stations are. So the truth misses some light
 precipitation, and the P1 shares are if anything too low. Not tested: mPING (needs a license).
 
+## 17. The live precipitation products scored against station reports: the baseline (2026-12-12)
+
+What visitors see today, scored the way the daily scoring (`pipeline/score_precip.py`, `score_pop.py`) now scores it live. The record began
+2026-12-12; to have a baseline at once, the live radar pipeline (`nowcast.py --long`, unchanged) was rerun at 01:20, 07:20, 13:20 and 19:20
+UTC on the 22 winter development dates of section 16 and recorded with `record.py` (`backfill_record.py`; 94 runs). The HRRR run the blend
+picks is the one it picks live at 20 past the hour. Pairs: each frame against the station report nearest its valid time (within 10
+minutes); 20 dBZ is the page's threshold. Leads past midnight of the issue day have no report here (the next day's reports were not fetched),
+so the 19:20 run contributes leads to about 4.7 hours only. Intervals: 95% over dates.
+
+**Precipitation, yes or no.** CSI, and the forecast's CSI minus persistence (the radar now, unchanged):
+
+| Lead | All reports | Snow or none | Light or none | West of 105 W | All: minus persistence |
+|---|---|---|---|---|---|
+| Now, a place without a station | 28% [22, 33] | 10% [8, 11] | 23% [19, 27] | 27% [24, 31] | |
+| Now, the page at a station (with its report) | 42% [36, 47] | 19% [17, 21] | 38% [33, 42] | 44% [40, 49] | |
+| 5 to 30 min | 28% [23, 34] | 9% [8, 11] | 24% [20, 28] | 29% [25, 34] | +0.011 [+0.004, +0.018] |
+| 35 to 60 min | 27% [22, 32] | 9% [7, 10] | 23% [19, 27] | 27% [23, 31] | +0.036 [+0.023, +0.050] |
+| 65 to 90 min | 25% [20, 29] | 9% [7, 10] | 22% [18, 25] | 23% [20, 26] | +0.045 [+0.031, +0.060] |
+| 95 to 120 min | 24% [19, 28] | 8% [6, 9] | 20% [17, 24] | 21% [19, 25] | +0.048 [+0.030, +0.066] |
+| 2 to 4 h (blend) | 23% [19, 27] | 7% [5, 9] | 20% [16, 23] | 27% [23, 31] | +0.080 [+0.056, +0.102] |
+| 4 to 6.7 h (blend) | 22% [17, 26] | 6% [4, 9] | 19% [15, 23] | 25% [21, 30] | +0.096 [+0.063, +0.130] |
+
+The forecasts beat persistence at every lead, as the radar research found, but everything inherits the starting point: half the
+precipitation reported is not shown (bias 0.50), and for snow the products find 10 to 13% of the reports with three false alarms for every hit.
+That is the gap the precipitation present (`SYSTEM.md` 3.2) must close; full tables in `results/backfill_precip.md`.
+
+**Chance of precipitation for the week (the official forecast the page shows).** Issue at 11 UTC on the same 22 dates, 12-hour periods,
+truth 0.01 inch or more measured (hourly METAR amounts). Brier score, official minus the NBM (negative: the official forecast is better):
+day 1 +0.0039 [+0.0020, +0.0064] and +0.0020 [+0.0006, +0.0035]; day 2 +0.0017 and +0.0010 (intervals above zero); day 3 +0.0001 and
++0.0024 (intervals include zero); days 4 to 7 between +0.0012 and +0.0039, most intervals above zero. Skill against the sample frequency:
+official 0.39 (day 1) to 0.09 (day 7), the NBM 0.42 to 0.11. The NBM's chance is better than the official one we show on most periods; a
+candidate change, not yet made.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
