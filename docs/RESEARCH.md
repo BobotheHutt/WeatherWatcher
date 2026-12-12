@@ -1152,7 +1152,7 @@ Ours minus the NBM:
   longitude), the bias of ours, all three days pooled, changes from -0.07 to +0.02 deg F in the Eastern zone, -1.22 to -0.82 Central, -2.01 to
   -1.34 Mountain and -1.85 to -1.04 Pacific (official and NBM alike), and MAE drops by 0.02 to 0.30 deg F. So about 0.1 to 0.8 deg F of the
   cold bias is the observing window, and about 1 deg F remains in the Central, Mountain and Pacific zones in every forecast (somewhat less in
-  truth, because hourly reports miss the lowest moment). Highs are hardly affected by the window (changes of 0.03 or less); Mountain highs are
+  truth, because hourly reports miss the lowest moment). Highs are hardly affected by the window (bias changes of 0.04 or less); Mountain highs are
   also cold (-0.7 to -1.0) in every forecast. Ours stays below the official forecast's MAE in every zone with either window. Eight days in one
   pattern: not enough to fit a correction.
 
