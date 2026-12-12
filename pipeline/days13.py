@@ -6,6 +6,11 @@
                              NAM MOS, in the four-forecast mean of section 13d, ended on 2026-11-03; the version without it was tested the
                              same way and passes (section 13f, `research/mosspread.py mav`)
     wind                     the NBM plus the fixed adjustment by NBM wind speed, local hour and day (section 13e, pipeline/days13.json)
+    highs and lows           the same for the day's maximum and minimum (section 13g): the mean of the NBM's TMAX / TMIN, the official maxt /
+                             mint and GFS MOS's own maximum / minimum (X/N), as a correction to the mean of the first two, spread the same way.
+                             Periods as in the official grids: maximum 12 to 00 UTC, minimum 00 to 12 UTC, the first three of each kind starting
+                             at or after T. The file holds half the NBM's value plus the correction; the page shows official / 2 + value.
+                             If these inputs are missing the periods are written as missing and the page keeps the official highs and lows.
 
 The official forecast is the one the visitor's page already has (the NWS gridpoint forecast), so for temperature and dew point the file holds
 half the NBM plus the correction, and the page shows official / 2 + value; where the official forecast is missing the page keeps its own value.
@@ -21,14 +26,16 @@ Where GFS MOS is missing at a lead (it ends at T+63h), d is missing and the corr
 official forecast, as in the test.
 
 Output in OUT_DIR, laid out as the keys in the R2 bucket (under corr/, so the bucket's 1-day lifecycle rule removes old issues):
-    corr/days/YYYYmmddHH/grid.bin    tiles of 64 x 64 NBM grid points, zlib int16, shape (3 variables, leads, 64, 64), tenths;
-                                     temperature and dew point: NBM / 2 + correction (deg F); wind: the adjusted NBM wind (kt); -32768 missing
+    corr/days/YYYYmmddHH/grid.bin    tiles of 64 x 64 NBM grid points, zlib int16, tenths, -32768 missing: 3 variables x leads planes of
+                                     64 x 64 (temperature and dew point: NBM / 2 + correction, deg F; wind: the adjusted NBM wind, kt), then
+                                     6 planes for the highs and lows (meta 'hilo': maximum days 1 to 3, minimum days 1 to 3; NBM / 2 + correction)
     corr/days/YYYYmmddHH/meta.json   issue time, leads, grid (as corr/), tile offsets, inputs used
     corr/days/latest.json            pointer to the newest issue
     archive/days/YYYYmmddHH.npz      the station table for the daily scoring (pipeline/score13.py), at every station of FILE (config/stations.json),
                                      leads x stations: the NBM, the official forecast (temperature, dew point, wind), the published forecast at
                                      the station's grid point (pub_*: official / 2 + the file's value, and the wind), and for temperature and dew
-                                     point the same with the correction from the other MOS stations only (loo_*: what a place without MOS gets)
+                                     point the same with the correction from the other MOS stations only (loo_*: what a place without MOS gets);
+                                     the same for the highs and lows (*_hilo, 6 periods x stations, period starts in hilo_start)
 Nothing is written, and the exit code is 1, if the NBM or the official forecast is missing.
 """
 import sys, os, re, json, time, zlib, argparse, urllib.parse, datetime as dt
@@ -44,7 +51,10 @@ NBM_LAG = 3
 F_STEP = 8                                 # the correction field on every 8th NBM point (20 km), then bilinear to 2.5 km
 SIGMA, SHRINK = 50.0, 0.25                 # chosen on the development dates (RESEARCH.md section 13f), the same for both variables
 NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com'
-NDFD_FILES = {'temp': ('temp', 'YEUZ98'), 'dpt': ('td', 'YFUZ98'), 'wind': ('wspd', 'YCUZ98')}
+NDFD_FILES = {'temp': ('temp', 'YEUZ98'), 'dpt': ('td', 'YFUZ98'), 'wind': ('wspd', 'YCUZ98'), 'mx': ('maxt', 'YGUZ98'), 'mn': ('mint', 'YHUZ98'),
+              'mx97': ('maxt', 'YGUZ97'), 'mn97': ('mint', 'YHUZ97')}   # 97: days 4 to 7, which can hold the last period
+KINDS = ('mx', 'mn')
+H0 = {'mx': 12, 'mn': 0}                   # periods: maximum 12 to 00 UTC, minimum 00 to 12 UTC
 IEM = 'https://mesonet.agron.iastate.edu/api/1/mos.json'
 MOS_COL = {'temp': 'tmp', 'dpt': 'dpt', 'wind': 'wsp'}
 WAIT_MIN = 40                              # wait for a late NBM file until T+40 min
@@ -54,11 +64,23 @@ def log(*a):
     print(f'[{time.strftime("%H:%M:%S")}]', *a, flush=True)
 
 
-def nbm(R, L, until):
+def windows(T, kind):
+    """start times of the first three periods of a kind that start at or after T"""
+    s = T.replace(hour=H0[kind], minute=0)
+    if s < T:
+        s += dt.timedelta(days=1)
+    return [s + dt.timedelta(days=k) for k in range(3)]
+
+
+def periods(T):
+    return [(kind, s) for kind in KINDS for s in windows(T, kind)]
+
+
+def nbm(R, L, until, names=None):
     url = f'{C.NBM}/blend.{R:%Y%m%d}/{R:%H}/core/blend.t{R:%H}z.core.f{L + NBM_LAG:03d}.co.grib2'
     while True:
         try:
-            return C.messages(url, C.NBM_NAMES)
+            return C.messages(url, names or C.NBM_NAMES)
         except Exception as e:
             if time.time() > until:
                 log('NBM missing:', url.rsplit('/', 1)[-1], str(e)[-60:]); return None
@@ -104,9 +126,38 @@ def ndfd_at(var, T, slat, slon):
     return t, out
 
 
+def ndfd_hilo(T, slat, slon):
+    """official maximum and minimum at the stations for the 6 periods (deg F); NaN where missing"""
+    P = periods(T)
+    out = np.full((len(P), len(slat)), np.nan, np.float32)
+    used = {}
+    for kind, f in [(k, f) for k in KINDS for f in (k, k + '97')]:
+        want = windows(T, kind)
+        if f != kind and not any(np.isnan(out[P.index((kind, s))]).all() for s in want):
+            continue
+        t, key = ndfd_key(f, T); used[f] = t
+        p = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), f'ndfd_{f}.grb')
+        open(p, 'wb').write(C.http(f'{NDFD}/{key}', timeout=600))
+        idx = npts = None
+        for m in pygrib.open(p):
+            if idx is None:
+                la, lo = m.latlons(); idx = C.nearest(la, lo, slat, slon); npts = la.size
+            s = m.validDate                                 # the period's start or its end, depending on the message
+            if s not in want and s - dt.timedelta(hours=12) in want:
+                s -= dt.timedelta(hours=12)
+            if s in want and m.values.size == npts:
+                k = P.index((kind, s))
+                if np.isnan(out[k]).all():
+                    x = np.ma.filled(np.ma.masked_greater(np.ma.asarray(m.values, np.float64), 9000), np.nan).ravel()[idx]
+                    out[k] = (x - 273.15) * 1.8 + 32
+        os.remove(p)
+    return used, out
+
+
 def mos(model, run, ids, T):
     """{var: array (leads, stations)} of one MOS run from the IEM service, six stations per request (its limit); NaN where missing"""
     out = {v: np.full((len(LEADS), len(ids)), np.nan, np.float32) for v in MOS_COL}
+    nx = {}                                                # MOS maximum / minimum by valid time (00 UTC: maximum, 12 UTC: minimum)
     pos = {s: j for j, s in enumerate(ids)}
 
     def get(chunk):
@@ -124,6 +175,9 @@ def mos(model, run, ids, T):
             for r in rows:
                 V = dt.datetime.strptime(r['ftime_utc'][:16], '%Y-%m-%dT%H:%M')
                 L = round((V - T).total_seconds() / 3600)
+                x = r.get('n_x')
+                if x is not None and float(x) < 900 and r['station'] in pos:
+                    nx.setdefault(V, np.full(len(ids), np.nan, np.float32))[pos[r['station']]] = float(x)
                 if L in LEADS and r['station'] in pos:
                     for v, c in MOS_COL.items():
                         x = r.get(c)
@@ -131,7 +185,7 @@ def mos(model, run, ids, T):
                             out[v][LEADS.index(L), pos[r['station']]] = float(x)
     have = int(np.isfinite(out['temp']).any(0).sum())
     log(model, 'MOS run', run, 'stations', have, 'of', len(ids), 'failed requests', bad)
-    return out, have
+    return out, have, nx
 
 
 def main():
@@ -186,7 +240,27 @@ def main():
             log('official wind missing (scoring only):', str(e)[-80:]); off_all[v] = np.full((len(LEADS), len(st)), np.nan, np.float32)
     off = {v: off_all[v][:, m_idx] for v in ('temp', 'dpt')}
     log('official forecast files', {v: str(t) for v, t in ndfd_t.items()})
-    mav, n_mav = mos('GFS', mav_run, ids, T)
+    mav, n_mav, mav_nx = mos('GFS', mav_run, ids, T)
+
+    # highs and lows: the NBM's TMAX / TMIN, the official maxt / mint and MOS X/N for the 6 periods; missing inputs leave them missing
+    P = periods(T)
+    hl_nbm = hl_off = None
+    try:
+        names = []
+        for kind, s in P:
+            L = round((s + dt.timedelta(hours=12) - R).total_seconds() / 3600)
+            names.append((L, f":{'TMAX' if kind == 'mx' else 'TMIN'}:2 m above ground:{L - 12}-{L} hour {'max' if kind == 'mx' else 'min'} fcst:"))
+        until2 = max(until, time.time() + 60)
+        with ThreadPoolExecutor(6) as ex:
+            got = list(ex.map(lambda x: nbm(R, x[0] - NBM_LAG, until2, [x[1]]), names))
+        if any(g is None for g in got):
+            raise RuntimeError('NBM maximum / minimum incomplete')
+        hl_nbm = np.array([np.ma.filled(np.ma.asarray((g[0].values - 273.15) * 1.8 + 32, np.float32), np.nan) for g in got], np.float32)
+        ndfd_t['hilo'], hl_off_all = ndfd_hilo(T, alat, alon)
+        hl_off = hl_off_all[:, m_idx]
+        log('highs and lows: official files', {k: str(t) for k, t in ndfd_t['hilo'].items()})
+    except Exception as e:
+        log('highs and lows missing (written as missing):', str(e)[-100:])
 
     # correction field: weights from the 20 km points to the MOS stations, once
     flat, flon = nlat[::F_STEP, ::F_STEP], nlon[::F_STEP, ::F_STEP]; fshape = flat.shape
@@ -225,6 +299,32 @@ def main():
         x = out[vi].reshape(len(LEADS), -1)[:, a_n]
         table[f'pub_{v}'] = np.where(x == -32768, np.nan, off_all[v] / 2 + x / SCALE)
 
+    # highs and lows: the same correction, from MOS X/N
+    out_hl = np.full((len(P),) + shape, -32768, np.int16)
+    if hl_nbm is not None:
+        nb_s = hl_nbm.reshape(len(P), -1)[:, s_n]
+        mx = np.array([mav_nx.get(s + dt.timedelta(hours=12), np.full(len(ids), np.nan, np.float32)) for _, s in P])
+        blend = (nb_s + hl_off) / 2
+        d = (nb_s + hl_off + mx) / 3 - blend
+        has = np.isfinite(d)
+        stats['hilo'] = {'stations_with_correction': has.sum(1).tolist(),
+                         'mean_station_correction': [round(float(np.nanmean(x)), 3) if np.isfinite(x).any() else None for x in d]}
+        for k in range(len(P)):
+            num = W @ np.where(has[k], d[k], 0).astype(np.float32)
+            den = W @ has[k].astype(np.float32)
+            c = up((num / (den + SHRINK)).reshape(fshape))
+            x = (hl_nbm[k] / 2 + c) * SCALE
+            out_hl[k] = np.where(np.isfinite(x), np.clip(np.round(x), -32767, 32767), -32768)
+        log('highs and lows: stations with a correction', has.sum(1).tolist())
+        dz = np.where(has, d, 0).astype(np.float32)
+        c_loo = (dz @ W2.T) / (has.astype(np.float32) @ W2.T + SHRINK)
+        table['nbm_hilo'] = hl_nbm.reshape(len(P), -1)[:, a_n]
+        table['official_hilo'] = hl_off_all
+        table['loo_hilo'] = (table['nbm_hilo'] + hl_off_all) / 2 + c_loo
+        x = out_hl.reshape(len(P), -1)[:, a_n]
+        table['pub_hilo'] = np.where(x == -32768, np.nan, hl_off_all / 2 + x / SCALE)
+        del hl_nbm
+
     # wind: NBM plus the fixed table, by NBM speed, local hour and day
     tab = np.array(cfg['wind']['table'], np.float32)
     for i, L in enumerate(LEADS):
@@ -246,9 +346,11 @@ def main():
     with open(os.path.join(a.out, key, 'grid.bin'), 'wb') as fh:
         for j in range(ty):
             for i in range(tx):
-                t = np.full((len(C.VARS), len(LEADS), TILE, TILE), -32768, np.int16)
+                t = np.full((len(C.VARS) * len(LEADS) + len(P), TILE, TILE), -32768, np.int16)
                 blk = out[:, :, j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE]
-                t[:, :, :blk.shape[2], :blk.shape[3]] = blk
+                t[:len(C.VARS) * len(LEADS), :blk.shape[2], :blk.shape[3]] = blk.reshape(-1, blk.shape[2], blk.shape[3])
+                blk = out_hl[:, j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE]
+                t[len(C.VARS) * len(LEADS):, :blk.shape[1], :blk.shape[2]] = blk
                 bb = zlib.compress(t.tobytes(), 6)
                 offsets.append(pos); fh.write(bb); pos += len(bb)
     offsets.append(pos)
@@ -256,19 +358,24 @@ def main():
     meta = {
         'issue': T.strftime('%Y-%m-%dT%H:00Z'), 'nbm_run': R.strftime('%Y-%m-%dT%H:00Z'),
         'gfs_mos_run': mav_run.strftime('%Y-%m-%dT%H:00Z'),
-        'official_files': {v: t.strftime('%Y-%m-%dT%H:%MZ') for v, t in ndfd_t.items()}, 'mos_stations': n_mav,
+        'official_files': {v: t.strftime('%Y-%m-%dT%H:%MZ') for v, t in ndfd_t.items() if v != 'hilo'},
+        'official_hilo_files': {k: t.strftime('%Y-%m-%dT%H:%MZ') for k, t in ndfd_t.get('hilo', {}).items()}, 'mos_stations': n_mav,
         'leads_h': list(LEADS),
         'vars': {'temp': 'deg F x 10: NBM / 2 + correction; the forecast is official / 2 + value',
                  'dpt': 'deg F x 10: NBM / 2 + correction; the forecast is official / 2 + value', 'wind': 'kt x 10: the forecast'},
+        'hilo': [{'kind': 'max' if kind == 'mx' else 'min', 'start': s.strftime('%Y-%m-%dT%H:00Z'),
+                  'end': (s + dt.timedelta(hours=12)).strftime('%Y-%m-%dT%H:00Z')} for kind, s in P],
+        'hilo_value': 'deg F x 10: NBM / 2 + correction; the high (low) is official / 2 + value; planes after the 3 x leads planes',
         'missing': -32768,
         'grid': {'proj': 'lcc', 'nx': int(nx), 'ny': int(ny), 'dx_m': float(g['DxInMetres']), 'dy_m': float(g['DyInMetres']),
                  'lat1': float(g['latitudeOfFirstGridPointInDegrees']), 'lon1': float(g['longitudeOfFirstGridPointInDegrees']),
                  'lov': float(g['LoVInDegrees']), 'latin1': float(g['Latin1InDegrees']), 'latin2': float(g['Latin2InDegrees']),
                  'lad': float(g['LaDInDegrees']), 'radius_m': float(g.projparams.get('R', g.projparams.get('a', 6371229.0))),
                  'j_scans_positively': int(g['jScansPositively']), 'first_point_is_row_0': True},
-        'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'tile_dtype': 'int16 little-endian', 'tile_shape': [len(C.VARS), len(LEADS), TILE, TILE],
+        'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'tile_dtype': 'int16 little-endian', 'tile_shape': [len(C.VARS) * len(LEADS) + len(P), TILE, TILE],
         'offsets': offsets, 'stats': stats,
-        'method': 'Days 1 to 3: NBM and official mean plus spread MOS correction; wind NBM plus fixed adjustment (docs/RESEARCH.md 13d to 13f)',
+        'method': 'Days 1 to 3: NBM and official mean plus spread MOS correction, also for highs and lows; wind NBM plus fixed adjustment '
+                  '(docs/RESEARCH.md 13d to 13g)',
     }
     json.dump(meta, open(os.path.join(a.out, key, 'meta.json'), 'w'), separators=(',', ':'))
     json.dump({'issue': meta['issue'], 'path': key, 'written': now.strftime('%Y-%m-%dT%H:%M:%SZ')},
@@ -276,6 +383,7 @@ def main():
     ak = f'archive/days/{T:%Y%m%d%H}.npz'
     os.makedirs(os.path.join(a.out, 'archive', 'days'), exist_ok=True)
     np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'), leads=np.array(LEADS),
+                        hilo_start=np.array([f'{kind} {s:%Y%m%d%H}' for kind, s in P]),
                         **{k: np.asarray(v, np.float32) for k, v in table.items()})
     log('written', key, 'grid.bin', round(pos / 1e6, 1), 'MB', ak)
 

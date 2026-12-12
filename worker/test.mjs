@@ -167,27 +167,31 @@ assert.equal(metarText(null, []), null);
   assert.equal(r.status, 502); assert.ok((await r.json()).err);
   globalThis.fetch = prev;
 }
-// days 1 to 3: the place's tile is read by byte range and unpacked (temperature and dew point as stored, wind in mph)
+// days 1 to 3: the place's tile is read by byte range and unpacked (temperature and dew point as stored, wind in mph, then the highs and lows)
 {
   const grid = { proj: 'lcc', nx: 2345, ny: 1597, dx_m: 2539.703, dy_m: 2539.703, lat1: 19.229, lon1: 233.7234, lov: 265, latin1: 25, latin2: 25, lad: 25, radius_m: 6371200 };
   const lat = 46.287, lon = -119.294, [jf, if_] = lccIJ(grid, lat, lon), j = Math.round(jf), i = Math.round(if_), T = 64, nl = 2, tx = Math.ceil(grid.nx / T);
-  const k = Math.floor(j / T) * tx + Math.floor(i / T), tile = new Int16Array(3 * nl * T * T).fill(-32768);
-  [[0, 0, 201], [0, 1, 215], [1, 0, 150], [2, 0, 87]].forEach(([v, L, x]) => { tile[((v * nl + L) * T + (j % T)) * T + (i % T)] = x; });
+  const k = Math.floor(j / T) * tx + Math.floor(i / T), tile = new Int16Array((3 * nl + 2) * T * T).fill(-32768);
+  [[0, 0, 201], [0, 1, 215], [1, 0, 150], [2, 0, 87], [3, 0, 255]].forEach(([v, L, x]) => { tile[((v * nl + L) * T + (j % T)) * T + (i % T)] = x; });
   const blob = deflateSync(Buffer.from(tile.buffer)), offsets = new Array(k).fill(0).concat([0, blob.length]);
   const issue = new Date(Math.floor(Date.now() / 3600e3) * 3600e3 - 3600e3).toISOString().slice(0, 13) + ':00Z';
   const prev = globalThis.fetch; let range = null;
   globalThis.fetch = async (url, o) => {
     url = String(url);
     if (url.endsWith('/corr/days/latest.json')) return Response.json({ issue, path: 'corr/days/x' });
-    if (url.endsWith('/corr/days/x/meta.json')) return Response.json({ issue, leads_h: [12, 15], grid, tile: T, tiles_x: tx, offsets, missing: -32768 });
+    if (url.endsWith('/corr/days/x/meta.json')) return Response.json({ issue, leads_h: [12, 15], grid, tile: T,
+      hilo: [{ kind: 'max', start: '2026-12-12T12:00Z', end: '2026-12-13T00:00Z' }, { kind: 'min', start: '2026-12-13T00:00Z', end: '2026-12-13T12:00Z' }], tiles_x: tx, offsets, missing: -32768 });
     if (url.endsWith('/corr/days/x/grid.bin')) { range = o.headers.Range; return new Response(blob, { status: 206 }); }
     return prev(url, o);
   };
   r = await handleFetch(new Request(`https://api.weatherwatcher.net/v1/forecast?lat=${lat}&lon=${lon}`), {}, { waitUntil() {} });
   const d = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'days').v;
   assert.equal(range, `bytes=0-${blob.length - 1}`);
-  assert.equal(d.length, 2); assert.equal(d[0].t, Date.parse(issue) + 12 * 3600e3);
-  assert.deepEqual([d[0].th, d[0].dh, d[1].th, d[1].dh, d[1].wind], [20.1, 15, 21.5, null, null]); assert.equal(Math.round(d[0].wind * 100), 1001);
+  const h = d.h;
+  assert.equal(h.length, 2); assert.equal(h[0].t, Date.parse(issue) + 12 * 3600e3);
+  assert.deepEqual([h[0].th, h[0].dh, h[1].th, h[1].dh, h[1].wind], [20.1, 15, 21.5, null, null]); assert.equal(Math.round(h[0].wind * 100), 1001);
+  assert.deepEqual(d.hl, [{ kind: 'max', s: Date.parse('2026-12-12T12:00Z'), e: Date.parse('2026-12-13T00:00Z'), v: 25.5 },
+    { kind: 'min', s: Date.parse('2026-12-13T00:00Z'), e: Date.parse('2026-12-13T12:00Z'), v: null }]);
   globalThis.fetch = prev;
 }
 // every answer is kept out of search results

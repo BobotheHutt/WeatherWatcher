@@ -1103,6 +1103,7 @@ At the stations with MOS of their own, mean3 is lower than the official forecast
   maximum has the same problem (+1.19 on day 1), so the separate maxt and mint grids, not the hourly values, are the right base.
 - Shifting the official high by the hourly correction does not help highs (bias -0.36 to -0.57) but helps lows about as much as mean3.
 - Limits: no winter dates (set C is May to November); MOS covers part of day 3 only, where the result falls back to the blend.
+- Built for the site on 2026-12-12 (mean3, spread as for the hourly values; `pipeline/days13.py`, `docs/DESIGN.md`, "Days 1 to 3").
 
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 

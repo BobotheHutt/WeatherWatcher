@@ -145,7 +145,7 @@ Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_d
 
 ### Days 1 to 3 (built 2026-12-12)
 
-What the tests of `RESEARCH.md` sections 13d to 13f support, built for every place:
+What the tests of `RESEARCH.md` sections 13d to 13g support, built for every place:
 
 - **Temperature and dew point:** the mean of the NBM and the official forecast, plus the GFS MOS correction spread between stations. At
   each of about 1,900 stations with MOS, d = mean(NBM, official, GFS MOS) - (NBM + official) / 2; at every 2.5 km grid point the correction
@@ -154,27 +154,36 @@ What the tests of `RESEARCH.md` sections 13d to 13f support, built for every pla
   used separately: the grid treats every place alike.
 - **Wind:** the NBM wind plus the fixed adjustment by NBM speed, local hour and day (13e, "fixed table"), from `pipeline/days13.json`
   (`research/days13_config.py`; median observed minus NBM over every 2026 date of section 13). The learned trees add only 1 to 2% more.
-- **Not changed:** daily highs and lows (the official ones are better on days 1 and 2, 13c), gusts, precipitation, sky cover.
+- **Highs and lows (added 2026-12-12, 13g):** the same method on the day's maximum and minimum: the NBM's TMAX / TMIN, the official
+  maxt / mint (YGUZ98 / YHUZ98, with the days 4 to 7 files YGUZ97 / YHUZ97 for a last period they do not hold) and GFS MOS's own maximum
+  and minimum (X/N), spread the same way. Periods as in the official grids (maximum 12 to 00 UTC, minimum 00 to 12 UTC, the first three of
+  each kind from T); MOS ends at about T+63h, so the third maximum and often the third minimum fall back to the NBM and official mean. 13c
+  had found the official highs and lows better than the NBM's alone on day 1; the mean with MOS beats them on all three days. If these
+  inputs are missing the run still writes the hourly values and the page keeps the official highs and lows.
+- **Not changed:** gusts, precipitation, sky cover.
 - **Pipeline:** `pipeline/days13.py`, workflow `days13.yml`, started by the Worker at 03:20, 09:20, 15:20 and 21:20 UTC (issue T = 03, 09,
   15, 21 UTC, as tested): the NBM run started at T-3h, the newest NDFD files named at least 10 minutes before T (at the MOS stations only;
   the NDFD grid has the NBM's size but not its points), GFS MOS started at T-9h from the Iowa Environmental Mesonet MOS service (six
   stations per request, about 320 requests; NCEP's own server refuses requests from this kind of client). About 3 minutes. Writes
-  `corr/days/YYYYmmddHH/grid.bin` (tiles as `corr/`, 3 variables x 23 leads, T+12h to T+78h every 3 hours, about 130 MB),
+  `corr/days/YYYYmmddHH/grid.bin` (tiles as `corr/`, 3 variables x 23 leads, T+12h to T+78h every 3 hours, then 6 planes for the highs
+  and lows; about 143 MB),
   `meta.json` and `corr/days/latest.json`; the bucket's 1-day rule for `corr/` removes old issues.
-- **Stored as half the NBM plus the correction** for temperature and dew point, so the page adds half of the official forecast it already
-  has (the newest one, not the one at T). Wind is stored as the forecast.
+- **Stored as half the NBM plus the correction** for temperature, dew point, highs and lows, so the page adds half of the official forecast
+  it already has (the newest one, not the one at T). Wind is stored as the forecast.
 - **Worker and page:** the `days` part of `/v1/forecast` (one tile by byte range, kept 6 hours), or the page reads R2 directly. The page
   interpolates the 3-hourly values linearly to each hour and applies them from T+12h to T+78h; the hourly correction replaces them for its
   12 hours. Issues older than 9 hours are not used; without the file the hours are the NWS forecast. The hours are not marked (the blue
-  underline stays the hourly correction's); About describes the method.
+  underline stays the hourly correction's); About describes the method. A day's high (low) is half the official one plus ours for our
+  period that holds the middle of the official period (the official periods follow local time, ours UTC).
 - **Daily scoring (2026-12-12):** each run also writes `archive/days/YYYYmmddHH.npz`, the station table (every station: the NBM, the
   official forecast, the published value at the station's grid point, and for temperature and dew point the value with the station's own
-  MOS left out, which is the fair figure for places between stations). `pipeline/score13.py`, run by `score.yml` after `score.py`, scores
+  MOS left out, which is the fair figure for places between stations; the same for the highs and lows). `pipeline/score13.py`, run by `score.yml` after `score.py`, scores
   the two newest issue days whose 78 hours are all observed (the observations come from the hourly archive tables), against the official
   forecast and the NBM by day, and keeps `scores/days/daily/YYYYmmdd.json` and `scores/days/summary.json` (last 30 days, intervals over
   days). An issue day is complete about four days later, so the first scores appear four days after the first table. Checked here on
   four issues of 2026-12-08 regenerated after the fact: ours below the official forecast on every day for all three variables.
-- **Not yet done:** a replacement for NAM MOS if one appears.
+- **Not yet done:** scoring of the highs and lows (the station table holds them, but the hourly archive has no 6-hour maximum and minimum
+  groups to score them against); a replacement for NAM MOS if one appears.
 
 ## Place pages and search (2026-12-05)
 

@@ -324,7 +324,11 @@ async function daysPart(lat, lon, ctx) {
     const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
     const at = (v, L) => { const x = a[((v * nl + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
     const t0 = Date.parse(m.issue);
-    return [m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH })), 6 * 3600];
+    const h = m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
+    // highs and lows: planes after the 3 x leads planes; v is half the NBM's value plus the correction (the page adds half the official)
+    const hl = (m.hilo || []).map((p, q) => { const x = a[((3 * nl + q) * T + (j % T)) * T + (i % T)];
+      return { kind: p.kind, s: Date.parse(p.start), e: Date.parse(p.end), v: x === m.missing ? null : x / 10 }; });
+    return [{ h, hl }, 6 * 3600];
   }, ctx);
 }
 export function forecast(url, ctx) {

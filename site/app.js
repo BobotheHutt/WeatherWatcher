@@ -314,7 +314,8 @@ async function ours(lat, lon) {
   return m.leads_h.map((h, L) => ({ t: t0 + h * H1, temp: at(0, L), dpt: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
 }
 // our days 1 to 3 from R2 directly (the Worker's "days" part does the same): temperature and dew point as half the NBM plus the MOS
-// correction (th, dh: the shown value is half the official forecast plus this), wind as the adjusted NBM wind in mph (pipeline/days13.py)
+// correction (th, dh: the shown value is half the official forecast plus this), wind as the adjusted NBM wind in mph, and the highs and lows
+// (hl: periods with v, the high or low being half the official one plus v) (pipeline/days13.py)
 async function days13(lat, lon) {
   const latest = await (await fetch(`${DATA}/corr/days/latest.json`, { cache: 'no-cache' })).json();
   if (Date.now() - Date.parse(latest.issue) > 9 * H1) throw new Error('stale');
@@ -327,7 +328,10 @@ async function days13(lat, lon) {
   const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
   const at = (v, L) => { const x = a[((v * nl + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
   const t0 = Date.parse(m.issue);
-  return m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
+  const h = m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
+  const hl = (m.hilo || []).map((p, q) => { const x = a[((3 * nl + q) * T + (j % T)) * T + (i % T)];
+    return { kind: p.kind, s: Date.parse(p.start), e: Date.parse(p.end), v: x === m.missing ? null : x / 10 }; });
+  return { h, hl };
 }
 // a value of the 3-hourly day 1 to 3 series at hour t, linear between the two steps around it; null outside it or where a step is missing
 function at3(dd, t, k) {
@@ -355,8 +359,9 @@ const clock = (t) => fmt(t, { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (t) => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
 const sumOver = (iv, a, b) => iv.reduce((s, x) => { const o = Math.min(b, x.b) - Math.max(a, x.a); return o > 0 ? s + x.v * o / (x.b - x.a) : s; }, 0);
 
-function build(d, o, dd) {
+function build(d, o, D) {
   const { lat, lon } = S.loc, now = Date.now();
+  const dd = Array.isArray(D) ? D : D && D.h, hl = (D && D.hl) || [];   // an array: saved before the highs and lows were added
   if (dd) {   // days 1 to 3: half the official value plus ours for temperature and dew point, our wind; the next 12 hours below replace these
     for (const h of d.hours) {
       const th = at3(dd, h.t, 'th'), dh = at3(dd, h.t, 'dh'), w = at3(dd, h.t, 'wind');
@@ -397,7 +402,10 @@ function build(d, o, dd) {
     const mid = (iv) => iv.a + (iv.b - iv.a) / 2;
     const mx = d.maxT.find((iv) => dayKey(mid(iv)) === x.k), mn = d.minT.find((iv) => dayKey(mid(iv) - 12 * H1) === x.k);
     const temps = x.hrs.map((h) => h.temp).filter((v) => v != null);
-    x.hi = mx ? mx.v : Math.max(...temps); x.lo = mn ? mn.v : Math.min(...temps);
+    // days 1 to 3: half the official high (low) plus ours, for our period that holds the middle of the official one
+    const ours = (iv, kind) => { const p = iv && hl.find((p) => p.kind === kind && p.v != null && mid(iv) >= p.s && mid(iv) < p.e); return p ? iv.v / 2 + p.v : null; };
+    const ohi = ours(mx, 'max'), olo = ours(mn, 'min');
+    x.hi = ohi != null ? ohi : mx ? mx.v : Math.max(...temps); x.lo = olo != null ? olo : mn ? mn.v : Math.min(...temps);
     x.hiFromGrid = !!mx; x.loTonight = !!mn;
     x.pop = Math.max(0, ...use.map((h) => h.pop));
     const a = Math.max(x.t0, x.k === todayK ? now : 0);
