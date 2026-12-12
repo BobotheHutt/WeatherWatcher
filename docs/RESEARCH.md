@@ -985,6 +985,50 @@ At the stations with MOS:
   stations is untested). On day 3 the MET available in real time ends at 57 hours. MOS depends on the GFS and NAM models; if either is
   replaced, the guidance would need the same test.
 
+### 13f. Carrying the MOS gain to places between stations (2026-12-12)
+
+Question: the MOS gain of 13d exists only at the about 1,900 stations with MOS. Does it carry to nearby places that have none? `mosspread.py`,
+`results/mosspread_C.json.gz`.
+
+**Setup.** At each issue time and lead, each MOS station's correction is the four-forecast mean (13d) minus the base forecast (the NBM and
+official blend, or the NBM). At every station, the correction applied is the distance-weighted mean of the other stations' corrections
+(Gaussian weights, sigma km, shrunk toward zero by k), so no station uses its own MOS: scored at a station, it is what a place without MOS
+would get at that distance from its neighbors. Settings (sigma 25, 50, 100, 200 km; k 0.25, 1, 4) chosen on the 2026 development dates:
+temperature sigma 50 km, dew point 50 km (blend base), wind 100 km with the strongest shrinkage. Scored once on the 15th of May to November
+2026, on the same rows as 13d, at all 2,425 stations; also at the 523 stations that have no MOS at all, and by distance to the nearest other
+station with MOS.
+
+MAE (temperature and dew point in deg F, wind in kt), and differences (median [95% interval over dates]):
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature, blend | 2.339 | 2.479 | 2.699 |
+| blend + spread MOS | 2.278 | 2.403 | 2.624 |
+| blend + spread MOS - blend | -0.061 [-0.091, -0.032] | -0.075 [-0.119, -0.034] | -0.075 [-0.117, -0.038] |
+| blend + spread MOS - NBM | -0.087 [-0.131, -0.048] | -0.083 [-0.129, -0.045] | -0.077 [-0.103, -0.054] |
+| same, stations without MOS: - blend | -0.061 [-0.088, -0.033] | -0.080 [-0.119, -0.042] | -0.070 [-0.108, -0.035] |
+| same, nearest MOS 60 km or more: - blend | -0.060 [-0.078, -0.034] | -0.071 [-0.106, -0.039] | -0.070 [-0.112, -0.035] |
+| Dew point, blend | 2.458 | 2.641 | 2.932 |
+| blend + spread MOS | 2.400 | 2.581 | 2.864 |
+| blend + spread MOS - blend | -0.059 [-0.099, -0.020] | -0.063 [-0.123, +0.016] | -0.068 [-0.124, -0.020] |
+| blend + spread MOS - NBM | -0.109 [-0.179, -0.044] | -0.084 [-0.140, +0.004] | -0.059 [-0.111, -0.011] |
+| same, stations without MOS: - blend | -0.072 [-0.113, -0.029] | -0.055 [-0.123, +0.035] | -0.057 [-0.109, -0.014] |
+| Wind, NBM | 2.247 | 2.394 | 2.551 |
+| NBM + spread MOS | 2.279 | 2.412 | 2.550 |
+| NBM + spread MOS - NBM | +0.032 [+0.019, +0.043] | +0.018 [+0.006, +0.029] | -0.001 [-0.015, +0.010] |
+
+**Findings.**
+
+- **Temperature: the MOS gain carries.** Spread from neighboring MOS stations, it improves the blend by about 3% on every day (about 35 to
+  40% of the 13d gain at MOS stations), with intervals excluding zero, and the same holds at stations with no MOS at all and at stations 60 km
+  or more from the nearest one.
+- **Dew point: it carries on days 1 and 3** (2 to 3%, intervals excluding zero); on day 2 the interval reaches zero.
+- **Wind: it does not.** Spread MOS wind makes the forecast worse on days 1 and 2 (it was worse at every setting on the development dates as
+  well). MOS wind is fitted to each station's own anemometer and exposure, which a neighbor does not share; the MOS wind gain stays at the MOS
+  stations.
+- Why it carries when the station bias does not (13b): the station bias is a fixed property of each sensor's site, while the MOS correction
+  changes with the weather and is shared over a region (how the GFS and NAM see the air mass compared with the NBM).
+
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
 Question: the station bias of 13a is one number per station and hour of day. Does a model that learns how the NBM's error depends on the
@@ -1267,8 +1311,9 @@ python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hi
 python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && python3 coastal.py score
 python3 satellite.py fetch && python3 satellite.py score
 python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && python3 consensus.py mos cached && python3 consensus.py score
+python3 mosspread.py
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
