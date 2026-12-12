@@ -1147,6 +1147,14 @@ Ours minus the NBM:
 - **Biases in December:** every forecast's lows were too cold (official -1.1 to -1.6 deg F, ours -1.0 to -1.5), and ours runs low for wind
   (-0.2 to -0.36 kt; the fixed table comes from May to November) while the official wind is high on days 1 and 2. Worth watching in the live
   scores; no change made on 8 days.
+- **The cold lows, checked (`lowcheck.py`, `results/lowcheck.json.gz`).** The observed low covers 00 to 12 UTC, but in December the coldest
+  hour is near sunrise, after 12 UTC outside the East. Extending each observed low with the hourly reports to 08:00 local standard time (by
+  longitude), the bias of ours, all three days pooled, changes from -0.07 to +0.02 deg F in the Eastern zone, -1.22 to -0.82 Central, -2.01 to
+  -1.34 Mountain and -1.85 to -1.04 Pacific (official and NBM alike), and MAE drops by 0.02 to 0.30 deg F. So about 0.1 to 0.8 deg F of the
+  cold bias is the observing window, and about 1 deg F remains in the Central, Mountain and Pacific zones in every forecast (somewhat less in
+  truth, because hourly reports miss the lowest moment). Highs are hardly affected by the window (changes of 0.03 or less); Mountain highs are
+  also cold (-0.7 to -1.0) in every forecast. Ours stays below the official forecast's MAE in every zone with either window. Eight days in one
+  pattern: not enough to fit a correction.
 
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
@@ -1433,10 +1441,10 @@ python3 satellite.py fetch && python3 satellite.py score
 python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && python3 consensus.py mos cached && python3 consensus.py score
 python3 mosspread.py && python3 mosspread.py mav
 python3 hilo2.py                   # needs the hilo_ files above and the mos_raw cache
-python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score
+python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score && python3 lowcheck.py
 python3 days13_config.py           # the wind table and MOS station list of pipeline/days13.json
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
