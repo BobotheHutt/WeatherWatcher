@@ -16,6 +16,7 @@ the NBM's 1- to 12-hour errors, settings chosen in 2025). Scored once on the 15t
 same rows; the MOS methods only at stations with MOS (also reported: the blend on those rows).
 
     python3 consensus.py mos       fetch MOS for the stations (one request per station and model)
+    python3 consensus.py blend     NBM and official only (no MOS needed): all stations
     python3 consensus.py score
 Writes $WW_DATA/temps/mos_YYYYmmddHH.npz (mav_*, met_*, and *_fresh for the optimistic runs; leads x stations); results/consensus_C.json.
 """
@@ -82,10 +83,15 @@ def fetch_mos():
 
 
 # ---- scoring ---------------------------------------------------------------------------------------------------------
+NOMOS = False
 def load(T):
     fa, fb, fc = f'{OUT}/day_{T:%Y%m%d%H}.npz', f'{OUT}/dayndfd_{T:%Y%m%d%H}.npz', f'{OUT}/mos_{T:%Y%m%d%H}.npz'
-    if not all(os.path.exists(f) for f in (fa, fb, fc)):
+    if not all(os.path.exists(f) for f in ((fa, fb) if NOMOS else (fa, fb, fc))):
         return None
+    if NOMOS:
+        A = np.load(fa); z = {k: np.full(A['nbm_temp'].shape, np.nan, np.float32) for k in
+                              [f'{a}_{v}' for a in ('mav', 'met', 'mav_fresh', 'met_fresh') for v in VARS]}
+        return A, np.load(fb), z
     return np.load(fa), np.load(fb), np.load(fc)
 
 
@@ -162,8 +168,23 @@ def score():
     chosen = {v: tuple(x) for v, x in json.load(open(f'{RES}/dayahead.json'))['chosen'].items()}
     for d in FT.dates('devC'):
         DA.SRC[d] = DA.short_sums(d)
-    W = fit_weights()
+    W = {v: [0.25] * 4 for v in VARS} if NOMOS else fit_weights()
     held = rows('C', chosen, W)
+    if NOMOS:
+        pairs = {'all': [('blend', 'official'), ('blend', 'nbm'), ('blend+sbias', 'official'), ('blend+sbias', 'nbm+sbias'), ('nbm+sbias', 'official')]}
+        res = {'C': {}}
+        for v in VARS:
+            res['C'][v] = {}
+            for g in ('day 1', 'day 2', 'day 3'):
+                Ls = DA.GROUPS[g]
+                r = {nm: round(DA.mae(held, held, 'all:' + nm, v, Ls)[0], 3) for nm in ('official', 'nbm', 'blend', 'nbm+sbias', 'blend+sbias')}
+                r['rows'] = DA.mae(held, held, 'all:nbm', v, Ls)[1]
+                for a, b in pairs['all']:
+                    r[f'{a} - {b}'] = DA.boot(held, 'all:' + a, 'all:' + b, v, Ls)
+                res['C'][v][g] = r
+                print(v, g, json.dumps(r), flush=True)
+        json.dump(res, open(f'{RES}/blend_C.json', 'w'), indent=1)
+        return
     pairs = {'all': [('blend', 'official'), ('blend', 'nbm'), ('blend+sbias', 'official'), ('blend+sbias', 'nbm+sbias')],
              'mos': [('mean4', 'official'), ('mean4', 'blend'), ('fit', 'blend'), ('mean4+sbias', 'official'), ('mean4+sbias', 'blend+sbias'),
                      ('fit+sbias', 'blend+sbias')],
@@ -189,5 +210,7 @@ if __name__ == '__main__':
     st = json.load(open(f'{OUT}/stations.json')); DA.NST = len(st)
     if sys.argv[1] == 'mos':
         fetch_mos()
+    elif sys.argv[1] == 'blend':
+        NOMOS = True; score()
     else:
         score()
