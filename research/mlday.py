@@ -19,7 +19,8 @@ Scored once on the 15th of May to November 2026 (set C), the same rows as dayahe
     python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C
     python3 mlday.py fetch         the extra NBM fields for C, devC and dev2C
     python3 mlday.py score
-Writes $WW_DATA/temps/dayx_YYYYmmddHH.npz; results/mlday_C.json.
+    python3 mlday.py wind          the wind check: a fixed adjustment by NBM wind, local hour and lead against the trees
+Writes $WW_DATA/temps/dayx_YYYYmmddHH.npz; results/mlday_C.json, results/mlday_wind_C.json.
 """
 import sys, os, json, datetime as dt, multiprocessing as mp
 import numpy as np
@@ -184,7 +185,77 @@ def score():
     json.dump(res, open(f'{RES}/mlday_C.json', 'w'), indent=1)
 
 
+def fixed_table(a, b, past, now):
+    """median observed-minus-NBM wind by NBM wind (1 kt bins to 25 kt), local hour (3-hour bins) and day group, from past dates"""
+    def key(r, m):
+        w = np.clip(np.floor(r['common'][m, 10]), 0, 25).astype(int)
+        h = (np.floor((np.arctan2(r['common'][m, 1], r['common'][m, 2]) / (2 * np.pi) * 24) % 24 / 3)).astype(int)
+        g = np.searchsorted([24, 48], r['common'][m, 0])
+        return (w * 8 + h) * 3 + g
+    ka, kb = key(a, past), key(b, now)
+    ya = a['y'][past]
+    med = np.zeros(26 * 8 * 3, np.float32)
+    for k in np.unique(ka):
+        sel = ka == k
+        if sel.sum() >= 50:
+            med[k] = np.median(ya[sel])
+    return med[kb]
+
+
+def score_wind():
+    """Section 13e check: how much of the trees' wind gain does a fixed adjustment by NBM wind speed, local hour and lead get?"""
+    st = json.load(open(f'{OUT}/stations.json'))
+    lat, lon = np.array([s['lat'] for s in st], np.float32), np.array([s['lon'] for s in st], np.float32)
+    elev = np.array([s.get('elev') or 0 for s in st], np.float32)
+    G = gauss(50.0, lat, lon)
+    chosen = {v: tuple(x) for v, x in json.load(open(f'{RES}/dayahead.json'))['chosen'].items()}
+    for d in FT.dates('devC'):
+        DA.SRC[d] = DA.short_sums(d)
+    v = 'wind'
+    tr = [build(w, chosen, lat, lon, elev, G)[v] for w in TRAIN]
+    a = {k: np.concatenate([t[k] for t in tr]) for k in tr[0]}
+    b = build('C', chosen, lat, lon, elev, G)[v]
+    fold = np.random.default_rng(0).integers(0, 5, len(st))
+    FX = [0, 1, 2, 10]                                   # lead, local hour (sine, cosine), NBM wind
+    Xa_f = a['common'][:, FX]; Xb_f = b['common'][:, FX]
+    Xa_fs = np.concatenate([Xa_f, a['own'][:, -1:]], 1); Xb_fs = np.concatenate([Xb_f, b['own'][:, -1:]], 1)
+    Xa_s = np.concatenate([a['common'], a['own']], 1); Xb_s = np.concatenate([b['common'], b['own']], 1)
+    P = {k: np.zeros(len(b['y']), np.float32) for k in ('table', 'fixed', 'fixed+sb', 'station', 'between')}
+    for d in np.unique(b['date']):
+        past = a['date'] < d; now = b['date'] == d
+        P['table'][now] = fixed_table(a, b, past, now)
+        P['fixed'][now] = model().fit(Xa_f[past], a['y'][past]).predict(Xb_f[now])
+        P['fixed+sb'][now] = model().fit(Xa_fs[past], a['y'][past]).predict(Xb_fs[now])
+        P['station'][now] = model().fit(Xa_s[past], a['y'][past]).predict(Xb_s[now])
+        for f in range(5):
+            keep = past & (fold[a['st']] != f); sel = now & (fold[b['st']] == f)
+            P['between'][sel] = model().fit(a['common'][keep], a['y'][keep]).predict(b['common'][sel])
+        print('trained for', dt.date.fromordinal(int(d)), flush=True)
+    sb = b['own'][:, -1]
+    F = {'nbm': b['nbm'], 'nbm+sbias': b['nbm'] + sb, 'fixed table': b['nbm'] + P['table'], 'fixed trees': b['nbm'] + P['fixed'],
+         'fixed trees with station bias': b['nbm'] + P['fixed+sb'], 'trees at station': b['nbm'] + P['station'],
+         'trees between stations': b['nbm'] + P['between']}
+    R = {}
+    for d in np.unique(b['date']):
+        R[d] = {}
+        for L in LL:
+            s = (b['date'] == d) & (b['L'] == L)
+            for nm, x in F.items():
+                R[d][(nm, v, L)] = [float(np.abs(b['obs'][s] - x[s]).sum()), int(s.sum())]
+    res = {}
+    for g in ('day 1', 'day 2', 'day 3'):
+        Ls = DA.GROUPS[g]; m = np.isin(b['L'], Ls)
+        r = {nm: round(DA.mae(R, R, nm, v, Ls)[0], 3) for nm in F}
+        r['mean error'] = {nm: round(float(np.mean(b['obs'][m] - x[m])), 3) for nm, x in F.items()}
+        for x, y in (('fixed table', 'nbm'), ('fixed trees', 'nbm'), ('trees between stations', 'fixed trees'),
+                     ('fixed trees with station bias', 'nbm+sbias'), ('trees at station', 'fixed trees with station bias')):
+            r[f'{x} - {y}'] = DA.boot(R, x, y, v, Ls)
+        res[g] = r
+        print(g, json.dumps(r), flush=True)
+    json.dump(res, open(f'{RES}/mlday_wind_C.json', 'w'), indent=1)
+
+
 S_N = None
 if __name__ == '__main__':
     DA.NST = len(json.load(open(f'{OUT}/stations.json')))
-    {'fetch': fetch, 'score': score}[sys.argv[1]]()
+    {'fetch': fetch, 'score': score, 'wind': score_wind}[sys.argv[1]]()
