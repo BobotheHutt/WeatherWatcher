@@ -931,6 +931,10 @@ Differences, median [95% interval over dates]:
 2. Does `hgb` hold up trained on all hours and seasons?
 3. Does the radar baseline predict rain arrival at a point, scored against gauges?
 4. How does it compare with NOAA's own nowcast products in the same bucket?
+5. Do coastal and offshore observations improve the hourly correction near coasts? NOAA NDBC weather buoys and C-MAN stations, and the NOAA
+   CO-OPS tide stations that carry weather sensors (wind, air temperature, pressure), report hourly where airport stations are sparse. Add
+   them as extra sites for the current-error field (sections 5 and 8), with quality control per sensor, and score at coastal stations held
+   out, against the correction without them. (Queued 2026-12-12.)
 
 ## Reproducing
 
