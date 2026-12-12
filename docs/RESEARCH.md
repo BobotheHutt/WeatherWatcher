@@ -925,6 +925,66 @@ Differences, median [95% interval over dates]:
 - Consequence: keep the official highs and lows on days 1 and 2. The NBM's day 3 values are better, but the gain is small and mixing sources
   between days would need its own check that highs and lows stay consistent with the hourly values.
 
+### 13d. Blending the NBM with the official forecast and with MOS (2026-12-12)
+
+Question: in 2026 the NBM and the official forecast are about equally good on days 1 to 3 (13a). Does their average beat both, and does adding
+MOS, the NWS statistical guidance fitted for each station on years of its own observations, help further? `consensus.py`,
+`results/blend_C.json.gz` (NBM and official, all stations), `results/consensus_C.json.gz` (with MOS).
+
+**Setup.** Same issue times, leads, rows and held-out dates as 13a (the 15th of May to November 2026). MOS from the Iowa Environmental Mesonet
+archive: MAV (GFS MOS) and MET (NAM MOS), at the age they would have in real time (the newest MAV is the run 9 hours before the issue time, the
+newest MET the 00 or 12 UTC run at least 4 hours before it). Methods: `blend` = (NBM + official) / 2; `mean4` = the plain mean of the NBM, the
+official forecast, MAV and MET; `fit` = weights for the four, summing to 1, fitted on the 2026 development dates. MOS is scored at the 1,906
+stations that have it, on the rows where all four forecasts exist. On day 3 that is only the leads to 57 hours, because the MET run that is
+available in real time ends there. A first score on a partial download (212 stations, all in four states) is superseded by this one.
+
+MAE at all stations (temperature and dew point in deg F, wind in kt), and differences (median [95% interval over dates]):
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature, official / NBM / blend | 2.407 / 2.365 / 2.339 | 2.560 / 2.486 / 2.479 | 2.789 / 2.701 / 2.699 |
+| blend - official | -0.068 [-0.087, -0.047] | -0.081 [-0.103, -0.059] | -0.089 [-0.123, -0.064] |
+| blend - NBM | -0.027 [-0.056, +0.001] | -0.008 [-0.037, +0.020] | -0.002 [-0.031, +0.033] |
+| Dew point, official / NBM / blend | 2.506 / 2.509 / 2.458 | 2.696 / 2.663 / 2.641 | 3.000 / 2.923 / 2.932 |
+| blend - official | -0.049 [-0.081, +0.002] | -0.056 [-0.081, -0.023] | -0.068 [-0.088, -0.050] |
+| blend - NBM | -0.049 [-0.131, -0.004] | -0.020 [-0.078, +0.012] | +0.009 [-0.015, +0.031] |
+| Wind, official / NBM / blend | 2.297 / 2.247 / 2.251 | 2.437 / 2.394 / 2.399 | 2.601 / 2.551 / 2.562 |
+| blend - NBM | +0.004 [+0.001, +0.007] | +0.005 [-0.003, +0.011] | +0.010 [+0.004, +0.019] |
+
+At the stations with MOS:
+
+| | Day 1 | Day 2 | Day 3 (to 57 h) |
+|---|---|---|---|
+| Temperature, official | 2.347 | 2.496 | 2.738 |
+| NBM | 2.298 | 2.409 | 2.649 |
+| blend | 2.279 | 2.410 | 2.650 |
+| MAV alone / MET alone | 2.392 / 2.746 | 2.520 / 2.930 | 2.755 / 3.097 |
+| mean4 | 2.109 | 2.224 | 2.409 |
+| fit | 2.109 | 2.224 | 2.421 |
+| mean4 - blend | -0.169 [-0.200, -0.144] | -0.186 [-0.236, -0.132] | -0.241 [-0.315, -0.173] |
+| mean4 + station bias - blend + station bias | -0.121 [-0.146, -0.101] | -0.134 [-0.189, -0.076] | -0.183 [-0.275, -0.104] |
+| Dew point, NBM / blend / mean4 | 2.328 / 2.313 / 2.208 | 2.509 / 2.510 / 2.402 | 2.750 / 2.768 / 2.593 |
+| mean4 - blend | -0.104 [-0.161, -0.054] | -0.111 [-0.173, -0.007] | -0.176 [-0.278, -0.078] |
+| Wind, NBM / blend / mean4 | 2.243 / 2.243 / 2.191 | 2.388 / 2.389 / 2.311 | 2.511 / 2.520 / 2.410 |
+| mean4 - blend | -0.051 [-0.078, -0.031] | -0.076 [-0.123, -0.041] | -0.110 [-0.184, -0.053] |
+| mean4 with MOS 3 hours old - mean4 (temperature) | -0.039 [-0.043, -0.035] | -0.029 [-0.040, -0.014] | -0.039 [-0.049, -0.030] |
+
+**Findings.**
+
+- **The blend of the NBM and the official forecast beats the official forecast** by 2 to 3% on every day and variable (the dew point day 1
+  interval just reaches zero). Against the NBM alone it is no better except for dew point on day 1, and slightly worse for wind.
+- **At stations with MOS, the plain mean of the NBM, the official forecast, MAV and MET is the best forecast tested in this section:** 7 to 9%
+  better than the blend for temperature, 4 to 6% for dew point, 2 to 4% for wind, with every interval excluding zero; it stays well ahead
+  with the station bias added to both.
+- MOS alone is not better than the NBM nationally (MAV is worse by about 0.1 deg F, MET by 0.4 to 0.5). The gain comes from combining: the
+  four forecasts' errors are partly independent. (On the first, four-state sample MAV alone beat the NBM; that does not hold nationally.)
+- The plain mean is as good as the fitted weights, so the result does not rest on anything fitted: there is no question of the weights having
+  seen dates after the held-out ones.
+- Fresher MOS would add only about 0.03 to 0.04 deg F; the real-time age is not what limits it.
+- Limits: MOS exists only at about 1,900 stations, so this helps only at those points (whether its gain can be carried to places between
+  stations is untested). On day 3 the MET available in real time ends at 57 hours. MOS depends on the GFS and NAM models; if either is
+  replaced, the guidance would need the same test.
+
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
 Question: the station bias of 13a is one number per station and hour of day. Does a model that learns how the NBM's error depends on the
@@ -1206,8 +1266,9 @@ python3 dayahead.py score spread
 python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hilo.py score
 python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && python3 coastal.py score
 python3 satellite.py fetch && python3 satellite.py score
+python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && python3 consensus.py mos cached && python3 consensus.py score
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
