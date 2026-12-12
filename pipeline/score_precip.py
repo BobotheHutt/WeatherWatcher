@@ -14,7 +14,8 @@ What is scored (precipitation yes or no; the page counts 20 dBZ and more as prec
     persist    the radar now carried unchanged to every lead (the baseline a forecast must beat)
     page       lead 0 only: what the page says at the station itself (precipNow: at >= 20 dBZ, or near >= 20 dBZ when the station's report
                says it is precipitating)
-Groups: all reports; "snow": reports of snow or of no precipitation (the other types left out); the West (west of 105 W), the Plains (105 W
+Groups: all reports; "snow": reports of snow or of no precipitation (the other types left out); "light": reports of light precipitation
+or of none (moderate and heavy left out); the West (west of 105 W), the Plains (105 W
 to 90 W), the East.
 
 Writes, laid out as the keys in the R2 bucket:
@@ -32,7 +33,7 @@ TH = 21                       # image code of 20 dBZ (codes are 1 + dBZ; 0 = no 
 WIN = 600                     # seconds between the frame's time and the report
 BANDS = [('now', 0, 0), ('5 to 30 min', 5, 30), ('35 to 60 min', 35, 60), ('65 to 90 min', 65, 90), ('95 to 120 min', 95, 120),
          ('2 to 4 h', 121, 240), ('4 to 6.7 h', 241, 400)]
-GROUPS = ('all', 'snow', 'west', 'plains', 'east')
+GROUPS = ('all', 'snow', 'light', 'west', 'plains', 'east')
 NBOOT = 2000
 
 
@@ -72,7 +73,7 @@ def score_day(rdir, wxdir, stations, day, csv=None):
     if list(recs[0]['ids']) != ids:
         raise SystemExit('the record and the station list differ in their stations')
     nst = len(ids)
-    obs = {k: [] for k in ('st', 't', 'precip', 'typ')}
+    obs = {k: [] for k in ('st', 't', 'precip', 'typ', 'inten')}
     for d in (day, day + dt.timedelta(days=1)):
         c = csv(d) if csv else None
         if csv and not c:
@@ -96,11 +97,11 @@ def score_day(rdir, wxdir, stations, day, csv=None):
         now = at[i0] >= TH
         for k, m in enumerate(mins):
             mk = M[row + k]; have = (mk >= 0) & cov
-            y = np.zeros(nst, bool); ty = np.zeros(nst, np.int8)
-            y[have] = obs['precip'][mk[have]] == 1; ty[have] = obs['typ'][mk[have]]
+            y = np.zeros(nst, bool); ty = np.zeros(nst, np.int8); it = np.zeros(nst, np.int8)
+            y[have] = obs['precip'][mk[have]] == 1; ty[have] = obs['typ'][mk[have]]; it[have] = obs['inten'][mk[have]]
             prods = {'radar': at[k] >= TH, 'persist': now} if m > 0 else {'radar': now, 'page': now | ((near[i0] >= TH) & y)}
             for g in GROUPS:
-                gm = have & (gmask[g] if g != 'snow' else ((ty == 0) | (ty == 3)))
+                gm = have & (((ty == 0) | (ty == 3)) if g == 'snow' else (it <= 1) if g == 'light' else gmask[g])
                 if not gm.any():
                     continue
                 yy = y[gm]
@@ -166,7 +167,7 @@ def markdown(s):
     L = [f"### Precipitation against station reports ({len(s['days'])} days, {s['days'][0]} to {s['days'][-1]})", '',
          'Precipitation yes or no at 20 dBZ, against the station report nearest the valid time. "Now" is the radar at a place without a station; '
          'the page row is what the page says at the station itself. Intervals: 95% over days.', '']
-    for g, nm in (('all', 'All reports'), ('snow', 'Snow or no precipitation'), ('west', 'West of 105 W')):
+    for g, nm in (('all', 'All reports'), ('snow', 'Snow or no precipitation'), ('light', 'Light or no precipitation'), ('west', 'West of 105 W')):
         G = s['groups'].get(g, {})
         if not G:
             continue
