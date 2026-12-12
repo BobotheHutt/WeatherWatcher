@@ -132,7 +132,7 @@ def run():
             x = TC.obs_at(X + dt.timedelta(hours=12 + h))
             x = np.full(len(st), np.nan) if x is None else np.where(h <= (8 - off) - 12, x, np.nan)
             ext = np.where(np.isnan(ext), x, np.where(np.isnan(x), ext, np.fmin(ext, x)))
-        o_ext = np.where(np.isfinite(ext), np.fmin(o_grp, ext), np.nan)
+        o_ext = np.where(np.isfinite(ext) & np.isfinite(o_grp), np.fmin(o_grp, ext), np.nan)
         valid = np.array([(T + dt.timedelta(hours=L) - X).total_seconds() / 3600 for L in range(1, 13)])      # hours after the night's 00 UTC
         cover = (valid[:, None] >= 0) & (valid[:, None] <= (8 - off)[None, :]) & np.isfinite(offh) & np.isfinite(ours)
         oh = np.where(cover, offh, np.inf)

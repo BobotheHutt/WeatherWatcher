@@ -130,7 +130,7 @@ def main():
             x = hourly.get(X + dt.timedelta(hours=12 + h), {}).get('temp', np.full(S, np.nan))
             x = np.where(h <= (8 - off) - 12, x, np.nan)
             ext = np.where(np.isnan(ext), x, np.where(np.isnan(x), ext, np.fmin(ext, x)))
-        o = np.where(np.isfinite(ext), np.fmin(mm, ext), np.nan)
+        o = np.where(np.isfinite(ext) & np.isfinite(mm), np.fmin(mm, ext), np.nan)
         nb = z['nbm_hilo'][p]
         ok = np.isfinite(o) & (np.abs(o - nb) <= 20)
         for m, k in (('ours', 'loo_hilo'), ('official', 'official_hilo'), ('nbm', 'nbm_hilo')):

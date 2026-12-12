@@ -1160,38 +1160,65 @@ Ours minus the NBM:
 
 Question: what lies behind the cold lows left after the window check of 13h (about -1 deg F in the Central, Mountain and Pacific zones, in every
 forecast)? `westlows.py`, `results/westlows.json.gz`. Western (Mountain and Pacific zone) stations, the day 1 low of the 15 UTC issue the day
-before, nights of December 2 to 9 (about 5,700 to 6,000 station-nights), observed low extended to 08:00 local standard time (13h). Ours: the
-value for places between stations. Candidate causes compared with the error: overnight cloud from METAR (largest reported layer, 03 to 15 UTC;
-ASOS ceilometers see cloud below about 12,000 ft only), the NBM's sky cover over the same hours, snow on the ground (SNODAS) and the HRRR's
-snow cover, observed and forecast overnight wind, and our errors in the evening (03 UTC) temperature and dew point.
+before, nights of December 2 to 9 (about 4,100 to 4,300 station-nights with both 6-hour minimum reports), observed low extended to 08:00 local
+standard time (13h). Ours: the value for places between stations. Candidate causes compared with the error: overnight cloud from METAR (largest
+reported layer, 03 to 15 UTC; ASOS ceilometers see cloud below about 12,000 ft only), the NBM's sky cover over the same hours, snow on the
+ground (SNODAS) and the HRRR's snow cover, observed and forecast overnight wind, and our errors in the evening (03 UTC) temperature and dew point.
+(A first run also let stations without the 6-hour reports in, with a low from a few hourly reports only; corrected, same conclusions.)
 
 Bias of our low (deg F), western station-nights:
 
 | Grouped by | | | | | |
 |---|---|---|---|---|---|
-| Observed cloud | clear: -0.24 | 0.1-0.4: -0.53 | 0.4-0.7: -1.06 | cloudy: -2.85 | |
-| NBM cloud minus observed | much clearer: -3.55 | clearer: -2.55 | about right: -1.04 | cloudier: -0.41 | much cloudier: +0.16 |
-| Station elevation (m) | < 500: -0.83 | 500-1000: -0.90 | 1000-1500: -1.32 | 1500-2000: -2.02 | >= 2000: -2.86 |
-| Observed wind (kt) | < 2: -0.82 | 2-5: -0.90 | 5-10: -1.42 | >= 10: -2.06 | |
-| Evening temperature error | < -3: -3.44 | -3 to -1: -2.04 | -1 to 1: -1.18 | 1 to 3: -0.32 | > 3: +1.97 |
+| Observed cloud | clear: +0.03 | 0.1-0.4: -0.26 | 0.4-0.7: -0.61 | cloudy: -2.74 | |
+| NBM cloud minus observed | much clearer: -3.47 | clearer: -2.49 | about right: -0.87 | cloudier: +0.08 | much cloudier: +0.62 |
+| Station elevation (m) | < 500: -0.68 | 500-1000: -0.66 | 1000-1500: -1.02 | 1500-2000: -1.71 | >= 2000: -2.24 |
+| Observed wind (kt) | < 2: -0.59 | 2-5: -0.74 | 5-10: -1.08 | >= 10: -1.70 | |
+| Evening temperature error | < -3: -3.13 | -3 to -1: -1.88 | -1 to 1: -0.96 | 1 to 3: -0.03 | > 3: +2.40 |
 
-- **Cloud is the main cause found.** On clear nights the low is nearly right (-0.24); under cloud it is 2.85 deg F too cold, and most so
-  where the NBM forecast clearer skies than observed (-3.55). Cloud traps the day's heat; a forecast that clears the sky cools the night too
-  far. The METAR cloud is low and middle cloud only, so "about right" by total cover can still hide missed low cloud.
-- **The error is largely already there in the evening:** our 03 UTC temperature error correlates 0.46 with the low's error. Whatever keeps
+- **Cloud is the main cause found.** On clear nights the low is right (+0.03); under cloud it is 2.74 deg F too cold, and most so where
+  the NBM forecast clearer skies than observed (-3.47). Cloud traps the day's heat; a forecast that clears the sky cools the night too far.
+  The METAR cloud is low and middle cloud only, so "about right" by total cover can still hide missed low cloud.
+- **The error is largely already there in the evening:** our 03 UTC temperature error correlates 0.49 with the low's error. Whatever keeps
   the evening warm (cloud, wind) carries into the night.
 - **Wind is a smaller part:** windier nights and nights where the forecast wind was too low are colder-biased (mixing keeps a windy night
   warm). Our wind table does not touch the temperature, so this is the models' own wind.
-- **Higher stations are worse** (-2.9 above 2,000 m); not explained by snow: the cold bias is not larger where the models have snow and the
-  analysis does not (the reverse: -2.28 where SNODAS has snow and the HRRR none, 576 rows), so the models' snow cover is not the cause here.
-- **Partly a property of the station:** station means over odd and even nights correlate 0.59 (763 stations); half of the stations had a mean
-  below -1 deg F, 9% above +1.
-- All of these together (least squares) explain 29% of the variance of the low's error; the intercept stays at -1.3 deg F.
+- **Higher stations are worse** (-2.2 above 2,000 m); not explained by snow: where SNODAS has snow and the HRRR none (404 rows) the bias is
+  -1.91, the opposite of what missing model snow would do, so the models' snow cover is not the cause here.
+- **Partly a property of the station:** station means over odd and even nights correlate 0.61 (539 stations); 47% of the stations had a mean
+  below -1 deg F, 11% above +1.
+- All of these together (least squares) explain 35% of the variance of the low's error; the intercept stays at -1.0 deg F.
 
-What could use this (not tested yet): (1) for tonight's low, the station-based next-12-hours correction already measures the evening error,
-the strongest single predictor; carrying it to the low as the shift of 13g does would use it from the afternoon issues on; (2) the observed
-low cloud now (satellite cloud mask, METAR) against the NBM's sky cover as a predictor of the coming night's low; (3) the station-fixed part,
-as the station bias of 13c (which helped lows at stations but did not carry between them). Each needs a winter test on dates not used to build it.
+What could use this: (1) for tonight's low, the station-based next-12-hours correction, which measures the evening error (tested in 13j);
+(2) the observed low cloud now (satellite cloud mask, METAR) against the NBM's sky cover as a predictor of the coming night's low; (3) the
+station-fixed part, as the station bias of 13c (which helped lows at stations but did not carry between them).
+
+### 13j. Tonight's low from the next-12-hours correction (2026-12-12)
+
+Question: does carrying the next-12-hours correction into tonight's low improve on the official low? `lowtonight.py`,
+`results/lowtonight_A.json.gz`. Fixed in advance (the shift of 13g): official low + (NBM + correction - official hourly) at the hour the
+official hourly forecast is coldest within the part of the night the correction covers. Correction: `between-gbm+cloud` (section 7; nearby
+stations, not the station's own error), trained on the 2025 development dates. Scored on the 2025 held-out dates (the 15th of each month, all
+seasons), issue times 03 UTC (the night under way; the official low from the last file before 00 UTC), 15 and 21 UTC (the coming night).
+Observed low: 6-hour minimum groups extended to 08:00 local standard time (13h); about 18,200 station-nights per issue time.
+
+| | Official | Shifted | Bias official / shifted | Shifted - official |
+|---|---|---|---|---|
+| All three issue times | 2.33 | 2.33 | +0.03 / +0.75 | -0.001 [-0.051, +0.053] |
+| Issue 03 UTC | 2.28 | 2.13 | -0.18 / +1.00 | -0.154 [-0.235, -0.080] |
+| Issue 15 UTC | 2.39 | 2.49 | +0.13 / +0.43 | +0.094 [+0.042, +0.152] |
+| Issue 21 UTC | 2.31 | 2.37 | +0.14 / +0.83 | +0.055 [-0.015, +0.140] |
+
+- **Fails as specified.** No gain overall; it helps only at 03 UTC, when the night is under way and the correction covers it (Central -0.22,
+  Mountain -0.18), and hurts at 15 UTC, from the afternoon, when it covers only the evening.
+- **It adds a warm bias** (+0.4 to +1.0 deg F) to an official low that has almost none over the year. The official low is drawn below the
+  official hourly values (forecasters know a minimum falls between hours), and the hourly correction is fitted to hourly reports, so adding
+  the hourly difference to the low counts part of that gap twice. Even with that bias the 03 UTC shift is better, so a version without the
+  systematic part (its mean on development dates, which needs the official hourly forecast for those dates) could be worth testing for the
+  night under way.
+- Against the 00 to 12 UTC low alone the picture is the same (all issues -0.05 [-0.10, -0.00], 03 UTC -0.24, 15 UTC +0.08).
+- The cold lows of 13h do not appear in the 2025 year: the official low's bias is near zero with the extended window. December 2026's cold
+  lows belong to that month's weather (13i), not to the official low in general.
 
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
@@ -1479,9 +1506,10 @@ python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && 
 python3 mosspread.py && python3 mosspread.py mav
 python3 hilo2.py                   # needs the hilo_ files above and the mos_raw cache
 python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score && python3 lowcheck.py && python3 westlows.py
+python3 lowtonight.py prep && python3 lowtonight.py run
 python3 days13_config.py           # the wind table and MOS station list of pipeline/days13.json
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/westlows.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/westlows.json.gz`, `results/lowtonight_A.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
