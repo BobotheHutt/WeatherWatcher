@@ -1,7 +1,7 @@
 // WeatherWatcher API Worker.
 //  1. Cron: starts the nowcast workflow every 5 minutes through GitHub's workflow_dispatch API; at 10 minutes past each hour
 //     also the hourly temperature, dew point and wind correction (hourly.yml), and on Mondays at 03:10 UTC its weekly
-//     retraining (train.yml). GitHub's own schedule
+//     retraining (train.yml); the day 1 to 3 forecast (days13.yml) at 20 minutes past 03, 09, 15 and 21 UTC. GitHub's own schedule
 //     is not reliable on this account (see docs/DESIGN.md). Needs a Worker secret GH_TOKEN: a fine-grained token for
 //     this repository only, Actions: read and write. It expires; renew it before then.
 //  2. /v1/forecast?lat=&lon=: everything the page needs for a place in one streamed response (see forecast() below).
@@ -105,7 +105,7 @@ async function route(request, env, ctx) {
 // one line per part, written as each part is ready so the page draws each at once: {"k":"fc"} the NWS forecast (grid,
 // hourly wording, day and night periods, nearby stations, time zone), {"k":"alerts"}, {"k":"obs"} the station report the
 // page shows as now (same rule as the page: within 30 km, within 300 m of the grid cell's elevation, under 90 minutes old,
-// with the pressure change over about 3 hours), {"k":"ours"} our corrected next 12 hours. A part that failed has "err"
+// with the pressure change over about 3 hours), {"k":"ours"} our corrected next 12 hours, {"k":"days"} our days 1 to 3. A part that failed has "err"
 // instead of "v"; the page then fetches that part itself. Each part is kept in the Cloudflare cache of the data center
 // that answered (the forecast grid 5 minutes, alerts 1 minute, station reports 2, our correction until the next hour), so
 // visitors in one area share them and the NWS is asked once.
@@ -309,6 +309,24 @@ async function oursPart(lat, lon, ctx) {
     return [m.leads_h.map((h, L) => ({ t: t0 + h * H1, temp: at(0, L), dpt: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH })), 2 * 3600];
   }, ctx);
 }
+// days 1 to 3 at the place (pipeline/days13.py): one tile of corr/days/ by byte range, as oursPart. Temperature and dew point are half the
+// NBM plus the MOS correction (th, dh; the page adds half the official forecast), wind the adjusted NBM wind in mph; null when there is none
+async function daysPart(lat, lon, ctx) {
+  const latest = await cached('cd/latest', async () => [await (await fetch(`${DATA}/corr/days/latest.json`, { cf: { cacheTtl: 0 } })).json(), 300], ctx);
+  if (Date.now() - Date.parse(latest.issue) > 9 * H1) return null;
+  return cached(`cd/${latest.path}/${lat},${lon}`, async () => {
+    const m = await cached(`cd/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
+    let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
+    if (j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) return [[], 86400];
+    const T = m.tile, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T), nl = m.leads_h.length;
+    const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${m.offsets[k]}-${m.offsets[k + 1] - 1}` } });
+    if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
+    const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const at = (v, L) => { const x = a[((v * nl + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
+    const t0 = Date.parse(m.issue);
+    return [m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH })), 6 * 3600];
+  }, ctx);
+}
 export function forecast(url, ctx) {
   const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
   if (!(lat >= -15 && lat <= 72 && lon >= -180 && lon <= 180 && url.searchParams.get('lat') && url.searchParams.get('lon'))) {
@@ -319,7 +337,7 @@ export function forecast(url, ctx) {
   const send = (k, p) => p.then((v) => ({ k, v }), (e) => ({ k, err: String((e && e.message) || e) })).then((x) => w.write(enc.encode(JSON.stringify(x) + '\n')));
   const fc = fcPart(la, lo, ctx);
   ctx.waitUntil(Promise.all([
-    send('fc', fc), send('alerts', alertsPart(la, lo, ctx)), send('ours', oursPart(la, lo, ctx)),
+    send('fc', fc), send('alerts', alertsPart(la, lo, ctx)), send('ours', oursPart(la, lo, ctx)), send('days', daysPart(la, lo, ctx)),
     send('obs', fc.then((f) => obsPart(f.stations, lat, lon, f.grid.elevation, ctx))),
   ]).finally(() => w.close().catch(() => {})));
   return new Response(readable, { headers: { ...CORS, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -327,14 +345,16 @@ export function forecast(url, ctx) {
 
 // which workflows to start at a cron time (every 5 minutes): the nowcast always, the hourly correction at :10 (the NBM run
 // started at T-2h and the HRRR run started at T-1h are complete by then), the retraining on Mondays at 03:10 UTC, and the daily
-// scoring of the published correction at 13:20 UTC (the 12 hours after the last issue of the day before are in the archive by then)
+// scoring of the published correction at 13:20 UTC (the 12 hours after the last issue of the day before are in the archive by then), and
+// the day 1 to 3 forecast at 03:20, 09:20, 15:20 and 21:20 UTC (the NBM run started at T-3h and GFS MOS started at T-9h are out by then)
 export function workflowsAt(ms) {
-  const t = new Date(ms), m = t.getUTCMinutes(), out = [WORKFLOW];
+  const t = new Date(ms), m = t.getUTCMinutes(), h = t.getUTCHours(), out = [WORKFLOW];
   if (m >= 10 && m < 15) {
     out.push('hourly.yml');
-    if (t.getUTCDay() === 1 && t.getUTCHours() === 3) out.push('train.yml');
+    if (t.getUTCDay() === 1 && h === 3) out.push('train.yml');
   }
-  if (m >= 20 && m < 25 && t.getUTCHours() === 13) out.push('score.yml');
+  if (m >= 20 && m < 25 && h === 13) out.push('score.yml');
+  if (m >= 20 && m < 25 && h % 6 === 3) out.push('days13.yml');
   return out;
 }
 

@@ -1,5 +1,6 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ } from './index.js';
+import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
 let calls = [], refSha = SHA1, refOk = true;
@@ -63,6 +64,10 @@ assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 15)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 20)), ['nowcast.yml', 'score.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 25)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 12, 20)), ['nowcast.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 20)), ['nowcast.yml', 'days13.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 21, 20)), ['nowcast.yml', 'days13.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 9, 25)), ['nowcast.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 20)), ['nowcast.yml']);
 const n0 = calls.length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
 await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(calls.length - n0, 2);
 
@@ -84,12 +89,13 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
     if (url.includes('/stations/KBBB/observations?')) return J({ features: [] });
     if (url.includes('/alerts/active')) return new Response('x', { status: 503 });
     if (url.endsWith('/corr/latest.json')) return J({ issue: '2020-01-01T00:00Z', path: 'corr/2020010100' });
+    if (url.endsWith('/corr/days/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'corr/days/2020010103' });
     throw new Error('unexpected ' + url);
   };
   const pend = []; r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil: (p) => pend.push(p) });
   assert.equal(r.status, 200); assert.match(r.headers.get('Content-Type'), /ndjson/);
   const parts = Object.fromEntries((await r.text()).trim().split('\n').map((l) => JSON.parse(l)).map((x) => [x.k, x]));
-  assert.deepEqual(Object.keys(parts).sort(), ['alerts', 'fc', 'obs', 'ours']);
+  assert.deepEqual(Object.keys(parts).sort(), ['alerts', 'days', 'fc', 'obs', 'ours']);
   const fc = parts.fc.v;
   assert.equal(fc.tz, 'America/Los_Angeles'); assert.deepEqual(fc.rel, { city: 'Richland', state: 'WA' }); assert.equal(fc.grid.elevation, 120);
   assert.deepEqual(fc.grid.temperature, { values: [{ validTime: T + '/PT1H', value: 5 }] }); assert.equal(fc.grid.extra, undefined);
@@ -97,6 +103,7 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
   assert.ok(parts.alerts.err);                                         // the page fetches the alerts itself
   assert.equal(parts.obs.v.obs.station, 'KBBB'); assert.equal(parts.obs.v.obs.temp, 41);
   assert.equal(parts.ours.v, null);                                    // an old correction is not given
+  assert.equal(parts.days.v, null);                                    // nor old days 1 to 3
   assert.equal((await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=x'), {})).status, 400);
 
   // a METAR newer than the NWS feed is used (with the pressure change from the METAR 3 hours before); both too old gives "old"
@@ -158,6 +165,29 @@ assert.equal(metarText(null, []), null);
   globalThis.fetch = async (url) => (String(url).includes('/alerts/active') ? new Response('x', { status: 503 }) : prev(url));
   r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/alerts'), {}, { waitUntil() {} });
   assert.equal(r.status, 502); assert.ok((await r.json()).err);
+  globalThis.fetch = prev;
+}
+// days 1 to 3: the place's tile is read by byte range and unpacked (temperature and dew point as stored, wind in mph)
+{
+  const grid = { proj: 'lcc', nx: 2345, ny: 1597, dx_m: 2539.703, dy_m: 2539.703, lat1: 19.229, lon1: 233.7234, lov: 265, latin1: 25, latin2: 25, lad: 25, radius_m: 6371200 };
+  const lat = 46.287, lon = -119.294, [jf, if_] = lccIJ(grid, lat, lon), j = Math.round(jf), i = Math.round(if_), T = 64, nl = 2, tx = Math.ceil(grid.nx / T);
+  const k = Math.floor(j / T) * tx + Math.floor(i / T), tile = new Int16Array(3 * nl * T * T).fill(-32768);
+  [[0, 0, 201], [0, 1, 215], [1, 0, 150], [2, 0, 87]].forEach(([v, L, x]) => { tile[((v * nl + L) * T + (j % T)) * T + (i % T)] = x; });
+  const blob = deflateSync(Buffer.from(tile.buffer)), offsets = new Array(k).fill(0).concat([0, blob.length]);
+  const issue = new Date(Math.floor(Date.now() / 3600e3) * 3600e3 - 3600e3).toISOString().slice(0, 13) + ':00Z';
+  const prev = globalThis.fetch; let range = null;
+  globalThis.fetch = async (url, o) => {
+    url = String(url);
+    if (url.endsWith('/corr/days/latest.json')) return Response.json({ issue, path: 'corr/days/x' });
+    if (url.endsWith('/corr/days/x/meta.json')) return Response.json({ issue, leads_h: [12, 15], grid, tile: T, tiles_x: tx, offsets, missing: -32768 });
+    if (url.endsWith('/corr/days/x/grid.bin')) { range = o.headers.Range; return new Response(blob, { status: 206 }); }
+    return prev(url, o);
+  };
+  r = await handleFetch(new Request(`https://api.weatherwatcher.net/v1/forecast?lat=${lat}&lon=${lon}`), {}, { waitUntil() {} });
+  const d = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'days').v;
+  assert.equal(range, `bytes=0-${blob.length - 1}`);
+  assert.equal(d.length, 2); assert.equal(d[0].t, Date.parse(issue) + 12 * 3600e3);
+  assert.deepEqual([d[0].th, d[0].dh, d[1].th, d[1].dh, d[1].wind], [20.1, 15, 21.5, null, null]); assert.equal(Math.round(d[0].wind * 100), 1001);
   globalThis.fetch = prev;
 }
 // every answer is kept out of search results

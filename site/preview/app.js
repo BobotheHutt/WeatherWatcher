@@ -313,6 +313,30 @@ async function ours(lat, lon) {
   const t0 = Date.parse(m.issue);
   return m.leads_h.map((h, L) => ({ t: t0 + h * H1, temp: at(0, L), dpt: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
 }
+// our days 1 to 3 from R2 directly (the Worker's "days" part does the same): temperature and dew point as half the NBM plus the MOS
+// correction (th, dh: the shown value is half the official forecast plus this), wind as the adjusted NBM wind in mph (pipeline/days13.py)
+async function days13(lat, lon) {
+  const latest = await (await fetch(`${DATA}/corr/days/latest.json`, { cache: 'no-cache' })).json();
+  if (Date.now() - Date.parse(latest.issue) > 9 * H1) throw new Error('stale');
+  const m = await (await fetch(`${DATA}/${latest.path}/meta.json`)).json();
+  let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
+  if (j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) throw new Error('outside');
+  const T = m.tile, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T), nl = m.leads_h.length;
+  const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${m.offsets[k]}-${m.offsets[k + 1] - 1}` } });
+  if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
+  const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const at = (v, L) => { const x = a[((v * nl + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
+  const t0 = Date.parse(m.issue);
+  return m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
+}
+// a value of the 3-hourly day 1 to 3 series at hour t, linear between the two steps around it; null outside it or where a step is missing
+function at3(dd, t, k) {
+  if (!dd || !dd.length || t < dd[0].t || t > dd[dd.length - 1].t) return null;
+  let b = dd.findIndex((x) => x.t >= t); const B = dd[b], A = dd[Math.max(0, b - 1)];
+  if (B.t === t) return B[k];
+  if (A[k] == null || B[k] == null) return null;
+  return A[k] + (B[k] - A[k]) * (t - A.t) / (B.t - A.t);
+}
 // feels-like temperature (NWS definitions: wind chill at or below 50 F with wind above 3 mph, heat index from 80 F)
 function feelsLike(t, rh, w) {
   if (t <= 50 && w > 3) return 35.74 + 0.6215 * t - 35.75 * Math.pow(w, 0.16) + 0.4275 * t * Math.pow(w, 0.16);
@@ -331,8 +355,18 @@ const clock = (t) => fmt(t, { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (t) => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
 const sumOver = (iv, a, b) => iv.reduce((s, x) => { const o = Math.min(b, x.b) - Math.max(a, x.a); return o > 0 ? s + x.v * o / (x.b - x.a) : s; }, 0);
 
-function build(d, o) {
+function build(d, o, dd) {
   const { lat, lon } = S.loc, now = Date.now();
+  if (dd) {   // days 1 to 3: half the official value plus ours for temperature and dew point, our wind; the next 12 hours below replace these
+    for (const h of d.hours) {
+      const th = at3(dd, h.t, 'th'), dh = at3(dd, h.t, 'dh'), w = at3(dd, h.t, 'wind');
+      if (th == null && w == null) continue;
+      if (th != null && h.temp != null) h.temp = h.temp / 2 + th;
+      if (dh != null && h.dpt != null) h.dpt = Math.min(h.dpt / 2 + dh, h.temp);
+      if (w != null && h.wind != null) h.wind = w;
+      h.rh = h.dpt != null && h.temp != null ? rhFrom(h.temp, h.dpt) : h.rh; if (h.temp != null) h.feels = feelsLike(h.temp, h.rh, h.wind ?? 0);
+    }
+  }
   if (o) {   // our values replace the official temperature, dew point and wind hour by hour; feels-like and humidity follow
     const by = new Map(o.map((x) => [x.t, x]));
     for (const h of d.hours) { const x = by.get(h.t); if (!x || x.temp == null) continue;
@@ -1304,26 +1338,26 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
 // ---- loading the forecast ----------------------------------------------------------------------------------------
 // The parts as fetched (P) are kept, and saved in the browser for the place, so a return visit draws the last forecast at once and
 // replaces each part as a fresh one arrives. F.data is built from the parts each time one changes.
-const P = { key: null, n: null, alerts: null, obs: null, o: null, at: 0, alertsAt: 0 };
+const P = { key: null, n: null, alerts: null, obs: null, o: null, dd: null, at: 0, alertsAt: 0 };
 const placeKey = () => S.loc.slug || `${S.loc.lat.toFixed(3)},${S.loc.lon.toFixed(3)}`;
 const OBS_MAX = 90 * 60e3, SAVED_MAX = 24 * H1, STALE = 20 * 60e3;
 function restoreParts(key) {
-  Object.assign(P, { key, n: null, alerts: null, obs: null, o: null, at: 0, alertsAt: 0 });
+  Object.assign(P, { key, n: null, alerts: null, obs: null, o: null, dd: null, at: 0, alertsAt: 0 });
   try {
     const v = JSON.parse(store.get('ww.fc'));
     if (!v || v.key !== key || Date.now() - v.at > SAVED_MAX) return;
-    Object.assign(P, { n: v.n, alerts: v.alerts, o: Date.now() - v.at < 2 * H1 ? v.o : null, at: v.at, alertsAt: v.alertsAt || 0,
+    Object.assign(P, { n: v.n, alerts: v.alerts, o: Date.now() - v.at < 2 * H1 ? v.o : null, dd: Date.now() - v.at < 6 * H1 ? v.dd : null, at: v.at, alertsAt: v.alertsAt || 0,
       obs: v.obs && v.obs.obs && Date.now() - v.obs.obs.t < OBS_MAX ? v.obs : null });     // an old station report is not shown as current
   } catch (e) {}
 }
 let saveT;
-function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.n) store.set('ww.fc', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, n: P.n, alerts: P.alerts, obs: P.obs, o: P.o })); }, 500); }
+function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.n) store.set('ww.fc', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, n: P.n, alerts: P.alerts, obs: P.obs, o: P.o, dd: P.dd })); }, 500); }
 function compose() {
   if (!P.n) return;
   const d = structuredClone(P.n);
   d.alerts = P.alerts || []; d.obs = P.obs ? P.obs.obs : null; d.obsWhy = P.obs ? P.obs.why : 'wait';
   fmtCache = {};
-  F.data = d; build(d, P.o); renderAll(); staleNote();
+  F.data = d; build(d, P.o, P.dd); renderAll(); staleNote();
 }
 // a note only when what is shown is not current: the saved forecast while the new one loads, or a refresh that failed
 function staleNote(failed) {
@@ -1340,7 +1374,7 @@ async function loadForecast() {
   if (!P.n) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
   F.fetchedAt = Date.now();
   const take = (k, extra) => (v) => { if (tok !== F.token || P.key !== key || v == null) return; P[k] = v; Object.assign(P, extra ? extra() : {}); compose(); saveParts(); };
-  const put = { fc: (v) => take('n', () => ({ at: Date.now() }))(fromFc(v)), alerts: take('alerts', () => ({ alertsAt: Date.now() })), obs: take('obs'), ours: take('o') };
+  const put = { fc: (v) => take('n', () => ({ at: Date.now() }))(fromFc(v)), alerts: take('alerts', () => ({ alertsAt: Date.now() })), obs: take('obs'), ours: take('o'), days: take('dd') };
   // the Worker first (one request, cached near the visitor); any part it did not give in 6 seconds is fetched from the NWS and R2 directly
   const got = {};
   await Promise.race([apiForecast(lat, lon, (k, v) => { got[k] = true; if (put[k]) put[k](v); }).catch(() => {}), new Promise((ok) => setTimeout(ok, 6000))]);
@@ -1349,6 +1383,7 @@ async function loadForecast() {
   const parts = [fcP,
     got.alerts ? null : nwsAlerts(lat, lon).then(put.alerts),
     got.ours ? null : ours(lat, lon).then(put.ours).catch(() => null),
+    got.days ? null : days13(lat, lon).then(put.days).catch(() => null),
     got.obs ? null : fcP.then(() => { const n = P.n; return n && latestObs(n.stations, lat, lon, n.gElev); }).then(put.obs)];
   const [n] = await Promise.allSettled(parts.filter(Boolean));
   if (tok !== F.token) return;

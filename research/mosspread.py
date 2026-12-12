@@ -11,9 +11,10 @@ once on the 15th of May to November 2026, at all stations, at the stations witho
 Same rows as 13d ('all': where the NBM, the official forecast and the observation exist).
 
     python3 mosspread.py         (needs the day_, dayndfd_ and mos_ files from dayahead.py and consensus.py)
-Writes results/mosspread_C.json.
+    python3 mosspread.py mav     the same without NAM MOS, which ended on 2026-11-03: d = mean(NBM, official, GFS MOS) - base
+Writes results/mosspread_C.json (mosspread3_C.json).
 """
-import json, datetime as dt
+import sys, json, datetime as dt
 import numpy as np
 import fetch_temps as FT
 import dayahead as DA
@@ -23,6 +24,7 @@ OUT, RES, LL, VARS, QC = FT.OUT, DA.RES, DA.LL, DA.VARS, DA.QC
 SIGMAS = (25, 50, 100, 200)
 KS = (0.25, 1, 4)
 BASES = ('blend', 'nbm')
+MAV_ONLY = sys.argv[1:] == ['mav']             # without NAM MOS (it ended on 2026-11-03): the mean of the NBM, the official forecast and GFS MOS
 
 
 def rows(which, settings, G, groups):
@@ -41,9 +43,13 @@ def rows(which, settings, G, groups):
                     o = DA.obs(v, T + dt.timedelta(hours=L))
                     nb, of, mv, mt = (m[k][i] for k in ('nbm', 'official', 'mav', 'met'))
                     ok = np.isfinite(o) & np.isfinite(nb) & np.isfinite(of) & (np.abs(o - nb) <= QC)
-                    has = np.isfinite(nb) & np.isfinite(of) & np.isfinite(mv) & np.isfinite(mt)
+                    if MAV_ONLY:
+                        has = np.isfinite(nb) & np.isfinite(of) & np.isfinite(mv)
+                        mean4 = (nb + of + mv) / 3
+                    else:
+                        has = np.isfinite(nb) & np.isfinite(of) & np.isfinite(mv) & np.isfinite(mt)
+                        mean4 = (nb + of + mv + mt) / 4
                     blend = (nb + of) / 2
-                    mean4 = (nb + of + mv + mt) / 4
                     F = {'nbm': nb, 'official': of, 'blend': blend}
                     for base in BASES:
                         b0 = blend if base == 'blend' else nb
@@ -109,7 +115,7 @@ def main():
                 r['nbm + spread - nbm'] = DA.boot(held, f'{g}:nbm + {nb_["nbm"]}', f'{g}:nbm', v, Ls)
                 res['C'][v][g][grp] = r
                 print(v, g, grp, json.dumps(r), flush=True)
-    json.dump(res, open(f'{RES}/mosspread_C.json', 'w'), indent=1)
+    json.dump(res, open(f'{RES}/mosspread{"3" if MAV_ONLY else ""}_C.json', 'w'), indent=1)
 
 
 if __name__ == '__main__':

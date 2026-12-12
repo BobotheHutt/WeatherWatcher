@@ -29,6 +29,7 @@ comes from NOAA and is credited. Their product is also the automatic fallback wh
 | Rain location, 3 to 12 hours (as chance of rain in an area, not exact cells) | Radar plus HRRR, hand-over with position correction | Section 4 |
 | Temperature, next 12 hours, corrected every hour | NBM, current station errors, HRRR, cloud cover | Sections 5 to 7 |
 | Dew point and wind speed, next 12 hours, corrected every hour | NBM, current station errors, HRRR | Section 8 |
+| Temperature, dew point and wind, 12 hours to day 3 (built 2026-12-12) | NBM, official forecast, GFS MOS | Sections 13d to 13f |
 
 **Candidates (ours only if they pass the same test):**
 
@@ -141,6 +142,33 @@ Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_d
 - **Pipeline** is a GitHub Actions workflow that reads MRMS, computes the nowcast and publishes small files.
 - **Triggers come from the Cloudflare Worker, not GitHub's `schedule:`.** On EarthTracker, GitHub never started a scheduled run (zero in over a day, including a bare-minimum test workflow), and a second repository's 15-minute cron fired only every few hours. The Worker's cron was reliable and its dispatches started on time. `schedule:` lines may stay as a backup only. The Worker needs a secret `GH_TOKEN` (fine-grained token, this repository only, Actions read and write). **It expires; put the date in a calendar.**
 - **Serving today.** The Worker reads the files from the commit the `data` branch points to (see Decisions below). This is a stopgap: a force-pushed branch is the wrong store for images and tiles, and serving everything through the Worker counts against the free plan's request limit. Replacement: R2 with a public custom domain (decided plan above).
+
+### Days 1 to 3 (built 2026-12-12)
+
+What the tests of `RESEARCH.md` sections 13d to 13f support, built for every place:
+
+- **Temperature and dew point:** the mean of the NBM and the official forecast, plus the GFS MOS correction spread between stations. At
+  each of about 1,900 stations with MOS, d = mean(NBM, official, GFS MOS) - (NBM + official) / 2; at every 2.5 km grid point the correction
+  is sum(w d) / (sum(w) + 0.25) with Gaussian weights, sigma 50 km. NAM MOS, part of the four-forecast mean first tested, ended on
+  2026-11-03; the three-forecast version passed the same test (13f). The four-forecast mean at the MOS stations themselves (13d) is not
+  used separately: the grid treats every place alike.
+- **Wind:** the NBM wind plus the fixed adjustment by NBM speed, local hour and day (13e, "fixed table"), from `pipeline/days13.json`
+  (`research/days13_config.py`; median observed minus NBM over every 2026 date of section 13). The learned trees add only 1 to 2% more.
+- **Not changed:** daily highs and lows (the official ones are better on days 1 and 2, 13c), gusts, precipitation, sky cover.
+- **Pipeline:** `pipeline/days13.py`, workflow `days13.yml`, started by the Worker at 03:20, 09:20, 15:20 and 21:20 UTC (issue T = 03, 09,
+  15, 21 UTC, as tested): the NBM run started at T-3h, the newest NDFD files named at least 10 minutes before T (at the MOS stations only;
+  the NDFD grid has the NBM's size but not its points), GFS MOS started at T-9h from the Iowa Environmental Mesonet MOS service (six
+  stations per request, about 320 requests; NCEP's own server refuses requests from this kind of client). About 3 minutes. Writes
+  `corr/days/YYYYmmddHH/grid.bin` (tiles as `corr/`, 3 variables x 23 leads, T+12h to T+78h every 3 hours, about 130 MB),
+  `meta.json` and `corr/days/latest.json`; the bucket's 1-day rule for `corr/` removes old issues.
+- **Stored as half the NBM plus the correction** for temperature and dew point, so the page adds half of the official forecast it already
+  has (the newest one, not the one at T). Wind is stored as the forecast.
+- **Worker and page:** the `days` part of `/v1/forecast` (one tile by byte range, kept 6 hours), or the page reads R2 directly. The page
+  interpolates the 3-hourly values linearly to each hour and applies them from T+12h to T+78h; the hourly correction replaces them for its
+  12 hours. Issues older than 9 hours are not used; without the file the hours are the NWS forecast. The hours are not marked (the blue
+  underline stays the hourly correction's); About describes the method.
+- **Not yet done:** daily scoring of the published day 1 to 3 values (as `score.py` does for the hourly correction); a replacement for NAM
+  MOS if one appears.
 
 ## Place pages and search (2026-12-05)
 
