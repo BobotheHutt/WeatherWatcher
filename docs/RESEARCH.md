@@ -979,13 +979,41 @@ MAE (temperature and dew point in deg F, wind in kt), and differences (median [9
 
 - **Wind passes, at stations and between them.** The trees cut the wind error by 5 to 7% against the NBM and against the NBM with the station
   bias, on all three days, with intervals well clear of zero. The gain held up when training was restricted to earlier dates (it fell by about
-  a fifth from the leaky first version). Not yet known: how much of it a simpler correction gets. With an absolute error loss the trees aim at
-  the median wind, and observed wind is reported in whole knots with light wind reported as calm, so part of the gain may be a fixed
-  adjustment by speed, hour and lead rather than weather-dependent learning. That should be tested before anything is built.
+  a fifth from the leaky first version). Most of it, though, is a fixed adjustment (below).
 - **Temperature and dew point do not pass.** The trees are better on average (temperature at stations 0.085 deg F better than the station
   bias on day 1, dew point 0.16), but the intervals over dates include zero. The intervals are wide because the gain varies a lot from date to date.
   With more training days they may pass; on this test they do not.
 - At a station, the trees use the station's own error now and its bias and beat the version without them by 0.04 to 0.13, as expected.
+
+**Check: how much of the wind gain is a fixed adjustment?** (`mlday.py wind`, `results/mlday_wind_C.json.gz`.) The trees aim at the median
+wind, and observed wind is reported in whole knots, with light wind reported as calm, so part of their gain could be a fixed adjustment rather
+than learning from the weather. Two fixed adjustments, trained the same way (only dates before each held-out date): `fixed table`, the median
+observed-minus-NBM wind for each NBM wind speed (1 kt steps), local hour (3-hour blocks) and day; and `fixed trees`, the same trees given only
+the lead, the local hour and the NBM wind. At stations, `fixed trees with station bias` adds the station bias as an input.
+
+| Wind (kt) | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| NBM | 2.247 | 2.394 | 2.551 |
+| fixed table | 2.181 | 2.289 | 2.456 |
+| fixed trees | 2.156 | 2.264 | 2.420 |
+| trees between stations | 2.133 | 2.242 | 2.397 |
+| fixed trees with station bias | 2.130 | 2.240 | 2.397 |
+| trees at station | 2.080 | 2.195 | 2.351 |
+| Mean error (observed - forecast), NBM | -0.18 | -0.33 | -0.35 |
+| fixed trees | +0.01 | -0.01 | -0.02 |
+| trees between stations | +0.19 | +0.15 | +0.12 |
+| fixed trees - NBM | -0.091 [-0.118, -0.065] | -0.128 [-0.220, -0.071] | -0.128 [-0.219, -0.065] |
+| trees between stations - fixed trees | -0.023 [-0.037, -0.009] | -0.022 [-0.040, -0.010] | -0.023 [-0.043, +0.002] |
+| fixed trees with station bias - NBM + station bias | -0.104 [-0.132, -0.078] | -0.137 [-0.223, -0.084] | -0.138 [-0.225, -0.077] |
+| trees at station - fixed trees with station bias | -0.050 [-0.073, -0.030] | -0.044 [-0.066, -0.025] | -0.046 [-0.074, -0.009] |
+
+- **About 80 to 85% of the trees' wind gain is a fixed adjustment by NBM wind speed, local hour and lead.** The NBM's 10 m wind runs high
+  against the stations (by 0.2 to 0.35 kt on average), most of all at the speeds and hours where the stations report calm or light wind. The
+  fixed trees remove that and pass on their own (intervals excluding zero on all days).
+- The weather inputs add a further 0.02 to 0.05 kt (1 to 2%): between stations the interval excludes zero on days 1 and 2 and just reaches
+  zero on day 3; at stations it excludes zero on all days.
+- The full trees end up forecasting slightly less wind than observed on average (+0.12 to +0.19 kt), the expected result of aiming at the
+  median of a skewed quantity; their mean absolute error is still the lowest.
 
 ## 14. Coastal and offshore observations in the hourly correction (2026-12-12)
 
@@ -1178,8 +1206,8 @@ python3 dayahead.py score spread
 python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hilo.py score
 python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && python3 coastal.py score
 python3 satellite.py fetch && python3 satellite.py score
-python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score
+python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/mlday_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
