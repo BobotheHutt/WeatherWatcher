@@ -11,6 +11,7 @@ Inputs (all available live every 2 minutes; the station's own report is never an
   place      longitude, latitude
   HRRR       (unless --no-hrrr) the run started an hour earlier, forecast hour 1 (premise_hrrr.py): precipitation rate, categorical snow,
              rain, freezing rain, ice pellets, total cloud, composite reflectivity, 2 m temperature
+  extra      (with --extra; premise_extra.py) radar-only 15-minute precipitation ending at H:45 and H:30, GOES cloud probability and phase
 Scoring: 5 station groups x 2 date groups. Each (station group, date group) is predicted by a model trained on the other stations and the
 other dates only. The decision threshold is chosen on the training part (maximum CSI). Baselines: the page's rule (composite >= 20 dBZ at the
 point), the best fixed rules of P2. Intervals: 95% bootstrap over dates.
@@ -68,7 +69,7 @@ def diff_boot(day, y, d1, d2, n=1000, seed=1):
     return v, np.percentile(s, 2.5), np.percentile(s, 97.5)
 
 
-def dataset(hrrr=True):
+def dataset(hrrr=True, extra=False):
     """station-hour table with every input; -> (X, feats, F)"""
     X = PR.build()
     j = json.load(open(PR.D + '/stations.json')); st = j['stations']
@@ -85,19 +86,34 @@ def dataset(hrrr=True):
         si = np.array([pos[s] for s in X['sid'][rows]]); hr = X['hour'][rows].astype(int)
         for k in hk:
             X['h_' + k][rows] = Hh[k][hr, si]
+    ek = ('q45', 'q45max', 'q30', 'q30max', 'cprob', 'phase')
+    if extra:
+        for k in ek:
+            X['x_' + k] = np.full(len(X['day']), np.nan, np.float32)
+        for d in np.unique(X['day']):
+            fn = f'{PR.D}/extra/{d}.npz'
+            if not os.path.exists(fn):
+                continue
+            E = dict(np.load(fn)); pos = {s: i for i, s in enumerate(E['ids'])}
+            rows = np.where(X['day'] == d)[0]
+            si = np.array([pos[s] for s in X['sid'][rows]]); hr = X['hour'][rows].astype(int)
+            for k in ek:
+                X['x_' + k][rows] = E[k][hr, si]
     cov = ~np.isnan(X['zat'])
     X = {k: v[cov] for k, v in X.items()}
     X['lat'] = np.array([st[s]['lat'] for s in X['sid']])
     feats = ['zat', 'znear', 'zpt', 'rate', 'ratemax', 'flag', 'fsnow', 'rqi', 'beam', 'wbt', 'nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100', 'lon', 'lat']
     if hrrr:
         feats += ['h_' + k for k in hk]
+    if extra:
+        feats += ['x_' + k for k in ek]
     F = np.column_stack([X[f].astype(np.float32) for f in feats])
     return X, feats, F
 
 
 def main():
     t0 = time.time()
-    X, feats, F = dataset('--no-hrrr' not in sys.argv)
+    X, feats, F = dataset('--no-hrrr' not in sys.argv, '--extra' in sys.argv)
     y = X['precip'].astype(bool); day = X['day']
     sids = np.unique(X['sid']); rng = np.random.default_rng(42)
     sg = dict(zip(sids, rng.integers(0, 5, len(sids))))
