@@ -110,7 +110,7 @@ def field(url, names):
     out = []
     for nm in names:
         k = next(i for i, l in enumerate(idx) if nm in l)
-        a = int(idx[k].split(':')[1]); b = int(idx[k + 1].split(':')[1]) - 1
+        a = int(idx[k].split(':')[1]); b = int(idx[k + 1].split(':')[1]) - 1 if k + 1 < len(idx) else ''    # the last message runs to the end of the file
         out.append(pygrib.fromstring(http(url, (a, b))))
     return out
 

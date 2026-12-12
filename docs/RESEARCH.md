@@ -925,16 +925,52 @@ Differences, median [95% interval over dates]:
 - Consequence: keep the official highs and lows on days 1 and 2. The NBM's day 3 values are better, but the gain is small and mixing sources
   between days would need its own check that highs and lows stay consistent with the hourly values.
 
+## 14. Coastal and offshore observations in the hourly correction (2026-12-12)
+
+Question: the hourly correction spreads the error that stations show now to nearby places. Airport stations are sparse along coasts. Do NOAA's
+weather buoys and C-MAN stations (NDBC) and the NOAA tide stations with weather sensors (CO-OPS, most also distributed by NDBC) help at coastal
+places? `coastal.py`, `results/coastal_C.json.gz`.
+
+**Setup.** 590 sites with weather sensors in and near the contiguous US (576 listed by NDBC, 14 more CO-OPS stations); 426 had readings at the
+held-out issue times (air temperature, wind, and dew point where measured; the reading nearest T within 10 minutes). The error at each site is
+the reading minus the NBM's 2-hour forecast for T (run T-2h, as in section 5). Correction: the plain field of section 5 (sigma 50 km, shrunk
+where sites are sparse, fading as exp(-L / 6 h); nothing tuned), from airport stations only, with the marine sites added, or with the marine
+sites added after removing each site's mean error on the development dates (the 8th and 22nd; a buoy's sensor at about 4 m over water has a
+constant offset from the NBM that is not news). Scored at the 476 airport stations within 50 km of a marine site, each left out of its own
+field, on the 15th of May to November 2026 (28 issue times, about 12,200 rows per lead).
+
+MAE at coastal airport stations, and the change from adding marine sites (median [95% interval over dates]):
+
+| | 1 h | 3 h | 6 h | 12 h |
+|---|---|---|---|---|
+| Temperature, NBM | 2.23 | 2.23 | 2.28 | 2.37 |
+| airports only | 1.70 | 1.93 | 2.16 | 2.35 |
+| with marine | +0.037 [+0.021, +0.055] | +0.023 [+0.009, +0.038] | +0.004 [-0.004, +0.015] | -0.001 [-0.008, +0.006] |
+| with marine, offset removed | +0.043 [+0.023, +0.064] | +0.026 [+0.009, +0.043] | +0.007 [-0.002, +0.020] | 0.000 [-0.007, +0.009] |
+| Dew point, airports only | 1.67 | 1.84 | 2.04 | 2.20 |
+| with marine | +0.001 [-0.004, +0.008] | +0.004 [-0.003, +0.011] | +0.002 [0.000, +0.005] | +0.001 [0.000, +0.002] |
+| with marine, offset removed | -0.004 [-0.008, +0.001] | 0.000 [-0.005, +0.006] | +0.001 [-0.002, +0.006] | +0.001 [0.000, +0.003] |
+| Wind, airports only | 1.97 | 2.03 | 2.09 | 2.12 |
+| with marine | -0.009 [-0.021, -0.002] | +0.002 [-0.001, +0.005] | +0.004 [-0.001, +0.008] | -0.002 [-0.004, 0.000] |
+| with marine, offset removed | -0.014 [-0.024, -0.007] | +0.001 [-0.003, +0.005] | +0.003 [-0.001, +0.007] | -0.001 [-0.003, 0.000] |
+
+**Findings.**
+
+- **Marine sites do not improve the correction at coastal land stations.** For temperature they make it worse in the first 3 hours (by about
+  2%, intervals excluding zero), with or without each site's offset removed; for dew point they change nothing; for wind they help only at 1
+  hour (under 1%).
+- The forecast's error over water is a different error from the one over the nearby land: the sea and the land heat and cool differently,
+  and sea breezes separate them. The airport stations' field already carries what the coast needs.
+- Not tested: places offshore or on the beach itself, where there is no land station to score against. Showing the buoy and tide-station
+  readings on the site as current observations is a separate question from the correction.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
 2. Does `hgb` hold up trained on all hours and seasons?
 3. Does the radar baseline predict rain arrival at a point, scored against gauges?
 4. How does it compare with NOAA's own nowcast products in the same bucket?
-5. Do coastal and offshore observations improve the hourly correction near coasts? NOAA NDBC weather buoys and C-MAN stations, and the NOAA
-   CO-OPS tide stations that carry weather sensors (wind, air temperature, pressure), report hourly where airport stations are sparse. Add
-   them as extra sites for the current-error field (sections 5 and 8), with quality control per sensor, and score at coastal stations held
-   out, against the correction without them. (Queued 2026-12-12.)
+5. Coastal and offshore observations in the hourly correction: tested in section 14 (no gain at coastal land stations).
 
 ## Reproducing
 
@@ -1037,7 +1073,8 @@ python3 dayahead.py score
 python3 dayahead.py nbm C && python3 dayahead.py ndfd C && python3 dayahead.py score C
 python3 dayahead.py score spread
 python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hilo.py score
+python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && python3 coastal.py score
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.

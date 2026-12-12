@@ -4,7 +4,7 @@ Question: the station bias of 13a is one number per station and hour of day. Doe
 (cloud, wind, mixing, snow cover, model disagreement and spread, season, time of day, the error now) do better, at stations and between them?
 
 Inputs for each station, issue time T (03, 09, 15, 21 UTC) and lead L (15 to 72 hours, 3-hour steps); NBM run T-3h as in dayahead.py:
-  the NBM's temperature, dew point and wind at T+L; its ensemble spread (std dev) of each; total cloud, snow depth, 10 m wind direction,
+  the NBM's temperature, dew point and wind at T+L; its ensemble spread (std dev) of each; total cloud, snow depth (published to 48 hours; missing beyond), 10 m wind direction,
   80 m wind (decoupling at night); the official forecast minus the NBM (the variable being corrected); lead, local hour and day of year
   (as sine and cosine); latitude, longitude, elevation; the error now (observed at T minus the NBM's 3-hour forecast for T, from the same run).
   At a station: also the station's own error now and its station bias (13a). Between stations: instead of the station's own values, the
@@ -47,9 +47,12 @@ def fetch_job(args):
         o = {k: [] for k in X_NAMES}
         for L in LL:
             Lr = L + DA.NBM_LAG
-            gs = FT.field(f'{FT.NBM}/blend.{R:%Y%m%d}/{R:%H}/core/blend.t{R:%H}z.core.f{Lr:03d}.co.grib2', [n.format(L=Lr) for n in X_NAMES.values()])
-            for k, g in zip(X_NAMES, gs):
-                x = np.asarray(g.values, np.float32).ravel()[S_N]
+            url = f'{FT.NBM}/blend.{R:%Y%m%d}/{R:%H}/core/blend.t{R:%H}z.core.f{Lr:03d}.co.grib2'
+            idx = FT.http(url + '.idx').decode()
+            have = [k for k, n in X_NAMES.items() if n.format(L=Lr) in idx]          # snow depth is published only to 48 hours
+            gs = dict(zip(have, FT.field(url, [X_NAMES[k].format(L=Lr) for k in have])))
+            for k in X_NAMES:
+                x = np.asarray(gs[k].values, np.float32).ravel()[S_N] if k in gs else np.full(len(S_N), np.nan, np.float32)
                 o[k].append(x * 1.8 if k in ('tmp_sd', 'dpt_sd') else x * KT if k in ('wind_sd', 'wind80') else x)
         gs = FT.field(f'{FT.NBM}/blend.{R:%Y%m%d}/{R:%H}/core/blend.t{R:%H}z.core.f003.co.grib2', list(NOW_NAMES.values()))
         now = {'now_temp': DA.k2f(gs[0].values.ravel()[S_N]), 'now_dpt': DA.k2f(gs[1].values.ravel()[S_N]),

@@ -20,7 +20,7 @@ same rows; the MOS methods only at stations with MOS (also reported: the blend o
     python3 consensus.py score
 Writes $WW_DATA/temps/mos_YYYYmmddHH.npz (mav_*, met_*, and *_fresh for the optimistic runs; leads x stations); results/consensus_C.json.
 """
-import sys, os, io, csv, json, datetime as dt
+import sys, os, io, csv, gzip, json, datetime as dt
 import numpy as np
 import fetch_temps as FT
 import dayahead as DA
@@ -60,8 +60,14 @@ def fetch_mos():
             continue
         got = False
         for model in ('GFS', 'NAM'):
-            txt = FT.http(f'{FT.IEM}/cgi-bin/request/mos.py?station=K{s["id"]}&model={model}&sts=2026-05-06T00:00Z&ets=2026-11-23T00:00Z'
-                          f'&format=csv', timeout=300).decode()
+            cache = f'{OUT}/mos_raw/K{s["id"]}_{model}.csv.gz'          # kept per station, so an interrupted download resumes
+            if os.path.exists(cache):
+                txt = gzip.decompress(open(cache, 'rb').read()).decode()
+            else:
+                txt = FT.http(f'{FT.IEM}/cgi-bin/request/mos.py?station=K{s["id"]}&model={model}&sts=2026-05-06T00:00Z&ets=2026-11-23T00:00Z'
+                              f'&format=csv', timeout=300).decode()
+                os.makedirs(f'{OUT}/mos_raw', exist_ok=True)
+                open(cache + '.tmp', 'wb').write(gzip.compress(txt.encode())); os.replace(cache + '.tmp', cache)
             for r in csv.DictReader(io.StringIO(txt)):
                 R = dt.datetime.strptime(r['runtime'], '%Y-%m-%d %H:%M:%S')
                 if (model, R) not in need:
