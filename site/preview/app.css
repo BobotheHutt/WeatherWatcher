@@ -408,10 +408,12 @@ footer a { color: inherit; }
 .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #mtop { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
 #mtop > * { pointer-events: auto; }
-#mhead { padding: 8px 12px; max-width: 420px; }
+#mhead { padding: 8px 12px; width: 396px; max-width: 100%; }
+#mtop1 { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+body[data-legend="closed"] #mtop1 { margin-bottom: 0; }
 #mhead b { font-size: 14px; }
 #mtrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#legBtn { flex: none; width: 28px; height: 28px; margin: -2px -4px -2px 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+#legBtn { flex: none; width: 28px; height: 28px; margin: 0 -4px 0 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
 #mtrow > div:first-child { flex: 1; min-width: 0; }
 #skiBtn, #alBtn { flex: none; display: none; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 7px; border: 1px solid var(--line2); border-radius: 13px; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 #skiBtn svg, #alBtn svg { width: 15px; height: 15px; } #skiBtn:hover, #alBtn:hover { border-color: var(--accent); color: var(--text); }
@@ -420,7 +422,7 @@ body[data-layer="snow"] #skiBtn, #alBtn { display: inline-flex; }
 @media (max-width: 640px) { #mhead #snowscale { width: calc(100vw - 46px); max-width: 370px; } #mtrow { gap: 6px; } #skiBtn, #alBtn { padding: 0 7px 0 6px; font-size: 11.5px; gap: 3px; } }
 #legBtn:hover { background: var(--line); color: var(--text); } #legBtn svg { width: 18px; height: 18px; transition: transform .15s; }
 body[data-legend="closed"] #legBtn svg { transform: rotate(180deg); }
-body[data-legend="closed"] :is(#ptype, #cloudrow, #cloudnote, #snowwhen, #snowpick, #snowscale, #snowhere) { display: none !important; }
+body[data-legend="closed"] :is(#mtrow, #ptype, #cloudrow, #cloudnote, #snowwhen, #snowpick, #snowscale, #snowhere) { display: none !important; }
 #sub { font-size: 12.5px; color: var(--muted); margin-left: 6px; }
 #mtools { display: flex; gap: 6px; margin-left: auto; }
 .mb { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; box-shadow: var(--shadow); }
@@ -433,8 +435,8 @@ body[data-legend="closed"] :is(#ptype, #cloudrow, #cloudnote, #snowwhen, #snowpi
 #hscale { width: 20%; margin-left: 60%; }
 #plevels { display: grid; grid-template-columns: 4fr 2fr 4fr; font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 2px; }
 #plevels span { padding-left: 3px; border-left: 1px solid var(--line2); white-space: nowrap; overflow: hidden; }
-#layers { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
-#layers button { background: var(--panel); border: 0; padding: 4px 11px; min-height: 30px; font-size: 13px; font-weight: 600; color: var(--muted); }
+#layers { flex: 1; display: flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; }
+#layers button { flex: 1 1 0; background: var(--panel); border: 0; padding: 4px 11px; min-height: 30px; font-size: 13px; font-weight: 600; color: var(--muted); }
 #layers button + button { border-left: 1px solid var(--line2); }
 #layers button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 #cloudrow { display: none; align-items: center; gap: 6px; white-space: nowrap; width: 360px; max-width: 100%; font-size: 12px; font-weight: 600; margin-top: 4px; }

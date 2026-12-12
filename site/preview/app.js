@@ -2623,7 +2623,8 @@ async function refreshHeadline() {
   if (!S.meta) return;
   if (S.layer === 'snow') { snowUI(); if (SKI.on) skiLoad(); return; }
   const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
-  $('sub').textContent = `updated ${issued.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` + (age > STALE_MIN ? `, ${age} minutes old` : '');
+  // the time of the latest image is on the timeline; here only a warning when it is old
+  $('sub').textContent = age > STALE_MIN ? `latest image ${age} minutes old` : '';
 }
 async function radarCycle(first) {      // the map's frames: on first load and when the radar cycle changes
   try {
