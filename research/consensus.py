@@ -16,6 +16,7 @@ the NBM's 1- to 12-hour errors, settings chosen in 2025). Scored once on the 15t
 same rows; the MOS methods only at stations with MOS (also reported: the blend on those rows).
 
     python3 consensus.py mos       fetch MOS for the stations (one request per station and model)
+    python3 consensus.py mos cached   build the files from the stations already downloaded only (the test was scored on a sample of them)
     python3 consensus.py blend     NBM and official only (no MOS needed): all stations
     python3 consensus.py score
 Writes $WW_DATA/temps/mos_YYYYmmddHH.npz (mav_*, met_*, and *_fresh for the optimistic runs; leads x stations); results/consensus_C.json.
@@ -46,7 +47,7 @@ def runs(T):
     return {'mav': mav, 'met': met, 'mav_fresh': mav_f, 'met_fresh': met_f}
 
 
-def fetch_mos():
+def fetch_mos(cached_only=False):
     st = json.load(open(f'{OUT}/stations.json'))
     Ts = issues()
     need = {}                                   # (model, run) -> list of (issue index, kind)
@@ -57,6 +58,8 @@ def fetch_mos():
     have = 0
     for j, s in enumerate(st):
         if not (len(s['id']) == 3 and s['id'].isalpha()):
+            continue
+        if cached_only and not all(os.path.exists(f'{OUT}/mos_raw/K{s["id"]}_{m}.csv.gz') for m in ('GFS', 'NAM')):
             continue
         got = False
         for model in ('GFS', 'NAM'):
@@ -78,7 +81,7 @@ def fetch_mos():
                     if L in LL:
                         for v in VARS:
                             x = r.get(COL[v], '')
-                            if x not in ('', None):
+                            if x not in ('', None) and float(x) < 900:                     # 999 marks a missing value
                                 arr[(kind, v)][i, LL.index(L), j] = float(x); got = True
         have += got
         if j % 100 == 0:
@@ -215,7 +218,7 @@ def score():
 if __name__ == '__main__':
     st = json.load(open(f'{OUT}/stations.json')); DA.NST = len(st)
     if sys.argv[1] == 'mos':
-        fetch_mos()
+        fetch_mos(cached_only=sys.argv[2:] == ['cached'])
     elif sys.argv[1] == 'blend':
         NOMOS = True; score()
     else:
