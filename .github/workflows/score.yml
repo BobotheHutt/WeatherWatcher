@@ -4,7 +4,9 @@ name: Daily scoring
 # issue days, and keeps the result in R2: scores/daily/YYYYmmdd.json and scores/summary.json (the last 30 days, with intervals); and the
 # same for the day 1 to 3 forecast (pipeline/score13.py: scores/days/, against the official forecast and the NBM), with its highs and
 # lows scored against the METAR 6-hour maximum and minimum (pipeline/maxmin.py, kept in archive/maxmin/). The job summary
-# shows both tables. Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
+# shows both tables. The published precipitation products (the radar now, the radar forecast and the blend to 6 hours, from the record
+# each radar run writes, record/radar/) are scored against what stations reported falling (pipeline/score_precip.py: scores/precip/;
+# the station reports are kept in archive/wx/). Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
 # are in the archive; GitHub's schedule is a backup. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
 on:
   schedule:
@@ -52,12 +54,21 @@ jobs:
           aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/days/daily/ "$RUNNER_TEMP/out/scores/days/daily/" --only-show-errors
           aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/maxmin/ "$RUNNER_TEMP/maxmin/" --only-show-errors
           aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          for k in 3 2 1; do
+            d=$(date -u -d "$k days ago" +%Y%m%d)
+            aws s3 sync --endpoint-url "$R2" "s3://ww-data/record/radar/$d/" "$RUNNER_TEMP/record/record/radar/$d/" --only-show-errors
+          done
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/wx/ "$RUNNER_TEMP/wx/" --only-show-errors --exclude "*" \
+            --include "$(date -u -d '3 days ago' +%Y%m%d).npz" --include "$(date -u -d '2 days ago' +%Y%m%d).npz" --include "$(date -u -d '1 days ago' +%Y%m%d).npz"
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/precip/daily/ "$RUNNER_TEMP/out/scores/precip/daily/" --only-show-errors
       - name: Score
         if: steps.cfg.outputs.skip != '1'
         run: |
           python pipeline/score.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY"
           python pipeline/score13.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" \
             --maxmin "$RUNNER_TEMP/maxmin" --stations "$RUNNER_TEMP/stations.json"
+          python pipeline/score_precip.py "$RUNNER_TEMP/record" "$RUNNER_TEMP/out" --stations "$RUNNER_TEMP/stations.json" \
+            --wx "$RUNNER_TEMP/wx" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" || echo "precipitation scoring failed"
       - name: Upload
         if: steps.cfg.outputs.skip != '1'
         run: |
@@ -65,7 +76,14 @@ jobs:
           if [ -d "$RUNNER_TEMP/maxmin" ]; then
             aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/maxmin/" s3://ww-data/archive/maxmin/ --only-show-errors
           fi
+          if [ -d "$RUNNER_TEMP/wx" ]; then
+            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/wx/" s3://ww-data/archive/wx/ --only-show-errors
+          fi
           cd "$RUNNER_TEMP/out"
+          if [ -f scores/precip/summary.json ]; then
+            aws s3 sync --endpoint-url "$R2" scores/precip/daily/ s3://ww-data/scores/precip/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
+            aws s3 cp --endpoint-url "$R2" scores/precip/summary.json s3://ww-data/scores/precip/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"
+          fi
           if [ -f scores/days/summary.json ]; then
             aws s3 sync --endpoint-url "$R2" scores/days/daily/ s3://ww-data/scores/days/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
             aws s3 cp --endpoint-url "$R2" scores/days/summary.json s3://ww-data/scores/days/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"
