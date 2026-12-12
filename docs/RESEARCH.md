@@ -1220,6 +1220,23 @@ Observed low: 6-hour minimum groups extended to 08:00 local standard time (13h);
 - The cold lows of 13h do not appear in the 2025 year: the official low's bias is near zero with the extended window. December 2026's cold
   lows belong to that month's weather (13i), not to the official low in general.
 
+### 13k. Missed cloud as a predictor of the night's low (2026-12-12)
+
+Question: 13i tied the cold lows to nights with more cloud than the NBM forecast. Does the cloud seen at the issue time, against the NBM's cloud
+for the same time, predict the error of the coming nights' lows? `cloudlows.py`, `results/cloudlows.json.gz`. Fixed in advance: mismatch =
+observed cloud now from the other stations nearby (METAR, largest layer; Gaussian 50 km, the station left out) minus the NBM's sky cover now;
+correction = b x mismatch added to our low (13g), b fitted without an intercept per issue hour and day (so it cannot act as a bias), on the
+2026 development dates (May to November); a second version adds b2 x mismatch x the NBM's night cloud. Scored on the 15th of May to November
+2026 and on December 1 to 8, 2026; days 1 and 2; observed low extended to 08:00 local standard time.
+
+- **Fails, plainly.** The fitted slopes are small and change sign between issue hours (-0.8 to +0.5 deg F per unit of mismatch), the mean
+  correction is 0.05 to 0.09 deg F, and the change in MAE is within +-0.01 deg F everywhere: on the development dates themselves (-0.002 day 1),
+  on the held-out dates (-0.001 day 1, +0.004 day 2) and in December (+0.003 day 1, +0.005 day 2), West and East alike. The second version
+  gains 0.01 on the development dates only.
+- Why: the cloud that matters (13i) is the cloud during the night itself. Cloud at the issue time, 9 to 33 hours before the night's lowest
+  hour, says almost nothing about whether the NBM will miss the cloud that night. Its use is for the night already under way, which is the part
+  where 13j's shift helped (03 UTC).
+
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
 Question: the station bias of 13a is one number per station and hour of day. Does a model that learns how the NBM's error depends on the
@@ -1507,9 +1524,10 @@ python3 mosspread.py && python3 mosspread.py mav
 python3 hilo2.py                   # needs the hilo_ files above and the mos_raw cache
 python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score && python3 lowcheck.py && python3 westlows.py
 python3 lowtonight.py prep && python3 lowtonight.py run
+python3 cloudlows.py fetch && python3 cloudlows.py run
 python3 days13_config.py           # the wind table and MOS station list of pipeline/days13.json
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/westlows.json.gz`, `results/lowtonight_A.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/westlows.json.gz`, `results/lowtonight_A.json.gz`, `results/cloudlows.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
