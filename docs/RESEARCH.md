@@ -1156,6 +1156,43 @@ Ours minus the NBM:
   also cold (-0.7 to -1.0) in every forecast. Ours stays below the official forecast's MAE in every zone with either window. Eight days in one
   pattern: not enough to fit a correction.
 
+### 13i. Why western lows ran cold in December 2026 (2026-12-12)
+
+Question: what lies behind the cold lows left after the window check of 13h (about -1 deg F in the Central, Mountain and Pacific zones, in every
+forecast)? `westlows.py`, `results/westlows.json.gz`. Western (Mountain and Pacific zone) stations, the day 1 low of the 15 UTC issue the day
+before, nights of December 2 to 9 (about 5,700 to 6,000 station-nights), observed low extended to 08:00 local standard time (13h). Ours: the
+value for places between stations. Candidate causes compared with the error: overnight cloud from METAR (largest reported layer, 03 to 15 UTC;
+ASOS ceilometers see cloud below about 12,000 ft only), the NBM's sky cover over the same hours, snow on the ground (SNODAS) and the HRRR's
+snow cover, observed and forecast overnight wind, and our errors in the evening (03 UTC) temperature and dew point.
+
+Bias of our low (deg F), western station-nights:
+
+| Grouped by | | | | | |
+|---|---|---|---|---|---|
+| Observed cloud | clear: -0.24 | 0.1-0.4: -0.53 | 0.4-0.7: -1.06 | cloudy: -2.85 | |
+| NBM cloud minus observed | much clearer: -3.55 | clearer: -2.55 | about right: -1.04 | cloudier: -0.41 | much cloudier: +0.16 |
+| Station elevation (m) | < 500: -0.83 | 500-1000: -0.90 | 1000-1500: -1.32 | 1500-2000: -2.02 | >= 2000: -2.86 |
+| Observed wind (kt) | < 2: -0.82 | 2-5: -0.90 | 5-10: -1.42 | >= 10: -2.06 | |
+| Evening temperature error | < -3: -3.44 | -3 to -1: -2.04 | -1 to 1: -1.18 | 1 to 3: -0.32 | > 3: +1.97 |
+
+- **Cloud is the main cause found.** On clear nights the low is nearly right (-0.24); under cloud it is 2.85 deg F too cold, and most so
+  where the NBM forecast clearer skies than observed (-3.55). Cloud traps the day's heat; a forecast that clears the sky cools the night too
+  far. The METAR cloud is low and middle cloud only, so "about right" by total cover can still hide missed low cloud.
+- **The error is largely already there in the evening:** our 03 UTC temperature error correlates 0.46 with the low's error. Whatever keeps
+  the evening warm (cloud, wind) carries into the night.
+- **Wind is a smaller part:** windier nights and nights where the forecast wind was too low are colder-biased (mixing keeps a windy night
+  warm). Our wind table does not touch the temperature, so this is the models' own wind.
+- **Higher stations are worse** (-2.9 above 2,000 m); not explained by snow: the cold bias is not larger where the models have snow and the
+  analysis does not (the reverse: -2.28 where SNODAS has snow and the HRRR none, 576 rows), so the models' snow cover is not the cause here.
+- **Partly a property of the station:** station means over odd and even nights correlate 0.59 (763 stations); half of the stations had a mean
+  below -1 deg F, 9% above +1.
+- All of these together (least squares) explain 29% of the variance of the low's error; the intercept stays at -1.3 deg F.
+
+What could use this (not tested yet): (1) for tonight's low, the station-based next-12-hours correction already measures the evening error,
+the strongest single predictor; carrying it to the low as the shift of 13g does would use it from the afternoon issues on; (2) the observed
+low cloud now (satellite cloud mask, METAR) against the NBM's sky cover as a predictor of the coming night's low; (3) the station-fixed part,
+as the station bias of 13c (which helped lows at stations but did not carry between them). Each needs a winter test on dates not used to build it.
+
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
 Question: the station bias of 13a is one number per station and hour of day. Does a model that learns how the NBM's error depends on the
@@ -1441,10 +1478,10 @@ python3 satellite.py fetch && python3 satellite.py score
 python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && python3 consensus.py mos cached && python3 consensus.py score
 python3 mosspread.py && python3 mosspread.py mav
 python3 hilo2.py                   # needs the hilo_ files above and the mos_raw cache
-python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score && python3 lowcheck.py
+python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score && python3 lowcheck.py && python3 westlows.py
 python3 days13_config.py           # the wind table and MOS station list of pipeline/days13.json
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/westlows.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
