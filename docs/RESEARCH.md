@@ -871,6 +871,60 @@ Change in MAE against the NBM alone, median [95% interval over dates]; the stati
 - Consequence for the site: on days 1 to 3, a place between stations can get the NBM, not the station correction. The station correction
   applies at the station's own location only.
 
+### 13c. Daily highs and lows, days 1 to 3 (2026-12-12)
+
+Question: the site's day highs and lows come from the official forecast (NWS maxTemperature and minTemperature). Would the NBM's be better, and
+does a station bias correction help? `hilo.py`, `results/hilo_C.json.gz`.
+
+**Setup.** NBM version 5 TMAX and TMIN (run started at T-3h) against the official maxt and mint grids (newest file at least 10 minutes before T),
+grid point nearest each station. In both products the contiguous-US maximum covers 12 to 00 UTC and the minimum 00 to 12 UTC. Day k is the k-th
+period of each kind that starts at or after T (issue times 03, 09, 15, 21 UTC), so day 1 ends 15 to 33 hours after T. Observed: the METAR 6-hour
+maximum and minimum groups (the maximum of those reported at 18 and 00 UTC covers 12 to 00 UTC exactly; the minimum of those at 06 and 12 UTC
+covers 00 to 12 UTC); both reports required, so about 1,550 stations take part (most AWOS do not report the groups). Station bias: each
+station's mean error of the NBM's highs (or lows) on the development dates (the 8th and 22nd of May to November 2026) before the issue date,
+shrunk toward zero; `spread`: the same from nearby stations only, the station left out. k and sigma chosen on the development dates. Scored
+once on the 15th of May to November 2026: 28 issue times, about 43,500 rows per day.
+
+On the development dates the station bias made highs worse at every setting (the strongest shrink tried, k = 64, least: +0.019 deg F) and
+lows better (k = 64: -0.033); spread made both worse at every setting. k = 64 was the largest value tried.
+
+MAE (deg F):
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| High, official | 1.99 | 2.26 | 2.63 |
+| NBM | 2.03 | 2.24 | 2.55 |
+| NBM + station bias | 1.96 | 2.20 | 2.56 |
+| NBM + spread bias | 2.01 | 2.25 | 2.61 |
+| Low, official | 2.56 | 2.59 | 2.93 |
+| NBM | 2.65 | 2.59 | 2.89 |
+| NBM + station bias | 2.59 | 2.54 | 2.81 |
+| NBM + spread bias | 2.65 | 2.59 | 2.87 |
+
+Differences, median [95% interval over dates]:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| High, NBM - official | +0.032 [-0.050, +0.139] | -0.018 [-0.062, +0.045] | -0.069 [-0.123, -0.027] |
+| High, station bias - NBM | -0.060 [-0.110, -0.017] | -0.037 [-0.095, +0.011] | +0.012 [-0.052, +0.061] |
+| High, station bias - official | -0.027 [-0.090, +0.039] | -0.054 [-0.080, -0.023] | -0.062 [-0.129, +0.014] |
+| High, spread - NBM | -0.011 [-0.060, +0.032] | +0.009 [-0.043, +0.054] | +0.053 [-0.003, +0.096] |
+| Low, NBM - official | +0.079 [+0.001, +0.188] | -0.005 [-0.036, +0.036] | -0.039 [-0.078, -0.006] |
+| Low, station bias - NBM | -0.058 [-0.096, -0.018] | -0.046 [-0.089, -0.006] | -0.077 [-0.108, -0.043] |
+| Low, station bias - official | +0.019 [-0.074, +0.164] | -0.050 [-0.114, +0.022] | -0.116 [-0.181, -0.055] |
+| Low, spread - NBM | +0.001 [-0.026, +0.033] | +0.003 [-0.030, +0.030] | -0.015 [-0.040, +0.012] |
+
+**Findings.**
+
+- **For highs and lows the NBM is not better than the official forecast on days 1 and 2.** Day 1 lows are better in the official forecast
+  (by 0.08 deg F, interval just excluding zero); day 1 highs and day 2 show no clear difference. On day 3 the NBM is better for both (about
+  3% for highs, 1% for lows). Forecasters' edits evidently add most to the nearest highs and lows.
+- **The station bias helps lows at stations** on all three days (2 to 3%, intervals excluding zero). For highs the evidence conflicts: it
+  helped day 1 on the held-out dates but made highs worse on the development dates at every setting, so it does not pass.
+- **Spread from neighbors it does nothing**, as for the hourly values (13b).
+- Consequence: keep the official highs and lows on days 1 and 2. The NBM's day 3 values are better, but the gain is small and mixing sources
+  between days would need its own check that highs and lows stay consistent with the hourly values.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -978,7 +1032,8 @@ python3 dayahead.py nbm A && python3 dayahead.py nbm dev19 && python3 dayahead.p
 python3 dayahead.py score
 python3 dayahead.py nbm C && python3 dayahead.py ndfd C && python3 dayahead.py score C
 python3 dayahead.py score spread
+python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hilo.py score
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
