@@ -182,8 +182,13 @@ What the tests of `RESEARCH.md` sections 13d to 13g support, built for every pla
   forecast and the NBM by day, and keeps `scores/days/daily/YYYYmmdd.json` and `scores/days/summary.json` (last 30 days, intervals over
   days). An issue day is complete about four days later, so the first scores appear four days after the first table. Checked here on
   four issues of 2026-12-08 regenerated after the fact: ours below the official forecast on every day for all three variables.
-- **Not yet done:** scoring of the highs and lows (the station table holds them, but the hourly archive has no 6-hour maximum and minimum
-  groups to score them against); a replacement for NAM MOS if one appears.
+- **Highs and lows scored (2026-12-12):** `score13.py` also scores each issue's 6 high and low periods against the observed maximum and
+  minimum from the METAR 6-hour groups (`pipeline/maxmin.py`, the same observations as 13c and 13g: both reports required, so about 1,600
+  stations). Each date is fetched once from the Iowa Environmental Mesonet (one request per state, about 1.5 minutes) and kept in
+  `archive/maxmin/YYYYmmdd.npz`. Results go in the same daily files and summary (`hilo`) and in the job summary table. Checked on
+  2026-12-08: the observations match the research's exactly (a May date compared), about 6,400 rows per period, ours below the official
+  forecast on every day.
+- **Not yet done:** a replacement for NAM MOS if one appears.
 
 ## Place pages and search (2026-12-05)
 
