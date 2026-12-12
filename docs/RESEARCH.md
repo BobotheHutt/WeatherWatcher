@@ -964,6 +964,47 @@ MAE at coastal airport stations, and the change from adding marine sites (median
 - Not tested: places offshore or on the beach itself, where there is no land station to score against. Showing the buoy and tide-station
   readings on the site as current observations is a separate question from the correction.
 
+## 15. A satellite microclimate map for places between stations (2026-12-12)
+
+Question: each station's habitual NBM error is local (13b: spread by distance it does nothing). Can it be predicted from what a satellite sees
+at the place? GOES land surface temperature shows, at about 2 km, which places run colder at night or warmer by day than their surroundings.
+`satellite.py`, `results/satellite_C.json.gz`.
+
+**Setup.** GOES-19 (GOES-East) ABI land surface temperature, CONUS sector, clear-sky high and medium quality retrievals, the scans at 09 UTC
+(night) and 20 UTC (day) on every day of May to November 2026 except the 12th to the 18th (165 days; a station's pixels were clear on about 87
+nights). Local anomaly: the mean over about 6 km minus the mean over about 50 km. The NBM's own anomaly the same way from its 2 m temperature
+at the same hours and days. (Check: across stations the satellite's night temperature tracks the NBM's with a correlation of 0.97; the local
+anomalies agree only partly, 0.51 at night and 0.37 by day.) Target: each station's bias by hour of the day from the 2026 development dates
+(13a). Gradient-boosted trees predict it from latitude, longitude, elevation, the hour and the NBM's anomalies (`terrain and location`), and
+with the satellite anomalies and their differences from the NBM added (`with satellite`); five groups of stations, each predicted by the model
+trained on the other four. Scored: the NBM plus the predicted bias on days 1 to 3, the 15th of May to November 2026 (2,398 stations).
+
+MAE (deg F), and differences (median [95% interval over dates]):
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature, NBM | 2.367 | 2.488 | 2.703 |
+| station's own bias (ceiling, at stations) | 2.300 | 2.437 | 2.670 |
+| terrain and location | 2.365 | 2.495 | 2.715 |
+| with satellite | 2.356 | 2.487 | 2.710 |
+| with satellite - NBM | -0.010 [-0.030, +0.009] | 0.000 [-0.016, +0.016] | +0.007 [-0.008, +0.022] |
+| with satellite - terrain and location | -0.008 [-0.010, -0.007] | -0.007 [-0.010, -0.005] | -0.005 [-0.007, -0.003] |
+| Dew point, NBM | 2.510 | 2.663 | 2.923 |
+| with satellite - NBM | +0.006 [-0.034, +0.044] | +0.024 [-0.023, +0.071] | +0.037 [-0.030, +0.097] |
+| with satellite - terrain and location | -0.001 [-0.003, 0.000] | +0.001 [-0.001, +0.002] | +0.001 [-0.001, +0.003] |
+
+**Findings.**
+
+- **The satellite map does not let places between stations beat the NBM.** Predicted from location and terrain, the bias of an unseen place
+  is no better than none; adding the satellite helps temperature slightly and consistently (0.005 to 0.008 deg F, intervals excluding zero),
+  but too little to make the correction beat the NBM alone. For dew point it adds nothing.
+- With 13b this closes the question for this kind of correction: the error a station's own bias removes belongs to the sensor and its
+  immediate site (exposure, siting, the point against a 2.5 km cell), finer than 2 km satellite pixels and not shared with neighbors. For a
+  place without a station, the NBM (or the NBM and official blend) is the right base on days 1 to 3.
+- The satellite does carry some information the NBM lacks (the small consistent gain, and anomaly agreement of only 0.4 to 0.5). Finer
+  sensors (Landsat or ECOSTRESS at 70 to 100 m, a few passes a month) or a model that uses the daily satellite image rather than a climatology
+  are untested.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1074,7 +1115,8 @@ python3 dayahead.py nbm C && python3 dayahead.py ndfd C && python3 dayahead.py s
 python3 dayahead.py score spread
 python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hilo.py score
 python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && python3 coastal.py score
+python3 satellite.py fetch && python3 satellite.py score
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
