@@ -1102,8 +1102,51 @@ At the stations with MOS of their own, mean3 is lower than the official forecast
   are spot readings while the observed high is a continuous maximum, and averaging flattens the extremes. The official hourly forecast's own
   maximum has the same problem (+1.19 on day 1), so the separate maxt and mint grids, not the hourly values, are the right base.
 - Shifting the official high by the hourly correction does not help highs (bias -0.36 to -0.57) but helps lows about as much as mean3.
-- Limits: no winter dates (set C is May to November); MOS covers part of day 3 only, where the result falls back to the blend.
+- Limits: MOS covers part of day 3 only, where the result falls back to the blend. Set C has no winter dates; December is tested in 13h.
 - Built for the site on 2026-12-12 (mean3, spread as for the hourly values; `pipeline/days13.py`, `docs/DESIGN.md`, "Days 1 to 3").
+
+### 13h. Days 1 to 3 in early winter: the live method on December 2026 (2026-12-12)
+
+Question: sets A to C hold no winter dates for days 1 to 3 (set C is May to November 2026). Does the live method, built on them, hold up in
+winter? `winter13.py`, `results/winter13.json.gz`.
+
+**Setup.** The live code itself: `pipeline/days13.py` run for every issue (03, 09, 15, 21 UTC) of December 1 to 8, 2026 (32 issues; the
+inputs as available at T), scored with `pipeline/score13.py`. Nothing is fitted on December, so these are independent dates (the 8th is a
+development date by the usual rule, but no setting of this method was chosen on any December date). December 9 to 11 are left out because their
+78 hours were not yet observed. Observations: hourly ASOS reports from the Iowa Environmental Mesonet (the site's own hourly archive starts on
+December 5) and the METAR 6-hour maximum and minimum (as 13c). Same quality control as the daily scoring (within 20 deg F or kt of the NBM).
+Ours: for temperature, dew point, highs and lows the value with the station's own MOS left out (what a place between stations gets); wind as
+published. Day 1: leads 12 to 24 h, day 2: 27 to 48, day 3: 51 to 78 (MOS ends at about 63 h, so most of day 3 is the official and NBM mean).
+About 290,000 to 580,000 rows per day for the hourly variables, about 51,000 for highs and lows. Intervals: 95%, resampling the 8 days.
+
+MAE, official / NBM / ours, and ours minus the official forecast:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature (deg F) | 2.44 / 2.38 / 2.30, -0.14 [-0.17, -0.10] | 2.59 / 2.49 / 2.42, -0.17 [-0.19, -0.14] | 2.77 / 2.65 / 2.62, -0.15 [-0.21, -0.11] |
+| Dew point (deg F) | 2.27 / 2.24 / 2.16, -0.11 [-0.14, -0.08] | 2.51 / 2.43 / 2.40, -0.11 [-0.15, -0.08] | 2.89 / 2.75 / 2.79, -0.11 [-0.17, -0.03] |
+| Wind (kt) | 2.24 / 2.19 / 2.17, -0.07 [-0.09, -0.05] | 2.32 / 2.28 / 2.26, -0.06 [-0.08, -0.04] | 2.51 / 2.46 / 2.43, -0.08 [-0.10, -0.07] |
+| High (deg F) | 2.21 / 2.26 / 2.05, -0.16 [-0.23, -0.10] | 2.51 / 2.51 / 2.32, -0.19 [-0.29, -0.10] | 2.84 / 2.78 / 2.75, -0.09 [-0.15, -0.03] |
+| Low (deg F) | 2.89 / 2.98 / 2.76, -0.13 [-0.15, -0.10] | 3.10 / 3.08 / 2.93, -0.17 [-0.22, -0.12] | 3.62 / 3.49 / 3.48, -0.14 [-0.19, -0.08] |
+
+Ours minus the NBM:
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature | -0.083 [-0.129, -0.040] | -0.069 [-0.120, -0.024] | -0.025 [-0.086, +0.031] |
+| Dew point | -0.076 [-0.113, -0.034] | -0.030 [-0.053, -0.003] | +0.041 [+0.002, +0.091] |
+| Wind | -0.021 [-0.035, -0.006] | -0.020 [-0.036, -0.003] | -0.035 [-0.054, -0.018] |
+| High | -0.210 [-0.259, -0.164] | -0.198 [-0.272, -0.131] | -0.034 [-0.072, +0.006] |
+| Low | -0.219 [-0.326, -0.119] | -0.149 [-0.199, -0.085] | -0.003 [-0.044, +0.038] |
+
+- **Holds in early winter:** ours is below the official forecast on every variable and day, all intervals excluding zero, by 3 to 8%
+  (about the same as on set C). Against the NBM it is better on days 1 and 2 throughout, and on day 3 for wind.
+- **Day 3 against the NBM:** without MOS for most of day 3, ours is the official and NBM mean, and in December the NBM alone was as good for
+  temperature, highs and lows and slightly better for dew point (+0.04). It is still better than the official forecast. Not changed: 8 days,
+  and set C found the mean better than the NBM on day 3.
+- **Biases in December:** every forecast's lows were too cold (official -1.1 to -1.6 deg F, ours -1.0 to -1.5), and ours runs low for wind
+  (-0.2 to -0.36 kt; the fixed table comes from May to November) while the official wind is high on days 1 and 2. Worth watching in the live
+  scores; no change made on 8 days.
 
 ### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
 
@@ -1390,9 +1433,10 @@ python3 satellite.py fetch && python3 satellite.py score
 python3 consensus.py blend && WW_IEM_PAUSE=0.3 python3 consensus.py download && python3 consensus.py mos cached && python3 consensus.py score
 python3 mosspread.py && python3 mosspread.py mav
 python3 hilo2.py                   # needs the hilo_ files above and the mos_raw cache
+python3 winter13.py obs && python3 winter13.py tables && python3 winter13.py score
 python3 days13_config.py           # the wind table and MOS station list of pipeline/days13.json
 python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score && python3 mlday.py wind
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.

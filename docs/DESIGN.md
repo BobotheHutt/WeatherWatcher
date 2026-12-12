@@ -188,6 +188,9 @@ What the tests of `RESEARCH.md` sections 13d to 13g support, built for every pla
   `archive/maxmin/YYYYmmdd.npz`. Results go in the same daily files and summary (`hilo`) and in the job summary table. Checked on
   2026-12-08: the observations match the research's exactly (a May date compared), about 6,400 rows per period, ours below the official
   forecast on every day.
+- **Winter check (13h):** the live code rerun on December 1 to 8, 2026 beat the official forecast on every variable and day (3 to 8%);
+  on day 3, where MOS has ended, the NBM alone was about as good as ours. Lows were too cold in every forecast and our wind ran low; watch
+  both in the live scores.
 - **Not yet done:** a replacement for NAM MOS if one appears.
 
 ## Place pages and search (2026-12-05)
