@@ -10,8 +10,10 @@ Inputs for each station, issue time T (03, 09, 15, 21 UTC) and lead L (15 to 72 
   At a station: also the station's own error now and its station bias (13a). Between stations: instead of the station's own values, the
   Gaussian-weighted mean of the other stations' errors now (sigma 50 km, as in section 5), and the model is trained without the station
   (five groups of stations; each group scored by the model trained on the other four), so it is what a place without a station gets.
-Target: observed minus NBM. One model per variable (scikit-learn HistGradientBoostingRegressor, absolute error loss, 400 trees, learning rate
-0.05, 63 leaves, at least 200 rows per leaf; fixed, not tuned). Training: the 8th, 11th, 19th and 22nd of May to November 2026 (28 dates).
+Target: observed minus NBM. One model per variable (scikit-learn HistGradientBoostingRegressor, absolute error loss, 300 trees, learning rate
+0.07, 63 leaves, at least 200 rows per leaf; fixed, not tuned). Training: the 8th, 11th, 19th and 22nd of May to November 2026, and for each
+held-out date only the dates before it (as in real time: a first version trained on all of them, including the 19th and 22nd after the date
+being forecast, and with the day of the year as an input it could learn that week's weather; it is not used).
 Scored once on the 15th of May to November 2026 (set C), the same rows as dayahead.py (where the official forecast exists).
 
     python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C
@@ -129,7 +131,7 @@ def build(which, chosen, lat, lon, elev, G):
 
 def model():
     from sklearn.ensemble import HistGradientBoostingRegressor
-    return HistGradientBoostingRegressor(loss='absolute_error', max_iter=400, learning_rate=0.05, max_leaf_nodes=63, min_samples_leaf=200,
+    return HistGradientBoostingRegressor(loss='absolute_error', max_iter=300, learning_rate=0.07, max_leaf_nodes=63, min_samples_leaf=200,
                                          early_stopping=False, random_state=0)
 
 
@@ -149,14 +151,15 @@ def score():
     for v in VARS:
         a, b = tr[v], te[v]
         Xa_s = np.concatenate([a['common'], a['own']], 1); Xb_s = np.concatenate([b['common'], b['own']], 1)
-        m = model().fit(Xa_s, a['y'])
-        p_station = m.predict(Xb_s)
-        p_between = np.zeros(len(b['y']), np.float32)
-        for f in range(5):
-            keep = fold[a['st']] != f
-            mm = model().fit(a['common'][keep], a['y'][keep])
-            sel = fold[b['st']] == f
-            p_between[sel] = mm.predict(b['common'][sel])
+        p_station = np.zeros(len(b['y']), np.float32); p_between = np.zeros(len(b['y']), np.float32)
+        for d in np.unique(b['date']):                  # each held-out date: trained only on development dates before it, as in real time
+            past = a['date'] < d; now = b['date'] == d
+            p_station[now] = model().fit(Xa_s[past], a['y'][past]).predict(Xb_s[now])
+            for f in range(5):
+                keep = past & (fold[a['st']] != f)
+                sel = now & (fold[b['st']] == f)
+                p_between[sel] = model().fit(a['common'][keep], a['y'][keep]).predict(b['common'][sel])
+            print(v, 'trained for', dt.date.fromordinal(int(d)), 'rows', int(past.sum()), flush=True)
         sb = b['own'][:, -1]
         F = {'official': b['off'], 'nbm': b['nbm'], 'blend': (b['nbm'] + b['off']) / 2, 'nbm+sbias': b['nbm'] + sb,
              'trees at station': b['nbm'] + p_station, 'trees between stations': b['nbm'] + p_between}
