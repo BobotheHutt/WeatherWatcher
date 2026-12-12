@@ -1415,16 +1415,19 @@ async function refreshAlerts() {
 
 // ---- radar: images, the point series, the map ------------------------------------------------------------------------
 const version = () => S.meta.rev || S.meta.issued;
-function frameUrl(level, name) {
-  const L = S.meta && S.meta.long;
-  if (L && S.longNames && S.longNames.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
-  return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(version())}`;
+// The radar cycle: the newest scan and the model run of the 2 to 6 hour frames. The data is published more often than the radar changes
+// (the same radar can come again with new satellite images); the radar images, and everything made from them, are kept per cycle.
+const cycId = (M) => M.issued + '|' + ((M.long && M.long.base) || '');
+function frameUrl(level, name, M = S.meta) {
+  const L = M && M.long;
+  if (L && M._long && M._long.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
+  return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(M.rev || M.issued)}`;
 }
-function blobFor(level, name) {
-  const k = level + '/' + name;
+function blobFor(level, name, M = S.meta) {
+  const k = cycId(M) + '/' + level + '/' + name;
   if (!S.blobs[k]) {
     const get = async (left) => {
-      try { const r = await fetch(frameUrl(level, name)); if (!r.ok) throw new Error('frame ' + r.status); return await r.blob(); }
+      try { const r = await fetch(frameUrl(level, name, M)); if (!r.ok) throw new Error('frame ' + r.status); return await r.blob(); }
       catch (e) { if (left > 0) { await new Promise((ok) => setTimeout(ok, 700)); return get(left - 1); } throw e; }
     };
     S.blobs[k] = get(2).catch((e) => { delete S.blobs[k]; throw e; });
@@ -1433,7 +1436,7 @@ function blobFor(level, name) {
 }
 const decoded = {};
 async function decode(level, name) {
-  const k = level + '/' + name + '/' + version();
+  const k = level + '/' + name + '/' + cycId(S.meta);
   if (!decoded[k]) decoded[k] = (async () => {
     const bmp = await createImageBitmap(await blobFor(level, name), { colorSpaceConversion: 'none' });
     const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
@@ -1443,19 +1446,59 @@ async function decode(level, name) {
   return decoded[k];
 }
 function clearUrls() { for (const k in S.urls) S.urls[k].then(URL.revokeObjectURL).catch(() => {}); S.urls = {}; }
-async function getMeta() {      // true when the radar cycle changed
+// true when the page took up new data now. The same radar published again keeps every image already loaded. A new radar cycle, with the
+// map shown, is loaded in the background first (stageCycle) and taken up once the frames where the loop is can be drawn.
+async function getMeta() {
   const r = await fetch(`${API}/v1/meta.json`); if (!r.ok) throw new Error('meta ' + r.status);
   const meta = await r.json();
   if (S.meta && (meta.rev || meta.issued) === version()) return false;
-  S.meta = meta; S.blobs = {}; for (const k in decoded) delete decoded[k]; clearUrls();
-  const gl = OVERLAY.gl, ver = '/' + version();       // textures of the previous cycle
-  for (const [k, t] of CT.tex) if (!k.endsWith(ver)) { if (gl) gl.deleteTexture(t); CT.tex.delete(k); }
-  // the frames to 90 minutes (the Today chart reads these), then the radar forecast to 2 hours and the model hours (map only)
-  S.frames = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
-  const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > S.frames[S.frames.length - 1].minutes) : [];
-  S.longNames = new Set(L.map((f) => f.name));
-  S.frames = S.frames.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
-  return true;
+  prepMeta(meta);
+  if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
+  stageCycle(meta); return false;
+}
+function prepMeta(meta) {     // the frames to 90 minutes (the Today chart reads these), then the radar forecast to 2 hours and the model hours (map only)
+  let F = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
+  const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > F[F.length - 1].minutes) : [];
+  meta._long = new Set(L.map((f) => f.name));
+  meta._frames = F.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
+}
+function applyMeta(meta) {
+  const old = S.meta, same = old && cycId(old) === cycId(meta);
+  // the clock counts minutes from the newest scan: it moves back by the time between the cycles, so the loop goes on at the same moment
+  if (old && !same && Number.isFinite(S.T)) S.T -= (Date.parse(meta.issued) - Date.parse(old.issued)) / 60000;
+  S.meta = meta; S.frames = meta._frames; S.longNames = meta._long;
+  if (same) return;
+  const id = cycId(meta), gl = OVERLAY.gl;          // the images of the previous cycle
+  for (const k in S.blobs) if (!k.startsWith(id + '/')) delete S.blobs[k];
+  for (const k in decoded) if (!k.endsWith('/' + id)) delete decoded[k];
+  clearUrls();
+  for (const [k, t] of CT.tex) if (!k.endsWith('/' + id)) { if (gl) gl.deleteTexture(t); CT.tex.delete(k); }
+}
+const STAGE = { id: null, meta: null };
+async function stageCycle(meta) {
+  const id = cycId(meta); STAGE.meta = meta; if (STAGE.id === id) return;
+  STAGE.id = id;
+  const t0 = performance.now(), d = (Date.parse(meta.issued) - Date.parse(S.meta.issued)) / 60000, fr = fineFramesOf(meta);
+  while (STAGE.id === id && performance.now() - t0 < 20000) {         // at most 20 s, then the new cycle is taken up as it is
+    try { if (stageReady(meta, fr, S.T - d)) break; } catch (e) { break; }
+    await new Promise((ok) => setTimeout(ok, 250));
+  }
+  if (STAGE.id !== id) return;          // a newer cycle came meanwhile
+  STAGE.id = null; const m = STAGE.meta; STAGE.meta = null;
+  applyMeta(m); cycleTail(false, true).catch(() => {});
+}
+// true when the new cycle can be drawn at T (in its minutes): the 4.4 km frames there and, at detail zoom, the 1 km tiles on screen
+function stageReady(meta, fineFrames, T) {
+  if (S.layer !== 'precip' || !map) return true;
+  const F = meta._frames; T = Math.max(F[0].minutes, Math.min(F[F.length - 1].minutes, T));
+  const q = coarseQuad(T, F); if (!q) return true;
+  let ok = q.frames.map((f) => coarseTex(S.level, f, meta)).every(Boolean) && (!meta.long || !!coarseFlow(q.flow, meta));
+  const i = F.indexOf(q.frames[3]); for (const f of F.slice(i + 1, i + 3)) coarseTex(S.level, f, meta);
+  if (meta.fine && fineFrames.length && map.getZoom() >= DETAIL_MIN && T <= fineFrames[fineFrames.length - 1].t + 0.01) {
+    const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T, fineFrames);
+    if (p && !fineReady([p.A, p.B], dx, true)) ok = false;
+  }
+  return ok;
 }
 // reflectivity at the place, for the given frames: at the point and the strongest within R cells
 async function pointSeries(level, frames, R) {
@@ -1776,11 +1819,20 @@ const OVERLAY = {
     gl.activeTexture(gl.TEXTURE0);
   },
   // version 2: the 1 km frames either side of the time S.T, each moved part of the way along the motion between them and blended
+  // The 1 km frames end at 2 hours, where the 4.4 km frames go on. Over the last 15 minutes the view fades from one to the other: the 4.4 km
+  // image is drawn under the 1 km one with opacities that add up, where both have echo, to the usual opacity.
   renderFine(gl, matrix, z, op) {
-    const fm = S.meta && S.meta.fine; if (!fm || z < DETAIL_MIN || !FN.frames.length) return false;
-    const pr = finePair(S.T); if (!pr || S.T > FN.frames[FN.frames.length - 1].t + 0.01) return false;
-    const { A0, A, B, B1 } = pr, a = S.morph ? pr.a : (pr.a < 1 ? 0 : 1), dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
-    if (!fineBase([A, B])) return false;
+    const plan = this.finePlan(gl, z); if (!plan) return false;
+    const last = FN.frames[FN.frames.length - 1].t, k = Math.max(0, Math.min(1, (S.T - (last - FINE_FADE)) / FINE_FADE));
+    if (k > 0) { this.renderCoarse(gl, matrix, z, op * k / (1 - op * (1 - k))); op *= 1 - k; }
+    this.drawFine(gl, matrix, z, op, plan);
+    return true;
+  },
+  finePlan(gl, z) {           // what can be drawn at 1 km now (null: nothing); starts loading what is missing
+    const fm = S.meta && S.meta.fine; if (!fm || z < DETAIL_MIN || !FN.frames.length) return null;
+    const pr = finePair(S.T); if (!pr || S.T > FN.frames[FN.frames.length - 1].t + 0.01) return null;
+    const { A0, A, B, B1 } = pr, dx = Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
+    if (!fineBase([A, B])) return null;
     fineEmpty(gl);
     const base0 = A0 !== A && fineBase([A0]), base1 = B1 !== B && fineBase([B1]);
     // each tile on screen is drawn at 1 km once both frames either side of T are loaded there; the neighbors A0 and B1 join the blend
@@ -1791,8 +1843,12 @@ const OVERLAY = {
       if (!okA || !okB) { wait.push(t); continue; }
       draw.push([t, base0 && fineTileOk(A0, t, true), base1 && fineTileOk(B1, t, true)]);
     }
-    if (!draw.length) return false;       // nothing at 1 km yet (a new area): the 4.4 km image everywhere
+    if (!draw.length) return null;       // nothing at 1 km yet (a new area): the 4.4 km image everywhere
     if (!S.playing) for (const t of fineTiles([A, B], dx, 1)) { fineTileOk(A, t, true); fineTileOk(B, t, true); }   // a ring beyond the view, for small moves
+    return { pr, dx, draw, wait };
+  },
+  drawFine(gl, matrix, z, op, { pr, dx, draw, wait }) {
+    const { A0, A, B, B1 } = pr, a = S.morph ? pr.a : (pr.a < 1 ? 0 : 1);
     if (!this.fprog) this.fprog = fineProgram(gl);
     const P = this.fprog, U = (n) => gl.getUniformLocation(P, n);
     this.lut(gl);
@@ -1819,12 +1875,12 @@ const OVERLAY = {
     }
     gl.activeTexture(gl.TEXTURE0);
     if (wait.length) this.renderCoarse(gl, matrix, z, op, wait.map((t) => { const [x, y] = t.split('/').map(Number); return [x / n, y / n, (x + 1) / n, (y + 1) / n]; }));
-    return true;
   },
   onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); },
 };
 // ---- 1 km files in the R2 bucket: each starts with an index, read first; then only the tiles on screen, by range requests ----
 const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
+const FINE_FADE = 15;                                   // minutes over which the 1 km frames fade into the 4.4 km ones at their end
 const DT = { idx: {}, ready: {} };
 function detailIndex(file) {
   if (!DT.idx[file]) DT.idx[file] = (async () => {
@@ -1841,14 +1897,18 @@ function detailIndex(file) {
 // keeps their compressed PNGs (small), and turns into textures only those of the frames being drawn and the next ones.
 const DETAIL_Z = 6, FT_SIZE = 544, FT_AP = 16;
 const FN = { frames: [], blob: new Map(), tex: new Map(), dec: {}, flowTex: new Map(), flowLoading: {}, empty: null, rect: null, cap: 160, held: 0 };
+function fineFramesOf(M) {
+  const fm = M && M.fine, out = []; if (!fm) return out;
+  const t0 = Date.parse(M.issued);
+  for (const sc of fm.scans) out.push({ t: (Date.parse(sc.time) - t0) / 60000, file: sc.file, key: sc.file, flow: sc.file });
+  for (const L of fm.forecast.leads_all || fm.forecast.leads) out.push({ t: L, file: fm.forecast.file, lead: String(L), key: fm.forecast.file + '#' + L, flow: fm.forecast.file });
+  return out.sort((a, b) => a.t - b.t);
+}
 function fineSetup() {
-  const fm = S.meta && S.meta.fine; FN.frames = [];
-  if (!fm) return;
-  const t0 = Date.parse(S.meta.issued);
-  for (const sc of fm.scans) FN.frames.push({ t: (Date.parse(sc.time) - t0) / 60000, file: sc.file, key: sc.file, flow: sc.file });
-  for (const L of fm.forecast.leads_all || fm.forecast.leads) FN.frames.push({ t: L, file: fm.forecast.file, lead: String(L), key: fm.forecast.file + '#' + L, flow: fm.forecast.file });
-  FN.frames.sort((a, b) => a.t - b.t);
+  FN.frames = fineFramesOf(S.meta);
+  if (!FN.frames.length) return;
   const live = new Set(FN.frames.map((f) => f.file));        // forget the indexes of files that left the loop (a page can stay open for days)
+  if (STAGE.meta) for (const f of fineFramesOf(STAGE.meta)) live.add(f.file);     // and keep those of a cycle loading in the background
   for (const k in DT.idx) if (!live.has(k)) { delete DT.idx[k]; delete DT.ready[k]; }
   fineSetupRect();
 }
@@ -1856,8 +1916,8 @@ function fineSetupRect() { if (!FN.rect) { const C = COORDS.map(([lon, lat]) => 
 // The frames either side of T (A, B), their neighbors (A0 before A, B1 after B) and the fraction of the way from A to B. The image at T is
 // a cubic B-spline in time over these four, each moved along the motion to time T: a smooth path through the scans that evens out
 // the changes from one scan to the next (the composite changes shape every 2 minutes), while each scan keeps its detail.
-function finePair(T) {
-  const F = FN.frames, n = F.length; if (!n) return null;
+function finePair(T, F = FN.frames) {
+  const n = F.length; if (!n) return null;
   const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
   if (T <= F[0].t) return { A0: F[0], A: F[0], B: F[0], B1: F[0], a: 0, list: [F[0]] };
   for (let i = 0; i < n - 1; i++) if (T <= F[i + 1].t) {
@@ -2003,8 +2063,8 @@ function fineProgram(gl) {
 }
 // ---- the 4.4 km and 17.6 km frames as data (1 + dBZ per pixel, 0 = no coverage), colored and moved along the motion on the GPU ----
 const CT = { tex: new Map(), loading: {}, flow: new Map(), flowLoading: {}, cap: 48 };
-function coarseQuad(T) {      // the frames around T (as finePair) and the motion that carries them: the radar forecast's, or the model hour's
-  const F = S.frames, n = F.length; if (!n) return null;
+function coarseQuad(T, F = S.frames) {      // the frames around T (as finePair) and the motion that carries them: the radar forecast's, or the model hour's
+  const n = F.length; if (!n) return null;
   const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
   let i = 0; while (i < n - 2 && T > F[i + 1].minutes) i++;
   const A = F[i], B = F[i + 1] || A, d = B.minutes - A.minutes, a = Math.max(0, Math.min(1, d > 0 ? (T - A.minutes) / d : 0));
@@ -2456,11 +2516,11 @@ function texFromBitmap(gl, bmp, fmt) {
   for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
   return t;
 }
-function coarseTex(level, f) {        // the texture of a frame, or null while it loads (loading starts here)
-  const k = level + '/' + f.name + '/' + version(), gl = OVERLAY.gl; if (!gl) return null;
+function coarseTex(level, f, M = S.meta) {        // the texture of a frame, or null while it loads (loading starts here)
+  const k = level + '/' + f.name + '/' + cycId(M), gl = OVERLAY.gl; if (!gl) return null;
   if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
-  if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
-    ...['snow', 'hail'].map((kind) => typeBlob(kind, level, f.name).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null))]).then(([bmp, sb, hb]) => {
+  if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name, M).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
+    ...['snow', 'hail'].map((kind) => typeBlob(kind, level, f.name, M).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null))]).then(([bmp, sb, hb]) => {
     const gl = OVERLAY.gl; if (!gl) { [bmp, sb, hb].forEach((b) => b && b.close()); return; }
     CT.tex.set(k, texLA(gl, bmp, sb, hb));
     while (CT.tex.size > CT.cap) { const [k0, t0] = CT.tex.entries().next().value; gl.deleteTexture(t0); CT.tex.delete(k0); }
@@ -2468,8 +2528,8 @@ function coarseTex(level, f) {        // the texture of a frame, or null while i
   }).catch(() => {}).finally(() => { delete CT.loading[k]; });
   return null;
 }
-function typeBlob(kind, level, name) {        // the frame's share of snow or hail from the run's packed file, or null
-  const L = S.meta && S.meta.long, file = L && L[kind] && L[kind][level]; if (!file) return Promise.resolve(null);
+function typeBlob(kind, level, name, M = S.meta) {        // the frame's share of snow or hail from the run's packed file, or null
+  const L = M && M.long, file = L && L[kind] && L[kind][level]; if (!file) return Promise.resolve(null);
   return detailIndex(file).then(async (ix) => {
     const e = ix.frames && ix.frames[name]; if (!e) return null;
     const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
@@ -2486,8 +2546,8 @@ function texLA(gl, bmp, sb, hb) {          // red = 1 + dBZ (0 = no coverage), g
   for (const [p, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, q);
   return t;
 }
-function coarseFlow(name) {
-  const L = S.meta && S.meta.long, gl = OVERLAY.gl; if (!L || !name || !gl) return null;
+function coarseFlow(name, M = S.meta) {
+  const L = M && M.long, gl = OVERLAY.gl; if (!L || !name || !gl) return null;
   const k = L.base + name; if (CT.flow.has(k)) return CT.flow.get(k);
   if (!CT.flowLoading[k]) CT.flowLoading[k] = fetch(`${DATA}/${L.base}flow/${name}.png`).then((r) => { if (!r.ok) throw new Error('flow ' + r.status); return r.blob(); })
     .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
@@ -2606,7 +2666,7 @@ function setPlaying(on) {
   let last = performance.now(), hold = 0;
   const tick = (now) => {
     const dt = Math.min(100, now - last); last = now;
-    if (hold > 0) { hold -= dt; if (hold <= 0) S.T = S.Tmin; }
+    if (hold > 0) { hold -= dt; prepStart(); if (hold <= 0) S.T = S.Tmin; }
     else { const nT = Math.min(S.Tmax, posT(tPos(S.T) + dt * PLAY_RATE)); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
     showFrame(); S.raf = requestAnimationFrame(tick);
   };
@@ -2625,7 +2685,8 @@ function canAdvance(T) {
     const q = coarseQuad(T); if (!q) return true;
     let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !!coarseFlow(q.flow));
     const i = S.frames.indexOf(q.frames[3]); for (const f of S.frames.slice(i + 1, i + 3)) coarseTex(S.level, f);
-    return held(ok);
+    if (FN.frames.length && T > FN.frames[FN.frames.length - 1].t) prepStart();
+    return held(ok, T);
   }
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T); if (!p) return true;
   // textures: the frames on screen and up to six ahead (scans come every 2 minutes, a new one about six times a second), within a budget of
@@ -2635,12 +2696,28 @@ function canAdvance(T) {
   const ok = fineReady([p.A, p.B], dx, true); fineReady([p.A0, p.B1], dx, true);
   const i = FN.frames.indexOf(p.B1);
   for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + ahead); j++) fineReady([FN.frames[j + 1]], dx, true);
-  return held(ok);
+  return held(ok, T);
 }
-function held(ok) {        // the clock waits for frames that are loading; after 1.5 s it moves on (what is loaded is drawn)
+// The clock waits for frames that are loading. After 1.5 s it moves on if the 4.4 km image can be drawn at T (blurry rather than empty;
+// what is loaded at 1 km is drawn over it); after 15 s it moves on whatever is loaded, so a frame that cannot load does not stop the loop.
+function held(ok, T) {
   if (ok) { FN.held = 0; return true; }
   if (!FN.held) FN.held = performance.now();
-  return performance.now() - FN.held > 1500;
+  const w = performance.now() - FN.held;
+  return T === undefined ? w > 1500 : w > 15000 || (w > 1500 && coarseDrawable(T));
+}
+function coarseDrawable(T) {      // as renderCoarse: the loaded frames around T carry at least 0.3 of the weight
+  const q = coarseQuad(T); if (!q) return true;
+  return q.w.reduce((s, x, i) => s + (coarseTex(S.level, q.frames[i]) ? x : 0), 0) >= 0.3;
+}
+// While the 2 to 6 hour frames play and in the pause at the end, nothing is drawn at 1 km: the frames that start the loop are made ready
+// again then (the texture budget cannot hold the whole hour, so they were given up on the way), as many as the budget holds.
+function prepStart() {
+  if (S.layer !== 'precip' || !map || !OVERLAY.gl || !S.meta || !S.meta.fine || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
+  const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
+  const nt = Math.max(1, fineTiles([FN.frames[0]], dx).length), k = Math.max(1, Math.min(6, Math.floor(FN.cap / nt) - 1));
+  for (const fr of FN.frames.slice(0, k)) fineReady([fr], dx, true);
+  const q = coarseQuad(S.Tmin); if (q) q.frames.forEach((f) => coarseTex(S.level, f));
 }
 function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
 // the time range of the loop: the past hour and the forecast for precipitation, the past hour of satellite images for clouds
@@ -2667,10 +2744,17 @@ async function refreshHeadline() {
   // the time of the latest image is on the timeline; here only a warning when it is old
   $('sub').textContent = age > STALE_MIN ? `latest image ${age} minutes old` : '';
 }
-async function radarCycle(first) {      // the map's frames: on first load and when the radar cycle changes
+async function radarCycle(first) {      // the map's frames: on first load and when new data is published
   try {
     const changed = await getMeta();
     if (!changed && !first) return;
+    await cycleTail(first, changed);
+  } catch (e) {
+    if (!S.meta) notice('The radar service is not reachable right now. Try again in a few minutes.');
+  }
+}
+async function cycleTail(first, changed) {
+  {
     fineSetup(); satSetup(); setRange();
     S.T = first ? nowT() : Math.max(S.Tmin, Math.min(S.Tmax, S.T || 0));
     prefetchFine();
@@ -2680,8 +2764,6 @@ async function radarCycle(first) {      // the map's frames: on first load and w
     await showFrame(); preload(); refreshHeadline();
     if (changed && !first) loadSoon();
     if (first && !reduceMotion) setTimeout(() => { if (S.layer !== 'snow') setPlaying(true); }, 1500);
-  } catch (e) {
-    if (!S.meta) notice('The radar service is not reachable right now. Try again in a few minutes.');
   }
 }
 
