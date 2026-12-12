@@ -925,6 +925,68 @@ Differences, median [95% interval over dates]:
 - Consequence: keep the official highs and lows on days 1 and 2. The NBM's day 3 values are better, but the gain is small and mixing sources
   between days would need its own check that highs and lows stay consistent with the hourly values.
 
+### 13e. A learned correction: gradient-boosted trees on top of the NBM (2026-12-12)
+
+Question: the station bias of 13a is one number per station and hour of day. Does a model that learns how the NBM's error depends on the
+weather (cloud, wind, mixing, snow cover, model spread and disagreement, season, time of day, the error now) do better, at stations and at
+places between them? `mlday.py`, `results/mlday_C.json.gz`.
+
+**Setup.** Target: observed minus the NBM (run T-3h), for each station, issue time (03, 09, 15, 21 UTC) and lead (15 to 72 hours). Inputs: the
+NBM's temperature, dew point and wind at the valid time and their ensemble spreads; total cloud; snow depth (to 48 hours); wind direction; 80 m
+wind minus 10 m wind; the official forecast minus the NBM; lead, local hour and day of year; latitude, longitude and elevation; the error now
+(observed at T minus the NBM's 3-hour forecast for T). Two versions:
+
+- `trees at station`: also the station's own error now and its station bias (13a).
+- `trees between stations`: instead of the station's own values, the distance-weighted mean of other stations' errors now (sigma 50 km), and
+  the station is left out of training (five groups of stations, each scored by the model trained on the other four). This is what a place
+  without a station would get.
+
+One model per variable (gradient-boosted trees, absolute error loss; settings fixed in advance, not tuned). Training: the 8th, 11th, 19th and
+22nd of May to November 2026 (up to 3.9 million rows per variable), and for each held-out date only the dates before it, as in real time (so
+the 15th of May is predicted from two training days, the 15th of November from 26). A first version trained on all development dates,
+including the 19th and 22nd after the date being forecast, with the day of the year as an input; it could learn that week's weather from days
+that would not exist yet in real time, and its temperature gains were several times larger. It is not used. Scored once on the 15th of May
+to November 2026, the same rows as 13a.
+
+MAE (temperature and dew point in deg F, wind in kt), and differences (median [95% interval over dates]):
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Temperature, official | 2.407 | 2.560 | 2.789 |
+| NBM | 2.365 | 2.486 | 2.701 |
+| NBM and official blend | 2.339 | 2.479 | 2.699 |
+| NBM + station bias | 2.299 | 2.436 | 2.667 |
+| trees at station | 2.215 | 2.425 | 2.623 |
+| trees between stations | 2.302 | 2.484 | 2.666 |
+| trees at station - NBM + station bias | -0.085 [-0.169, +0.004] | -0.014 [-0.115, +0.098] | -0.045 [-0.090, +0.004] |
+| trees between stations - NBM | -0.063 [-0.165, +0.037] | -0.003 [-0.114, +0.104] | -0.034 [-0.091, +0.019] |
+| Dew point, official | 2.506 | 2.696 | 3.000 |
+| NBM | 2.509 | 2.663 | 2.923 |
+| NBM + station bias | 2.418 | 2.588 | 2.844 |
+| trees at station | 2.258 | 2.488 | 2.856 |
+| trees between stations | 2.389 | 2.601 | 2.961 |
+| trees at station - NBM + station bias | -0.164 [-0.385, +0.063] | -0.106 [-0.343, +0.196] | +0.003 [-0.251, +0.362] |
+| trees between stations - NBM | -0.120 [-0.375, +0.119] | -0.065 [-0.332, +0.255] | +0.028 [-0.240, +0.412] |
+| Wind, official | 2.297 | 2.437 | 2.601 |
+| NBM | 2.247 | 2.394 | 2.551 |
+| NBM + station bias | 2.235 | 2.379 | 2.539 |
+| trees at station | 2.080 | 2.195 | 2.351 |
+| trees between stations | 2.133 | 2.242 | 2.397 |
+| trees at station - NBM + station bias | -0.153 [-0.199, -0.118] | -0.182 [-0.281, -0.128] | -0.184 [-0.291, -0.105] |
+| trees between stations - NBM | -0.113 [-0.151, -0.081] | -0.151 [-0.257, -0.090] | -0.151 [-0.257, -0.074] |
+
+**Findings.**
+
+- **Wind passes, at stations and between them.** The trees cut the wind error by 5 to 7% against the NBM and against the NBM with the station
+  bias, on all three days, with intervals well clear of zero. The gain held up when training was restricted to earlier dates (it fell by about
+  a fifth from the leaky first version). Not yet known: how much of it a simpler correction gets. With an absolute error loss the trees aim at
+  the median wind, and observed wind is reported in whole knots with light wind reported as calm, so part of the gain may be a fixed
+  adjustment by speed, hour and lead rather than weather-dependent learning. That should be tested before anything is built.
+- **Temperature and dew point do not pass.** The trees are better on average (temperature at stations 0.085 deg F better than the station
+  bias on day 1, dew point 0.16), but the intervals over dates include zero. The intervals are wide because the gain varies a lot from date to date.
+  With more training days they may pass; on this test they do not.
+- At a station, the trees use the station's own error now and its bias and beat the version without them by 0.04 to 0.13, as expected.
+
 ## 14. Coastal and offshore observations in the hourly correction (2026-12-12)
 
 Question: the hourly correction spreads the error that stations show now to nearby places. Airport stations are sparse along coasts. Do NOAA's
@@ -1116,7 +1178,8 @@ python3 dayahead.py score spread
 python3 hilo.py obs && python3 hilo.py nbm && python3 hilo.py ndfd && python3 hilo.py score
 python3 coastal.py sites && python3 coastal.py nbm && python3 coastal.py obs && python3 coastal.py score
 python3 satellite.py fetch && python3 satellite.py score
+python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday.py fetch && python3 mlday.py score
 ```
 
-Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
+Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/mlday_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
