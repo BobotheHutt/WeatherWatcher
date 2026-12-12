@@ -16,6 +16,7 @@ the NBM's 1- to 12-hour errors, settings chosen in 2025). Scored once on the 15t
 same rows; the MOS methods only at stations with MOS (also reported: the blend on those rows).
 
     python3 consensus.py mos       fetch MOS for the stations (one request per station and model)
+    WW_IEM_PAUSE=0.3 python3 consensus.py download   the same downloads, three at a time, into the cache (then 'mos cached')
     python3 consensus.py mos cached   build the files from the stations already downloaded only (the test was scored on a sample of them)
     python3 consensus.py blend     NBM and official only (no MOS needed): all stations
     python3 consensus.py score
@@ -45,6 +46,44 @@ def runs(T):
     mav_f = T - dt.timedelta(hours=3)
     met_f = T - dt.timedelta(hours=3); met_f = met_f.replace(hour=0 if met_f.hour < 12 else 12)
     return {'mav': mav, 'met': met, 'mav_fresh': mav_f, 'met_fresh': met_f}
+
+
+def download_station(sid):
+    """both models' CSV for one station into the cache; NAM is skipped (cached empty) where the station has no GFS MOS"""
+    os.makedirs(f'{OUT}/mos_raw', exist_ok=True)
+    n_rows = None
+    for model in ('GFS', 'NAM'):
+        cache = f'{OUT}/mos_raw/K{sid}_{model}.csv.gz'
+        if os.path.exists(cache):
+            if model == 'GFS':
+                n_rows = gzip.decompress(open(cache, 'rb').read()).count(b'\n') - 1
+            continue
+        if model == 'NAM' and n_rows is not None and n_rows <= 0:
+            txt = ''
+        else:
+            try:
+                txt = FT.http(f'{FT.IEM}/cgi-bin/request/mos.py?station=K{sid}&model={model}&sts=2026-05-06T00:00Z&ets=2026-11-23T00:00Z'
+                              f'&format=csv', timeout=300).decode()
+            except Exception as e:
+                return f'FAIL {sid} {model} {str(e)[:80]}'
+        if model == 'GFS':
+            n_rows = txt.count('\n') - 1
+        open(cache + '.tmp', 'wb').write(gzip.compress(txt.encode())); os.replace(cache + '.tmp', cache)
+    return 'ok'
+
+
+def download_all(procs=3):
+    """three requests at a time to the Iowa Environmental Mesonet, with a shorter pause in each (WW_IEM_PAUSE)"""
+    import multiprocessing as mp
+    st = json.load(open(f'{OUT}/stations.json'))
+    ids = [s['id'] for s in st if len(s['id']) == 3 and s['id'].isalpha()]
+    n = bad = 0
+    with mp.Pool(procs) as p:
+        for r in p.imap_unordered(download_station, ids):
+            n += 1; bad += r.startswith('FAIL')
+            if r.startswith('FAIL') or n % 100 == 0:
+                print(n, len(ids), r, flush=True)
+    print('DONE download', n, 'failed', bad, flush=True)
 
 
 def fetch_mos(cached_only=False):
@@ -219,6 +258,8 @@ if __name__ == '__main__':
     st = json.load(open(f'{OUT}/stations.json')); DA.NST = len(st)
     if sys.argv[1] == 'mos':
         fetch_mos(cached_only=sys.argv[2:] == ['cached'])
+    elif sys.argv[1] == 'download':
+        download_all()
     elif sys.argv[1] == 'blend':
         NOMOS = True; score()
     else:

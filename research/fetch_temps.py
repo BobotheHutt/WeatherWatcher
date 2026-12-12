@@ -36,7 +36,7 @@ def http(url, rng=None, tries=6, timeout=180):
     for k in range(tries):
         try:
             if url.startswith(IEM):
-                time.sleep(1.0)              # one request at a time with a pause: the IEM archive rate-limits (HTTP 429)
+                time.sleep(float(os.environ.get('WW_IEM_PAUSE', 1.0)))              # one request at a time with a pause: the IEM archive rate-limits (HTTP 429)
             req = urllib.request.Request(url, headers={'Range': f'bytes={rng[0]}-{rng[1]}', 'User-Agent': 'weatherwatcher-research'} if rng
                                          else {'User-Agent': 'weatherwatcher-research'})
             return urllib.request.urlopen(req, timeout=timeout).read()
