@@ -1,0 +1,7 @@
+download and decode, 6 fields (one after another) 7.6 s
+radar inputs (maximum filters) 1.2 s
+neighbor inputs (0.04 degree, repeated to 0.01) 0.7 s
+training on all station-hours (weekly, not every run) 101.1 s
+assemble 16.1 million cells x 17 inputs 3.7 s
+predict every covered cell 66.9 s
+steps per run (not training): 80.1 s

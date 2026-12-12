@@ -154,6 +154,8 @@ This is part of the core. It runs every day, on everything the site shows, and i
 
 ### 6.1 What is kept
 
+- **Only what we compute needs keeping ourselves.** Station reports (Iowa Environmental Mesonet), MRMS, the HRRR, RRFS, the NBM, RTMA,
+  URMA and the official forecast grids (AWS `noaa-ndfd-pds`) are already archived and can be fetched again when scoring.
 - **Every published value, at publication time**, at every station location and on a sample of grid cells: the present and each forecast lead, for every field. (Today, only the temperature, dew point and wind corrections are kept this way.)
 - **The same for the baselines** at the same places and times: the official forecast, the NBM, the HRRR, RTMA-RU, the radar alone at fixed thresholds.
 - **Every observation** that can serve as truth: station reports with present weather, mesonet data, MRMS multi-sensor amounts, CoCoRaHS, SNOTEL, NOHRSC, licensed mPING, GOES products, and alerts issued.
@@ -238,6 +240,12 @@ Each step is tested before the next starts, and nothing reaches the site without
 | P4 | The analysis fits in the time between MRMS updates on an Actions runner | Time one full-country run |
 | P5 | RTMA-RU arrives early enough to be the 15-minute first guess, and RRFS early enough to be a forecast source | Measure arrival times on the AWS buckets for a week |
 | P6 | Station present weather is reliable enough as truth for light snow | Compare automated with human-augmented stations and, if licensed, mPING |
+
+**Results (2026-12-12, `RESEARCH.md` section 16):** P1 holds (the page would show dry for 71% of station snow reports, East and West
+alike, worst where the beam is high). P2 holds with limits (the MRMS flag is the best single field; no reflectivity threshold works; MRMS
+calls freezing rain snow). P3 holds overall (CSI 53% against 45% for the best rule and 31% for the page's rule, at unseen stations and
+dates) but western snow stays weak (20%) and needs more inputs. P4 holds with little margin (80 s per run). P5: RTMA-RU arrives in 17 minutes;
+RRFS about 30 minutes after the HRRR. P6: automated stations under-report light precipitation, so the truth errs toward missing it.
 
 **Then build, in this order:**
 

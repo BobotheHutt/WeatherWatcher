@@ -1408,6 +1408,89 @@ MAE (deg F), and differences (median [95% interval over dates]):
   sensors (Landsat or ECOSTRESS at 70 to 100 m, a few passes a month) or a model that uses the daily satellite image rather than a climatology
   are untested.
 
+## 16. Premise tests for the system design (2026-12-12)
+
+The clean-slate design (`SYSTEM.md`, Part 9) rests on six premises. Five were tested here; P6 in part. All precipitation tests use the winter
+development dates only (the 8th, 11th, 19th and 22nd of December 2025 to March 2026 and of November 2026, plus 2026-12-08 and 12-11; 22
+dates) and every hour of each date. Scripts: `premise_precip.py` (data), `premise_report.py` (P1, P2, P6), `premise_hrrr.py` and
+`premise_p3.py` (P3), `premise_p4.py` (P4), `premise_arrival.py` (P5); tables in `results/premise_*.txt`.
+
+**Data.** 2,726 ASOS and AWOS stations (the Iowa Environmental Mesonet's state networks). Each station-hour pairs the report nearest HH:54
+(within 10 minutes, routine or special) with MRMS at HH:54: composite reflectivity (the product the site uses), precipitation rate, precipitation
+flag, radar quality index and model wet-bulb temperature. "At the point" is the maximum within 2 cells of 0.01 degree (about the 4.4 km block
+the page reads); "near" the maximum within 10 cells (about the page's 5 x 5 block window); both approximate the page's Web Mercator pixels.
+Precipitation is a present-weather code with DZ, RA, SN, SG, PL, GR, GS or UP, not in the vicinity and not blowing or drifting. 1,222,041
+station-hours with radar coverage, 79,099 with precipitation reported. Intervals: 95% bootstrap over dates.
+
+**P1. Stations reporting precipitation under weak or no echo are common, and cluster where the radar beam is high: holds.**
+Share of station reports of precipitation for which the page would say dry:
+
+| Group | Reports | Page at the station (near < 20 dBZ) | Radar at the point < 20 dBZ |
+|---|---|---|---|
+| All precipitation | 79,099 | 45% [38, 52] | 63% [56, 69] |
+| Snow | 32,343 | 71% [68, 74] | 86% [83, 88] |
+| Light snow | 30,969 | 73% [69, 76] | 87% [85, 89] |
+| Rain | 38,087 | 19% [16, 22] | 38% [35, 43] |
+| Drizzle | 4,260 | 49% [44, 53] | 78% [73, 82] |
+| Freezing rain or drizzle | 157 | 56% [44, 76] | 71% [61, 86] |
+| Snow, west of 105 W | 3,406 | 70% [64, 76] | 87% [83, 90] |
+| Snow, east of 90 W | 21,596 | 70% [64, 73] | 85% [82, 88] |
+| Beam 0 to 1 km above the station | 29,989 | 31% [24, 38] | 51% [44, 58] |
+| Beam 3 km or more | 5,278 | 79% [74, 85] | 90% [86, 93] |
+
+The gap is not western: light snow is missed in the East as often as in the West. It is the 20 dBZ threshold meeting light snow, made worse
+where the beam is high. Even at 5 dBZ, 42% of snow reports have no echo at the point.
+
+**P2. MRMS's own precipitation fields see light precipitation better than the composite at 20 dBZ: holds, with limits.**
+Share of reports detected (POD) and share of detections with no report (FAR), all hours:
+
+| Rule | POD | FAR | Light snow: POD |
+|---|---|---|---|
+| Composite >= 20 dBZ at the point (the page) | 37% [31, 44] | 35% [32, 38] | 13% [11, 15] |
+| Composite >= 5 dBZ | 72% [67, 76] | 61% [56, 66] | 57% [52, 63] |
+| MRMS precipitation rate > 0 at the cell | 49% [43, 54] | 27% [25, 29] | 31% [26, 37] |
+| MRMS flag shows precipitation at the cell | 62% [58, 66] | 38% [34, 42] | 56% [50, 62] |
+
+No threshold on reflectivity is good: lowering it buys detection with false alarms. The precipitation flag is the best single field (it uses
+dual polarization and has no 5 dBZ floor in the cold season). Its type agrees with the stations where both show precipitation: snow reports
+88% [83, 92] flagged snow, rain 99% flagged rain. Freezing rain is flagged as snow (93% of 69 cases) and ice pellets split; MRMS has no
+category for either.
+
+**P3. A learned estimate beats radar rules at stations it has never seen: holds overall; weak for snow in the West.**
+Gradient-boosted trees on the radar inputs above, the model wet-bulb temperature, the other stations' reports this hour (shares reporting
+precipitation within 50 and 100 km, share reporting snow within 100 km, distance to the nearest report, station count), position, and the
+HRRR (the run an hour earlier, hour 1: precipitation rate, the four type categories, cloud, reflectivity, 2 m temperature). Each of 5 station
+groups x 2 date groups is predicted by a model trained on the other stations and the other dates; the threshold is chosen on the training part.
+The station's own report is never an input. CSI, with the difference to the best fixed rule (the MRMS flag):
+
+| Group | Page rule | MRMS flag | Learned | Learned minus flag |
+|---|---|---|---|---|
+| All | 31% [26, 35] | 45% [41, 49] | 53% [49, 57] | +0.078 [+0.061, +0.095] |
+| West of 105 W | 34% [30, 37] | 44% [40, 47] | 48% [44, 51] | +0.042 [+0.031, +0.056] |
+| Snow or none | 9% [8, 10] | 30% [23, 35] | 40% [33, 46] | +0.110 [+0.087, +0.130] |
+| Snow or none, West | 7% [5, 9] | 16% [11, 19] | 20% [15, 24] | +0.041 [+0.024, +0.056] |
+
+The learned estimate has the right bias overall (0.99; the page rule 0.58) and higher POD with lower FAR than any rule. The HRRR adds little
+(without it: All 53%, West snow 18%). Western snow stays poor: stations are sparse, the beam is high, and the remaining inputs do not see
+shallow snow. That part of the design needs more than these inputs (satellite cloud and phase, SNOTEL, terrain-aware spreading) and must be
+tested again; until then it is a known gap, not solved.
+
+**P4. One full-country run fits between MRMS updates: holds, with little margin.** On this machine (4 cores, like a GitHub runner): download
+and decode of six MRMS fields 7.6 s, radar inputs 1.2 s, neighbor inputs 0.7 s, assembling 16.1 million covered cells 3.7 s, predicting them
+66.9 s; 80 s per run. Training (weekly) 101 s. Predicting only cells with any echo, nearby report or model precipitation would cut the
+largest step; not yet measured.
+
+**P5. RTMA-RU and RRFS arrive in time to be used: holds for RTMA-RU; RRFS is late.** Minutes after the valid or start time, December 5 to 11,
+2026 (S3 LastModified; median, 90th percentile): RTMA-RU 17, 20; RTMA 48, 51; URMA 418, 422; RRFS hour 1 82, 116, hour 18 109, 141, hour 84
+194, 210; HRRR hour 1 54, 59, hour 18 85, 90. RRFS runs every hour, but only the 00, 03, ... UTC runs have hourly fields to 84 hours on AWS;
+the others have 15-minute fields to 18 hours. RTMA-RU can be the 15-minute first guess; URMA is too late for anything but scoring; RRFS comes
+about 30 minutes after the HRRR.
+
+**P6. Station present weather as truth for light snow: usable, but automated stations under-report.** Where MRMS shows snow nearby with 5 to
+20 dBZ, 53% [44, 59] of fully automated reports (AUTO) report precipitation against 64% [54, 72] of staffed or augmented ones; with rain at
+5 to 20 dBZ, 45% against 58%. The same holds in the East alone, where most of the staffed stations are. So the truth misses some light
+precipitation, and the P1 shares are if anything too low. Not tested: mPING (needs a license).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1430,6 +1513,14 @@ python3 nowcast2.py A sprog resultsAsprog.json   # about 15 minutes
 python3 hgb.py train && python3 hgb.py eval A resultsAhgb.json
 python3 nowcast.py persist,dis4,dis4s resultsA.json A
 python3 compare.py resultsA.json,resultsAown.json,resultsAhgb.json,resultsAsprog.json dis4s 'sprog;trpm@{"c":0.04};hgb;persist'
+```
+
+Premise tests (section 16; about 2.5 GB downloaded, about an hour):
+
+```bash
+python3 premise_precip.py stations && python3 premise_precip.py metar && python3 premise_precip.py mrms && python3 premise_hrrr.py
+python3 premise_report.py && python3 premise_p3.py && python3 premise_p3.py --no-hrrr && python3 premise_p4.py
+python3 premise_arrival.py 20261205 20261211
 ```
 
 Cloud forecast (section 12; about 4 GB downloaded per set, about an hour per set on four cores):

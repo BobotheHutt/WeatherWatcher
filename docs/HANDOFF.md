@@ -2,7 +2,7 @@
 
 Written so a new session can continue without the earlier conversation. Date of writing: 2026-12-03. Read this first, then `CLAUDE.md`, `DESIGN.md`, `RESEARCH.md` and `IDEAS.md`.
 
-**Update 2026-12-12:** the owner asked for a clean-slate design of the whole system after a light-snow gap in the Mountain West. Draft in `SYSTEM.md`, awaiting review; nothing built from it yet.
+**Update 2026-12-12:** the owner asked for a clean-slate design of the whole system after a light-snow gap in the Mountain West. Draft in `SYSTEM.md`. The owner approved steps 1 and 2 of its Part 9: the premise tests (done, `RESEARCH.md` section 16) and the record (started: each radar run's forecast at every station goes to `record/radar/` in R2, `pipeline/record.py`). Scoring what is live against the record is next.
 
 **Update 2026-12-03 (later):** steps 1 and 2 below (study EarthTracker, survey Cloudflare) are done and the proposal for step 3 is in `AUDIT.md`. It ends with the decisions the owner must make before building. Nothing was built.
 

@@ -1,0 +1,57 @@
+fold 0,0: threshold 0.42
+fold 0,1: threshold 0.38
+fold 1,0: threshold 0.40
+fold 1,1: threshold 0.40
+fold 2,0: threshold 0.40
+fold 2,1: threshold 0.40
+fold 3,0: threshold 0.40
+fold 3,1: threshold 0.40
+fold 4,0: threshold 0.40
+fold 4,1: threshold 0.42
+
+1222041 station-hours, 79099 with precipitation reported, 22 dates
+
+All:
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| Page rule: composite >= 20 dBZ at the point | 31% [26, 35] | 37% [31, 44] | 35% [32, 38] | 0.58 |
+| Composite >= 5 dBZ | 34% [30, 38] | 72% [67, 76] | 61% [56, 66] | 1.83 |
+| MRMS flag shows precipitation | 45% [41, 49] | 62% [58, 66] | 38% [34, 42] | 1.00 |
+| Learned estimate | 53% [49, 57] | 69% [64, 73] | 30% [28, 33] | 0.99 |
+CSI, learned minus "Page rule: composite >= 20 dBZ at the point": +0.220 [+0.168, +0.275]
+CSI, learned minus "Composite >= 5 dBZ": +0.192 [+0.173, +0.213]
+CSI, learned minus "MRMS flag shows precipitation": +0.078 [+0.061, +0.095]
+
+West of 105 W:
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| Page rule: composite >= 20 dBZ at the point | 34% [30, 37] | 40% [36, 45] | 33% [28, 36] | 0.60 |
+| Composite >= 5 dBZ | 36% [32, 40] | 72% [67, 76] | 58% [53, 64] | 1.69 |
+| MRMS flag shows precipitation | 44% [40, 47] | 59% [54, 64] | 38% [34, 41] | 0.95 |
+| Learned estimate | 48% [44, 51] | 62% [57, 66] | 32% [29, 35] | 0.92 |
+CSI, learned minus "Page rule: composite >= 20 dBZ at the point": +0.141 [+0.117, +0.166]
+CSI, learned minus "Composite >= 5 dBZ": +0.114 [+0.079, +0.157]
+CSI, learned minus "MRMS flag shows precipitation": +0.042 [+0.031, +0.056]
+
+Snow reported or no precipitation:
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| Page rule: composite >= 20 dBZ at the point | 9% [8, 10] | 14% [12, 17] | 78% [71, 84] | 0.63 |
+| Composite >= 5 dBZ | 16% [11, 21] | 58% [53, 64] | 82% [76, 88] | 3.31 |
+| MRMS flag shows precipitation | 30% [23, 35] | 57% [51, 63] | 62% [54, 71] | 1.48 |
+| Learned estimate | 40% [33, 46] | 70% [63, 75] | 51% [44, 60] | 1.43 |
+CSI, learned minus "Page rule: composite >= 20 dBZ at the point": +0.311 [+0.239, +0.370]
+CSI, learned minus "Composite >= 5 dBZ": +0.249 [+0.215, +0.271]
+CSI, learned minus "MRMS flag shows precipitation": +0.110 [+0.087, +0.130]
+
+West, snow reported or none:
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| Page rule: composite >= 20 dBZ at the point | 7% [5, 9] | 13% [10, 17] | 87% [82, 93] | 1.04 |
+| Composite >= 5 dBZ | 9% [5, 12] | 47% [42, 54] | 91% [87, 94] | 5.02 |
+| MRMS flag shows precipitation | 16% [11, 19] | 43% [39, 48] | 80% [74, 87] | 2.10 |
+| Learned estimate | 20% [15, 24] | 48% [43, 53] | 74% [68, 83] | 1.87 |
+CSI, learned minus "Page rule: composite >= 20 dBZ at the point": +0.131 [+0.088, +0.168]
+CSI, learned minus "Composite >= 5 dBZ": +0.115 [+0.084, +0.138]
+CSI, learned minus "MRMS flag shows precipitation": +0.041 [+0.024, +0.056]
+
