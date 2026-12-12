@@ -53,6 +53,8 @@ def dates(which):
         return [dt.date(2026, m, 15) for m in range(5, 12)]
     if which == 'devC':         # NBM version 5 era training days: the 8th and 22nd of May to November 2026
         return [dt.date(2026, m, d) for m in range(5, 12) for d in (8, 22)]
+    if which == 'dev2C':        # extra NBM version 5 era training days, at least 4 days from the held-out 15th (days 1 to 3 learned correction)
+        return [dt.date(2026, m, d) for m in range(5, 12) for d in (11, 19)]
     if which == 'dev2':         # extra training days, at least 4 days from the held-out 15th
         return [dt.date(2025, m, d) for m in range(1, 13) for d in (11, 19)]
     return [dt.date(2025, m, d) for m in range(1, 13) for d in ((8, 22) if which == 'dev' else (15,))]
