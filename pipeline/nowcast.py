@@ -52,7 +52,8 @@ cv2.setNumThreads(2)
 def http(url, tries=3):
     for k in range(tries):
         try:
-            return urllib.request.urlopen(url, timeout=60).read()
+            # a named client: Cloudflare refuses the default Python one at data.weatherwatcher.net (the model download)
+            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher.net'}), timeout=60).read()
         except Exception:
             if k == tries - 1:
                 raise
@@ -314,7 +315,7 @@ def national(img):
 
 def save_png(path, arr):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    Image.fromarray(arr, 'L').save(path, optimize=True, compress_level=9)
+    Image.fromarray(arr, 'L' if arr.ndim == 2 else 'RGB').save(path, optimize=True, compress_level=9)
 
 
 def motion_vectors(flow, cur, spacing=24):
