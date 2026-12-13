@@ -255,7 +255,7 @@ function ahead(d) {
     out.push({ t: x.a, precip: true, s: `${x.word} likely from about ${clock(x.a)} ${when(x.a)}` + (x.b != null ? ` until about ${clock(x.b)}` : '') + amt(x) + '.' });
   } else if (x) {
     // a period of the timeline (today, tonight, tomorrow, tomorrow night) and its own chance, as the Today and Week views show it
-    const tod = x.k === dayKey(now), name = tod ? (x.night ? 'tonight' : 'today') : (x.night ? 'tomorrow night' : 'tomorrow');
+    const tod = dayKey(x.a) === dayKey(now), name = tod ? (x.night ? 'tonight' : 'today') : (x.night ? 'tomorrow night' : 'tomorrow');
     out.push({ t: x.a, precip: true, s: `A ${x.pop}% chance of ${x.word.toLowerCase()} ${name}` + (x.alone ? '; otherwise dry for the next two days.' : '.') });
   } else out.push({ t: now + 47 * H1, s: 'No precipitation expected in the next two days.' });
   // tomorrow compared with today
@@ -346,6 +346,7 @@ function renderAhead() {
   if (!head) { const p = items.find((x) => x.precip && x.t < end); if (p) { head = p.s; items.splice(items.indexOf(p), 1); } else head = todaySentence(d); }
   $('headline').innerHTML = head || '';
   $('ahead').innerHTML = items.sort((a, b) => a.t - b.t).slice(0, 3).map((x) => `<li>${x.s}</li>`).join('');
+  $('aheadBox').hidden = !items.length;
   renderRainStrip(r.length > 0);
 }
 // intensity in three fixed steps, as 1 to 3 filled symbols of 3: drops (rain), flakes (snow), wind lines
