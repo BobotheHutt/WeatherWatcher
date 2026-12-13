@@ -1,0 +1,91 @@
+// Run with: node worker/timeline.test.mjs [recorded.ndjson ...]
+// Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
+// committed) can be passed to build a real timeline and run its checks.
+import { build, check, chanceWord, headline, H1 } from './timeline.js';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// a synthetic NWS forecast part in America/Chicago (UTC-6 in December): 3 days from 2026-12-14 00 UTC (Dec 13, 6 PM local)
+const T0 = Date.parse('2026-12-14T00:00:00Z'), N = 72;
+const iso = (t) => new Date(t).toISOString().replace('.000Z', '+00:00');
+const hourlyField = (f) => ({ values: Array.from({ length: N }, (_, i) => ({ validTime: `${iso(T0 + i * H1)}/PT1H`, value: f(i) })) });
+const block = (list) => ({ values: list.map(([a, n, v]) => ({ validTime: `${iso(T0 + a * H1)}/PT${n}H`, value: v })) });
+// temperature (C): a daily wave, coldest at 13 UTC (7 AM local), warmest 12 hours later
+const tempC = (i) => 2 - 6 * Math.cos(((i % 24) - 13) / 24 * 2 * Math.PI);
+function fc() {
+  return { tz: 'America/Chicago', grid: { updateTime: '2026-12-13T23:30:00+00:00',
+    temperature: hourlyField(tempC), dewpoint: hourlyField((i) => tempC(i) - 4), skyCover: hourlyField(() => 50), windDirection: hourlyField(() => 180),
+    windSpeed: hourlyField(() => 10), windGust: hourlyField(() => 20), probabilityOfThunder: hourlyField(() => 0),
+    probabilityOfPrecipitation: block([[0, 12, 10], [12, 6, 40], [18, 6, 70], [24, 48, 5]]),
+    quantitativePrecipitation: block([[0, 12, 0], [12, 6, 2.54], [18, 6, 7.62], [24, 48, 0]]), snowfallAmount: block([[0, 72, 0]]),
+    weather: block([[0, 12, []], [12, 12, [{ coverage: 'chance', weather: 'rain', intensity: 'light' }]], [24, 48, []]]),
+    // the stated high of Dec 14 (13 to 02 UTC) is 1 C above the curve's peak; the low of the night of Dec 14 (01 to 15 UTC) 1 C below
+    maxTemperature: block([[13, 13, 9], [37, 13, 8]]), minTemperature: block([[1, 14, -4], [25, 14, -5]]) } };
+}
+const NOW = T0 + 90 * 60e3;   // 7:30 PM local on Dec 13
+
+// 1. hours, days and nights build, and the checks pass
+let T = build({ fc: fc() }, NOW);
+assert.deepEqual(T.checks, []);
+assert.equal(T.hours[0].t, T0);                    // the past hour is kept
+assert.ok(T.hours[0].past && !T.hours[1].past);
+
+// 2. the chance: each hour carries its NWS block, the day's chance is at least every hourly chance in it
+const d14 = T.days.find((d) => d.k === '2026-12-14');
+assert.equal(d14.pop, 70); assert.equal(d14.popSrc, 'nws-highest-block');
+const h = T.hours.find((x) => x.t === T0 + 13 * H1); assert.deepEqual(h.popBlock, [T0 + 12 * H1, T0 + 18 * H1]);
+
+// 3. amounts: the 6-hour amounts are spread over their hours and the day is the sum of its hours
+assert.ok(Math.abs(d14.qpf - 0.4) < 1e-9, d14.qpf);    // 0.1 + 0.3 inch, all inside Dec 14 local
+assert.ok(Math.abs(T.hours.find((x) => x.t === T0 + 12 * H1).qpf - 0.1 / 6) < 1e-9);
+
+// 4. high and low: the curve is moved to reach the stated values, and none of it is beyond them
+const F = (c) => c * 1.8 + 32;
+assert.ok(Math.abs(d14.hi - F(9)) < 1e-9, d14.hi); assert.equal(d14.hiStated, F(9));
+const n14 = T.nights.find((n) => n.k === '2026-12-14');
+assert.ok(Math.abs(n14.lo - F(-5)) < 1e-9, n14.lo);
+// the coldest hour of the synthetic curve is 7 AM local: the low is read through 9 AM, so it counts for the night before
+assert.ok(T.hours.some((x) => x.temp === n14.lo && x.local === 7));
+
+// 5. words follow the numbers
+assert.equal(chanceWord(18), 'slight'); assert.equal(chanceWord(14), null); assert.equal(chanceWord(45), 'chance'); assert.equal(chanceWord(65), 'likely');
+assert.equal(chanceWord(80), 'definite');
+assert.equal(d14.word, 'Rain Likely');
+assert.equal(headline({ pop: 35, types: { rain: 0.5, snow: 0.5, ice: 0 } }, true), 'Chance of Rain and Snow');
+assert.equal(headline({ pop: 5, sky: 90 }, true), 'Cloudy'); assert.equal(headline({ pop: 5, sky: 10 }, false), 'Clear');
+
+// 6. seams: our next hours replace the official ones and their difference fades over 3 hours after the last one
+const ours = Array.from({ length: 12 }, (_, i) => ({ t: T0 + (i + 2) * H1, temp: F(tempC(i + 2)) + 4, dpt: F(tempC(i + 2) - 4), wind: 5 }));
+T = build({ fc: fc(), ours }, NOW);
+assert.deepEqual(T.checks, []);
+const at = (i) => T.hours.find((x) => x.t === T0 + i * H1);
+assert.equal(at(13).src, 'ours'); assert.ok(Math.abs(at(13).temp - (F(tempC(13)) + 4)) < 1e-9);
+const steps = [14, 15, 16, 17].map((i) => at(i).temp - F(tempC(i)));     // 3, 2, 1, 0 degrees: no jump
+assert.deepEqual(steps.map((x) => Math.round(x * 1000) / 1000), [3, 2, 1, 0]);
+assert.ok(Math.abs(at(1).temp - F(tempC(1)) - 2) < 1e-9);                   // the current hour leans halfway toward our first hour
+
+// 7. a station report less than 30 minutes old sets now and fades out; an older one does not
+const obs = { obs: { t: NOW - 10 * 60e3, temp: 50, dpt: 30, station: 'Test' } };
+T = build({ fc: fc(), obs }, NOW);
+assert.deepEqual(T.checks, []); assert.equal(at(1).temp, 50); assert.equal(T.obs.temp, 50);
+T = build({ fc: fc(), obs: { obs: { ...obs.obs, t: NOW - 40 * 60e3 } } }, NOW);
+assert.equal(T.obs, null); assert.notEqual(at(1).temp, 50);
+
+// 8. the checks catch what they are for
+T = build({ fc: fc() }, NOW);
+const bad = (f) => { const c = structuredClone(T); f(c); return check(c); };
+assert.ok(bad((c) => { c.days[1].pop = 10; }).some((x) => x.includes('below the highest hourly chance')));
+assert.ok(bad((c) => { c.days[1].hi -= 1; }).some((x) => x.includes('above the high')));
+assert.ok(bad((c) => { c.days[1].hi += 1; }).some((x) => x.includes('does not reach the high')));
+assert.ok(bad((c) => { c.nights[1].lo += 1; }).some((x) => x.includes('below the low')));
+assert.ok(bad((c) => { c.days[1].qpf += 0.01; }).some((x) => x.includes('sum of its hours')));
+assert.ok(bad((c) => { c.days[1].word = 'Sunny'; }).some((x) => x.includes('words do not match')));
+assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour step')));
+
+// recorded responses: build and print the checks
+for (const f of process.argv.slice(2)) {
+  const src = {}; for (const l of fs.readFileSync(f, 'utf8').trim().split('\n')) { const x = JSON.parse(l); if (!x.err) src[x.k] = x.v; }
+  const R = build(src, fs.statSync(f).mtimeMs);
+  console.log(f, R.checks.length ? R.checks : 'checks pass', R.notes.length ? R.notes : '');
+}
+console.log('timeline tests pass');

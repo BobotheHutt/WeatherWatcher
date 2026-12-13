@@ -364,6 +364,39 @@ the page.
 4. Then continue Part 9 (the learned blend, type beyond 2 hours, the temperature present) as changes inside the timeline, each passing the
    ship rule and the checks.
 
+### 10.10 Status of step 1 (2026-12-13)
+
+`worker/timeline.js` builds the timeline of one place from the parts the Worker already gathers for `/v1/forecast` (the NWS grid, our
+next 12 hours, our days 1 to 3, the station report). It is a pure function with the checks of 10.4 built in, tested in
+`worker/timeline.test.mjs` on synthetic inputs (each rule of 10.3, 10.4 and 10.7, and that each check catches the fault it is for) and on
+recorded responses for nine places (Kansas City, Seattle, Denver, Miami, Boston, Phoenix, Buffalo, Anchorage, Salt Lake City): every
+check passes. Nothing on the site or the Worker uses it yet (step 2).
+
+What it does:
+- hours from the past hour to day 7; our day 1 to 3 and our next 12 hours replace the official values as on the page today, and where
+  each ends its difference from the next source fades out over 6 and 3 hours (10.7); the current hour, before our first hour, leans
+  halfway toward it; a station report less than 30 minutes old sets the current hour and fades out over 3 hours;
+- days (midnight to midnight) and nights (6 PM to 6 AM), each with its high or low, chance, amount, snow, types, sky and words; the
+  curve is moved to reach the stated high and low (our day 1 to 3 values, else the NWS grid) except where our next 12 hours are, and the
+  high and low are then read off the curve, so the hours and the day always agree;
+- words from the numbers only (the NWS chance terms, type from the type shares, sky from the NWS cover classes).
+
+Stopgaps, each to be replaced inside the timeline:
+- the chance is the NWS grid's 3- to 12-hour blocks, carried per hour with its block; the day's chance is the highest block chance in it.
+  This satisfies the check of B, but it is not yet a chance for the whole day: that needs the NBM 12- and 24-hour chances (being tested);
+- amounts are the NWS 6-hour amounts spread evenly over their hours;
+- the type is the NWS grid weather; the 5-minute radar part (our estimate and type, the 90-minute sentence) is not yet in the timeline.
+
+For the owner to decide:
+- The low. Lows usually come just after sunrise, after 6 AM. The builder reads the night's low from 6 PM to 9 AM (the NWS's own low
+  period is about 7 PM to 8 AM) while "tonight" stays 6 PM to 6 AM for the chance and the words. Read only to 6 AM, the low would be above
+  the coldest hour of the morning on 29 of 72 recorded nights (at all nine places), by 0.5 to 3.3 degrees.
+- The high of a day is the highest of midnight to midnight. On a day when a front passes, that can be the midnight temperature and above
+  the NWS daytime high (4 of 55 recorded days, by 3 to 7 degrees; for example 51 at midnight against an NWS daytime high of 44).
+- Cost. A build takes about 1 to 9 ms of CPU in a warm Worker and about 25 ms in a cold one (Node on this machine). The Workers free plan
+  allows about 10 ms of CPU per request, so building in the Worker needs the paid plan ($5 a month) or a cache of built timelines per
+  place. The output is about 70 KB of JSON before compression; rounding will shrink it.
+
 ---
 
 ## Sources
