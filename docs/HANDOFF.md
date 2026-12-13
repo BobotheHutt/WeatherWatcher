@@ -8,7 +8,7 @@ Alaska, Hawaii and Puerto Rico still use the NWS blocks); map fixes (dark rings 
 the browser cache); snow maps (NOHRSC reissues are read again; past 24/48/72 h move forward every 6 hours from the 6-hour analyses,
 RESEARCH 26; the Snow tab opens on Past 24 hours; snow on the ground is striped where NOHRSC shows at least 0.5 in fallen since its
 analysis, with the amount since at the place). Open, in the order the owner and Claude agreed:
-1. **Snow on the ground kept current (next).** RESEARCH 27: SNODAS + 0.85 x new snowfall was better on development dates but its
+1. **Snow on the ground kept current (next).** Done as a test: RESEARCH 28's weather candidate passed on held-out data; awaiting the owner's review before a pipeline step (SNODAS carried forward in 3-hour steps with NOHRSC 6-hour snowfall and HRRR skin temperature, 2 m temperature and rain). Earlier: RESEARCH 27: SNODAS + 0.85 x new snowfall was better on development dates but its
    held-out interval included zero (9 winter days). The owner wants a real fix ("if it just snowed 6 inches, zero is wrong"). Plan:
    candidates (a) SNODAS + k x new; (b) the same with the weather since: new snow counts on bare ground only when the HRRR ground/skin
    or top-soil temperature is near or below freezing or the snowfall rate is high (threshold on development dates), settling by

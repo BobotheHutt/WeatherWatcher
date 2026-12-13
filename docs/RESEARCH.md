@@ -1875,6 +1875,42 @@ differs from the station reports by about 2.6 in, so much of the error is the di
 held-out winter days would settle it. Full table: `results/snow_depth.md`. Reproduce: `python3 snow_depth.py fetch dev`,
 `python3 snow_depth.py fetch held`, `python3 snow_depth.py test --md results/snow_depth.md`.
 
+## 28. Snow on the ground with the weather since the analysis (2026-12-13)
+
+Question: section 27's SNODAS + 0.85 x new snowfall did not clear the held-out rule. Does following the new snow through the weather
+since the analysis do better: it sticks only where snow already lies, the ground is cold or it falls fast; it settles; it melts in warm
+air; rain takes it away?
+
+Method (`snow_depth2.py`): the same stations, truth (ACIS morning depth of D+1) and 31 days as section 27. 3-hour steps from 06 UTC of D to
+12 UTC of D+1; the NOHRSC 6-hour snowfall split evenly over its two steps; HRRR fields (run 3 hours before each step's end, forecast hour
+3, nearest grid point): surface skin temperature for the ground, 2 m temperature for melt, precipitation with the rain category for
+rain. New snow sticks where SNODAS (as carried forward) has at least 0.5 in, the skin temperature is at most Tg, or at least R falls in the
+step; it adds k x the amount; melt takes m x (2 m temperature above 0 C) x 3 h; rain takes r x its amount. Chosen on the development dates
+by mean absolute difference over a grid: Tg = 0 C, R = 0.25 in per 3 h, k = 0.9, m = 0.03 in per C per hour, r = 1 (Tg and R at the low
+ends of their ranges). Also scored: the HRRR's own snow depth. Snow cover is yes at 1 in.
+
+Held-out results (9 days, 21,524 station reports; 4,539 where at least 1 in fell):
+
+| Stations | Candidate | Mean absolute difference (in) | Bias (in) | POD | FAR | CSI |
+|---|---|---|---|---|---|---|
+| All | SNODAS | 2.81 | -0.95 | 0.826 | 0.136 | 0.731 |
+| | SNODAS + 0.85 x new | 2.62 | -0.34 | 0.889 | 0.151 | 0.768 |
+| | weather | 2.49 | -0.80 | 0.856 | 0.091 | 0.789 |
+| | HRRR snow depth | 6.99 | -3.99 | 0.629 | 0.057 | 0.606 |
+| | next day's SNODAS (reference) | 2.57 | -0.91 | 0.841 | 0.113 | 0.759 |
+| At least 1 in new | SNODAS | 4.91 | -3.78 | 0.780 | 0.037 | 0.757 |
+| | weather | 3.89 | -1.37 | 0.964 | 0.068 | 0.901 |
+
+Weather minus SNODAS, held out: all stations, mean absolute difference -0.323 in [-0.540, -0.104], CSI +0.057 [+0.016, +0.106]; where at
+least 1 in fell, -1.012 in [-1.180, -0.035] and CSI +0.144 [+0.091, +0.179]. Development: -0.367 [-0.507, -0.241] and +0.071 [+0.043,
++0.103]; -1.247 [-1.610, -0.731] and +0.215 [+0.135, +0.275]. The HRRR's own depth is far worse (too low by 4 to 7 in).
+
+What this decides: the weather candidate beats SNODAS on held-out data in inches and in snow cover, at all stations and where snow fell,
+with every interval excluding zero; it also has a lower error than the next day's SNODAS at the morning reports. It qualifies to replace
+the snow on the ground map (as our estimate, labeled as such), pending the owner's review. Still low by 0.8 in overall: SNODAS's own bias,
+which this does not change. Full table: `results/snow_depth2.md`. Reproduce: `snow_depth.py fetch dev|held`, then
+`python3 snow_depth2.py fetch dev`, `python3 snow_depth2.py fetch held`, `python3 snow_depth2.py test --md results/snow_depth2.md`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
