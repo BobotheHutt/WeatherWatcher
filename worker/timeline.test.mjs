@@ -41,9 +41,9 @@ assert.ok(Math.abs(T.hours.find((x) => x.t === T0 + 12 * H1).qpf - 0.1 / 6) < 1e
 
 // 4. high and low: the curve is moved to reach the stated values, and none of it is beyond them
 const F = (c) => c * 1.8 + 32;
-assert.ok(Math.abs(d14.hi - F(9)) < 1e-9, d14.hi); assert.equal(d14.hiStated, F(9));
+assert.ok(Math.abs(d14.hi - F(9)) <= 0.05, d14.hi); assert.equal(d14.hiStated, F(9));
 const n14 = T.nights.find((n) => n.k === '2026-12-14');
-assert.ok(Math.abs(n14.lo - F(-5)) < 1e-9, n14.lo);
+assert.ok(Math.abs(n14.lo - F(-5)) <= 0.05, n14.lo);
 // the coldest hour of the synthetic curve is 7 AM local: the low is read through 9 AM, so it counts for the night before
 assert.ok(T.hours.some((x) => x.temp === n14.lo && x.local === 7));
 
@@ -59,10 +59,10 @@ const ours = Array.from({ length: 12 }, (_, i) => ({ t: T0 + (i + 2) * H1, temp:
 T = build({ fc: fc(), ours }, NOW);
 assert.deepEqual(T.checks, []);
 const at = (i) => T.hours.find((x) => x.t === T0 + i * H1);
-assert.equal(at(13).src, 'ours'); assert.ok(Math.abs(at(13).temp - (F(tempC(13)) + 4)) < 1e-9);
+assert.equal(at(13).src, 'ours'); assert.ok(Math.abs(at(13).temp - (F(tempC(13)) + 4)) <= 0.05);
 const steps = [14, 15, 16, 17].map((i) => at(i).temp - F(tempC(i)));     // 3, 2, 1, 0 degrees: no jump
-assert.deepEqual(steps.map((x) => Math.round(x * 1000) / 1000), [3, 2, 1, 0]);
-assert.ok(Math.abs(at(1).temp - F(tempC(1)) - 2) < 1e-9);                   // the current hour leans halfway toward our first hour
+[3, 2, 1, 0].forEach((v, i) => assert.ok(Math.abs(steps[i] - v) <= 0.05, steps));   // hours are sent to 0.1 degree
+assert.ok(Math.abs(at(1).temp - F(tempC(1)) - 2) <= 0.05);                   // the current hour leans halfway toward our first hour
 
 // 7. a station report less than 30 minutes old sets now and fades out; an older one does not
 const obs = { obs: { t: NOW - 10 * 60e3, temp: 50, dpt: 30, station: 'Test' } };

@@ -395,7 +395,7 @@ For the owner to decide:
   the NWS daytime high (4 of 55 recorded days, by 3 to 7 degrees; for example 51 at midnight against an NWS daytime high of 44).
 - Cost. A build takes about 1 to 9 ms of CPU in a warm Worker and about 25 ms in a cold one (Node on this machine). The Workers free plan
   allows about 10 ms of CPU per request, so building in the Worker needs the paid plan ($5 a month) or a cache of built timelines per
-  place. The output is about 70 KB of JSON before compression; rounding will shrink it.
+  place. The output is about 60 KB of JSON for a week, about 6 KB compressed.
 
 ---
 

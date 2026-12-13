@@ -226,6 +226,9 @@ export function build(src, now = Date.now()) {
     if (h.dpt != null && h.temp != null) h.dpt = Math.min(h.dpt, h.temp);
     h.rh = h.temp != null && h.dpt != null ? rhFrom(h.temp, h.dpt) : null;
     h.feels = h.temp == null ? null : feelsLike(h.temp, h.rh, h.wind ?? 0);
+    // rounded here, before the days are read off the hours, so a day's values are exactly those of its hours as sent
+    for (const k of ['temp', 'dpt', 'rh', 'feels', 'wind', 'gust']) if (h[k] != null) h[k] = Math.round(h[k] * 10) / 10;
+    if (h.types) for (const k in h.types) h.types[k] = Math.round(h.types[k] * 100) / 100;
     h.word = headline(h, h.local >= 6 && h.local < 18);
     h.past = h.t + H1 <= now;
   }
