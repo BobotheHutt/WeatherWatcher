@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Precipitation now, learned (docs/SYSTEM.md 3.2; docs/RESEARCH.md sections 16, 18 and 20).
+
+A gradient-boosted classifier estimates, for every 4.4 km cell of the radar grid, whether precipitation is reaching the ground now. Its
+inputs are what is available live at the radar's time; the training rows are station reports of present weather with the same inputs:
+    radar      MRMS composite reflectivity at the cell's center (zpt), its maximum within 2 km (zat) and 10 km (znear); MRMS precipitation
+               rate at the center and its maximum within 2 km; the MRMS precipitation flag at the center; snow in the flag within 2 km;
+               the radar quality index; the height of the lowest radar beam above the ground (beam, a fixed grid)
+    model      the HRRR run of an hour earlier at forecast hour 1 (its newest valid hour):
+               precipitation rate, categorical snow, rain, freezing rain and ice pellets, total cloud, composite reflectivity, 2 m temperature
+    stations   the latest report of each station within 75 minutes: the share reporting precipitation within 50 and 100 km, the share
+               reporting snow within 100 km, the distance to the nearest station reporting precipitation (up to 300 km), the number of
+               stations within 100 km; a station within 3 km of a cell is left out of that cell's inputs, as a station's own report is
+               left out of its training row
+    place      longitude, latitude
+The output is written like the flag frames (nowcast.precip_outputs): codes 0 = no coverage, otherwise 1 + round(20 x value), where the
+value is the probability moved so that the model's decision threshold falls at 0.5 (the page's PRECIP_SHARE), and carried along the radar
+motion to 90 minutes.
+
+    import present; present.build(...)              from nowcast.py
+    python pipeline/present.py features ISO_TIME OUT.npz [STATIONS]   the inputs on the grid at a time (for checks)
+    python pipeline/present.py static STATIONS OUT.npz      the fixed grids: ground height and beam height (STATIONS: research/premise
+                                                            stations.json, which lists the radars)
+"""
+import os, io, re, gzip, csv, math, json, time, pickle, datetime as dt, urllib.request
+import concurrent.futures as cf
+import numpy as np
+
+MRMS = 'https://noaa-mrms-pds.s3.amazonaws.com'
+HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
+METARS = 'https://aviationweather.gov/data/cache/metars.cache.csv.gz'
+PROD = {'z': 'MergedReflectivityQCComposite_00.50', 'rate': 'PrecipRate_00.00', 'flag': 'PrecipFlag_00.00', 'rqi': 'RadarQualityIndex_00.00',
+        'wbt': 'Model_WetBulbTemp_00.50'}
+HK = ('prate', 'csnow', 'crain', 'cfrzr', 'cicep', 'tcdc', 'refc', 't2m')
+HWANT = {'prate': 'PRATE:surface', 'csnow': 'CSNOW:surface', 'crain': 'CRAIN:surface', 'cfrzr': 'CFRZR:surface', 'cicep': 'CICEP:surface',
+         'tcdc': 'TCDC:entire atmosphere', 'refc': 'REFC:entire atmosphere', 't2m': 'TMP:2 m above ground'}
+FEATS = ['zat', 'znear', 'zpt', 'rate', 'ratemax', 'flag', 'fsnow', 'rqi', 'beam', 'nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100',
+         'lon', 'lat'] + ['h_' + k for k in HK]
+PRECIP = ('DZ', 'RA', 'SN', 'SG', 'PL', 'GR', 'GS', 'UP')
+NY, NX = 875, 1750                                   # 4.4 km working grid (nowcast.py); cell centers at 0.01 degree cells 4i+2, 4j+2
+CY = np.arange(NY) * 4 + 2
+CX = np.arange(NX) * 4 + 2
+LAT = 54.995 - CY * 0.01
+LON = -129.995 + CX * 0.01
+
+
+def http(url, rng=None, tries=3, timeout=60):
+    for k in range(tries):
+        try:
+            h = {'User-Agent': 'weatherwatcher'}
+            if rng:
+                h['Range'] = f'bytes={rng[0]}-{rng[1]}'
+            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404 or k == tries - 1:
+                raise
+        except Exception:
+            if k == tries - 1:
+                raise
+        time.sleep(1 + k)
+
+
+def parse_wx(codes):
+    """present weather -> (precipitating, snow): as research/premise_report.parse_wx (snow = snow, snow grains or snow pellets, no rain)"""
+    found = set()
+    for tok in (codes or '').split():
+        if tok.startswith('VC') or 'BL' in tok or 'DR' in tok:
+            continue
+        t = tok.lstrip('+-')
+        ph = {t[i:i + 2] for i in range(0, len(t), 2)}
+        p = ph & set(PRECIP)
+        if p:
+            found |= p
+            if 'FZ' in ph and p & {'RA', 'DZ'}:
+                found.add('FZ')
+    if not found:
+        return False, False
+    snow = 'FZ' not in found and 'PL' not in found and bool(found & {'SN', 'SG', 'GS'}) and not found & {'RA', 'DZ'}
+    return True, snow
+
+
+def window_max(v, r):
+    """maximum of v over (2r+1)^2 0.01 degree cells around each cell center of the working grid"""
+    out = np.full((NY, NX), -np.inf, np.float32)
+    for dy in range(-r, r + 1):
+        rows = v[np.clip(CY + dy, 0, 3499)]
+        for dx in range(-r, r + 1):
+            out = np.maximum(out, rows[:, np.clip(CX + dx, 0, 6999)])
+    return out
+
+
+def mrms_fields(keys):
+    """keys: product -> MRMS key (z, rate, flag, rqi, wbt; any may be None) -> dict of working-grid inputs; NaN where missing"""
+    import pygrib
+    def get(k):
+        return np.asarray(pygrib.fromstring(gzip.decompress(http(f'{MRMS}/{k}'))).values, np.float32)
+    raw = {}
+    with cf.ThreadPoolExecutor(5) as ex:
+        for p, v in zip(keys, ex.map(lambda p: get(keys[p]) if keys[p] else None, keys)):
+            raw[p] = v
+    nan = np.full((NY, NX), np.nan, np.float32)
+    out = {}
+    v = raw.get('z')
+    cov = v[CY][:, CX] > -998
+    z = np.where(v > -998, np.clip(v, 0, 95), 0).astype(np.float32)
+    out['zat'] = np.where(cov, window_max(z, 2), np.nan); out['znear'] = np.where(cov, window_max(z, 10), np.nan)
+    out['zpt'] = np.where(cov, z[CY][:, CX], np.nan)
+    v = raw.get('rate')
+    if v is not None:
+        c = v[CY][:, CX]; out['rate'] = np.where(c >= 0, c, np.nan)
+        out['ratemax'] = np.where(c >= 0, window_max(np.where(v >= 0, v, 0), 2), np.nan)
+    else:
+        out['rate'] = out['ratemax'] = nan
+    v = raw.get('flag')
+    if v is not None:
+        c = v[CY][:, CX]; out['flag'] = np.where(c >= -2, c, np.nan); out['fsnow'] = window_max((v == 3).astype(np.float32), 2)
+    else:
+        out['flag'] = out['fsnow'] = nan
+    v = raw.get('rqi'); out['rqi'] = np.where(v[CY][:, CX] >= 0, v[CY][:, CX], np.nan) if v is not None else nan
+    v = raw.get('wbt'); out['wbt'] = np.where(v[CY][:, CX] > -900, v[CY][:, CX], np.nan) if v is not None else nan
+    return out, cov
+
+
+def mrms_keys(t, list_day):
+    """the MRMS keys nearest t: composite and flag within 150 s (the radar's own scan), rate and quality within 5 minutes; list_day(day,
+    prefix) lists a day's keys (nowcast.list_day)"""
+    out = {}
+    for p, tol in (('z', 150), ('flag', 150), ('rate', 300), ('rqi', 300)):   # not the model wet-bulb (85 minutes late; not an input)
+        keys = []
+        for d in {t.date(), (t - dt.timedelta(hours=1)).date()}:
+            keys += list_day(d, f'CONUS/{PROD[p]}/')
+        best = None
+        for k in keys:
+            m = re.search(r'_(\d{8})-(\d{6})\.grib2', k)
+            if not m:
+                continue
+            kt = dt.datetime.strptime(m.group(1) + m.group(2), '%Y%m%d%H%M%S')
+            if kt <= t + dt.timedelta(seconds=60) and abs((kt - t).total_seconds()) <= tol and (best is None or abs((kt - t).total_seconds()) < best[0]):
+                best = (abs((kt - t).total_seconds()), k)
+        out[p] = best[1] if best else None
+    return out
+
+
+_hmap = None
+def hrrr_map(g):
+    """index of the HRRR point nearest to each working-grid cell center"""
+    global _hmap
+    if _hmap is None:
+        import pyproj
+        p = pyproj.Proj(g.projparams)
+        lats, lons = g.latlons()
+        x0, y0 = p(lons[0, 0], lats[0, 0])
+        LO, LA = np.meshgrid(LON, LAT)
+        x, y = p(LO, LA)
+        ny, nx = g.values.shape
+        ii = np.rint((x - x0) / 3000).astype(np.int64); jj = np.rint((y - y0) / 3000).astype(np.int64)
+        ok = (ii >= 0) & (ii < nx) & (jj >= 0) & (jj < ny)
+        _hmap = (np.where(ok, jj, 0), np.where(ok, ii, 0), ok)
+    return _hmap
+
+
+def hrrr_fields(t):
+    """HRRR forecast hour 1 of the newest run whose hour 1 is published, valid at t's hour or the hour before (as in training: the run
+    started an hour before the valid hour); NaN fields when none is"""
+    import pygrib
+    nan = {('h_' + k): np.full((NY, NX), np.nan, np.float32) for k in HK}
+    for back in (0, 1):
+        valid = t.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=back)
+        run = valid - dt.timedelta(hours=1)
+        url = f'{HRRR}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf01.grib2'
+        try:
+            idx = http(url + '.idx', tries=1).decode().strip().split('\n')
+        except Exception:
+            continue
+        lines = [l.split(':') for l in idx]; rng = {}
+        for i, l in enumerate(lines):
+            tag = f'{l[3]}:{l[4]}'
+            for k, w in HWANT.items():
+                if tag == w and k not in rng and (k not in ('prate', 'csnow', 'crain', 'cfrzr', 'cicep') or 'ave' not in ':'.join(l[5:])):
+                    rng[k] = (int(l[1]), int(lines[i + 1][1]) - 1 if i + 1 < len(lines) else '')
+        if len(rng) < len(HWANT):
+            continue
+        with cf.ThreadPoolExecutor(4) as ex:
+            msgs = dict(zip(rng, ex.map(lambda k: pygrib.fromstring(http(url, rng[k])), rng)))
+        jj, ii, ok = hrrr_map(next(iter(msgs.values())))
+        out = {}
+        for k, g in msgs.items():
+            v = np.ma.filled(g.values, np.nan).astype(np.float32)
+            out['h_' + k] = np.where(ok, v[jj, ii], np.nan)
+        return out, valid
+    return nan, None
+
+
+def icao(sid):
+    return 'K' + sid if len(sid) == 3 else sid
+
+
+def station_reports(t, stations, text=None):
+    """the latest report within 75 minutes before t (and up to 5 minutes after) of each listed station, from aviationweather.gov's cache:
+    -> (lat, lon, precipitating, snow) arrays"""
+    want = {icao(s): (v['lat'], v['lon']) for s, v in stations.items()}
+    text = text if text is not None else gzip.decompress(http(METARS, timeout=30)).decode()
+    best = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        sid = r.get('station_id')
+        if sid not in want or not r.get('observation_time'):
+            continue
+        ot = dt.datetime.strptime(r['observation_time'][:19], '%Y-%m-%dT%H:%M:%S')
+        if not (t - dt.timedelta(minutes=75) <= ot <= t + dt.timedelta(minutes=5)):
+            continue
+        if sid not in best or ot > best[sid][0]:
+            best[sid] = (ot, r.get('wx_string') or '')
+    rows = [(*want[s], *parse_wx(w)) for s, (_, w) in best.items()]
+    if not rows:
+        return None
+    a = np.array(rows, dtype=object)
+    return a[:, 0].astype(float), a[:, 1].astype(float), a[:, 2].astype(bool), a[:, 3].astype(bool)
+
+
+def xyz(lat, lon):
+    la, lo = np.radians(lat), np.radians(lon)
+    return np.column_stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)]) * 6371.0
+
+
+def neighbor_fields(rep, own_km=3.0):
+    """station-report inputs for every working-grid cell (premise_p3.neighbors on the grid); chord distances (km), exact enough to 300 km"""
+    from scipy.spatial import cKDTree
+    out = {k: np.full((NY, NX), np.nan, np.float32) for k in ('nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100')}
+    if rep is None:
+        return out
+    slat, slon, p, sn = rep
+    S = cKDTree(xyz(slat, slon))
+    Pt = cKDTree(xyz(slat[p], slon[p])) if p.any() else None
+    LO, LA = np.meshgrid(LON, LAT)
+    for r0 in range(0, NY, 100):                                    # in bands of rows, to keep memory low
+        c = xyz(LA[r0:r0 + 100].ravel(), LO[r0:r0 + 100].ravel()); n = len(c)
+        C = cKDTree(c)
+        M = C.sparse_distance_matrix(S, 100.0, output_type='coo_matrix')
+        keep = M.data >= own_km
+        i, j, d = M.row[keep], M.col[keep], M.data[keep]
+        n100 = np.bincount(i, minlength=n); w50 = d < 50; n50 = np.bincount(i[w50], minlength=n)
+        p100 = np.bincount(i, weights=p[j], minlength=n); p50 = np.bincount(i[w50], weights=p[j][w50], minlength=n)
+        s100 = np.bincount(i, weights=sn[j], minlength=n)
+        sl = (slice(r0, r0 + 100), slice(None)); shp = out['nb_n100'][sl].shape
+        out['nb_n100'][sl] = n100.reshape(shp)
+        out['nb_p100'][sl] = np.where(n100 > 0, p100 / np.maximum(n100, 1), np.nan).reshape(shp)
+        out['nb_p50'][sl] = np.where(n50 > 0, p50 / np.maximum(n50, 1), np.nan).reshape(shp)
+        out['nb_s100'][sl] = np.where(n100 > 0, s100 / np.maximum(n100, 1), np.nan).reshape(shp)
+        if Pt is not None:
+            dd, _ = Pt.query(c, k=2, distance_upper_bound=300.0)
+            first = np.where(dd[:, 0] >= own_km, dd[:, 0], dd[:, 1])
+            out['nb_dist'][sl] = np.minimum(first, 300.0).reshape(shp)
+        else:
+            out['nb_dist'][sl] = 300.0
+    return out
+
+
+def beam_grid(radars, terrain=None):
+    """height (km) of the lowest radar beam (0.5 degrees, 4/3 Earth radius) above the ground at every working-grid cell center;
+    terrain: ground height (m) on the working grid, 0 where unknown (as premise_report.beam_km with the stations' own elevation)"""
+    Re = 4 / 3 * 6371.0
+    rl = np.radians([[r['lat'], r['lon']] for r in radars]); re_ = np.array([(r.get('elev') or 0) for r in radars], float)
+    la = np.radians(LAT)[:, None]; lo = np.radians(LON)[None, :]
+    best = np.full((NY, NX), np.inf, np.float32)
+    for (rla, rlo), e in zip(rl, re_):
+        a = np.sin((rla - la) / 2) ** 2 + np.cos(la) * math.cos(rla) * np.sin((rlo - lo) / 2) ** 2
+        d = 2 * 6371 * np.arcsin(np.sqrt(a))
+        h = np.sqrt(d ** 2 + Re ** 2 + 2 * d * Re * math.sin(math.radians(0.5))) - Re + e / 1000
+        best = np.minimum(best, h.astype(np.float32))
+    return best - (terrain if terrain is not None else 0) / 1000
+
+
+def terrain_grid():
+    """ground height (m) at every working-grid cell center, from the HRRR's surface height (any recent run; it does not change)"""
+    import pygrib
+    run = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0) - dt.timedelta(hours=3)
+    url = f'{HRRR}/hrrr.{run:%Y%m%d}/conus/hrrr.t{run:%H}z.wrfsfcf00.grib2'
+    idx = [l.split(':') for l in http(url + '.idx').decode().strip().split('\n')]
+    i = next(k for k, l in enumerate(idx) if f'{l[3]}:{l[4]}' == 'HGT:surface')
+    g = pygrib.fromstring(http(url, (int(idx[i][1]), int(idx[i + 1][1]) - 1)))
+    jj, ii, ok = hrrr_map(g)
+    return np.where(ok, np.ma.filled(g.values, 0).astype(np.float32)[jj, ii], 0).astype(np.float32)
+
+
+def features(t, list_day, stations, beam, metar_text=None):
+    """every input on the working grid at time t -> (dict name -> (NY, NX) array, radar coverage, details)"""
+    t1 = time.time()
+    keys = mrms_keys(t, list_day)
+    if not keys.get('z'):
+        return None, None, {'error': 'no composite near the time'}
+    with cf.ThreadPoolExecutor(3) as ex:
+        fm = ex.submit(mrms_fields, keys); fh = ex.submit(hrrr_fields, t); fr = ex.submit(station_reports, t, stations, metar_text)
+        (F, cov), (H, hvalid), rep = fm.result(), fh.result(), fr.result()
+    t2 = time.time()
+    F.update(H); F.update(neighbor_fields(rep))
+    F['beam'] = beam
+    LO, LA = np.meshgrid(LON, LAT)
+    F['lon'] = LO.astype(np.float32); F['lat'] = LA.astype(np.float32)
+    info = {'keys': {k: (os.path.basename(v) if v else None) for k, v in keys.items()}, 'hrrr_valid': hvalid.isoformat() + 'Z' if hvalid else None,
+            'reports': 0 if rep is None else int(len(rep[0])), 'seconds_download': round(t2 - t1, 1), 'seconds_inputs': round(time.time() - t2, 1)}
+    return F, cov, info
+
+
+def predict(model, F, cov):
+    """-> value on the grid (probability moved so that the threshold is at 0.5); NaN outside radar coverage"""
+    th = model['threshold']; clf = model['model']
+    X = np.column_stack([F[k][cov].astype(np.float32) for k in model['features']])
+    p = np.full((NY, NX), np.nan, np.float32)
+    p[cov] = clf.predict_proba(X)[:, 1]
+    return np.clip(p - th + 0.5, 0, 1)
+
+
+def encode(v):
+    """value -> code 1 + round(20 v) such that code >= 11 exactly where v >= 0.5"""
+    c = np.rint(np.clip(v, 0, 1) * 20)
+    c = np.where(v >= 0.5, np.maximum(c, 10), np.minimum(c, 9))
+    return (1 + c).astype(np.uint8)
+
+
+def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur):
+    """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry"""
+    import cv2
+    t1 = time.time()
+    F, cov, info = features(t0, list_day, stations, beam)
+    if F is None:
+        print('present:', info); return None
+    v = predict(model, F, cov)
+    t2 = time.time()
+    v0 = np.nan_to_num(v, nan=0.0)
+    names = {'o0': (v0, cov.astype(np.uint8))}
+    for L in leads:
+        px, py = tmaps[L]
+        f = cv2.remap(v0, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, cov0)
+    base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'
+    mx, my, H, W = maps
+    for nm, (a, c) in names.items():
+        aa = cv2.remap(a.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        cc = cv2.remap(c, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        img = encode(aa); img[cc == 0] = 0
+        save_png(os.path.join(long_dir, base, 'regional', nm + '.png'), img)
+        b = img[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
+        save_png(os.path.join(long_dir, base, 'national', nm + '.png'), b.max(axis=(1, 3)).astype(np.uint8))
+    info.update(seconds_predict=round(t2 - t1 - info['seconds_download'] - info['seconds_inputs'], 1), seconds_total=round(time.time() - t1, 1))
+    print('present:', info)
+    return {'base': base, 'frames': list(names), 'time': t0.isoformat() + 'Z', 'method': 'learned', 'model': model.get('name'),
+            'encoding': '0 = no coverage; otherwise 1 + round(20 x value); value = probability of precipitation now, moved so that the '
+                        'decision threshold is at 0.5', 'info': info}
+
+
+if __name__ == '__main__':
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if len(sys.argv) >= 4 and sys.argv[1] == 'features':
+        import nowcast
+        t = dt.datetime.strptime(sys.argv[2][:16], '%Y-%m-%dT%H:%M')
+        j = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
+        F, cov, info = features(t, nowcast.list_day, j['stations'] if j else {}, np.zeros((NY, NX), np.float32))
+        print(info)
+        np.savez_compressed(sys.argv[3], cov=cov, **F)
+    elif len(sys.argv) >= 4 and sys.argv[1] == 'static':
+        j = json.load(open(sys.argv[2]))
+        ter = terrain_grid()
+        np.savez_compressed(sys.argv[3], terrain=ter, beam=beam_grid(j['radars'], ter).astype(np.float32))
+        print('static grids written', sys.argv[3])
+    else:
+        print(__doc__)

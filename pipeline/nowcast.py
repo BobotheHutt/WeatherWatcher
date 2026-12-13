@@ -16,7 +16,8 @@ Output (all Web Mercator, so the browser can place the images without reprojecti
 With --long DIR, the map's preview frames beyond 90 minutes are written to DIR for the R2 bucket (pipeline/longrange.py: radar
 extrapolation to 2 hours, then the radar handed over to the HRRR to 6 hours); meta.json names them under "long".
 
-With --long DIR, the precipitation-now frames are also written there: radar/v3/<issue>/precip/{regional,national}/o0.png and f5.png ... f90.png, the newest
+With --long DIR, the precipitation-now frames are also written there (the learned estimate of pipeline/present.py when its model, at
+WW_PRESENT_MODEL or data.weatherwatcher.net/models/present/model.pkl, loads; otherwise the MRMS flag as below): radar/v3/<issue>/precip/{regional,national}/o0.png and f5.png ... f90.png, the newest
 MRMS PrecipFlag scan's share of precipitating cells per 4.4 km cell (national: the largest in each 4 x 4 block), carried along the motion; meta.json names them under "precip".
 
 With --fine DIR [--fine-have LISTING], the 1 km loop of the map is written to DIR for the R2 bucket (pipeline/fine.py): one file
@@ -151,6 +152,18 @@ def precip_outputs(long_dir, t0, flags, tmaps, cov0, maps):
         save_png(os.path.join(long_dir, base, 'national', nm + '.png'), b.max(axis=(1, 3)).astype(np.uint8))
     return {'base': base, 'frames': list(names), 'time': key_time(k0).isoformat() + 'Z',
             'encoding': '0 = no coverage; otherwise 1 + round(20 x share of the 0.01 degree cells with precipitation in MRMS PrecipFlag)'}
+
+
+PRESENT_MODEL = os.environ.get('WW_PRESENT_MODEL', 'https://data.weatherwatcher.net/models/present/model.pkl')
+
+
+def learned_precip(long_dir, t0, tmaps, cov0, maps):
+    """precipitation now from the learned estimate (pipeline/present.py), written where precip_outputs writes; None without a model"""
+    import pickle, present
+    src = PRESENT_MODEL
+    blob = open(src, 'rb').read() if os.path.exists(src) else http(src)   # our own bucket, written only by our training
+    model = pickle.loads(blob)
+    return present.build(long_dir, t0, list_day, tmaps, LEADS, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR)
 
 
 def nearest_key(keys, t, tol=150):
@@ -458,10 +471,15 @@ def main():
     t_long = time.time() - t_long
     precip_meta = None
     if long_dir:
-        try:                                                        # without it the page uses the reflectivity rule
-            precip_meta = precip_outputs(long_dir, t0, flags, tmaps, cov0, maps)
+        try:                                                        # the learned estimate (pipeline/present.py) when its model loads
+            precip_meta = learned_precip(long_dir, t0, tmaps, cov0, maps)
         except Exception as e:
-            print('precipitation flag frames failed:', repr(e)[:160])
+            print('learned precipitation failed:', repr(e)[:200])
+        if precip_meta is None:
+            try:                                                    # else the MRMS flag; without either the page uses 20 dBZ
+                precip_meta = precip_outputs(long_dir, t0, flags, tmaps, cov0, maps)
+            except Exception as e:
+                print('precipitation flag frames failed:', repr(e)[:160])
     listing.sort(key=lambda f: f['minutes'])
     nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
     fine_meta, t_fine = None, time.time()
