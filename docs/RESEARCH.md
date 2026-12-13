@@ -1645,6 +1645,14 @@ and writes it in the green channel of the learned frames; the map colors the pre
 retraining (`pipeline/present_train.py`) keeps the type model as it is; the records now include its two extra inputs (`nb_r100`, `nb_m100`)
 for retraining it later.
 
+Time span on the map (2026-12-13): the learned frames cover the whole loop, as the radar layer does. The past hour shows the "now" frames
+of the earlier runs (`meta.precip.past`, read from the previous `meta.json`); from now to 2 hours the estimate is moved along the radar
+forecast's motion (`f5` to `f120`); at the model hours (`m<minutes>`) the 2-hour frame is blended toward the HRRR's precipitation categories
+with the radar layer's weight a = exp(-L/3 h): probability a·v + (1-a)·(share of cells with any category), snow a·s + (1-a)·(HRRR snow
+share among them). This handover is not tested on held-out data; it is a stopgap that matches the radar layer. In a first live run the wet
+area grew from 5% of covered cells at 2 hours to 8% at the first model hour and 12% at 6 hours, because the HRRR categories mark any trace
+of precipitation.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

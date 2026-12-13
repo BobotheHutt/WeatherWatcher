@@ -1906,7 +1906,7 @@ const OVERLAY = {
     const rest = lightOn ? fineTilesAll(dx).filter((t) => !draw.some((d) => d[0] === t) && !wait.includes(t)) : [];
     if (wait.length || rest.length) this.renderCoarse(gl, matrix, z, op, wait.concat(rest).map((t) => { const [x, y] = t.split('/').map(Number); return [x / n, y / n, (x + 1) / n, (y + 1) / n]; }));
   },
-  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); PT.tex.clear(); PT.loading = {}; },
+  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); PT.tex.clear(); PT.loading = {}; PT.blob.clear(); },
 };
 // ---- 1 km files in the R2 bucket: each starts with an index, read first; then only the tiles on screen, by range requests ----
 const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
@@ -2071,33 +2071,53 @@ const PRECIP_GLSL = `uniform sampler2D u_p0; uniform sampler2D u_p1; uniform vec
       vec4 l = mix(texture2D(u_lut, vec2(0.125, 0.5 / 3.0)), texture2D(u_lut, vec2(0.125, 1.5 / 3.0)), sn);
       return mix(c, l, e);
     }`;
-const PT = { tex: new Map(), loading: {} };
-function precipTex(level, name, M = S.meta) {        // a learned frame as a texture (red = code, green = snow share), or null while it loads
-  const gl = OVERLAY.gl; if (!gl || !M || !M.precip) return null;
-  const k = level + '/' + name + '/' + M.precip.base;
+const PT = { tex: new Map(), loading: {}, blob: new Map(), list: null, listKey: null };
+// the learned frames of the whole loop: the "now" frames of the runs of the past hour (meta.precip.past), then this run's own (o0, f5 ...
+// f120, and m<minutes> at the model hours, handed over to the HRRR as the radar layer is); each with its minutes from this run and its base
+function precipFrames(M = S.meta) {
+  const P = M && M.precip; if (!P || !Array.isArray(P.frames)) return [];
+  const key = (P.base || '') + '|' + M.issued; if (PT.listKey === key) return PT.list;
+  const t0 = Date.parse(M.issued), out = [];
+  for (const e of P.past || []) { const m = (Date.parse(e.time) - t0) / 60000; if (Number.isFinite(m) && m < 0 && m >= -65) out.push({ base: e.base, name: 'o0', m }); }
+  for (const n of P.frames) { const m = n === 'o0' ? 0 : +n.slice(1); if (Number.isFinite(m)) out.push({ base: P.base, name: n, m }); }
+  PT.list = out.sort((a, b) => a.m - b.m); PT.listKey = key;
+  return PT.list;
+}
+function precipTex(level, f) {        // a learned frame as a texture (red = code, green = snow share), or null while it loads
+  const gl = OVERLAY.gl; if (!gl) return null;
+  const k = level + '/' + f.base + f.name;
   if (PT.tex.has(k)) return PT.tex.get(k);
-  if (!PT.loading[k]) PT.loading[k] = blobFor('p:' + level, name, M).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
-    const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
-    PT.tex.set(k, texFromBitmap(gl, bmp, gl.RGB));
-    while (PT.tex.size > 12) { const [k0, t0] = PT.tex.entries().next().value; gl.deleteTexture(t0); PT.tex.delete(k0); }
-    if (map) map.triggerRepaint();
-  }).catch(() => {}).finally(() => { delete PT.loading[k]; });
+  if (!PT.loading[k]) {
+    if (!PT.blob.has(k)) PT.blob.set(k, fetch(`${DATA}/${f.base}${level}/${f.name}.png`).then((r) => { if (!r.ok) throw new Error('precip ' + r.status); return r.blob(); }));
+    PT.loading[k] = PT.blob.get(k).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+      const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
+      PT.tex.set(k, texFromBitmap(gl, bmp, gl.RGB));
+      while (PT.tex.size > 16) { const [k0, t0] = PT.tex.entries().next().value; gl.deleteTexture(t0); PT.tex.delete(k0); }
+      if (map) map.triggerRepaint();
+    }).catch(() => { PT.blob.delete(k); }).finally(() => { delete PT.loading[k]; });
+    while (PT.blob.size > 120) PT.blob.delete(PT.blob.keys().next().value);
+  }
   return null;
 }
-// the two learned frames either side of the time T, their weights, and a fade over 5 minutes before the first frame and after the last
-// (the past hour has none); null when there is nothing to draw
+// the two learned frames either side of the time T and their weights; null when there is nothing to draw. A run of the past hour without
+// the learned type is bridged by its neighbors.
 function precipPair(T, level, M = S.meta) {
-  const P = M && M.precip; if (!P || !Array.isArray(P.frames) || !P.frames.length) return null;
-  const F = P.frames.map((n) => ({ name: n, m: n === 'o0' ? 0 : +n.slice(1) })).filter((f) => Number.isFinite(f.m)).sort((a, b) => a.m - b.m);
-  if (!F.length) return null;
+  const F = precipFrames(M); if (!F.length) return null;
   const first = F[0], last = F[F.length - 1];
   const k = T < first.m ? 1 - (first.m - T) / 5 : T > last.m ? 1 - (T - last.m) / 5 : 1; if (k <= 0) return null;
   let i = 0; while (i < F.length - 1 && T > F[i + 1].m) i++;
   const A = F[i], B = F[Math.min(F.length - 1, i + 1)], a = B.m > A.m ? Math.max(0, Math.min(1, (T - A.m) / (B.m - A.m))) : 0;
-  const ta = precipTex(level, A.name, M), tb = precipTex(level, B.name, M);
-  if (F[i + 2]) precipTex(level, F[i + 2].name, M);
+  const ta = precipTex(level, A), tb = precipTex(level, B);
+  if (F[i + 2]) precipTex(level, F[i + 2]);
   if (!ta && !tb) return null;
   return { ta: ta || tb, tb: tb || ta, w: ta && tb ? [1 - a, a] : [1, 0], k: Math.min(1, k) };
+}
+function precipReady(T, level) {      // the learned frames either side of T are loaded (or none is drawn at T); the clock waits for them as for the radar
+  if (S.layer !== 'precip') return true;
+  const F = precipFrames(); if (!F.length || T < F[0].m - 5 || T > F[F.length - 1].m + 5) return true;
+  let i = 0; while (i < F.length - 1 && T > F[i + 1].m) i++;
+  const a = !!precipTex(level, F[i]), b = !!precipTex(level, F[Math.min(F.length - 1, i + 1)]);
+  return a && b;
 }
 function bindPrecip(gl, U, level, spare) {          // texture units 6 and 7; true when the learned precipitation is drawn
   const p = S.layer === 'precip' ? precipPair(S.T, level) : null;
@@ -2774,7 +2794,7 @@ function canAdvance(T) {
   const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
   if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
     const q = coarseQuad(T); if (!q) return true;
-    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !!coarseFlow(q.flow));
+    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !!coarseFlow(q.flow)) && precipReady(T, S.level);
     const i = S.frames.indexOf(q.frames[3]); for (const f of S.frames.slice(i + 1, i + 3)) coarseTex(S.level, f);
     if (FN.frames.length && T > FN.frames[FN.frames.length - 1].t) prepStart();
     return held(ok, T);
@@ -2784,7 +2804,7 @@ function canAdvance(T) {
   // about 96 MB (160 tiles); zoomed out, with many tiles on screen, fewer frames are prepared ahead, so the frames being drawn are never evicted
   const nt = Math.max(1, fineTiles(p.list, dx).length), ahead = Math.max(2, Math.min(6, Math.floor(160 / nt) - 4));
   FN.cap = Math.max(160, nt * (4 + ahead));
-  const ok = fineReady([p.A, p.B], dx, true); fineReady([p.A0, p.B1], dx, true);
+  const ok = fineReady([p.A, p.B], dx, true) && precipReady(T, 'regional'); fineReady([p.A0, p.B1], dx, true);
   const i = FN.frames.indexOf(p.B1);
   for (let j = i; j >= 0 && j < Math.min(FN.frames.length - 1, i + ahead); j++) fineReady([FN.frames[j + 1]], dx, true);
   return held(ok, T);

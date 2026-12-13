@@ -158,9 +158,31 @@ def precip_outputs(long_dir, t0, flags, tmaps, cov0, maps):
 PRESENT_MODEL = os.environ.get('WW_PRESENT_MODEL', 'https://data.weatherwatcher.net/models/present/model.pkl')
 
 
-def learned_precip(long_dir, t0, tmaps, cov0, maps):
+def learned_past(t0):
+    """the learned "now" frames of the runs of the past hour, from the meta.json published last (their own list and their own frame), so
+    that the map shows the learned precipitation through the past hour: [{'time', 'base'}], newest first; only runs with the learned type"""
+    try:
+        prev = json.loads(http(os.environ.get('WW_PREV_META', 'https://api.weatherwatcher.net/v1/meta.json')))
+    except Exception as e:
+        print('previous meta unavailable:', repr(e)[:120]); return []
+    p = prev.get('precip') or {}
+    out = list(p.get('past') or [])
+    if p.get('base') and (p.get('info') or {}).get('type'):
+        out.insert(0, {'time': p.get('time'), 'base': p['base']})
+    keep, seen = [], set()
+    for e in out:
+        try:
+            age = (t0 - dt.datetime.strptime(e['time'][:19], '%Y-%m-%dT%H:%M:%S')).total_seconds() / 60
+        except Exception:
+            continue
+        if 0 < age <= 65 and e['base'] not in seen:
+            seen.add(e['base']); keep.append({'time': e['time'], 'base': e['base']})
+    return keep
+
+
+def learned_precip(long_dir, t0, tmaps, cov0, maps, cats=None):
     """precipitation now from the learned estimate (pipeline/present.py), written where precip_outputs writes; None without a model"""
-    import pickle, present
+    import pickle, present, longrange
     src = PRESENT_MODEL
     blob = open(src, 'rb').read() if os.path.exists(src) else http(src)   # our own bucket, written only by our training
     model = pickle.loads(blob)
@@ -168,7 +190,12 @@ def learned_precip(long_dir, t0, tmaps, cov0, maps):
     st = os.environ.get('WW_STATIONS')                              # config/stations.json: record the inputs there for retraining, for the
     if st and os.path.exists(st) and t0.minute >= 40:               # runs of the last 20 minutes of the hour (near the routine reports)
         rec = (json.load(open(st)), long_dir)
-    return present.build(long_dir, t0, list_day, tmaps, LEADS, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR, rec)
+    leads = tuple(L for L in LEADS + longrange.EXT_LEADS if L in tmaps)          # to 2 hours, as the radar forecast
+    out = present.build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR, rec,
+                        cats=cats)
+    if out:
+        out['past'] = learned_past(t0)
+    return out
 
 
 def nearest_key(keys, t, tol=150):
@@ -449,6 +476,7 @@ def main():
     for L in LEADS:
         emit(f'f{L}', L, 'fcst', t0 + dt.timedelta(minutes=L), fc[L], cov0)
     long_meta, t_long = None, time.time()
+    cats = {}
     if long_dir:
         snow, hail = {}, {}
         try:                                                        # snow and hail shares per frame: the scans' own, carried along for the forecast
@@ -470,14 +498,14 @@ def main():
                 fc[L] = prob_match(cv2.GaussianBlur(f, (0, 0), C_BLUR * L), f)
             return fc[L]
         try:                                                        # preview only; never block the radar
-            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow, hail)
+            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow, hail, cats)
         except Exception as e:
             print('long range failed:', repr(e))
     t_long = time.time() - t_long
     precip_meta = None
     if long_dir:
         try:                                                        # the learned estimate (pipeline/present.py) when its model loads
-            precip_meta = learned_precip(long_dir, t0, tmaps, cov0, maps)
+            precip_meta = learned_precip(long_dir, t0, tmaps, cov0, maps, cats)
         except Exception as e:
             print('learned precipitation failed:', repr(e)[:200])
         if precip_meta is None:

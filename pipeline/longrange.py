@@ -120,6 +120,17 @@ def csnow(run, fh):
     return v.reshape(875, 4, 1750, 4).mean(axis=(1, 3)).astype(np.float32)
 
 
+def categories(run, fh):
+    """the HRRR's precipitation categories as shares per 0.04 degree cell: (any category: snow, rain, freezing rain or ice pellets; snow)"""
+    out = {}
+    for k in ('CSNOW', 'CRAIN', 'CFRZR', 'CICEP'):
+        g = message(run, fh, f':{k}:surface:')
+        jj, ii, ok = target_maps(g)
+        out[k] = (np.ma.filled(g.values, 0)[jj, ii] > 0.5) & ok
+    share = lambda v: v.reshape(875, 4, 1750, 4).mean(axis=(1, 3)).astype(np.float32)
+    return share(out['CSNOW'] | out['CRAIN'] | out['CFRZR'] | out['CICEP']), share(out['CSNOW'])
+
+
 def snow_pack(snow, maps, level):
     """{frame name: share on the 0.04 degree grid} -> the packed file for one level"""
     import fine, io
@@ -200,8 +211,10 @@ def pair_motion(a, b, minutes):
     return cv2.GaussianBlur(fl, (0, 0), SIG_FLOW) * (10 / minutes)
 
 
-def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None):
-    """everything under radar/v3/<t0>/; extrap_at(minutes) gives the radar extrapolation (0.04 degree grid) at a multiple of 5 minutes"""
+def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, cats=None):
+    """everything under radar/v3/<t0>/; extrap_at(minutes) gives the radar extrapolation (0.04 degree grid) at a multiple of 5 minutes.
+    cats: filled with {model frame name: (weight of the radar side, HRRR any-category share, HRRR snow share)} for the learned
+    precipitation's own handover (present.build)"""
     import nowcast as N, fine
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/'
     root = os.path.join(out_dir, base)
@@ -248,11 +261,15 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None):
             emit(name, g, ((cov0 > 0) & inside & mask0).astype(np.uint8))
             save_flow(name, pair_motion(prev, g, mins - prev_m))
             mframes.append({'name': name, 'minutes': int(round(mins)), 'kind': 'model', 'time': v.isoformat() + 'Z', 'flow': name})
-            if snow is not None:
+            if snow is not None or cats is not None:
                 try:
-                    snow[name] = csnow(run, fhs[v])
+                    anyc, sn = categories(run, fhs[v])
+                    if snow is not None:
+                        snow[name] = sn
+                    if cats is not None:
+                        cats[name] = (a, anyc, sn)
                 except Exception as e:
-                    print('HRRR snow category unavailable:', repr(e)[:120])
+                    print('HRRR precipitation categories unavailable:', repr(e)[:120])
             prev, prev_m = g, mins
         out['model'] = {'run': run.isoformat() + 'Z', 'now': now_h.isoformat() + 'Z', 'frames': mframes}
         out['frames'] += mframes

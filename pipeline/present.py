@@ -343,9 +343,11 @@ def record_inputs(path, t0, F, v, feats, stations, model_name):
                         issued=np.array(t0.isoformat() + 'Z'), model=np.array(model_name or ''))
 
 
-def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None):
+def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None, cats=None):
     """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry.
-    record = (stations, root): also write the inputs at those stations to root/record/present/YYYYmmdd/<issue>.npz"""
+    record = (stations, root): also write the inputs at those stations to root/record/present/YYYYmmdd/<issue>.npz
+    cats = {model frame name: (radar weight a, HRRR any-category share, HRRR snow share)} (longrange.build): frames at the radar layer's
+    model hours, handed over from the last learned frame to the HRRR's categories with the radar layer's weights"""
     import cv2
     t1 = time.time()
     F, cov, info = features(t0, list_day, stations, beam)
@@ -379,6 +381,11 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         mv = lambda a: cv2.remap(a, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         f = mv(v0)
         names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, mv(s0), cov0)
+    if cats and leads:
+        vl, sl, _ = names[f'f{max(leads)}']
+        for nm, (a, anyc, sn) in sorted(cats.items(), key=lambda t: int(t[0][1:])):
+            sc = np.where(anyc > 0, sn / np.maximum(anyc, 1e-6), sl)                # the HRRR's snow share where it has precipitation
+            names[nm] = ((a * vl + (1 - a) * anyc).astype(np.float32), (a * sl + (1 - a) * sc).astype(np.float32), cov0)
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'
     mx, my, H, W = maps
     for nm, (a, sn, c) in names.items():                              # red = the code, green = the snow share (see above), blue = 0
