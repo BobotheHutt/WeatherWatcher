@@ -293,7 +293,8 @@ that is enforced, how day values are defined, and how the site gets there withou
 
 - **Today, tonight, a day.** One definition everywhere: a day is midnight to midnight local time; "today" is the rest of today from now;
   "tonight" is 6 PM to 6 AM. Quoted NWS periods (6 AM to 6 PM, 6 PM to 6 AM) appear only inside quoted NWS text.
-- **High and low.** The high is the highest temperature of the day and the low the lowest of the night, from the timeline. The hourly curve
+- **High and low.** The high is the highest temperature from 7 AM to 7 PM and the low the lowest from 7 PM to 8 AM, from the timeline
+  (the NWS definitions, which the forecast highs and lows are made for; decided by the owner 2026-12-13: use what is normal). The hourly curve
   is adjusted so that it reaches the stated high and low (the true extreme can fall between two whole hours; the curve is not left a
   degree short). The rule that holds after adjustment: no hour is above the high or below the low, and the curve touches both.
 - **Amount.** The amount for a period is the sum of the hours in it.
@@ -376,7 +377,7 @@ What it does:
 - hours from the past hour to day 7; our day 1 to 3 and our next 12 hours replace the official values as on the page today, and where
   each ends its difference from the next source fades out over 6 and 3 hours (10.7); the current hour, before our first hour, leans
   halfway toward it; a station report less than 30 minutes old sets the current hour and fades out over 3 hours;
-- days (midnight to midnight) and nights (6 PM to 6 AM), each with its high or low, chance, amount, snow, types, sky and words; the
+- days (midnight to midnight) and nights (6 PM to 6 AM), each with its high (7 AM to 7 PM) or low (7 PM to 8 AM), chance, amount, snow, types, sky and words; the
   curve is moved to reach the stated high and low (our day 1 to 3 values, else the NWS grid) except where our next 12 hours are, and the
   high and low are then read off the curve, so the hours and the day always agree;
 - words from the numbers only (the NWS chance terms, type from the type shares, sky from the NWS cover classes).
@@ -387,15 +388,13 @@ Stopgaps, each to be replaced inside the timeline:
 - amounts are the NWS 6-hour amounts spread evenly over their hours;
 - the type is the NWS grid weather; the 5-minute radar part (our estimate and type, the 90-minute sentence) is not yet in the timeline.
 
-For the owner to decide:
-- The low. Lows usually come just after sunrise, after 6 AM. The builder reads the night's low from 6 PM to 9 AM (the NWS's own low
-  period is about 7 PM to 8 AM) while "tonight" stays 6 PM to 6 AM for the chance and the words. Read only to 6 AM, the low would be above
-  the coldest hour of the morning on 29 of 72 recorded nights (at all nine places), by 0.5 to 3.3 degrees.
-- The high of a day is the highest of midnight to midnight. On a day when a front passes, that can be the midnight temperature and above
-  the NWS daytime high (4 of 55 recorded days, by 3 to 7 degrees; for example 51 at midnight against an NWS daytime high of 44).
-- Cost. A build takes about 1 to 9 ms of CPU in a warm Worker and about 25 ms in a cold one (Node on this machine). The Workers free plan
-  allows about 10 ms of CPU per request, so building in the Worker needs the paid plan ($5 a month) or a cache of built timelines per
-  place. The output is about 60 KB of JSON for a week, about 6 KB compressed.
+Decided by the owner on 2026-12-13: the high and low follow the NWS periods (above, 10.3). With them, the high and low shown equal the
+stated high and low on all 55 recorded days and 63 nights after the first (the first day and night are under way and keep our hourly
+forecast). Cost:
+- A build takes about 1 to 9 ms of CPU in a warm Worker and about 25 ms in a cold one (Node on this machine). The owner's account is on
+  the Workers paid plan, which allows far more CPU per request and includes 30 million CPU milliseconds a month for the account; at 10 ms
+  a build, even 100,000 page views a month use about 1 million. Built timelines are still cached per place and version, so repeat
+  visits do not rebuild. The output is about 60 KB of JSON for a week, about 6 KB compressed.
 
 ---
 

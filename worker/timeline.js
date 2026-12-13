@@ -188,7 +188,7 @@ function stated(src, C) {
 function reach(hours, wins, notes) {
   const orig = hours.map((h) => h.temp), add = hours.map(() => 0), pins = [];
   for (const { a, b, v, warm, k: name } of wins) {
-    const idx = []; hours.forEach((h, i) => { if (h.t >= a && h.t < b && orig[i] != null) idx.push(i); });
+    const idx = []; hours.forEach((h, i) => { if (h.t >= a && h.t < b && orig[i] != null && (warm ? inHigh(h) : inLow(h))) idx.push(i); });
     if (idx.length < 2) continue;
     let k = idx[0]; for (const i of idx) if (warm ? orig[i] > orig[k] : orig[i] < orig[k]) k = i;
     if (idx.some((i) => hours[i].src === 'ours' || hours[i].obs != null)) continue;   // our next 12 hours and the report are kept as they are
@@ -236,22 +236,26 @@ export function build(src, now = Date.now()) {
   // days: midnight to midnight, from what is left of today
   const days = [], by = new Map();
   for (const h of fut) { const k = C.day(h.t); if (!by.has(k)) { const x = { k, hrs: [] }; by.set(k, x); days.push(x); } by.get(k).hrs.push(h); }
-  // nights: 6 PM to 6 AM, named by the day they start on; the low is read from 6 PM to 9 AM (lowK), because the coldest hour is often
-  // just after sunrise (the NWS's own overnight low period runs from 7 PM to 8 AM)
-  const nights = [], byN = new Map();
-  for (const h of fut) { const k = lowK(C, h); if (k == null) continue;
-    if (!byN.has(k)) { const x = { k, hrs: [], low: [] }; byN.set(k, x); nights.push(x); }
-    byN.get(k).low.push(h); if (h.local >= 18 || h.local < 6) byN.get(k).hrs.push(h); }
+  // nights: 6 PM to 6 AM, named by the day they start on. The high and low use the NWS's periods (SYSTEM.md 10.3): the daytime high
+  // from 7 AM to 7 PM (the hours starting 7 AM to 6 PM) and the overnight low from 7 PM to 8 AM (the hours starting 7 PM to 7 AM). The
+  // stated high and low are forecast for those periods, so the value shown is the forecast high or low itself.
+  const nights = [], byN = new Map(), getN = (k) => { if (!byN.has(k)) { const x = { k, hrs: [], ext: [] }; byN.set(k, x); nights.push(x); } return byN.get(k); };
+  for (const h of fut) {
+    if (h.local >= 18 || h.local < 6) getN(C.day(h.local >= 18 ? h.t : h.t - 12 * H1)).hrs.push(h);
+    const k = lowK(C, h); if (k != null) getN(k).ext.push(h);
+  }
+  for (const x of days) x.ext = x.hrs.filter(inHigh);
   const fin = (x, day) => {
-    if (!x.hrs.length) x.hrs = x.low;
-    const temps = (day ? x.hrs : x.low).map((h) => h.temp).filter((v) => v != null);
+    if (!x.hrs.length) x.hrs = x.ext;
+    const temps = x.ext.map((h) => h.temp).filter((v) => v != null);
     const st = (day ? S.hi : S.lo).find((s) => s.k === x.k);
     // partial: the forecast ends inside it (the first day and night are what is left of them, and are not partial)
     const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
       summarize(x.hrs, day));
-    if (day) { x.hi = Math.max(...temps); x.hiStated = st ? st.v : null; } else { x.lo = Math.min(...temps); x.loStated = st ? st.v : null; }
-    delete x.hrs; delete x.low; return x;
+    // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
+    if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
+    delete x.hrs; delete x.ext; return x;
   };
   const out = { v: 1, built: now, tz, versions: versions(src), hours, days: days.map((x) => fin(x, true)), nights: nights.map((x) => fin(x, false)), notes,
     obs: hours.some((h) => h.obs != null) ? { t: src.obs.obs.t, temp: src.obs.obs.temp, station: src.obs.obs.station } : null };
@@ -259,8 +263,9 @@ export function build(src, now = Date.now()) {
   return out;
 }
 
-export const LOW_END = 9;
-export const lowK = (C, h) => h.local >= 18 ? C.day(h.t) : h.local < LOW_END ? C.day(h.t - 12 * H1) : null;
+export const inHigh = (h) => h.local >= 7 && h.local < 19;
+export const inLow = (h) => h.local >= 19 || h.local < 8;
+export const lowK = (C, h) => h.local >= 19 ? C.day(h.t) : h.local < 8 ? C.day(h.t - 12 * H1) : null;
 
 export function versions(src) {
   return { nws: src.fc.grid.updateTime || null, ours: src.ours && src.ours.length ? src.ours[0].t : null,
@@ -274,7 +279,8 @@ export function check(T) {
   for (let i = 1; i < T.hours.length; i++) if (T.hours[i].t - T.hours[i - 1].t !== H1) bad.push(`hour step at ${new Date(T.hours[i].t).toISOString()}`);
   for (const h of T.hours) for (const k of ['temp', 'dpt', 'pop', 'qpf']) if (h[k] != null && !Number.isFinite(h[k])) bad.push(`${k} not a number at ${h.t}`);
   for (const d of T.days) {
-    const hrs = fut.filter((h) => C.day(h.t) === d.k), temps = hrs.map((h) => h.temp).filter((v) => v != null);
+    const hrs = fut.filter((h) => C.day(h.t) === d.k), temps = hrs.filter(inHigh).map((h) => h.temp).filter((v) => v != null);
+    if (!temps.length !== (d.hi == null)) bad.push(`${d.k}: a high without daytime hours, or none with them`);
     if (temps.some((v) => v > d.hi + eps)) bad.push(`${d.k}: an hour above the high`);
     if (temps.length && Math.abs(Math.max(...temps) - d.hi) > eps) bad.push(`${d.k}: the curve does not reach the high`);
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
@@ -283,7 +289,8 @@ export function check(T) {
     if (d.word !== headline(d, true)) bad.push(`${d.k}: words do not match the numbers`);
   }
   for (const n of T.nights) {
-    const low = fut.filter((h) => lowK(C, h) === n.k), hrs = low.filter((h) => h.local >= 18 || h.local < 6), temps = low.map((h) => h.temp).filter((v) => v != null);
+    const hrs = fut.filter((h) => (h.local >= 18 || h.local < 6) && C.day(h.local >= 18 ? h.t : h.t - 12 * H1) === n.k);
+    const temps = fut.filter((h) => lowK(C, h) === n.k).map((h) => h.temp).filter((v) => v != null);
     if (temps.some((v) => v < n.lo - eps)) bad.push(`night ${n.k}: an hour below the low`);
     if (temps.length && Math.abs(Math.min(...temps) - n.lo) > eps) bad.push(`night ${n.k}: the curve does not reach the low`);
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
