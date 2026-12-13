@@ -9,7 +9,8 @@ Sources (all official NOAA data, nothing computed but the sums of the forecast p
                     periods from the first one that ends after the issue time (so the first period can have begun up to 6 hours before)
 
 Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px wide, r: 2925 px, the cloud images' Mercator grid):
-    snow/<product>-<YYYYmmddHH>-<n|r>.png   gray: the amount in code k: k / 10 in up to 10 in (k 100), then 10 + (k - 100) / 2 in up
+    snow/<product>-<YYYYmmddHH>-<n|r>.png   (past N hours: <product>v<ddHHMM>-..., the time NOHRSC wrote the file, which it reissues
+                                            under the same name with more snow reports; each reissue is read again) gray: the amount in code k: k / 10 in up to 10 in (k 100), then 10 + (k - 100) / 2 in up
                                             to 60 in (k 200), then 60 + 2 (k - 200) in (k 254: 168 in); 0 = none or outside the data
     products: depth, past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
     hour for next). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}, "resorts": file}.
@@ -145,6 +146,12 @@ def newest_past(now):
         have.setdefault(t, set()).add(h)
     ok = sorted(t for t, hs in have.items() if hs == {'24', '48', '72'})
     return dt.datetime.strptime(ok[-1], '%Y%m%d%H') if ok else None
+
+
+def past_modified(t, hours):
+    """when NOHRSC last wrote the analysis: it reissues an analysis hours later with more snow reports, under the same name"""
+    h = http(f'{NOHRSC}/{t:%Y%m}/sfav2_CONUS_{hours}h_{t:%Y%m%d%H}.nc', head=True)
+    return dt.datetime.strptime(h['Last-Modified'], '%a, %d %b %Y %H:%M:%S GMT')
 
 
 def past(t, hours, grid):
@@ -315,16 +322,19 @@ def main():
         old = {}                                  # every product again, for the values at the ski areas
     vals = {}
     iso = lambda t: t.isoformat() + 'Z'
-    def write(name, t, arrs, info, sampler=None):
+    # file names: <product>-<time>, or <product>v<ddHHMM>-<time> for a source reissued under the same time (v: when it was written),
+    # so that a reissue gets a new name (the images are cached as immutable)
+    fname = lambda name, t, rev=None: f'{name}{"v" + format(rev, "%d%H%M") if rev else ""}-{t:%Y%m%d%H}'
+    def write(name, t, arrs, info, sampler=None, rev=None):
         nonlocal changed
         if sampler is not None and areas:
             vals[name] = area_values(areas, pts, sampler)
         for sz, v in arrs.items():
-            open(os.path.join(a.out, 'snow', f'{name}-{t:%Y%m%d%H}-{sz}.png'), 'wb').write(png(v))
-        prods[name] = {'file': f'{name}-{t:%Y%m%d%H}', **info}; changed = True
-        print(f'{name} {t:%Y-%m-%d %H} UTC written')
-    def same(name, t):                            # stored already: keep the entry
-        if name in old and old[name].get('file') == f'{name}-{t:%Y%m%d%H}':
+            open(os.path.join(a.out, 'snow', f'{fname(name, t, rev)}-{sz}.png'), 'wb').write(png(v))
+        prods[name] = {'file': fname(name, t, rev), **info}; changed = True
+        print(f'{name} {t:%Y-%m-%d %H} UTC written' + (f' (source written {rev:%Y-%m-%d %H:%M} UTC)' if rev else ''))
+    def same(name, t, rev=None):                  # stored already: keep the entry
+        if name in old and old[name].get('file') == fname(name, t, rev):
             prods[name] = old[name]; return True
         return False
     def keep(*names):                             # a source failed: keep what is stored
@@ -345,9 +355,10 @@ def main():
         if t is None:
             raise RuntimeError('no NOHRSC analysis listed')
         for h in (24, 48, 72):
-            if not same(f'past{h}', t):
+            rev = past_modified(t, h)
+            if not same(f'past{h}', t, rev):
                 grid = grid or Grid(); arrs, smp = past(t, h, grid)
-                write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t)}, smp)
+                write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t), 'revised': iso(rev)}, smp, rev)
     except Exception as e:
         print('snowfall analysis failed:', repr(e)[:200]); keep('past24', 'past48', 'past72')
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
