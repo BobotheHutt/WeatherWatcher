@@ -74,7 +74,8 @@ def radar(out_dir, long_root, stations, dest):
             p = os.path.join(long_root, pr['base'].strip('/'), 'regional', nm + '.png')
             if not os.path.exists(p):
                 continue
-            img = np.asarray(Image.open(p).convert('L'))
+            img = np.asarray(Image.open(p))
+            img = img[..., 0] if img.ndim == 3 else img               # the learned frames carry the snow share in green; the code is red
             if img.shape != (H, W):
                 continue
             a, n = sample(img, cx, cy, ok)

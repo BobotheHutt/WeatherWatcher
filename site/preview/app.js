@@ -1772,6 +1772,7 @@ const OVERLAY = {
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
+    bindPrecip(gl, U, S.level, this.flut);
     gl.drawArrays(gl.TRIANGLES, 0, nv);
     gl.activeTexture(gl.TEXTURE0);
   },
@@ -1881,6 +1882,7 @@ const OVERLAY = {
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 3);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, FN.flowTex.get(B.flow)); gl.uniform1i(U('u_f'), 2);
     gl.uniform1i(U('u_a'), 0); gl.uniform1i(U('u_b'), 1); gl.uniform1i(U('u_a0'), 4); gl.uniform1i(U('u_b1'), 5);
+    const lightOn = bindPrecip(gl, U, 'regional', this.flut);
     const n = 2 ** DETAIL_Z, ur = U('u_r'), uw = U('u_w');
     for (const [t, has0, has1] of draw) {
       const wt = [has0 ? w[0] : 0, w[1], w[2], has1 ? w[3] : 0], sw = wt[0] + wt[1] + wt[2] + wt[3];
@@ -1891,9 +1893,11 @@ const OVERLAY = {
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
     gl.activeTexture(gl.TEXTURE0);
-    if (wait.length) this.renderCoarse(gl, matrix, z, op, wait.map((t) => { const [x, y] = t.split('/').map(Number); return [x / n, y / n, (x + 1) / n, (y + 1) / n]; }));
+    // tiles still loading, and, while the learned precipitation is drawn, the tiles with no 1 km echo (which it can cover): the 4.4 km image
+    const rest = lightOn ? fineTilesAll(dx).filter((t) => !draw.some((d) => d[0] === t) && !wait.includes(t)) : [];
+    if (wait.length || rest.length) this.renderCoarse(gl, matrix, z, op, wait.concat(rest).map((t) => { const [x, y] = t.split('/').map(Number); return [x / n, y / n, (x + 1) / n, (y + 1) / n]; }));
   },
-  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); },
+  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); PT.tex.clear(); PT.loading = {}; },
 };
 // ---- 1 km files in the R2 bucket: each starts with an index, read first; then only the tiles on screen, by range requests ----
 const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
@@ -1950,6 +1954,13 @@ function fineTiles(list, dx, m = 0) {     // tile keys on screen (and m tiles be
   const tx = (lon) => Math.floor(((lon - dx * 360) + 180) / 360 * n);
   const ty = (lat) => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) / Math.PI) / 2 * n);
   for (let x = tx(b.getWest()) - m; x <= tx(b.getEast()) + m; x++) for (let y = ty(b.getNorth()) - m; y <= ty(b.getSouth()) + m; y++) { const k = `${x}/${y}`; if (sets.some((s) => s && s[k])) out.push(k); }
+  return out;
+}
+function fineTilesAll(dx) {      // every tile key on screen
+  const b = map.getBounds(), n = 2 ** DETAIL_Z, out = [];
+  const tx = (lon) => Math.floor(((lon - dx * 360) + 180) / 360 * n);
+  const ty = (lat) => Math.floor((1 - Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) / Math.PI) / 2 * n);
+  for (let x = tx(b.getWest()); x <= tx(b.getEast()); x++) for (let y = Math.max(0, ty(b.getNorth())); y <= Math.min(n - 1, ty(b.getSouth())); y++) out.push(`${x}/${y}`);
   return out;
 }
 function fineTex(fr, k) { const s = fineSet(fr); return s && s[k] ? FN.tex.get(fr.key + '|' + k) : FN.empty; }
@@ -2036,6 +2047,56 @@ function lutRow(pal) {
   }
   return out;
 }
+// ---- precipitation that the radar image leaves out (meta.precip, the learned estimate of precipitation now and its forecast to 90 minutes):
+// where the radar shows less than 10 dBZ and the estimate shows precipitation, both layers draw the lightest color of its kind, snow where the
+// frame's green channel (share of snow) is at least one half. The frames come every 5 minutes; between two the estimate is blended in time.
+const PRECIP_GLSL = `uniform sampler2D u_p0; uniform sampler2D u_p1; uniform vec3 u_pw;
+    vec4 lightPrecip(vec4 c, float dbz, vec2 uv) {
+      if (u_pw.z <= 0.0) return c;
+      vec4 a = texture2D(u_p0, uv), b = texture2D(u_p1, uv);
+      float ca = step(0.5 / 255.0, a.r), cb = step(0.5 / 255.0, b.r), cw = u_pw.x * ca + u_pw.y * cb;
+      if (cw < 0.01) return c;
+      float v = ((u_pw.x * ca * a.r + u_pw.y * cb * b.r) * 255.0 - cw) / (20.0 * cw);     // code = 1 + 20 x value
+      float sn = smoothstep(0.4, 0.6, (u_pw.x * ca * a.g + u_pw.y * cb * b.g) / cw);
+      float e = smoothstep(0.45, 0.55, v) * smoothstep(0.3, 0.7, cw) * u_pw.z * (1.0 - smoothstep(9.0, 11.0, dbz));
+      vec4 l = mix(texture2D(u_lut, vec2(0.125, 0.5 / 3.0)), texture2D(u_lut, vec2(0.125, 1.5 / 3.0)), sn);
+      return mix(c, l, e);
+    }`;
+const PT = { tex: new Map(), loading: {} };
+function precipTex(level, name, M = S.meta) {        // a learned frame as a texture (red = code, green = snow share), or null while it loads
+  const gl = OVERLAY.gl; if (!gl || !M || !M.precip) return null;
+  const k = level + '/' + name + '/' + M.precip.base;
+  if (PT.tex.has(k)) return PT.tex.get(k);
+  if (!PT.loading[k]) PT.loading[k] = blobFor('p:' + level, name, M).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+    const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
+    PT.tex.set(k, texFromBitmap(gl, bmp, gl.RGB));
+    while (PT.tex.size > 12) { const [k0, t0] = PT.tex.entries().next().value; gl.deleteTexture(t0); PT.tex.delete(k0); }
+    if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete PT.loading[k]; });
+  return null;
+}
+// the two learned frames either side of the time T, their weights, and a fade over 5 minutes before the first frame and after the last
+// (the past hour has none); null when there is nothing to draw
+function precipPair(T, level, M = S.meta) {
+  const P = M && M.precip; if (!P || !Array.isArray(P.frames) || !P.frames.length) return null;
+  const F = P.frames.map((n) => ({ name: n, m: n === 'o0' ? 0 : +n.slice(1) })).filter((f) => Number.isFinite(f.m)).sort((a, b) => a.m - b.m);
+  if (!F.length) return null;
+  const first = F[0], last = F[F.length - 1];
+  const k = T < first.m ? 1 - (first.m - T) / 5 : T > last.m ? 1 - (T - last.m) / 5 : 1; if (k <= 0) return null;
+  let i = 0; while (i < F.length - 1 && T > F[i + 1].m) i++;
+  const A = F[i], B = F[Math.min(F.length - 1, i + 1)], a = B.m > A.m ? Math.max(0, Math.min(1, (T - A.m) / (B.m - A.m))) : 0;
+  const ta = precipTex(level, A.name, M), tb = precipTex(level, B.name, M);
+  if (F[i + 2]) precipTex(level, F[i + 2].name, M);
+  if (!ta && !tb) return null;
+  return { ta: ta || tb, tb: tb || ta, w: ta && tb ? [1 - a, a] : [1, 0], k: Math.min(1, k) };
+}
+function bindPrecip(gl, U, level, spare) {          // texture units 6 and 7; true when the learned precipitation is drawn
+  const p = S.layer === 'precip' ? precipPair(S.T, level) : null;
+  gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, p ? p.ta : spare); gl.uniform1i(U('u_p0'), 6);
+  gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, p ? p.tb : spare); gl.uniform1i(U('u_p1'), 7);
+  gl.uniform3f(U('u_pw'), p ? p.w[0] : 0, p ? p.w[1] : 0, p ? p.k : 0);
+  return !!p;
+}
 function fineProgram(gl) {
   const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
   const P = gl.createProgram();
@@ -2044,6 +2105,7 @@ function fineProgram(gl) {
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
     uniform vec4 u_r; uniform vec4 u_fr; uniform sampler2D u_a0; uniform sampler2D u_a; uniform sampler2D u_b; uniform sampler2D u_b1;
     uniform sampler2D u_f; uniform sampler2D u_lut; uniform vec4 u_w; uniform vec4 u_o; uniform float u_op; uniform float u_close; uniform float u_bs;
+    ${PRECIP_GLSL}
     const float TS = ${FT_SIZE}.0; const float AP = ${FT_AP}.0; const float CS = ${FT_SIZE - 2 * FT_AP}.0;
     vec2 tuv(vec2 w) { return ((w - u_r.xy) / (u_r.zw - u_r.xy) * CS + AP) / TS; }
     // cubic B-spline from four bilinear reads (smooth edges without the blocks of single cells); lo = the lowest alpha of the reads, which
@@ -2071,6 +2133,7 @@ function fineProgram(gl) {
       float hl = smoothstep(2.0, 40.0, u) * smoothstep(38.0, 42.0, dbz);
       float x = clamp(dbz / 100.0, 0.0, 1.0);
       vec4 c = mix(mix(texture2D(u_lut, vec2(x, 0.5 / 3.0)), texture2D(u_lut, vec2(x, 1.5 / 3.0)), sn), texture2D(u_lut, vec2(x, 2.5 / 3.0)), hl);
+      c = lightPrecip(c, dbz, (w - u_fr.xy) / (u_fr.zw - u_fr.xy));
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -2582,6 +2645,7 @@ function coarseProgram(gl) {
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
     uniform sampler2D u_s0; uniform sampler2D u_s1; uniform sampler2D u_s2; uniform sampler2D u_s3; uniform sampler2D u_f; uniform sampler2D u_lut;
     uniform vec4 u_w; uniform vec4 u_o; uniform vec2 u_sc; uniform float u_hf; uniform float u_op; uniform float u_close;
+    ${PRECIP_GLSL}
     void main() {
       vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
       vec4 t0 = texture2D(u_s0, v_t + u_o.x * v), t1 = texture2D(u_s1, v_t + u_o.y * v), t2 = texture2D(u_s2, v_t + u_o.z * v), t3 = texture2D(u_s3, v_t + u_o.w * v);
@@ -2593,6 +2657,7 @@ function coarseProgram(gl) {
       float hl = smoothstep(0.15, 0.35, dot(u_w * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(cov, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
       float x = clamp(dbz / 100.0, 0.0, 1.0);
       vec4 c = mix(mix(texture2D(u_lut, vec2(x, 0.5 / 3.0)), texture2D(u_lut, vec2(x, 1.5 / 3.0)), sn), texture2D(u_lut, vec2(x, 2.5 / 3.0)), hl);
+      c = lightPrecip(c, dbz, v_t);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);

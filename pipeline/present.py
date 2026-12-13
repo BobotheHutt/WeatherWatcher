@@ -344,25 +344,33 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         except Exception as e:
             print('present: recording the inputs failed:', repr(e)[:160])
     v0 = np.nan_to_num(v, nan=0.0)
-    names = {'o0': (v0, cov.astype(np.uint8))}
+    # the kind for the map, where the learned estimate shows precipitation the radar image leaves out: snow where the MRMS flag marks snow
+    # within 2 cells, where the flag marks precipitation at the cell; elsewhere the HRRR snow category (green channel, 0 to 255)
+    fl, fs, hs = (np.asarray(F[k], np.float32) for k in ('flag', 'fsnow', 'h_csnow'))
+    s0 = np.nan_to_num(np.where(fl > 0, fs, hs), nan=0.0).clip(0, 1).astype(np.float32)
+    names = {'o0': (v0, s0, cov.astype(np.uint8))}
     for L in leads:
         px, py = tmaps[L]
-        f = cv2.remap(v0, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-        names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, cov0)
+        mv = lambda a: cv2.remap(a, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        f = mv(v0)
+        names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, mv(s0), cov0)
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'
     mx, my, H, W = maps
-    for nm, (a, c) in names.items():
+    for nm, (a, sn, c) in names.items():                              # red = the code, green = the snow share (see above), blue = 0
         aa = cv2.remap(a.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        ss = cv2.remap(sn, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         cc = cv2.remap(c, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         img = encode(aa); img[cc == 0] = 0
-        save_png(os.path.join(long_dir, base, 'regional', nm + '.png'), img)
-        b = img[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
-        save_png(os.path.join(long_dir, base, 'national', nm + '.png'), b.max(axis=(1, 3)).astype(np.uint8))
+        g = np.rint(np.clip(ss, 0, 1) * 255).astype(np.uint8); g[cc == 0] = 0
+        save_png(os.path.join(long_dir, base, 'regional', nm + '.png'), np.dstack([img, g, np.zeros_like(g)]))
+        blk = lambda x: x[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
+        nr, ng = blk(img).max(axis=(1, 3)).astype(np.uint8), np.rint(blk(g).mean(axis=(1, 3))).astype(np.uint8)
+        save_png(os.path.join(long_dir, base, 'national', nm + '.png'), np.dstack([nr, ng, np.zeros_like(ng)]))
     info.update(seconds_predict=round(t2 - t1 - info['seconds_download'] - info['seconds_inputs'], 1), seconds_total=round(time.time() - t1, 1))
     print('present:', info)
     return {'base': base, 'frames': list(names), 'time': t0.isoformat() + 'Z', 'method': 'learned', 'model': model.get('name'),
-            'encoding': '0 = no coverage; otherwise 1 + round(20 x value); value = probability of precipitation now, moved so that the '
-                        'decision threshold is at 0.5', 'info': info}
+            'encoding': 'red: 0 = no coverage; otherwise 1 + round(20 x value); value = probability of precipitation now, moved so '
+                        'that the decision threshold is at 0.5. green: share of snow, 0 to 255', 'info': info}
 
 
 if __name__ == '__main__':
