@@ -393,7 +393,7 @@ stated high and low on all 55 recorded days and 63 nights after the first (the f
 forecast). Cost:
 - A build takes about 1 to 9 ms of CPU in a warm Worker and about 25 ms in a cold one (Node on this machine). The owner's account is on
   the Workers paid plan, which allows far more CPU per request and includes 30 million CPU milliseconds a month for the account; at 10 ms
-  a build, even 100,000 page views a month use about 1 million. Built timelines are still cached per place and version, so repeat
+  a build, even 100,000 page views a month use about 1 million. Built timelines will still be cached per place and version (step 2), so repeat
   visits do not rebuild. The output is about 60 KB of JSON for a week, about 6 KB compressed.
 
 ---
