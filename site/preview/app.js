@@ -1698,7 +1698,7 @@ const FINE_FADE = 15;                                   // minutes over which th
 const DT = { idx: {}, ready: {} };
 function detailIndex(file) {
   if (!DT.idx[file]) DT.idx[file] = (async () => {
-    const get = async (n) => new Uint8Array(await (await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=0-${n - 1}` } })).arrayBuffer());
+    const get = async (n) => new Uint8Array(await (await fetch(`${DATA}/${file}`, { cache: 'no-store', headers: { Range: `bytes=0-${n - 1}` } })).arrayBuffer());
     let b = await get(16384); const n = +new TextDecoder().decode(b.subarray(0, 8));
     if (!(n > 0)) throw new Error('detail index');
     if (b.length < 8 + n) b = await get(8 + n);
@@ -1784,11 +1784,13 @@ function fineTileOk(fr, t, draw) {
 function fineEmpty(gl) {      // the texture drawn for a tile where a frame has no data
   if (!FN.empty) { FN.empty = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, FN.empty); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, 1, 1, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, new Uint8Array([0, 255])); }
 }
+// range requests skip the browser's HTTP cache: Chrome fails some concurrent range requests to one large cached file
+// (ERR_CACHE_OPERATION_NOT_SUPPORTED), and the page keeps what it reads in memory anyway
 function tileBlob(fr, k) {
   const key = fr.key + '|' + k;
   if (!FN.blob.has(key)) {
     const [off, len] = fineSet(fr)[k];
-    FN.blob.set(key, fetch(`${DATA}/${fr.file}`, { headers: { Range: `bytes=${off}-${off + len - 1}` } }).then(async (r) => {
+    FN.blob.set(key, fetch(`${DATA}/${fr.file}`, { cache: 'no-store', headers: { Range: `bytes=${off}-${off + len - 1}` } }).then(async (r) => {
       let b = await r.blob(); if (r.status === 200 && b.size !== len) b = b.slice(off, off + len); return b;
     }).catch((e) => { FN.blob.delete(key); throw e; }));
     if (FN.blob.size > 3000) FN.blob.delete(FN.blob.keys().next().value);
@@ -1813,7 +1815,7 @@ function loadFlow(file) {
   if (FN.flowLoading[file]) return;
   FN.flowLoading[file] = detailIndex(file).then(async (ix) => {
     const [off, len] = ix.flow;
-    const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
+    const r = await fetch(`${DATA}/${file}`, { cache: 'no-store', headers: { Range: `bytes=${off}-${off + len - 1}` } });
     let b = await r.blob(); if (r.status === 200 && b.size !== len) b = b.slice(off, off + len);
     const bmp = await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), gl = OVERLAY.gl; if (!gl) return;
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -2017,7 +2019,7 @@ function satRect() {          // the cloud images' rectangle in Mercator units: 
 }
 async function packed(file, name) {       // one entry of a packed file, by a range request
   const ix = await detailIndex(file), e = ix.frames && ix.frames[name]; if (!e) throw new Error('not in ' + file);
-  const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
+  const r = await fetch(`${DATA}/${file}`, { cache: 'no-store', headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
   if (!r.ok) throw new Error('satellite ' + r.status);
   let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
 }
@@ -2449,7 +2451,7 @@ function typeBlob(kind, level, name, M = S.meta) {        // the frame's share o
   const L = M && M.long, file = L && L[kind] && L[kind][level]; if (!file) return Promise.resolve(null);
   return detailIndex(file).then(async (ix) => {
     const e = ix.frames && ix.frames[name]; if (!e) return null;
-    const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
+    const r = await fetch(`${DATA}/${file}`, { cache: 'no-store', headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
     let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
   });
 }
