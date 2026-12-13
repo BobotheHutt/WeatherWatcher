@@ -1653,6 +1653,46 @@ share among them). This handover is not tested on held-out data; it is a stopgap
 area grew from 5% of covered cells at 2 hours to 8% at the first model hour and 12% at 6 hours, because the HRRR categories mark any trace
 of precipitation.
 
+## 22. A learned freezing rain and sleet call on held-out dates (2026-12-13)
+
+Question: when a station reports precipitation, can a learned model tell freezing rain, freezing drizzle or ice pellets ("icing") from
+other precipitation better than the HRRR's own categories or a temperature-profile rule? The site never shows icing today.
+
+Data (`research/fzra_data.py`): 87 dates: the 47 dates of the precipitation tests plus the 40 days since 2023 with the most
+"Ice Storm" events in NOAA's Storm Events database (20 storms). Whole storms are held out, fixed before any fitting: every third storm and any storm that includes a 15th (29 held-out
+dates, 18 of them ice dates). Rows are station-hours whose report nearest HH:54 has precipitation of a known type: 206,451 development rows
+(2,768 icing) and 156,876 held-out rows (3,524 icing). Inputs (`research/fzra_heldout.py`) are all available live at HH:54: the HRRR started
+an hour earlier at forecast hour 1 (precipitation rate and categories, temperatures at 2 m, the surface and 1000 to 700 mb, dew point,
+percent frozen, freezing rain amount, the lowest and highest freezing levels, and the warmest temperature aloft), the other stations'
+reports of the hour before within 100 km, and position. No radar input. The threshold (0.10) is chosen on the development dates, out of
+fold over two halves of the storms.
+
+Held-out results (all 29 dates; 95% bootstrap intervals over dates):
+
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| Live site (never icing) | 0% | 0% | - | 0.00 |
+| HRRR categories (freezing rain or ice pellets) | 23% [19, 26] | 56% [47, 62] | 73% [66, 77] | 2.04 |
+| HRRR freezing rain amount > 0 | 11% [7, 13] | 83% [76, 88] | 89% [86, 92] | 7.69 |
+| Profile rule (warm aloft > 1 C, 2 m <= 0 C) | 24% [20, 27] | 48% [33, 59] | 68% [60, 72] | 1.52 |
+| Learned (threshold 0.10) | 29% [25, 32] | 72% [67, 76] | 68% [64, 72] | 2.22 |
+
+CSI differences, learned minus: HRRR categories +0.062 [+0.035, +0.080]; HRRR freezing rain amount +0.182 [+0.157, +0.215]; profile rule
++0.051 [+0.020, +0.092]. The ordering is the same on the held-out ice storm dates alone and on hours with 2 m temperature between -3 and
++3 C (learned 32% against 27% for the HRRR categories, +0.055 [+0.034, +0.081]).
+
+Reading: the learned call passes the ship rule against every baseline, and it finds about three in four icing hours. Its absolute skill
+is modest: about two of every three icing calls are wrong (FAR 68%) and it calls icing about twice as often as it is reported (bias 2.2),
+as do the HRRR categories. Calls near the threshold are often hours of plain rain or snow next to icing. Station reports of icing are
+themselves imperfect (automated stations cannot report ice pellets without an observer, and freezing drizzle is under-reported), so some
+false alarms may be real icing. The test covers only places where a station reports precipitation; on the map it would be applied to the
+cells the precipitation estimate calls wet.
+
+Not live. Going live needs the HRRR temperature profile and freezing levels in the live step, a model file entry, the blue channel of the
+learned frames, a map color, and the word on the Today page.
+
+Script `research/fzra_heldout.py`; output `research/results/fzra_heldout.txt`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1806,3 +1846,10 @@ Section 21 (learned precipitation type):
 
     WW_DATES=../data/premise/dates_all.txt python3 ptype_heldout.py --json ../data/premise/ptype_heldout.json
     WW_DATES=../data/premise/dates_all.txt python3 ptype_train.py     # after present_train.py --hour-old; adds model['type']
+
+Section 22 (freezing rain and sleet):
+
+    python3 fzra_data.py select                   # reads StormEvents_details-*.csv.gz (NCEI, 2023 on) put in ../data/fzra; writes dates.json
+    python3 fzra_data.py fetch                    # HRRR fields per date
+    python3 fzra_data.py metar                    # station reports, one request at a time
+    python3 fzra_heldout.py --json ../data/fzra/fzra_heldout.json
