@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart } from './index.js';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
@@ -90,6 +90,7 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
     if (url.includes('/alerts/active')) return new Response('x', { status: 503 });
     if (url.endsWith('/corr/latest.json')) return J({ issue: '2020-01-01T00:00Z', path: 'corr/2020010100' });
     if (url.endsWith('/corr/days/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'corr/days/2020010103' });
+    if (url.endsWith('/type/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'type/2020010103' });
     throw new Error('unexpected ' + url);
   };
   const pend = []; r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil: (p) => pend.push(p) });
@@ -189,6 +190,27 @@ assert.equal(metarText(null, []), null);
   assert.deepEqual([h[0].th, h[0].dh, h[1].th, h[1].dh, h[1].wind], [20.1, 15, 21.5, null, null]); assert.equal(Math.round(h[0].wind * 100), 1001);
   assert.deepEqual(d.hl, [{ kind: 'max', s: Date.parse('2026-12-12T12:00Z'), e: Date.parse('2026-12-13T00:00Z'), v: 25.5 },
     { kind: 'min', s: Date.parse('2026-12-13T00:00Z'), e: Date.parse('2026-12-13T12:00Z'), v: null }]);
+  globalThis.fetch = prev;
+}
+// precipitation type for the next hours: the place's cell of its tile (uint8 per 250, 255 = none), snow then icing for each valid hour
+{
+  const lat = 39.1, lon = -94.58, g = { lat0: 54.975, lon0: -129.975, step: 0.04, ny: 875, nx: 1750 }, T = 64, nh = 3, tx = Math.ceil(g.nx / T);
+  const j = Math.round((g.lat0 - lat) / g.step), i = Math.round((lon - g.lon0) / g.step), k = Math.floor(j / T) * tx + Math.floor(i / T);
+  const tile = new Uint8Array(2 * nh * T * T).fill(255);
+  [[0, 0, 200], [0, 1, 100], [1, 0, 25], [1, 1, 150]].forEach(([v, L, x]) => { tile[((v * nh + L) * T + (j % T)) * T + (i % T)] = x; });
+  const blob = deflateSync(Buffer.from(tile.buffer)), offsets = new Array(k).fill(0).concat([0, blob.length]);
+  const h0 = Math.floor(Date.now() / 3600e3) * 3600e3, iso = (t) => new Date(t).toISOString().slice(0, 16) + 'Z';
+  const prev = globalThis.fetch; let range = null;
+  globalThis.fetch = async (url, o) => {
+    url = String(url);
+    if (url.endsWith('/type/latest.json')) return Response.json({ issue: iso(h0), path: 'type/x' });
+    if (url.endsWith('/type/x/meta.json')) return Response.json({ issue: iso(h0), valid: [0, 1, 2].map((n) => iso(h0 + n * 3600e3)), grid: g, tile: T, tiles_x: tx, offsets });
+    if (url.endsWith('/type/x/grid.bin')) { range = o.headers.Range; return new Response(blob, { status: 206 }); }
+    return prev(url, o);
+  };
+  const ty = await typePart(lat, lon, { waitUntil() {} });
+  assert.equal(range, `bytes=0-${blob.length - 1}`);
+  assert.deepEqual(ty, [{ t: h0, snow: 0.8, ice: 0.1 }, { t: h0 + 3600e3, snow: 0.4, ice: 0.6 }, { t: h0 + 7200e3, snow: null, ice: null }]);
   globalThis.fetch = prev;
 }
 // every answer is kept out of search results

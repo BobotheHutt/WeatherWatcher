@@ -82,6 +82,20 @@ assert.ok(bad((c) => { c.days[1].qpf += 0.01; }).some((x) => x.includes('sum of 
 assert.ok(bad((c) => { c.days[1].word = 'Sunny'; }).some((x) => x.includes('words do not match')));
 assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour step')));
 
+// 9. our type replaces the NWS weather's type in the hours it covers (the hour starting at t takes the value valid at t + 1 h): icing at 0.5,
+// else snow at 0.5, else rain; a missing value or an uncovered hour keeps the NWS type
+{
+  const ty = [[13, 0.8, 0.1], [14, 0.8, 0.6], [15, 0.3, 0.2], [16, null, null]].map(([i, snow, ice]) => ({ t: T0 + i * H1, snow, ice }));
+  const R = build({ fc: fc(), type: ty }, NOW), at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
+  assert.deepEqual(R.checks, []);
+  assert.deepEqual([at(12).types, at(12).typeSrc], [{ rain: 0, snow: 1, ice: 0 }, 'ours']);
+  assert.deepEqual(at(13).types, { rain: 0, snow: 0, ice: 1 });
+  assert.deepEqual(at(14).types, { rain: 1, snow: 0, ice: 0 });
+  assert.deepEqual([at(15).types, at(15).typeSrc], [{ rain: 1, snow: 0, ice: 0 }, undefined]);
+  assert.equal(at(12).word, 'Chance of Snow'); assert.equal(at(13).word, 'Chance of Freezing Rain or Sleet');
+  assert.equal(R.versions.type, T0 + 13 * H1);
+}
+
 // recorded responses: build and print the checks
 for (const f of process.argv.slice(2)) {
   const src = {}; for (const l of fs.readFileSync(f, 'utf8').trim().split('\n')) { const x = JSON.parse(l); if (!x.err) src[x.k] = x.v; }

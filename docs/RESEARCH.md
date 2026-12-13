@@ -1731,8 +1731,9 @@ Reading: both models pass the ship rule against the HRRR's categories at every l
 snow 93% to 92%). The HRRR's snow category under-calls snow (bias 0.67 to 0.79): it is set only where the HRRR itself has precipitation at
 the point, while the learned model decides the type from the temperature profile wherever precipitation is reported. The icing call
 still over-calls (bias about 2.1) and is right about one time in three, as at lead 0. So the type can come from one method, the learned
-models, across the whole loop. Not live: by `SYSTEM.md` Part 10 it goes into the per-place timeline after that is built, on every display
-at once.
+models, across the whole loop. Live since 2026-12-13, after the timeline: the rain-or-snow model trained on every date with the threshold
+above (`fzra_train.py snow`), and both models run once an hour for the next 10 hours (`pipeline/ptype.py`); the map's model hours and the
+timeline's first hours take the type from them.
 
 Script `research/fzra_leads.py`; output `research/results/fzra_leads.txt`.
 

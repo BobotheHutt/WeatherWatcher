@@ -383,11 +383,13 @@ def record_inputs(path, t0, F, v, feats, stations, model_name):
                         issued=np.array(t0.isoformat() + 'Z'), model=np.array(model_name or ''))
 
 
-def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None, cats=None):
+def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None, cats=None, ptype=None):
     """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry.
     record = (stations, root): also write the inputs at those stations to root/record/present/YYYYmmdd/<issue>.npz
     cats = {model frame name: (radar weight a, HRRR any-category share, snow share, icing share)} (longrange.build): frames at the radar layer's
-    model hours, handed over from the last learned frame to the HRRR's categories with the radar layer's weights"""
+    model hours, handed over from the last learned frame to the HRRR's categories with the radar layer's weights
+    ptype = (valid times, snow, icing) of pipeline/ptype.py (RESEARCH.md section 23), or None: where it has a value, it replaces the HRRR's
+    categories at the model hours, and the HRRR's snow category where the "now" frame falls back to it"""
     import cv2
     t1 = time.time()
     F, cov, info = features(t0, list_day, stations, beam)
@@ -410,6 +412,16 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
     # type's probability of snow where the estimate is 0.3 or more; elsewhere, or with a model file without it, snow where the MRMS flag marks
     # snow within 2 cells and precipitation at the cell, otherwise the HRRR snow category
     fl, fs, hs = (np.asarray(F[k], np.float32) for k in ('flag', 'fsnow', 'h_csnow'))
+    pt = lambda v, k: None                                          # the hourly type's plane k (0 snow, 1 icing) nearest to time v, if any
+    if ptype:
+        pv, psn, pic = ptype
+        def pt(v, k):
+            d = [abs((x - v).total_seconds()) for x in pv]; i = int(np.argmin(d))
+            return (psn, pic)[k][i] if d[i] <= 1800 else None
+        p0 = pt(t0, 0)
+        if p0 is not None:
+            hs = np.where(np.isfinite(p0), p0, hs)
+            info['type_hours'] = 'ptype'
     s0 = np.nan_to_num(np.where(fl > 0, fs, hs), nan=0.0).clip(0, 1).astype(np.float32)
     if T:          # the learned type (RESEARCH.md section 21): the probability of snow, at the cells near or above the precipitation decision
         try:
@@ -439,6 +451,12 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
             a, anyc, sn = c[:3]; ic = c[3] if len(c) > 3 else None
             share = lambda x, own: np.where(anyc > 0, x / np.maximum(anyc, 1e-6), own)   # the HRRR's share among its precipitation
             sc = share(sn, sl); icc = share(ic, il) if ic is not None and I else il
+            v = t0 + dt.timedelta(minutes=int(nm[1:]))
+            ps, pi = pt(v, 0), pt(v, 1)
+            if ps is not None:                                      # the learned type at the model hours (pipeline/ptype.py)
+                sc = np.where(np.isfinite(ps), ps, sc)
+            if pi is not None and I:
+                icc = np.where(np.isfinite(pi), pi, icc)
             names[nm] = ((a * vl + (1 - a) * anyc).astype(np.float32), (a * sl + (1 - a) * sc).astype(np.float32),
                          (a * il + (1 - a) * icc).astype(np.float32), cov0)
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'

@@ -413,7 +413,14 @@ page errors, and the numbers shown equal the timeline's.
 
 Stopgaps that remain (each inside the timeline, so the page does not change when they are replaced): the day chance from the NWS blocks
 (NBM chances next, RESEARCH 24); amounts spread evenly over the NWS 6-hour blocks; the 5-minute radar part (the 90-minute strip and the
-radar headline) is still assembled in the browser from our frames; type beyond 2 hours is the NWS grid's (task: type to 6 hours).
+radar headline) is still assembled in the browser from our frames.
+
+Type to 10 hours (2026-12-13): `pipeline/ptype.py`, a second job of the hourly workflow, writes `type/<T>/` (snow and icing, T to T+9 h, on
+the 4.4 km working grid, in tiles read by byte range). The map's model hours take their type from it, and so does the "now" frame where it
+fell back to the HRRR's snow category; the Worker reads the place's cell (`typePart`) and the timeline sets the type of the hours it covers
+(`ourType`: icing at 0.5, else snow at 0.5, else rain, as tested in RESEARCH 23). After those hours the type is the NWS grid's weather.
+Within the first 2 hours, where the map shows precipitation it is typed by the radar-based model (RESEARCH 21), while the timeline's hours
+use the hourly models; the two agree in most places, and become one when the radar part moves into the timeline.
 
 ---
 

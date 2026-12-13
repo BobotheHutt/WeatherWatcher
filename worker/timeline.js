@@ -5,6 +5,8 @@
 // build(src, now) takes the parts the Worker already gathers for /v1/forecast:
 //   src.fc    the NWS forecast part (grid, hourly text, periods, tz)       src.ours  our next 12 hours [{t, temp, dpt, wind}]
 //   src.days  our days 1 to 3 {h: [{t, th, dh, wind}], hl: [{kind, s, e, v}]}   src.obs  {obs: {...}} the representative station report
+//   src.type  our precipitation type for the next hours (pipeline/ptype.py) [{t, snow, ice}]: at each valid time, the probabilities of snow
+//             and of freezing rain or ice pellets, each moved so that the model's decision threshold is at 0.5
 // and returns {v, built, tz, versions, hours, days, nights, checks}. It is a pure function (no fetches), so the same inputs give the same
 // timeline, and it is tested on recorded inputs (worker/timeline.test.mjs).
 //
@@ -13,7 +15,8 @@
 //     and the day's chance is the highest block chance in the day (10.3 B needs a source that forecasts the chance for the whole day:
 //     the NBM's 12- and 24-hour chances, once they pass the held-out test);
 //   - the amounts are the NWS 6-hour amounts spread evenly over their hours;
-//   - the precipitation type beyond the radar part is the NWS grid's weather; the radar part (5-minute steps) is not yet in the timeline.
+//   - the precipitation type is ours for the hours src.type covers (about 8 to 10 hours, RESEARCH.md section 23), the NWS grid's weather
+//     after that; the radar part (5-minute steps) is not yet in the timeline.
 
 export const H1 = 3600e3;
 const KMH_MPH = 1 / 1.609344, C2F = (c) => c == null ? null : c * 1.8 + 32;
@@ -260,6 +263,7 @@ export function build(src, now = Date.now()) {
     const sn = sunOf.get(C.day(h.t)) || (lat == null ? null : sunTimes(h.t, lat, lon)), m = h.t + H1 / 2;
     h.day = !sn ? h.local >= 6 && h.local < 18 : sn.polar ? sn.polar === 'day' : m > sn.rise && m < sn.set;
   }
+  ourType(hours, src.type);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const S = stated(src, C), notes = [];
   const h0 = Math.floor(now / H1) * H1;
@@ -337,8 +341,22 @@ export const inHigh = (h) => h.local >= 7 && h.local < 19;
 export const inLow = (h) => h.local >= 19 || h.local < 8;
 export const lowK = (C, h) => h.local >= 19 ? C.day(h.t) : h.local < 8 ? C.day(h.t - 12 * H1) : null;
 
+// our type replaces the NWS weather's type in the hours it covers: the hour starting at t takes the value valid at its end (t + 1 h; the HRRR's
+// freezing rain input is the amount of the hour before the valid time). The models' decisions as tested: icing at 0.5, else snow at 0.5, else rain
+export function ourType(hours, ty) {
+  if (!ty || !ty.length) return;
+  const by = new Map(ty.map((x) => [x.t, x]));
+  for (const h of hours) {
+    const x = by.get(h.t + H1);
+    if (!x || x.snow == null || x.ice == null) continue;
+    h.types = x.ice >= 0.5 ? { rain: 0, snow: 0, ice: 1 } : x.snow >= 0.5 ? { rain: 0, snow: 1, ice: 0 } : { rain: 1, snow: 0, ice: 0 };
+    h.typeSrc = 'ours';
+  }
+}
+
 export function versions(src) {
   return { nws: src.fc.grid.updateTime || null, ours: src.ours && src.ours.length ? src.ours[0].t : null,
+    type: src.type && src.type.length ? src.type[0].t : null,
     days: src.days && src.days.h && src.days.h.length ? src.days.h[0].t : null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null };
 }
 

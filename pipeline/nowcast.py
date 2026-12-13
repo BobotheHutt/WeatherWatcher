@@ -180,6 +180,26 @@ def learned_past(t0):
     return keep
 
 
+TYPE_URL = os.environ.get('WW_TYPE', 'https://data.weatherwatcher.net/type/')
+
+
+def type_hours(t0):
+    """the hourly precipitation type of the hours after the radar forecast (pipeline/ptype.py), when its newest issue is less than 3 hours
+    old: (valid times, snow, icing) on the working grid; None otherwise (the map then keeps the HRRR's categories)"""
+    import ptype
+    try:
+        get = (lambda n: open(os.path.join(TYPE_URL, n), 'rb').read()) if os.path.isdir(TYPE_URL) else (lambda n: http(TYPE_URL.rstrip('/') + '/' + n))
+        latest = json.loads(get('latest.json'))
+        issue = dt.datetime.strptime(latest['issue'], '%Y-%m-%dT%H:%MZ')
+        if not dt.timedelta(0) <= t0 - issue < dt.timedelta(hours=3):
+            print('precipitation type: issue', latest['issue'], 'not usable at', t0); return None
+        sub = latest['path'][len('type/'):]
+        meta = json.loads(get(sub + '/meta.json'))
+        return ptype.load(meta, get(sub + '/grid.bin'))
+    except Exception as e:
+        print('precipitation type unavailable:', repr(e)[:160]); return None
+
+
 def learned_precip(long_dir, t0, tmaps, cov0, maps, cats=None):
     """precipitation now from the learned estimate (pipeline/present.py), written where precip_outputs writes; None without a model"""
     import pickle, present, longrange
@@ -192,7 +212,7 @@ def learned_precip(long_dir, t0, tmaps, cov0, maps, cats=None):
         rec = (json.load(open(st)), long_dir)
     leads = tuple(L for L in LEADS + longrange.EXT_LEADS if L in tmaps)          # to 2 hours, as the radar forecast
     out = present.build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR, rec,
-                        cats=cats)
+                        cats=cats, ptype=type_hours(t0))
     if out:
         out['past'] = learned_past(t0)
     return out

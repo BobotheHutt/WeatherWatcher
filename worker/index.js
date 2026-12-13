@@ -333,6 +333,23 @@ export async function daysPart(lat, lon, ctx) {
     return [{ h, hl }, 6 * 3600];
   }, ctx);
 }
+// our precipitation type for the next hours at the place (pipeline/ptype.py): one tile of type/ by byte range, as oursPart. [{t, snow, ice}]
+// (probabilities moved so that the decision threshold is at 0.5; null where there is no HRRR forecast); null when there is none
+export async function typePart(lat, lon, ctx) {
+  const latest = await cached('ty/latest', async () => [await (await fetch(`${DATA}/type/latest.json`, { cf: { cacheTtl: 0 } })).json(), 60], ctx);
+  if (Date.now() - Date.parse(latest.issue) > 3 * H1) return null;
+  return cached(`ty/${latest.path}/${lat},${lon}`, async () => {
+    const m = await cached(`ty/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
+    const g = m.grid, j = Math.round((g.lat0 - lat) / g.step), i = Math.round((lon - g.lon0) / g.step);
+    if (j < 0 || i < 0 || j >= g.ny || i >= g.nx) return [[], 86400];
+    const T = m.tile, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T), nh = m.valid.length;
+    const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${m.offsets[k]}-${m.offsets[k + 1] - 1}` } });
+    if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
+    const a = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const at = (v, L) => { const x = a[((v * nh + L) * T + (j % T)) * T + (i % T)]; return x === 255 ? null : x / 250; };
+    return [m.valid.map((s, L) => ({ t: Date.parse(s.replace('Z', ':00Z')), snow: at(0, L), ice: at(1, L) })), 2 * 3600];
+  }, ctx);
+}
 // The forecast of one place as one timeline (docs/SYSTEM.md, Part 10; worker/timeline.js), built here from the NWS grid, our next 12 hours, our
 // days 1 to 3 and the station report, and streamed as NDJSON lines {k, v} or {k, err}: "tl" (the timeline) and "alerts" (the active alerts,
 // quoted as issued). A timeline whose checks fail is not sent while an earlier good one of the place is cached (kept 6 hours); it is logged.
@@ -350,9 +367,9 @@ export function forecast(url, ctx) {
 }
 export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now()) {
   const fc = await fcPart(la, lo, ctx);
-  const [ours, days, obs] = await Promise.all([oursPart(la, lo, ctx).catch(() => null), daysPart(la, lo, ctx).catch(() => null),
-    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null)]);
-  const src = { fc, ours, days, obs, lat: +la, lon: +lo };
+  const [ours, days, obs, type] = await Promise.all([oursPart(la, lo, ctx).catch(() => null), daysPart(la, lo, ctx).catch(() => null),
+    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null), typePart(+la, +lo, ctx).catch(() => null)]);
+  const src = { fc, ours, days, obs, type, lat: +la, lon: +lo };
   const v = buildTimeline(src, now);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
   if (!v.checks.length) {
