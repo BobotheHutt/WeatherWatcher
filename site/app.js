@@ -1833,7 +1833,8 @@ function lutRow(pal) {
   const tier = (d) => d < 20 ? 170 : d < 30 ? 195 : 215, ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let i = 0; i < 256; i++) {
     const d = (i + 0.5) / 256 * 100;
-    if (!smooth) { if (d < 10) continue; const c = cols[Math.min(12, Math.floor((d - 10) / 5))]; out.set([c[0], c[1], c[2], tier(d)], i * 4); continue; }
+    // below 10 dBZ: the lightest color with no opacity, not transparent black, so that the table's linear filtering does not darken the edge
+    if (!smooth) { const c = cols[Math.max(0, Math.min(12, Math.floor((d - 10) / 5)))]; out.set([c[0], c[1], c[2], d < 10 ? 0 : tier(d)], i * 4); continue; }
     const u = Math.max(0, Math.min(12, (d - 12.5) / 5)), j = Math.min(11, Math.floor(u)), f = u - j, c = cols[j].map((v, q) => v + (cols[j + 1][q] - v) * f);
     const al = (170 + 45 * ss(15, 35, d)) * ss(7.5, 11.5, d);
     out.set([c[0], c[1], c[2], al], i * 4);
@@ -1868,9 +1869,12 @@ const PRECIP_GLSL = `uniform sampler2D u_p0; uniform sampler2D u_p1; uniform vec
       if (cw < 0.01) return c;
       float v = ((u_pw.x * ca * a.r + u_pw.y * cb * b.r) * 255.0 - cw) / (20.0 * cw);     // code = 1 + 20 x value
       float sn = smoothstep(0.4, 0.6, (u_pw.x * ca * a.g + u_pw.y * cb * b.g) / cw);
-      float e = smoothstep(0.45, 0.55, v) * smoothstep(0.3, 0.7, cw) * u_pw.z * (1.0 - smoothstep(9.0, 11.0, dbz));
+      float e = smoothstep(0.45, 0.55, v) * smoothstep(0.3, 0.7, cw) * u_pw.z;
       vec4 l = mix(mix(texture2D(u_lut, vec2(0.125, 0.5 / 4.0)), texture2D(u_lut, vec2(0.125, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(0.125, 3.5 / 4.0)), ic);
-      return mix(c, l, e);
+      // the lightest color where the radar's own color is weaker than it, and the opacity of the stronger of the two: blending the two by
+      // reflectivity left both partly transparent from 9 to 10 dBZ, a dark ring along every 10 dBZ edge (visible in the smooth forecast frames)
+      float k = (1.0 - clamp(c.a / max(l.a, 0.001), 0.0, 1.0)) * smoothstep(0.0, 0.05, e);
+      return vec4(mix(c.rgb, l.rgb, k), max(c.a, e * l.a));
     }`;
 const PT = { tex: new Map(), loading: {}, blob: new Map(), list: null, listKey: null };
 // the learned frames of the whole loop: the "now" frames of the runs of the past hour (meta.precip.past), then this run's own (o0, f5 ...
