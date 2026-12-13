@@ -1813,6 +1813,42 @@ What this decides: the timeline's chance moves to the NBM (`pipeline/pop.py`, fo
 Full tables, reliability and the development results: `results/pop_day.md`. Reproduce: `python3 pop_day.py fetch dev`,
 `python3 pop_day.py fetch held`, `python3 pop_day.py test --md results/pop_day.md`.
 
+## 26. Past snowfall every 6 hours from the NOHRSC 6-hour analyses (2026-12-13)
+
+Question: the map's past 24, 48 and 72 hours used NOHRSC's analyses for those periods, which end at 00 and 12 UTC only and appear about an
+hour later, then are reissued hours later with more reports; between them the map was 12 to 24 hours behind. On 2026-12-13 Pullman, WA,
+had about 4 in of new snow while the map showed the analysis ending at 4 AM local time (about 1 in). NOHRSC also issues 6-hour analyses
+ending every 6 hours. How close is a total made from them to NOHRSC's own longer analysis?
+
+Method (`snow_6h.py`): for each 00 and 12 UTC on the development (8th and 22nd) and held-out (15th) dates of the winter months
+(January to April, October to December), the reference is NOHRSC's 24-hour analysis ending then (it uses more reports, chiefly the daily
+observer reports). Candidates: the 24-hour analysis ending 12 hours earlier, unchanged ("stale", about what the map showed between
+analyses); the sum of the four 6-hour analyses ("sum6"); and the older 24-hour analysis with the 6-hour analyses before the window
+removed and the newer ones added ("hybrid"). Scores over the cells where the reference or the candidate has at least 0.1 in. Nothing is
+fitted. The 48- and 72-hour sums (8 and 12 analyses) are compared with NOHRSC's 48- and 72-hour analyses the same way.
+
+| Dates | Candidate | Mean absolute difference (in) | Bias (in) | Share off by more than 1 in |
+|---|---|---|---|---|
+| Development (44 cases) | stale | 0.929 | +0.056 | 27.8% |
+| | sum6 | 0.268 | +0.025 | 5.5% |
+| | hybrid | 0.326 | +0.063 | 7.0% |
+| | sum of 8 against 48 h | 0.306 | +0.020 | 6.6% |
+| | sum of 12 against 72 h | 0.347 | +0.002 | 7.7% |
+| Held out (18 cases) | stale | 1.070 | +0.203 | 31.9% |
+| | sum6 | 0.346 | -0.023 | 7.7% |
+| | hybrid | 0.461 | +0.004 | 11.2% |
+| | sum of 8 against 48 h | 0.392 | -0.043 | 9.1% |
+| | sum of 12 against 72 h | 0.420 | -0.040 | 10.4% |
+
+Held out, mean absolute difference: sum6 minus stale -0.724 in [-0.887, -0.541]; sum6 minus hybrid -0.115 in [-0.145, -0.076]
+(development -0.661 [-0.755, -0.568] and -0.058 [-0.077, -0.039]).
+
+What this decides: the map's past totals use NOHRSC's own analysis when it is the newest, and otherwise the sum of the newest 4, 8 or 12
+six-hour analyses, so they move forward every 6 hours (`pipeline/snowmap.py`). The sums are close to the longer analyses without bias, and
+far closer to them than the older analysis that the map showed before. Each file is read again when NOHRSC reissues it. Snow on the ground
+(SNODAS, daily for 06 UTC) is still up to a day behind; adding the new snowfall to it is the next test. Full table: `results/snow_6h.md`.
+Reproduce: `python3 snow_6h.py fetch dev`, `python3 snow_6h.py fetch held`, `python3 snow_6h.py test --md results/snow_6h.md`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

@@ -4,7 +4,8 @@ the stored files, so most runs only read three small listings and snow/index.jso
 
 Sources (all official NOAA data, nothing computed but the sums of the forecast periods):
     on the ground   SNODAS snow depth (NOHRSC, archived at NSIDC), daily for 06 UTC, 30 arc seconds (about 1 km)
-    past N hours    NOHRSC National Snowfall Analysis version 2, 24, 48 and 72 hours ending 00 and 12 UTC, 0.04 degrees
+    past N hours    NOHRSC National Snowfall Analysis version 2, 0.04 degrees: its own 24-, 48- or 72-hour analysis (ending 00 and 12 UTC)
+                    when that is the newest, else the sum of its newest 4, 8 or 12 six-hour analyses (ending every 6 hours; RESEARCH 26)
     next N hours    the NWS National Digital Forecast Database snowfall (ds.snow.bin), 6-hour amounts, 2.5 km; the sum of the 4, 8 or 12
                     periods from the first one that ends after the issue time (so the first period can have begun up to 6 hours before)
 
@@ -133,33 +134,63 @@ def depth(url, grid):
     return from_latlon(a / 1000 * M_IN, y1 - dy / 2, x0 + dx / 2, -dy, dx, grid, factor=3)   # mm -> in; (arrays, sampler)
 
 
-def newest_past(now):
-    """the newest 00 or 12 UTC time with all three NOHRSC files, looking back 2 days"""
+def past_listing(now):
+    """{(hours, time)} of the NOHRSC analyses listed for the last 3 days (6, 24, 48 and 72 hours)"""
     names = ''
-    for m in sorted({(now - dt.timedelta(days=d)).strftime('%Y%m') for d in range(3)}):
+    for m in sorted({(now - dt.timedelta(days=d)).strftime('%Y%m') for d in range(4)}):
         try:
             names += http(f'{NOHRSC}/{m}/').decode()
         except Exception:
             pass
-    have = {}
-    for h, t in re.findall(r'sfav2_CONUS_(24|48|72)h_(\d{10})\.nc', names):
-        have.setdefault(t, set()).add(h)
-    ok = sorted(t for t, hs in have.items() if hs == {'24', '48', '72'})
-    return dt.datetime.strptime(ok[-1], '%Y%m%d%H') if ok else None
+    return {(int(h), dt.datetime.strptime(t, '%Y%m%d%H')) for h, t in re.findall(r'sfav2_CONUS_(6|24|48|72)h_(\d{10})\.nc', names)}
 
 
-def past_modified(t, hours):
-    """when NOHRSC last wrote the analysis: it reissues an analysis hours later with more snow reports, under the same name"""
-    h = http(f'{NOHRSC}/{t:%Y%m}/sfav2_CONUS_{hours}h_{t:%Y%m%d%H}.nc', head=True)
-    return dt.datetime.strptime(h['Last-Modified'], '%a, %d %b %Y %H:%M:%S GMT')
+def past_source(have, hours):
+    """the files for the newest map of the past `hours`: NOHRSC's own analysis when it is the newest (it uses more reports, chiefly the
+    daily observer reports), else the sum of the newest hours / 6 six-hour analyses, which end every 6 hours (RESEARCH 26: the sums are
+    close to NOHRSC's own and far closer than the analysis 6 hours older). -> (end time, [(hours, time), ...]) or (None, None)"""
+    six = sorted(t for h, t in have if h == 6)
+    full = sorted(t for h, t in have if h == hours)
+    e6 = next((t for t in reversed(six) if all((6, t - dt.timedelta(hours=k)) in have for k in range(0, hours, 6))), None)
+    ef = full[-1] if full else None
+    if ef is not None and (e6 is None or ef >= e6):
+        return ef, [(hours, ef)]
+    if e6 is not None:
+        return e6, [(6, e6 - dt.timedelta(hours=k)) for k in range(0, hours, 6)]
+    return None, None
 
 
-def past(t, hours, grid):
+def past_modified(files):
+    """when NOHRSC last wrote any of the files: it reissues an analysis hours later with more snow reports, under the same name"""
+    out = None
+    for f in files:
+        if f not in _MOD:                         # once per file and run (the 72-hour sum shares its files with the 24 and 48)
+            hours, t = f
+            h = http(f'{NOHRSC}/{t:%Y%m}/sfav2_CONUS_{hours}h_{t:%Y%m%d%H}.nc', head=True)
+            _MOD[f] = dt.datetime.strptime(h['Last-Modified'], '%a, %d %b %Y %H:%M:%S GMT')
+        out = _MOD[f] if out is None or _MOD[f] > out else out
+    return out
+
+
+_MOD = {}
+
+
+def past(files, grid):
+    """the sum of the NOHRSC analyses (one file, or the six-hour analyses that make up the period); NaN where any is missing"""
     import h5py
-    f = h5py.File(io.BytesIO(http(f'{NOHRSC}/{t:%Y%m}/sfav2_CONUS_{hours}h_{t:%Y%m%d%H}.nc')), 'r')
-    v = f['Data'][:].astype(np.float32); lat = f['lat'][:]; lon = f['lon'][:]
-    v[v < -1] = np.nan
-    return from_latlon(v * M_IN, float(lat[0]), float(lon[0]), float(lat[1] - lat[0]), float(lon[1] - lon[0]), grid)
+    tot, geo = None, None
+    for hours, t in files:
+        f = h5py.File(io.BytesIO(http(f'{NOHRSC}/{t:%Y%m}/sfav2_CONUS_{hours}h_{t:%Y%m%d%H}.nc')), 'r')
+        v = f['Data'][:].astype(np.float32); lat = f['lat'][:]; lon = f['lon'][:]
+        v[v < -1] = np.nan
+        g = (float(lat[0]), float(lon[0]), float(lat[1] - lat[0]), float(lon[1] - lon[0]))
+        if geo is None:
+            geo, tot = g, v
+        elif g != geo or v.shape != tot.shape:
+            raise RuntimeError(f'NOHRSC grid differs in {hours}h {t:%Y%m%d%H}')
+        else:
+            tot = tot + v
+    return from_latlon(tot * M_IN, *geo, grid)
 
 
 def ndfd_issue():
@@ -351,14 +382,18 @@ def main():
         print('snow depth failed:', repr(e)[:200]); keep('depth')
     # the past 24 to 72 hours
     try:
-        t = newest_past(now)
-        if t is None:
+        have = past_listing(now)
+        if not have:
             raise RuntimeError('no NOHRSC analysis listed')
         for h in (24, 48, 72):
-            rev = past_modified(t, h)
+            t, files = past_source(have, h)
+            if t is None:
+                keep(f'past{h}'); continue
+            rev = past_modified(files)
+            src = 'nohrsc' if len(files) == 1 else 'nohrsc-6h-sum'
             if not same(f'past{h}', t, rev):
-                grid = grid or Grid(); arrs, smp = past(t, h, grid)
-                write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t), 'revised': iso(rev)}, smp, rev)
+                grid = grid or Grid(); arrs, smp = past(files, grid)
+                write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t), 'revised': iso(rev), 'source': src}, smp, rev)
     except Exception as e:
         print('snowfall analysis failed:', repr(e)[:200]); keep('past24', 'past48', 'past72')
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
