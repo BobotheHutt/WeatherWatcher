@@ -68,8 +68,12 @@ def build():
     st, radars = j['stations'], j['radars']
     bh = beam_km(st, radars)
     rows = []
+    only = os.environ.get('WW_DATES')  # optional file of dates to use (whitespace-separated)
+    only = set(open(only).read().split()) if only else None
     for fn in sorted(os.listdir(D + '/mrms')):
         day = fn[:8]
+        if only is not None and day not in only:
+            continue
         mf = D + f'/metar/{day}.csv.gz'
         if not os.path.exists(mf):
             continue
