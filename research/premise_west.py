@@ -124,6 +124,31 @@ def main():
     print(f'\nIf false alarms with precipitation earlier in the hour counted as hits: West snow-or-none CSI '
           f'{(G & d1 & y).sum() / (G & (d1 | y)).sum():.3f} -> {((G & d1 & y) | near).sum() / (G & (d1 | y)).sum():.3f}')
 
+    print('\n6. Snow scored by type over all western station-hours')
+    print('The group above drops rain reports but keeps the estimate\'s calls in warm air, so a correct rain call at a station that reported')
+    print('nothing counts as a false alarm, and one at a station that reported rain disappears. Here the event is "the station reports snow"')
+    print('at every western station-hour, and a snow call is a precipitation call where the surface wet-bulb is at or below 1 C (HRRR')
+    print('categorical snow where the wet-bulb is missing). A snow call at a station reporting rain is a false alarm.')
+    wb = X['wbt']; cold = np.where(np.isnan(wb), X['h_csnow'] > 0, wb <= 1)
+    ys = snow
+    ok = ~silent; ear = X['earlier'].astype(bool)
+    rows6 = [('MRMS flag shows snow', west, X['fsnow'] > 0), ('Learned, snow call', west, d1 & cold),
+             ('Learned, snow call, without stations that never report', west & ok, d1 & cold)]
+    out['snow_by_type'] = table(rows6, day, ys)
+    hit = west & ok & d1 & cold & ys; fa6 = west & ok & d1 & cold & ~ys; miss = west & ok & ~(d1 & cold) & ys
+    near6 = fa6 & ear
+    print(f'Without stations that never report, counting calls with precipitation earlier in the hour as hits: CSI '
+          f'{hit.sum() / (hit | fa6 | miss).sum():.3f} -> {(hit | near6).sum() / (hit | fa6 | miss).sum():.3f}')
+    v = P3.diff_boot(day[west], ys[west], (d1 & cold)[west], (X['fsnow'] > 0)[west]); out['snow_by_type_diff'] = v
+    print(f'CSI, learned snow call minus MRMS snow flag, all western station-hours: {v[0]:+.3f} [{v[1]:+.3f}, {v[2]:+.3f}]')
+    print('False alarms of the snow call, what the station reported instead:')
+    fb = west & d1 & cold & ~ys
+    for nm, c in (('rain or other precipitation', fb & y), ('nothing, station never reports precipitation', fb & ~y & silent),
+                  ('nothing, remarks show precipitation earlier in the hour', fb & ~y & ~silent & ear),
+                  ('nothing, otherwise', fb & ~y & ~silent & ~ear)):
+        print(f'  {nm}: {100 * c.sum() / max(fb.sum(), 1):.0f}%')
+    np.savez_compressed(PR.D + '/west_pred.npz', p0=p0, p1=p1, t0a=t0a, t1a=t1a, t1w=t1w, sid=X['sid'], day=day, hour=X['hour'])
+
     out['seconds'] = round(time.time() - t0)
     if '--json' in sys.argv:
         json.dump(out, open(sys.argv[sys.argv.index('--json') + 1], 'w'), indent=1, default=float)
