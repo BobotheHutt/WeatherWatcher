@@ -343,8 +343,10 @@ function renderAhead() {
   const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && wetNear(x)) ? [pointSentence(S.series)] : [];
   const items = ahead(d), end = d.days[0] ? d.days[0].t1 : Date.now() + 12 * H1;
   let head = r[0];
-  if (!head) { const p = items.find((x) => x.precip && x.t < end); if (p) { head = p.s; items.splice(items.indexOf(p), 1); } else head = todaySentence(d); }
+  let lines = todaySentence(d);              // today and tonight in short lines under the headline (they are the headline when nothing else is)
+  if (!head) { const p = items.find((x) => x.precip && x.t < end); if (p) { head = p.s; items.splice(items.indexOf(p), 1); } else { head = lines; lines = ''; } }
   $('headline').innerHTML = head || '';
+  $('todayLines').innerHTML = lines;
   $('ahead').innerHTML = items.sort((a, b) => a.t - b.t).slice(0, 3).map((x) => `<li>${x.s}</li>`).join('');
   $('aheadBox').hidden = !items.length;
   renderRainStrip(r.length > 0);
@@ -411,15 +413,16 @@ function tiles(d, cur, h0, td, pn) {
   const dp = d.obs && d.obs.dp3, ptr = dp == null ? 0 : dp >= 100 ? 1 : dp <= -100 ? -1 : 0;
   const sun = td.sun || {}, tm = d.days[1], rise2 = tm && tm.sun ? tm.sun.rise : null;
   const before = sun.set && now < sun.set, dayLen = sun.rise && sun.set ? sun.set - sun.rise : null;
-  const lvl = windLevel(cur.wind || 0, cur.gust || 0);
+  // the level word: the strongest of the report now and the next 3 hours of the forecast, wind and gusts (a report without a gust would
+  // otherwise call a gusty afternoon light)
+  const lvl = windLevel(Math.max(cur.wind || 0, wmax || 0), Math.max(cur.gust || 0, ...next.map((h) => h.gust || 0)));
   const T = [
     // precipitation now (radar or a recent station report) first, the NWS chance for the rest of today under it; otherwise the NWS chance, with
     // the amount only when one is forecast
     pn && pn.kind ? ['pop', 'Precipitation', pn.kind === 'ice' ? 'Ice now' : pn.kind === 'snow' ? 'Snow now' : 'Rain now',
       [...(pn.kind === 'ice' ? ['freezing rain or sleet'] : []), pn.src === 'radar' ? (pn.end ? `ending in about ${pn.end} min` : 'for at least the next 90 min') : `reported at ${pn.station}`, `rest of today: ${td.pop}% chance`], '',
       lvLine(precipSym(0, 0, pn.lv, pn.kind === 'snow'), LEVEL_WORDS.rain[pn.lv])]
-    : ['pop', 'Precipitation', `${td.pop}%`, (td.qpf >= 0.005 || td.snow >= 0.05) ? `chance here; ${[td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ')}` : 'chance here, rest of today', '',
-      (td.qpf >= 0.005 || td.snow >= 0.05) ? lvLine(precipSym(td.qpf, td.snow), td.snow >= 0.05 ? LEVEL_WORDS.snow[snowLevel(td.snow)] : LEVEL_WORDS.rain[rainLevel(td.qpf)]) : ''],
+    : ['pop', 'Precipitation', `${td.pop}%`, popLine(td), '', popLevel(td)],
     ['wind', 'Wind', cur.wind == null ? '–' : calm ? 'Calm' : `${U.w(cur.wind)} ${U.wu()}${trendIc(wtr, wtr > 0 ? 'increasing' : 'decreasing')}`,
       calm ? '' : `from the ${compass16(cur.wdir)}${gust ? `, gusts ${gust}` : ''}${wtr ? (wtr > 0 ? '; increasing' : '; decreasing') : ''}`, calm ? '' : windDial(cur.wdir), calm ? '' : lvLine(windSym(lvl), LEVEL_WORDS.wind[lvl])],
     ['rh', 'Humidity', cur.rh == null ? '–' : Math.round(cur.rh) + '%', ''],
@@ -433,10 +436,31 @@ function tiles(d, cur, h0, td, pn) {
   return T.map(([k, l, v, sub, pic, lv]) => `<div class="tile t-${k}"><small>${tIc(k)}${l}</small><b>${v}</b>${lv || ''}${[].concat(sub || []).filter(Boolean).map((x) => `<span>${x}</span>`).join('')}${pic || ''}</div>`).join('');
 }
 // the rest of today in one line each for the day and the night, from the timeline's words
+// the rest of today's precipitation in the tile: the kind by the same rule as the day's words (the hours' rain, snow and ice, weighted by
+// their chances), so that the tile, the headline and the lines say the same thing; the amount, snow in inches where it is mostly snow
+function dayKind(td) {
+  const { rain = 0, snow = 0, ice = 0 } = td.types || {}, s = rain + snow + ice;
+  if (!s) return td.snow >= 0.05 ? 'snow' : 'rain';
+  const r = rain / s, n = snow / s, i = ice / s;
+  return i >= 0.2 ? 'ice' : r >= 0.2 && n >= 0.2 ? 'mix' : n > r ? 'snow' : 'rain';
+}
+function popLine(td) {
+  const k = dayKind(td), wet = td.qpf >= 0.005 || td.snow >= 0.05;
+  if (!wet) return 'chance, rest of today';
+  const a = k === 'snow' ? `${U.sn(td.snow)} snow` : k === 'mix' && td.snow >= 0.1 ? `${U.p(td.qpf)}, ${U.sn(td.snow)} snow` : U.p(td.qpf);
+  return k === 'mix' && td.snow >= 0.1 ? a : `${a}, rest of today`;
+}
+function popLevel(td) {
+  if (!(td.qpf >= 0.005 || td.snow >= 0.05)) return '';
+  const k = dayKind(td);
+  if (k === 'snow') return lvLine(precipSym(td.qpf, td.snow, null, true), LEVEL_WORDS.snow[snowLevel(td.snow)]);
+  const lv = rainLevel(td.qpf) || 1, w = LEVEL_WORDS.rain[lv];
+  return lvLine(precipSym(td.qpf, 0, lv, false), k === 'mix' ? `${w} rain and snow` : k === 'ice' ? `${w} ice` : w);
+}
 function todaySentence(d) {
   const td = d.days[0]; if (!td) return '';
   const line = (name, w, t, lab) => `<span class="hl2"><b>${name}:</b> ${esc(w)}${t != null ? `, ${lab} ${deg(t)}` : ''}</span>`;
-  return (td.hi != null ? line('Today', td.word, td.hi, 'high') : '') + (td.night ? line('Tonight', td.night.word, td.lo, 'low') : '');
+  return (td.hi != null ? line(hourOf(Date.now()) >= 12 ? 'This afternoon' : 'Today', td.word, td.hi, 'high') : '') + (td.night ? line('Tonight', td.night.word, td.lo, 'low') : '');
 }
 // the next 90 minutes at the place, in 5-minute bars: solid at the place, light within about 10 km; shown only when the radar line is
 function renderRainStrip(show) {
@@ -517,8 +541,6 @@ function renderNow(d) {
   if (!sky) sky = twi ? 'dusk' : h0.day ? 'sun' : 'night';
   if (sky === 'cloud' && !h0.day && !twi) sky = 'night';
   $('now').dataset.sky = document.documentElement.dataset.sky = sky;
-  $('nowTextBody').innerHTML = [td.dayP, td.nightP].filter(Boolean).map((p) => `<p><b>${esc(p.name)}</b>${esc(p.text)}</p>`).join('');
-  $('nowText').hidden = !(td.dayP || td.nightP);
   $('nowFacts').innerHTML = tiles(d, cur, h0, td, pn);
   $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'old' ? 'The latest station report is more than 90 minutes old; values are the forecast for this hour.'
     : d.obsWhy === 'elev' ? 'No station nearby at a similar elevation; values are the forecast for this hour.' : d.obsWhy === 'wait' ? 'Values are the forecast for this hour until the station report arrives.' : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
