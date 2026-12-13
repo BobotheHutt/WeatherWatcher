@@ -61,7 +61,9 @@ def http(url, rng=None, tries=3, timeout=60):
 
 
 def parse_wx(codes):
-    """present weather -> (precipitating, snow): as research/premise_report.parse_wx (snow = snow, snow grains or snow pellets, no rain)"""
+    """present weather -> (precipitating, snow, kind): as research/premise_report.parse_wx (snow = snow, snow grains or snow pellets, no
+    rain); kind as research/ptype_heldout.py: 0 rain or drizzle, 1 snow, 2 wintry mix (freezing, ice pellets, rain and snow), -1 none or
+    unknown"""
     found = set()
     for tok in (codes or '').split():
         if tok.startswith('VC') or 'BL' in tok or 'DR' in tok:
@@ -74,9 +76,11 @@ def parse_wx(codes):
             if 'FZ' in ph and p & {'RA', 'DZ'}:
                 found.add('FZ')
     if not found:
-        return False, False
-    snow = 'FZ' not in found and 'PL' not in found and bool(found & {'SN', 'SG', 'GS'}) and not found & {'RA', 'DZ'}
-    return True, snow
+        return False, False, -1
+    sg, rd = bool(found & {'SN', 'SG', 'GS'}), bool(found & {'RA', 'DZ'})
+    snow = 'FZ' not in found and 'PL' not in found and sg and not rd
+    kind = 2 if ('FZ' in found or 'PL' in found or (sg and rd)) else 1 if sg else 0 if (rd or 'GR' in found) else -1
+    return True, snow, kind
 
 
 def window_max(v, r):
@@ -197,7 +201,7 @@ def icao(sid):
 
 def station_reports(t, stations, text=None):
     """the latest report within 75 minutes before t (and up to 5 minutes after) of each listed station, from aviationweather.gov's cache:
-    -> (lat, lon, precipitating, snow) arrays"""
+    -> (lat, lon, precipitating, snow, kind) arrays (kind: parse_wx)"""
     want = {icao(s): (v['lat'], v['lon']) for s, v in stations.items()}
     text = text if text is not None else gzip.decompress(http(METARS, timeout=30)).decode()
     best = {}
@@ -214,7 +218,7 @@ def station_reports(t, stations, text=None):
     if not rows:
         return None
     a = np.array(rows, dtype=object)
-    return a[:, 0].astype(float), a[:, 1].astype(float), a[:, 2].astype(bool), a[:, 3].astype(bool)
+    return a[:, 0].astype(float), a[:, 1].astype(float), a[:, 2].astype(bool), a[:, 3].astype(bool), a[:, 4].astype(int)
 
 
 def xyz(lat, lon):
@@ -225,10 +229,11 @@ def xyz(lat, lon):
 def neighbor_fields(rep, own_km=3.0):
     """station-report inputs for every working-grid cell (premise_p3.neighbors on the grid); chord distances (km), exact enough to 300 km"""
     from scipy.spatial import cKDTree
-    out = {k: np.full((NY, NX), np.nan, np.float32) for k in ('nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100')}
+    out = {k: np.full((NY, NX), np.nan, np.float32) for k in ('nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100', 'nb_r100', 'nb_m100')}
     if rep is None:
         return out
-    slat, slon, p, sn = rep
+    slat, slon, p, sn, kind = rep
+    ra, mx = (p & (kind == 0)).astype(float), (p & (kind == 2)).astype(float)     # reporting rain, a wintry mix (the type model's inputs)
     S = cKDTree(xyz(slat, slon))
     Pt = cKDTree(xyz(slat[p], slon[p])) if p.any() else None
     LO, LA = np.meshgrid(LON, LAT)
@@ -246,6 +251,8 @@ def neighbor_fields(rep, own_km=3.0):
         out['nb_p100'][sl] = np.where(n100 > 0, p100 / np.maximum(n100, 1), np.nan).reshape(shp)
         out['nb_p50'][sl] = np.where(n50 > 0, p50 / np.maximum(n50, 1), np.nan).reshape(shp)
         out['nb_s100'][sl] = np.where(n100 > 0, s100 / np.maximum(n100, 1), np.nan).reshape(shp)
+        for k, w in (('nb_r100', ra), ('nb_m100', mx)):
+            out[k][sl] = np.where(n100 > 0, np.bincount(i, weights=w[j], minlength=n) / np.maximum(n100, 1), np.nan).reshape(shp)
         if Pt is not None:
             dd, _ = Pt.query(c, k=2, distance_upper_bound=300.0)
             first = np.where(dd[:, 0] >= own_km, dd[:, 0], dd[:, 1])
@@ -310,6 +317,15 @@ def predict(model, F, cov):
     return np.clip(p - th + 0.5, 0, 1)
 
 
+def ptype_snow(T, F, m):
+    """probability of snow from the learned type at the cells of m (NaN-free elsewhere: 0)"""
+    out = np.zeros((NY, NX), np.float32)
+    if m.any():
+        X = np.column_stack([F[k][m].astype(np.float32) for k in T['features']])
+        out[m] = T['model'].predict_proba(X)[:, T['classes'].index('snow')]
+    return out
+
+
 def encode(v):
     """value -> code 1 + round(20 v) such that code >= 11 exactly where v >= 0.5"""
     c = np.rint(np.clip(v, 0, 1) * 20)
@@ -337,17 +353,26 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         print('present:', info); return None
     v = predict(model, F, cov)
     t2 = time.time()
+    T = model.get('type')
     if record:                                                      # (station list, root): inputs at the stations, for retraining
         try:
+            rf = list(model['features']) + [k for k in (T['features'] if T else []) if k not in model['features']]
             record_inputs(os.path.join(record[1], 'record', 'present', f'{t0:%Y%m%d}', f'{t0:%Y%m%d%H%M%S}.npz'), t0, F, v,
-                          model['features'], record[0], model.get('name'))
+                          rf, record[0], model.get('name'))
         except Exception as e:
             print('present: recording the inputs failed:', repr(e)[:160])
     v0 = np.nan_to_num(v, nan=0.0)
-    # the kind for the map, where the learned estimate shows precipitation the radar image leaves out: snow where the MRMS flag marks snow
-    # within 2 cells, where the flag marks precipitation at the cell; elsewhere the HRRR snow category (green channel, 0 to 255)
+    # the kind for the map, where the learned estimate shows precipitation the radar image leaves out (green channel, 0 to 255): the learned
+    # type's probability of snow where the estimate is 0.3 or more; elsewhere, or with a model file without it, snow where the MRMS flag marks
+    # snow within 2 cells and precipitation at the cell, otherwise the HRRR snow category
     fl, fs, hs = (np.asarray(F[k], np.float32) for k in ('flag', 'fsnow', 'h_csnow'))
     s0 = np.nan_to_num(np.where(fl > 0, fs, hs), nan=0.0).clip(0, 1).astype(np.float32)
+    if T:          # the learned type (RESEARCH.md section 21): the probability of snow, at the cells near or above the precipitation decision
+        try:
+            s0 = np.where(cov & (v0 >= 0.3), ptype_snow(T, F, cov & (v0 >= 0.3)), s0).astype(np.float32)
+            info['type'] = T.get('name')
+        except Exception as e:
+            print('present: the learned type failed:', repr(e)[:160])
     names = {'o0': (v0, s0, cov.astype(np.uint8))}
     for L in leads:
         px, py = tmaps[L]

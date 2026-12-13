@@ -1639,6 +1639,12 @@ Findings:
 - No rule types a wintry mix well (201 held-out cases). The learned model never predicts it; the HRRR categories find 40% with 80% false
   alarms. A mix class needs its own work and more cases.
 
+Live since 2026-12-13: the type model trained on all dates (`research/ptype_train.py`, 138,090 rows) is part of the live model file
+(`models/present/model.pkl`, key `type`). The live step computes the probability of snow where the precipitation estimate is 0.3 or more
+and writes it in the green channel of the learned frames; the map colors the precipitation the radar leaves out by it. The weekly
+retraining (`pipeline/present_train.py`) keeps the type model as it is; the records now include its two extra inputs (`nb_r100`, `nb_m100`)
+for retraining it later.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1791,3 +1797,4 @@ Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `re
 Section 21 (learned precipitation type):
 
     WW_DATES=../data/premise/dates_all.txt python3 ptype_heldout.py --json ../data/premise/ptype_heldout.json
+    WW_DATES=../data/premise/dates_all.txt python3 ptype_train.py     # after present_train.py --hour-old; adds model['type']
