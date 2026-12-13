@@ -107,7 +107,8 @@ if __name__ == '__main__':
         select()
     elif sys.argv[1] == 'metar':                                    # one request at a time (the Iowa Environmental Mesonet limits the rate)
         import time
-        PP.cf.ThreadPoolExecutor = lambda n: cf.ThreadPoolExecutor(1)
+        _pool = cf.ThreadPoolExecutor
+        PP.cf = type('cf1', (), {'ThreadPoolExecutor': staticmethod(lambda n: _pool(1))})
         for day in sys.argv[2:] or json.load(open(D + '/dates.json'))['dates']:
             for k in range(3):
                 try:
