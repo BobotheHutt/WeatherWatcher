@@ -115,6 +115,11 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   assert.equal(d15.popSrc, 'nbm-day'); assert.equal(d15.pop, Math.max(Math.round(100 * sig(z)), ...R.hours.filter((h) => !h.past && h.t >= T0 + 30 * H1 && h.t < T0 + 54 * H1).map((h) => h.pop)));
   const n14 = R.nights.find((n) => n.k === '2026-12-14');                                              // 6 PM to 6 AM: 00 to 12 UTC on Dec 15
   assert.deepEqual([n14.popSrc, n14.pop], ['nbm-12h', 60]);
+  // no hour reaches 50% after the one at T0 + 20 h... here one does (55%), so the next spell starts there
+  assert.equal(R.next.a, T0 + 20 * H1);
+  // without it, the first period of 20% or more is named with its own chance, and "otherwise dry" only if it is alone
+  const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 ? { ...w, v: 10 } : w)) }, NOW);
+  assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, false);
 }
 
 // recorded responses: build and print the checks

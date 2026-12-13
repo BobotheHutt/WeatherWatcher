@@ -383,8 +383,10 @@ What it does:
 - words from the numbers only (the NWS chance terms, type from the type shares, sky from the NWS cover classes).
 
 Stopgaps, each to be replaced inside the timeline:
-- the chance is the NWS grid's 3- to 12-hour blocks, carried per hour with its block; the day's chance is the highest block chance in it.
-  This satisfies the check of B, but it is not yet a chance for the whole day: that needs the NBM 12- and 24-hour chances (being tested);
+- the chance is the NBM's (RESEARCH 25, live 2026-12-13): each hour its 1-hour chance to 36 hours, else its 6-hour chance converted to
+  one hour; each night its 12-hour chance; each day a calibrated chance from its 12- and 6-hour chances, never below the highest hour.
+  Outside the NBM CONUS grid (Alaska, Hawaii, Puerto Rico) the NWS grid's 3- to 12-hour blocks remain, carried per hour with the day
+  the highest block chance;
 - amounts are the NWS 6-hour amounts spread evenly over their hours;
 - the type is the NWS grid weather; the 5-minute radar part (our estimate and type, the 90-minute sentence) is not yet in the timeline.
 
@@ -411,8 +413,8 @@ Done as one release, as the owner chose (traffic is low and the old page already
 Checked locally with recorded inputs for Kansas City, Seattle, Buffalo, Anchorage and Miami: Today, Week and the radar map render with no
 page errors, and the numbers shown equal the timeline's.
 
-Stopgaps that remain (each inside the timeline, so the page does not change when they are replaced): the day chance from the NWS blocks
-(NBM chances next, RESEARCH 24); amounts spread evenly over the NWS 6-hour blocks; the 5-minute radar part (the 90-minute strip and the
+Stopgaps that remain (each inside the timeline, so the page does not change when they are replaced): the chance from the NWS blocks
+outside the NBM CONUS grid (elsewhere the NBM's, RESEARCH 25); amounts spread evenly over the NWS 6-hour blocks; the 5-minute radar part (the 90-minute strip and the
 radar headline) is still assembled in the browser from our frames.
 
 Type to 10 hours (2026-12-13): `pipeline/ptype.py`, a second job of the hourly workflow, writes `type/<T>/` (snow and icing, T to T+9 h, on
@@ -421,6 +423,13 @@ fell back to the HRRR's snow category; the Worker reads the place's cell (`typeP
 (`ourType`: icing at 0.5, else snow at 0.5, else rain, as tested in RESEARCH 23). After those hours the type is the NWS grid's weather.
 Within the first 2 hours, where the map shows precipitation it is typed by the radar-based model (RESEARCH 21), while the timeline's hours
 use the hourly models; the two agree in most places, and become one when the radar part moves into the timeline.
+
+Chance of precipitation from the NBM (2026-12-13): `pipeline/pop.py`, a job of the days 1 to 3 workflow (four times a day), writes
+`pop/<T>/` (the NBM's 1-hour chances to 36 hours and its 6- and 12-hour chances to 174 hours, as whole percents in tiles on the NBM
+grid). The Worker reads the place's cell (`popPart`); the timeline gives each hour its 1-hour chance, else its 6-hour chance converted to
+one hour, each night its 12-hour chance, and each day the calibrated chance of RESEARCH 25 (`POP_FIT`), never below its highest hour. The
+next-precipitation sentence, when no hour is likely, names the first of today, tonight, tomorrow and tomorrow night with a chance of 20%
+or more, with that period's chance.
 
 ---
 

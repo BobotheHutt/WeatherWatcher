@@ -2,7 +2,7 @@
 """The NBM's chances of precipitation for the timeline (docs/SYSTEM.md 10.3, option B; docs/RESEARCH.md section 25), four times a day.
 
 The National Blend of Models forecasts the chance of 0.01 inch or more of precipitation in windows of 1 hour (in its 00, 06, 12 and 18 UTC
-runs to about 48 hours ahead), and of 6 and 12 hours ending every 6 hours to day 7. The timeline takes each hour's chance from the 1-hour
+runs; used to 36 hours ahead), and of 6 and 12 hours ending every 6 hours to day 7. The timeline takes each hour's chance from the 1-hour
 windows, and each day's and night's chance from the 6- and 12-hour windows (worker/timeline.js); this job only publishes the windows.
 
     python pipeline/pop.py OUT_DIR [--at YYYYmmddHH]      (the issue hour of the day 1 to 3 job, 03, 09, 15 or 21 UTC; the NBM run 3 hours earlier)
@@ -21,7 +21,8 @@ import corrlib as C
 
 TILE = 64
 FH_MAX = 174
-H1_MAX = 72                                 # the 1-hour windows are read as far as the run has them (48 hours in December 2026)
+H1_MAX = 36                                 # the 1-hour windows are used to 36 hours, as tested (RESEARCH.md section 25); the runs have them to 48
+                                            # hours since 2026, but those after about 36 hours jump from hour to hour (100%, then 26%) and were not tested
 
 
 def log(*a):

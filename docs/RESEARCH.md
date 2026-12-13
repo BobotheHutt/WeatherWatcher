@@ -1767,6 +1767,52 @@ whole day can be made consistent with the hourly ones. Moving the timeline's cha
 calibrated chance for a local day built from them still has to be tested before it replaces the highest block chance.
 Full table: `results/pop_heldout.md`.
 
+## 25. A calibrated NBM chance for a day, night and hour on held-out dates (2026-12-13)
+
+Question: section 24 left one step: a chance for a whole local day built from the NBM's 12- and 6-hour chances, and chances for
+single hours, tested against what the timeline showed before (the highest official block chance among the day's hours).
+
+Method (`pop_day.py`): issue time 11 UTC, the NBM run of 06 UTC against the newest official chances named before it (as section 24).
+Truth at each station is 0.01 in or more in the window from hourly METAR amounts. A day is 06 UTC to 06 UTC (midnight Central), days 1 to
+6, and the rest of today 12 UTC to 06 UTC; a night is 00 to 12 UTC. The baseline for a day is what the timeline showed: the highest
+official chance among the periods that touch it. The calibrated NBM day chance is a logistic regression, fitted on development dates
+only (the 8th and 22nd), on the logits of the two 12-hour chances that split the day (for the rest of today, a 12- and a 6-hour one),
+of the highest 6-hour chance inside it, and of the chance that either 12-hour window is wet if they were independent, plus the lead
+in days. The page shows the higher of this and the highest hourly chance, so the day chance is never below an hour inside it; the
+timeline applies the fit to the local day with its ends rounded to the NBM's 6-hour boundaries. A night is the NBM 12-hour chance. An
+hour uses the NBM 1-hour chance where it exists; elsewhere the 6-hour chance is converted to an hourly one with a second logistic fit
+(coefficient 0.857, intercept -1.799), also on development dates. 32 development and 19 held-out issue days.
+
+Held-out result, Brier score for the day (lower is better; 95% bootstrap intervals over issue days):
+
+| Period | Rows | Official highest block | NBM calibrated | Calibrated minus official |
+|---|---|---|---|---|
+| rest of today | 40,736 | 0.1012 | 0.0861 | -0.0151 [-0.0224, -0.0089] |
+| day 1 | 41,192 | 0.1151 | 0.1028 | -0.0123 [-0.0182, -0.0071] |
+| day 2 | 41,083 | 0.1330 | 0.1175 | -0.0154 [-0.0241, -0.0071] |
+| day 3 | 41,112 | 0.1404 | 0.1264 | -0.0141 [-0.0214, -0.0076] |
+| day 4 | 41,479 | 0.1462 | 0.1358 | -0.0104 [-0.0182, -0.0018] |
+| day 5 | 41,327 | 0.1465 | 0.1349 | -0.0116 [-0.0163, -0.0067] |
+| day 6 | 41,253 | 0.1500 | 0.1426 | -0.0074 [-0.0109, -0.0040] |
+| all | 288,182 | 0.1333 | 0.1210 | -0.0123 [-0.0160, -0.0090] |
+
+Every interval excludes zero. The calibration also beats the plain highest NBM 12-hour chance, by a small margin (-0.0009
+[-0.0019, -0.0001]). The highest official block chance over-forecasts a day: 85 to 94% verified 72%; the calibrated chance
+verified 82% there, and 45 to 54% verified 55%. Nights: NBM 0.0915 against official 0.0932, -0.0017 [-0.0029, -0.0007].
+Hours: the NBM 1-hour chance scores 0.0275 against 0.0887 for the official block chance given to each hour, and the hour from the
+6-hour chance 0.0318 against 0.0810 beyond the 1-hour range. These hour comparisons are not like for like (a block chance is for its
+whole period, not for one hour), so they show only that the hourly number now means a chance in that hour. The hour from the 6-hour
+chance over-forecasts at its highest values (85 to 94% verified 62 to 68%).
+
+The NBM 1-hour chance is used only to 36 hours. Past about 36 hours it is noisy from hour to hour in the live files (for example
+53%, 100%, 19% in consecutive hours at one place, and 10 to 19% of northern cells at 95% or more), so beyond 36 hours each hour takes
+the converted 6-hour chance. The NBM CONUS grid does not cover Alaska, Hawaii or Puerto Rico; there the timeline keeps the official
+chance (a stopgap until the NBM's other domains are added).
+
+What this decides: the timeline's chance moves to the NBM (`pipeline/pop.py`, four times a day; `worker/timeline.js` `POP_FIT`).
+Full tables, reliability and the development results: `results/pop_day.md`. Reproduce: `python3 pop_day.py fetch dev`,
+`python3 pop_day.py fetch held`, `python3 pop_day.py test --md results/pop_day.md`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

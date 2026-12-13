@@ -11,9 +11,8 @@
 // timeline, and it is tested on recorded inputs (worker/timeline.test.mjs).
 //
 // Stopgaps, until the sources behind them are replaced (each is named where it is used):
-//   - the chance of precipitation is the NWS grid's, which comes in blocks of 3 to 12 hours, not per hour; each hour carries its block,
-//     and the day's chance is the highest block chance in the day (10.3 B needs a source that forecasts the chance for the whole day:
-//     the NBM's 12- and 24-hour chances, once they pass the held-out test);
+//   - the chance of precipitation is the NBM's (RESEARCH 25) only inside the NBM CONUS grid; in Alaska, Hawaii and Puerto Rico it is still
+//     the NWS grid's 3- to 12-hour blocks, each hour carrying its block and the day the highest block chance;
 //   - the amounts are the NWS 6-hour amounts spread evenly over their hours;
 //   - the precipitation type is ours for the hours src.type covers (about 8 to 10 hours, RESEARCH.md section 23), the NWS grid's weather
 //     after that; the radar part (5-minute steps) is not yet in the timeline.
@@ -319,9 +318,14 @@ export function build(src, now = Date.now()) {
   if (i0 >= 0) {
     const rest = n48.slice(i0), e = rest.findIndex((h) => h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
     next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
-  } else if (n48.length) {
-    const m = n48.reduce((a, h) => h.pop > a.pop ? h : a, n48[0]);
-    if (m.pop >= 20) next = { a: m.t, b: null, word: typeWord(m.types, m.thunder >= 30), qpf: m.qpf, snow: m.snow, pop: m.pop, single: true };
+  } else {
+    // no likely spell: the first of today, tonight, tomorrow and tomorrow night with a chance of 20% or more, with that period's own chance
+    // (the one the page shows for it), and whether every other one of them is below 20% ("otherwise dry")
+    const per = [];
+    for (const d of D.slice(0, 2)) { per.push({ x: d, night: false, k: d.k }); const n = N.find((y) => y.k === d.k); if (n) per.push({ x: n, night: true, k: d.k }); }
+    const hit = per.find((p) => p.x.pop >= 20);
+    if (hit) next = { a: hit.x.t0, b: null, k: hit.k, night: hit.night, word: typeWord(hit.x.types, hit.x.thunder >= 30), qpf: hit.x.qpf, snow: hit.x.snow,
+      pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) };
   }
   const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t;
   const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: Date.parse(src.fc.grid.updateTime) || null, versions: versions(src),
@@ -359,7 +363,9 @@ export function ourType(hours, ty) {
 // ---- the chance of precipitation from the NBM (pipeline/pop.py; RESEARCH.md section 25) -------------------------------------------------
 // Fitted on the development dates only (research/pop_day.py) and tested on the held-out dates: a 6-hour chance turned into the chance in one
 // of its hours, and a day's chance from the two NBM windows that split it.
-export const POP_FIT = { h6: { c: 0, i: 0 }, day: { c: [0, 0, 0, 0, 0], i: 0 } };
+// day inputs, in order: logits of the first and second window that split the day, of its highest 6-hour chance and of 1 - (1 - a)(1 - b),
+// then the lead in days (0 today)
+export const POP_FIT = { h6: { c: 0.8574, i: -1.7989 }, day: { c: [0.1123, 0.0397, 0.42, 0.315, 0.0427], i: -0.2883 } };
 const lg = (p) => { const q = Math.min(0.995, Math.max(0.005, p)); return Math.log(q / (1 - q)); }, sig = (z) => 1 / (1 + Math.exp(-z));
 export function nbmWindows(list) {
   if (!list || !list.length) return null;

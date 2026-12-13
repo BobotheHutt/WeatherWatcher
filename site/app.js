@@ -254,7 +254,9 @@ function ahead(d) {
   } else if (x && !x.single) {
     out.push({ t: x.a, precip: true, s: `${x.word} likely from about ${clock(x.a)} ${when(x.a)}` + (x.b != null ? ` until about ${clock(x.b)}` : '') + amt(x) + '.' });
   } else if (x) {
-    out.push({ t: x.a, precip: true, s: `A ${x.pop}% chance of ${x.word.toLowerCase()} ${when(x.a)}; otherwise dry for the next two days.` });
+    // a period of the timeline (today, tonight, tomorrow, tomorrow night) and its own chance, as the Today and Week views show it
+    const tod = x.k === dayKey(now), name = tod ? (x.night ? 'tonight' : 'today') : (x.night ? 'tomorrow night' : 'tomorrow');
+    out.push({ t: x.a, precip: true, s: `A ${x.pop}% chance of ${x.word.toLowerCase()} ${name}` + (x.alone ? '; otherwise dry for the next two days.' : '.') });
   } else out.push({ t: now + 47 * H1, s: 'No precipitation expected in the next two days.' });
   // tomorrow compared with today
   const [td, tm] = d.days;
@@ -1065,7 +1067,7 @@ function renderDetail(d) {
     + (z.alert ? ` <button type="button" data-alert="${esc(z.alert.id)}">Read the statement</button>` : '') + '</p>').join('');
   const sun = x.sun, dl = sun.rise ? (sun.set - sun.rise) / 60e3 : null;
   const facts = [
-    ['Precipitation', `${x.pop}%` + (x.qpf >= 0.005 ? `, ${U.p(x.qpf)}` : '')],
+    ['Precipitation', `${x.pop}% chance at some time in the day` + (x.qpf >= 0.005 ? `, ${U.p(x.qpf)}` : '')],
     ...(x.snow >= 0.05 ? [['Snow', U.sn(x.snow)]] : []),
     ['Wind', `${compass16(x.wdir)} ${U.w(x.windMin)} to ${U.w(x.wind)} ${U.wu()}` + (x.gust >= x.wind + 5 ? `, gusts ${U.w(x.gust)}` : '')],
     ['Humidity', x.rh ? `${Math.round(x.rh[0])} to ${Math.round(x.rh[1])}%` : '–'],
