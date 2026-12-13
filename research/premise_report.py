@@ -8,7 +8,7 @@ Beam height: the 0.5 degree beam's center above the station from the nearest NEX
 Intervals: 95% bootstrap over dates.
     python3 premise_report.py [--json OUT]
 """
-import os, sys, io, csv, json, gzip, math, datetime as dt
+import re, os, sys, io, csv, json, gzip, math, datetime as dt
 import numpy as np
 
 D = os.path.join(os.environ.get('WW_DATA', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')), 'premise')
@@ -63,6 +63,9 @@ def beam_km(st, radars):
     return out
 
 
+RMK_PRECIP = re.compile(r'(?:FZ|SH|BL)?(?:RA|DZ|SN|SG|PL|GS|GR|UP|IC)(?:B\d{2,4}|E\d{2,4})')
+
+
 def build():
     j = json.load(open(D + '/stations.json'))
     st, radars = j['stations'], j['radars']
@@ -97,9 +100,11 @@ def build():
             i = idx[s]
             p, ty, inten = parse_wx(r.get('wxcodes'))
             metar = r.get('metar') or ''
-            rows.append((day, s, hh, p, ty, inten, ' AUTO ' in metar, st[s]['lon'], bh[s],
+            rmk = metar.split(' RMK ', 1)[1] if ' RMK ' in metar else ''
+            earlier = bool(RMK_PRECIP.search(rmk)) or ' P0000' in ' ' + rmk   # precipitation began/ended this hour, or a trace fell
+            rows.append((day, s, hh, p, ty, inten, ' AUTO ' in metar, earlier, st[s]['lon'], bh[s],
                          *(float(M[k][hh, i]) for k in ('zat', 'znear', 'zpt', 'rate', 'ratemax', 'flag', 'fsnow', 'rqi', 'wbt'))))
-    cols = ['day', 'sid', 'hour', 'precip', 'type', 'inten', 'auto', 'lon', 'beam', 'zat', 'znear', 'zpt', 'rate', 'ratemax', 'flag', 'fsnow', 'rqi', 'wbt']
+    cols = ['day', 'sid', 'hour', 'precip', 'type', 'inten', 'auto', 'earlier', 'lon', 'beam', 'zat', 'znear', 'zpt', 'rate', 'ratemax', 'flag', 'fsnow', 'rqi', 'wbt']
     return {c: np.array([r[k] for r in rows]) for k, c in enumerate(cols)}
 
 
