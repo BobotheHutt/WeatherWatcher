@@ -5,7 +5,8 @@ name: Nowcast
 # 5 minutes through workflow_dispatch; GitHub's own schedule is only a slow backup, because scheduled runs are not
 # reliable on this account. The 1 km loop of the map (pipeline/fine.py) goes to the R2 bucket ww-data, written before the data
 # branch names it: one file per MRMS scan in radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/
-# (kept one hour). Each run also records its radar forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring).
+# (kept one hour). Each run also records its radar forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring),
+# and the runs of the last 20 minutes of each hour the learned precipitation step's inputs there in record/present/ (for retraining).
 # The preview map's frames beyond 90 minutes (pipeline/longrange.py: radar extrapolation to 2 hours, then the
 # radar handed over to the HRRR to 6 hours) go to radar/v3/<issue time>/ in the same bucket (kept three hours). The preview map's cloud
 # images from the GOES satellites (pipeline/satellite.py) go to sat/v2/ (kept three hours), the cloud forecast (pipeline/satfcst.py)
@@ -50,8 +51,11 @@ jobs:
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v3/ > "$RUNNER_TEMP/have3.txt" || : > "$RUNNER_TEMP/have3.txt"
           aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/ > "$RUNNER_TEMP/haves.txt" || : > "$RUNNER_TEMP/haves.txt"
           aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/fc/ > "$RUNNER_TEMP/havesf.txt" || : > "$RUNNER_TEMP/havesf.txt"
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors || true
           echo "detail=--fine $RUNNER_TEMP/detail --fine-have $RUNNER_TEMP/have2.txt --long $RUNNER_TEMP/detail" >> "$GITHUB_OUTPUT"
       - name: Compute nowcast
+        env:
+          WW_STATIONS: ${{ runner.temp }}/stations.json      # the learned precipitation step records its inputs at these stations
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
       - name: Upload the 1 km files (before the data branch names them), and delete old ones
         if: steps.have.outputs.detail != ''
@@ -87,7 +91,11 @@ jobs:
         run: |
           set -e
           if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
-          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          [ -f "$RUNNER_TEMP/stations.json" ] || aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          if [ -d "$RUNNER_TEMP/detail/record" ]; then        # the learned precipitation step's inputs at the stations (retraining)
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/record" s3://ww-data/record --recursive --only-show-errors \
+              --content-type application/octet-stream
+          fi
           python pipeline/record.py radar "$RUNNER_TEMP/out" "$RUNNER_TEMP/detail" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/rec"
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/rec/record" s3://ww-data/record --recursive --only-show-errors \
             --content-type application/octet-stream

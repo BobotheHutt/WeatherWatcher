@@ -163,7 +163,11 @@ def learned_precip(long_dir, t0, tmaps, cov0, maps):
     src = PRESENT_MODEL
     blob = open(src, 'rb').read() if os.path.exists(src) else http(src)   # our own bucket, written only by our training
     model = pickle.loads(blob)
-    return present.build(long_dir, t0, list_day, tmaps, LEADS, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR)
+    rec = None
+    st = os.environ.get('WW_STATIONS')                              # config/stations.json: record the inputs there for retraining, for the
+    if st and os.path.exists(st) and t0.minute >= 40:               # runs of the last 20 minutes of the hour (near the routine reports)
+        rec = (json.load(open(st)), long_dir)
+    return present.build(long_dir, t0, list_day, tmaps, LEADS, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR, rec)
 
 
 def nearest_key(keys, t, tol=150):

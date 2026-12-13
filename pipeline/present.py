@@ -317,8 +317,19 @@ def encode(v):
     return (1 + c).astype(np.uint8)
 
 
-def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur):
-    """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry"""
+def record_inputs(path, t0, F, v, feats, stations, model_name):
+    """the inputs and the value at each listed station's 4.4 km cell (config/stations.json), for retraining (present_train.py)"""
+    lat = np.array([s['lat'] for s in stations]); lon = np.array([s['lon'] for s in stations])
+    by = np.clip(np.rint((54.995 - lat) / 0.01).astype(int) // 4, 0, NY - 1); bx = np.clip(np.rint((lon + 129.995) / 0.01).astype(int) // 4, 0, NX - 1)
+    X = np.column_stack([F[k][by, bx].astype(np.float32) for k in feats])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    np.savez_compressed(path, ids=np.array([s['id'] for s in stations]), X=X, value=v[by, bx].astype(np.float32), features=np.array(feats),
+                        issued=np.array(t0.isoformat() + 'Z'), model=np.array(model_name or ''))
+
+
+def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None):
+    """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry.
+    record = (stations, root): also write the inputs at those stations to root/record/present/YYYYmmdd/<issue>.npz"""
     import cv2
     t1 = time.time()
     F, cov, info = features(t0, list_day, stations, beam)
@@ -326,6 +337,12 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         print('present:', info); return None
     v = predict(model, F, cov)
     t2 = time.time()
+    if record:                                                      # (station list, root): inputs at the stations, for retraining
+        try:
+            record_inputs(os.path.join(record[1], 'record', 'present', f'{t0:%Y%m%d}', f'{t0:%Y%m%d%H%M%S}.npz'), t0, F, v,
+                          model['features'], record[0], model.get('name'))
+        except Exception as e:
+            print('present: recording the inputs failed:', repr(e)[:160])
     v0 = np.nan_to_num(v, nan=0.0)
     names = {'o0': (v0, cov.astype(np.uint8))}
     for L in leads:

@@ -1603,6 +1603,12 @@ All reports: POD 73%, FAR 26%, bias 0.99 (the flag 62%, 30%, 0.88). It passes th
 (`pipeline/present.py`) computes the same inputs on all 1.5 million cells in about 19 seconds per radar run (7 s downloading, 5 s
 predicting); the model is trained on all 47 dates with hour-old reports (`present_train.py`, threshold 0.375) and loaded from R2.
 
+*Retraining.* The radar runs of the last 20 minutes of each hour save the step's inputs at the 2,425 scored stations (`record/present/`,
+about 6 MB a day). On Mondays the retraining workflow (`pipeline/present_train.py`) labels them with the reports the daily scoring keeps
+(`archive/wx/`), trains on the research table (`models/present/base.npz`, `research/present_base.py`) and the older live days, holds out the
+newest 7 days, and replaces the live model only if its CSI there is higher with an interval that excludes zero (report:
+`models/present/gate/`). Nothing is done until 14 days of live inputs exist.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
