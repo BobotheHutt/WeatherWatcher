@@ -1,0 +1,60 @@
+2609637 station-hours (2000606 development, 609031 held out); dates: 36 development, 11 held out; stations that never report precipitation (development dates): 277
+
+learned, current reports: threshold 0.38 (268 s)
+learned, hour-old reports: threshold 0.38 (342 s)
+
+All:
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| 20 dBZ rule (page until 2026-12-13) | 39% [32, 46] | 49% [39, 62] | 35% [28, 43] | 0.75 |
+| MRMS flag (now live) | 49% [44, 53] | 62% [56, 67] | 30% [27, 35] | 0.88 |
+| Learned, current reports | 59% [56, 61] | 74% [71, 76] | 25% [24, 28] | 0.99 |
+| Learned, hour-old reports | 59% [55, 61] | 73% [70, 75] | 26% [24, 28] | 0.99 |
+CSI, Learned, hour-old reports minus MRMS flag (now live): +0.095 [+0.060, +0.125]
+CSI, Learned, hour-old reports minus 20 dBZ rule (page until 2026-12-13): +0.196 [+0.130, +0.257]
+CSI, Learned, current reports minus Learned, hour-old reports: +0.008 [+0.003, +0.011]
+
+Winter held-out dates (Dec to Mar):
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| 20 dBZ rule (page until 2026-12-13) | 33% [22, 41] | 38% [24, 50] | 28% [23, 35] | 0.53 |
+| MRMS flag (now live) | 46% [38, 50] | 58% [48, 63] | 30% [27, 35] | 0.82 |
+| Learned, current reports | 59% [55, 61] | 74% [71, 76] | 26% [24, 29] | 1.00 |
+| Learned, hour-old reports | 58% [54, 60] | 73% [70, 74] | 26% [24, 29] | 0.99 |
+CSI, Learned, hour-old reports minus MRMS flag (now live): +0.120 [+0.080, +0.166]
+CSI, Learned, hour-old reports minus 20 dBZ rule (page until 2026-12-13): +0.252 [+0.166, +0.337]
+CSI, Learned, current reports minus Learned, hour-old reports: +0.010 [+0.002, +0.014]
+
+Summer held-out dates (May to Oct):
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| 20 dBZ rule (page until 2026-12-13) | 48% [40, 52] | 69% [64, 77] | 40% [31, 50] | 1.16 |
+| MRMS flag (now live) | 54% [47, 58] | 70% [65, 75] | 30% [24, 38] | 0.99 |
+| Learned, current reports | 60% [53, 63] | 74% [68, 78] | 24% [22, 29] | 0.98 |
+| Learned, hour-old reports | 59% [53, 63] | 74% [68, 77] | 25% [22, 29] | 0.98 |
+CSI, Learned, hour-old reports minus MRMS flag (now live): +0.052 [+0.042, +0.067]
+CSI, Learned, hour-old reports minus 20 dBZ rule (page until 2026-12-13): +0.117 [+0.100, +0.142]
+CSI, Learned, current reports minus Learned, hour-old reports: +0.004 [+0.002, +0.007]
+
+Snow reported or none:
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| 20 dBZ rule (page until 2026-12-13) | 8% [1, 13] | 15% [5, 21] | 86% [71, 98] | 1.07 |
+| MRMS flag (now live) | 25% [10, 33] | 48% [32, 56] | 66% [53, 88] | 1.41 |
+| Learned, current reports | 40% [17, 49] | 75% [64, 79] | 54% [42, 81] | 1.63 |
+| Learned, hour-old reports | 39% [17, 48] | 73% [62, 78] | 55% [43, 82] | 1.62 |
+CSI, Learned, hour-old reports minus MRMS flag (now live): +0.137 [+0.055, +0.178]
+CSI, Learned, hour-old reports minus 20 dBZ rule (page until 2026-12-13): +0.307 [+0.108, +0.371]
+CSI, Learned, current reports minus Learned, hour-old reports: +0.010 [+0.004, +0.012]
+
+West, snow by type (all western station-hours; a call is a snow call in air at or below 1 C wet-bulb):
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| 20 dBZ rule (page until 2026-12-13) | 9% [0, 11] | 9% [0, 11] | 31% [8, 100] | 0.13 |
+| MRMS flag (now live) | 26% [3, 31] | 35% [5, 39] | 49% [42, 86] | 0.68 |
+| Learned, current reports | 42% [11, 46] | 57% [13, 65] | 39% [38, 67] | 0.93 |
+| Learned, hour-old reports | 41% [8, 45] | 55% [10, 63] | 39% [38, 73] | 0.89 |
+CSI, Learned, hour-old reports minus MRMS flag (now live): +0.144 [+0.035, +0.149]
+CSI, Learned, hour-old reports minus 20 dBZ rule (page until 2026-12-13): +0.316 [+0.055, +0.377]
+CSI, Learned, current reports minus Learned, hour-old reports: +0.013 [+0.004, +0.030]
+

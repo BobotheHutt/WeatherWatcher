@@ -4,3 +4,5 @@ pillow
 pygrib
 pyproj
 h5py
+scipy
+scikit-learn==1.9.1

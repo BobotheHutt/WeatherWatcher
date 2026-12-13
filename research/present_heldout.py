@@ -64,7 +64,8 @@ def fit_predict(F, y, dev, held, day):
     csi = [(y[dev] & (oof[dev] >= t)).sum() / max((y[dev] | (oof[dev] >= t)).sum(), 1) for t in ths]
     th = ths[int(np.argmax(csi))]
     p = np.full(len(y), np.nan)
-    p[held] = model().fit(F[dev], y[dev]).predict_proba(F[held])[:, 1]
+    if held.any():
+        p[held] = model().fit(F[dev], y[dev]).predict_proba(F[held])[:, 1]
     return p, th
 
 

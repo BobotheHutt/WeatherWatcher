@@ -1567,6 +1567,42 @@ precipitation, 35% stations that never report precipitation, 14% precipitation e
 at the moment of the report. The estimate now under-calls western snow (bias 0.70): it catches 45% of the reports, and two of three of its
 snow calls are confirmed.
 
+## 19. The MRMS flag on the page's 4.4 km cells, live as a stopgap (2026-12-13)
+
+The page decided "precipitating here" with 20 dBZ at its 4.4 km cell. Section 16 tested the MRMS precipitation flag at a station's own 1 km
+cell; the page reads 4.4 km cells (4 x 4 blocks of the MRMS grid), so the flag was sampled on those blocks for the same 22 winter dates
+(`flag_block.py`; `results/flag_block.txt`). CSI, all reports: block >= 20 dBZ 30% [25, 34]; flag share in the block > 0 46%, >= 0.25 46%,
+>= 0.5 46% [42, 49] (bias 1.01), >= 0.75 44%; share >= 0.5 or >= 20 dBZ 45%. Snow or none: 9% for 20 dBZ, 30% for a share >= 0.5. A share
+of 0.5 or more was put live the same day (`nowcast.precip_outputs`: the newest flag scan's share per cell, carried along the radar motion to
+90 minutes; the page falls back to 20 dBZ without it). It is a stopgap until the learned estimate (section 20) replaces it.
+
+## 20. The learned precipitation estimate on held-out dates (2026-12-13)
+
+Trained on all 36 development dates (the 22 winter dates of section 16 and 14 from April to October), scored on the 11 held-out dates
+(the 15th of January, February, March and December 2025, and of May to November 2026), which no earlier choice used
+(`present_heldout.py`; `results/present_heldout.txt`). Inputs as section 16 with two changes found while building the live step:
+
+- *No MRMS model wet-bulb.* It is hourly and published about 85 minutes after its valid hour (the 01:00 file of 2026-12-13 appeared at
+  02:25). Sections 16 and 18 took the hour nearest the report, often the next one, which a live run does not have for 1.5 to 2.5 hours; their
+  scores are somewhat optimistic for that reason. The HRRR 2 m temperature remains.
+- *Beam height from a fixed grid* (radars and HRRR terrain at the 4.4 km cell), as the live step computes it, not the station's elevation.
+
+Stations that report no precipitation on any development date (277) are left out of training and scoring (section 18). The threshold
+(0.38) is chosen out of fold on the development dates. *Report age:* live, most stations report once an hour, so the neighbor inputs can be
+up to an hour old; the variant built from the reports of the hour before costs 0.008 [0.003, 0.011] CSI. The hour-old variant:
+
+| Held-out, CSI | 20 dBZ (page until 2026-12-13) | MRMS flag (section 19) | Learned | Learned minus flag |
+|---|---|---|---|---|
+| All | 39% [32, 46] | 49% [44, 53] | 59% [55, 61] | +0.095 [+0.060, +0.125] |
+| Winter dates | 33% | 46% | 58% | +0.120 [+0.080, +0.166] |
+| Summer dates | 48% | 54% | 59% | +0.052 [+0.042, +0.067] |
+| Snow reported or none | 8% | 25% | 39% | +0.137 [+0.055, +0.178] |
+| West, snow by type (section 18) | 9% | 26% | 41% | +0.144 [+0.035, +0.149] |
+
+All reports: POD 73%, FAR 26%, bias 0.99 (the flag 62%, 30%, 0.88). It passes the shipping rule against both baselines. The live step
+(`pipeline/present.py`) computes the same inputs on all 1.5 million cells in about 19 seconds per radar run (7 s downloading, 5 s
+predicting); the model is trained on all 47 dates with hour-old reports (`present_train.py`, threshold 0.375) and loaded from R2.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1605,6 +1641,15 @@ Western snow checks (section 18; about 20 minutes for the inputs, about 25 for t
 python3 premise_extra.py
 python3 -c "import premise_precip as P; print(' '.join(P.DATES))" > $WW_DATA/premise/dates_winter.txt
 WW_DATES=$WW_DATA/premise/dates_winter.txt python3 premise_west.py
+```
+
+The MRMS flag on 4.4 km cells and the held-out test (sections 19 and 20; the summer and held-out dates first need `premise_precip.py
+metar|mrms`, `premise_hrrr.py` with those dates, and `pipeline/present.py static $WW_DATA/premise/stations.json $WW_DATA/present/static.npz`):
+
+```bash
+python3 flag_block.py fetch && WW_DATES=$WW_DATA/premise/dates_winter.txt python3 flag_block.py report
+WW_DATES=$WW_DATA/premise/dates_all.txt python3 present_heldout.py
+WW_DATES=$WW_DATA/premise/dates_all.txt python3 present_train.py --hour-old
 ```
 
 Cloud forecast (section 12; about 4 GB downloaded per set, about an hour per set on four cores):
