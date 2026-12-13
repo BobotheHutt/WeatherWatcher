@@ -1849,6 +1849,32 @@ far closer to them than the older analysis that the map showed before. Each file
 (SNODAS, daily for 06 UTC) is still up to a day behind; adding the new snowfall to it is the next test. Full table: `results/snow_6h.md`.
 Reproduce: `python3 snow_6h.py fetch dev`, `python3 snow_6h.py fetch held`, `python3 snow_6h.py test --md results/snow_6h.md`.
 
+## 27. Snow on the ground kept current: SNODAS plus the new snowfall (2026-12-13)
+
+Question: snow on the ground is SNODAS for 06 UTC, which NSIDC publishes about 8 hours later, so in the morning the map is about a day
+behind. Does SNODAS plus the NOHRSC 6-hour snowfall since 06 UTC, times a settling factor, give a better depth?
+
+Method (`snow_depth.py`): truth is the daily snow depth reports of day D+1 (ACIS: cooperative observers, CoCoRaHS, first-order stations;
+about 7,000 a day in the 48 states), observed in the morning. Baseline: SNODAS for 06 UTC of D (what the map shows then). Candidate:
+SNODAS plus k times the NOHRSC snowfall from 06 UTC of D to 12 UTC of D+1, with k fitted on the development dates (k = 0.85). Scores over
+the stations where the truth or a candidate is above 0; intervals over days. Winter months; 22 development and 9 held-out days.
+
+| Dates | Stations | SNODAS | SNODAS + 0.85 x new | Difference [95% interval] | SNODAS of D+1 (reference) |
+|---|---|---|---|---|---|
+| Development | all reporting | 2.92 | 2.72 | -0.200 [-0.340, -0.078] | 2.66 |
+| Development | new snowfall at least 1 in | 4.58 | 3.38 | -1.206 [-1.574, -0.680] | 4.02 |
+| Held out | all reporting | 2.85 | 2.66 | -0.188 [-0.358, +0.020] | 2.61 |
+| Held out | new snowfall at least 1 in | 4.91 | 4.00 | -0.911 [-1.070, +0.148] | 4.53 |
+
+(Mean absolute difference in inches.) Bias where new snow fell: SNODAS -3.25 in (development) and -3.78 in (held out); the candidate
+-0.36 and -1.29.
+
+What this decides: the candidate removes most of the low bias after snowfall, and its error is lower on both sets, but on the 9 held-out
+days the interval includes zero, so it does not ship by the rule. The map keeps SNODAS, labeled with its time. Even the next day's SNODAS
+differs from the station reports by about 2.6 in, so much of the error is the difference between a 1 km cell and a point report. More
+held-out winter days would settle it. Full table: `results/snow_depth.md`. Reproduce: `python3 snow_depth.py fetch dev`,
+`python3 snow_depth.py fetch held`, `python3 snow_depth.py test --md results/snow_depth.md`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
