@@ -364,7 +364,8 @@ def main():
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
     try:
         tag = ndfd_issue().replace(minute=0, second=0)
-        if not all([same(f'next{h}', tag) for h in (24, 48, 72)]):
+        # the products the last read of this file made (the 72-hour sum only when the file holds 12 six-hour periods after its issue)
+        if not all([same(f'next{h}', tag) for h in (24, 48, 72) if h == 24 or f'next{h}' in old]):
             grid = grid or Grid()
             res, issued = nxt(grid)
             for h, (s0, s1, arrs, smp) in res.items():
