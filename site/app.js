@@ -680,8 +680,11 @@ const PN_WORDS = { rain: ['', 'Light Rain', 'Rain', 'Heavy Rain'], snow: ['', 'L
 function precipNow(d) {
   const o = d.obs && Date.now() - d.obs.t < H1 ? d.obs : null, txt = o && o.text || '';
   const oKind = !PRECIP_RX.test(txt) ? null : /snow|sleet|ice pellets|flurr|graupel/i.test(txt) ? 'snow' : 'rain', oLv = /heavy/i.test(txt) ? 3 : /light/i.test(txt) ? 1 : 2;
-  const h0 = d.hours.find((h) => !h.past) || d.hours[0], kind = oKind || (h0 && isSnowy(h0) ? 'snow' : 'rain');
   const s = S.series, r = s && s.find((x) => x.minutes === 0);
+  // the kind: the learned type at the place (its probability of snow, RESEARCH.md section 21) when the run has it; otherwise a station
+  // report of the last hour, then the forecast hour
+  const h0 = d.hours.find((h) => !h.past) || d.hours[0];
+  const kind = r && r.covered && r.psnow != null ? (r.psnow >= 0.5 ? 'snow' : 'rain') : oKind || (h0 && isSnowy(h0) ? 'snow' : 'rain');
   if (r && r.covered) {
     const at = wetAt(r);
     if (!at && !(wetNear(r) && oKind)) return { dry: true };
@@ -1521,14 +1524,20 @@ async function pointSeries(level, frames, R, pEvery = 5) {
     const x0 = Math.max(0, cx - R), y0 = Math.max(0, cy - R), w = Math.min(lv.width, cx + R + 1) - x0, h = Math.min(lv.height, cy + R + 1) - y0;
     const p = d.ctx.getImageData(x0, y0, w, h).data; let at = 0, near = 0, covered = true;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = p[(j * w + i) * 4]; const dbz = v ? v - 1 : -1; near = Math.max(near, dbz); if (x0 + i === cx && y0 + j === cy) { at = dbz; covered = v !== 0; } }
-    let pat = null, pnear = null;
+    let pat = null, pnear = null, psnow = null;
     if (m.precip && m.precip.frames.includes(f.name) && f.minutes % pEvery === 0) {
       try {
         const q = (await decode('p:' + level, f.name)).ctx.getImageData(x0, y0, w, h).data; pat = -1; pnear = -1;
-        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = q[(j * w + i) * 4], sh = v ? (v - 1) / 20 : -1; pnear = Math.max(pnear, sh); if (x0 + i === cx && y0 + j === cy) pat = sh; }
-      } catch (e) { pat = pnear = null; }                         // without the flag frame this frame uses the reflectivity rule
+        // with the learned type (meta.precip.info.type) the green channel is its probability of snow: read where the estimate is highest
+        const typed = !!(m.precip.info && m.precip.info.type); let best = -2;
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+          const o = (j * w + i) * 4, v = q[o], sh = v ? (v - 1) / 20 : -1, here = x0 + i === cx && y0 + j === cy;
+          pnear = Math.max(pnear, sh); if (here) pat = sh;
+          if (typed && v && (sh > best || (sh === best && here))) { best = sh; psnow = q[o + 1] / 255; }
+        }
+      } catch (e) { pat = pnear = psnow = null; }                 // without the flag frame this frame uses the reflectivity rule
     }
-    return { minutes: f.minutes, kind: f.kind, at, near, covered, pat, pnear };
+    return { minutes: f.minutes, kind: f.kind, at, near, covered, pat, pnear, psnow };
   }));
 }
 // The next 90 minutes at the place in one short sentence, from the radar and the radar forecast, with the type from the same rule as the
