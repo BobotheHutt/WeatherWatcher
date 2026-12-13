@@ -1,7 +1,7 @@
 // Run with: node worker/timeline.test.mjs [recorded.ndjson ...]
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
-import { build, check, chanceWord, headline, H1 } from './timeline.js';
+import { build, check, chanceWord, headline, H1, POP_FIT } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -32,7 +32,7 @@ assert.ok(T.hours[0].past && !T.hours[1].past);
 
 // 2. the chance: each hour carries its NWS block, the day's chance is at least every hourly chance in it
 const d14 = T.days.find((d) => d.k === '2026-12-14');
-assert.equal(d14.pop, 70); assert.equal(d14.popSrc, 'nws-highest-block');
+assert.equal(d14.pop, 70); assert.equal(d14.popSrc, 'highest-hour');
 const h = T.hours.find((x) => x.t === T0 + 13 * H1); assert.deepEqual(h.popBlock, [T0 + 12 * H1, T0 + 18 * H1]);
 
 // 3. amounts: the 6-hour amounts are spread over their hours and the day is the sum of its hours
@@ -94,6 +94,27 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   assert.deepEqual([at(15).types, at(15).typeSrc], [{ rain: 1, snow: 0, ice: 0 }, undefined]);
   assert.equal(at(12).word, 'Chance of Snow'); assert.equal(at(13).word, 'Chance of Freezing Rain or Sleet');
   assert.equal(R.versions.type, T0 + 13 * H1);
+}
+
+// 10. the NBM's chances: an hour with a 1-hour window takes it; an hour beyond takes its 6-hour window's chance turned into one hour's; a whole
+// day takes the fitted formula on its two 12-hour windows, never below its highest hour; a 12-hour night takes its own window
+{
+  const lg = (p) => Math.log(p / (1 - p)), sig = (z) => 1 / (1 + Math.exp(-z));
+  const pop = [];
+  for (let i = 0; i < 30; i++) pop.push({ a: T0 + i * H1, b: T0 + (i + 1) * H1, v: i === 20 ? 55 : 10 });       // 1-hour windows to T0 + 30 h
+  for (let i = 0; i < 12; i++) pop.push({ a: T0 + 6 * i * H1, b: T0 + 6 * (i + 1) * H1, v: 40 });            // 6-hour windows to T0 + 72 h
+  for (let i = 0; i < 11; i++) pop.push({ a: T0 + 6 * i * H1, b: T0 + 6 * (i + 2) * H1, v: 60 });           // 12-hour windows
+  const R = build({ fc: fc(), pop }, NOW), at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
+  assert.deepEqual(R.checks, []);
+  assert.deepEqual([at(5).pop, at(5).popSrc, at(5).popBlock], [10, 'nbm-1h', null]);
+  const h6 = Math.round(100 * sig(POP_FIT.h6.c * lg(0.4) + POP_FIT.h6.i));
+  assert.deepEqual([at(40).pop, at(40).popSrc, at(40).popBlock], [h6, 'nbm-6h', [T0 + 36 * H1, T0 + 42 * H1]]);
+  // Dec 15 (local midnight is 06 UTC): two 12-hour windows of 60%, 6-hour windows of 40%, lead 2 days
+  const f = POP_FIT.day, x = lg(0.6), z = f.c[0] * x + f.c[1] * x + f.c[2] * lg(0.4) + f.c[3] * lg(1 - 0.4 * 0.4) + f.c[4] * 2 + f.i;
+  const d15 = R.days.find((d) => d.k === '2026-12-15');
+  assert.equal(d15.popSrc, 'nbm-day'); assert.equal(d15.pop, Math.max(Math.round(100 * sig(z)), ...R.hours.filter((h) => !h.past && h.t >= T0 + 30 * H1 && h.t < T0 + 54 * H1).map((h) => h.pop)));
+  const n14 = R.nights.find((n) => n.k === '2026-12-14');                                              // 6 PM to 6 AM: 00 to 12 UTC on Dec 15
+  assert.deepEqual([n14.popSrc, n14.pop], ['nbm-12h', 60]);
 }
 
 // recorded responses: build and print the checks

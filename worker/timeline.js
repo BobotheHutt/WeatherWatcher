@@ -235,7 +235,7 @@ function reach(hours, wins, notes) {
   for (const [k, v] of pins) hours[k].temp = v;
 }
 
-function summarize(hrs, day) {
+function summarize(hrs, day, period) {
   const fut = hrs, mx = (k) => Math.max(0, ...fut.map((h) => h[k] || 0));
   const ty = { rain: 0, snow: 0, ice: 0 }; let wt = 0;
   for (const h of fut) if (h.types && h.pop) { for (const k in ty) ty[k] += h.types[k] * h.pop; wt += h.pop; }
@@ -243,7 +243,8 @@ function summarize(hrs, day) {
   const lit = fut.filter((h) => !day || (h.local >= 7 && h.local < 19)), sky = lit.length ? lit.reduce((s, h) => s + (h.sky || 0), 0) / lit.length : null;
   let su = 0, sv = 0; for (const h of fut) if (h.wdir != null && h.wind) { su += h.wind * Math.sin(h.wdir * Math.PI / 180); sv += h.wind * Math.cos(h.wdir * Math.PI / 180); }
   const rh = fut.map((h) => h.rh).filter((v) => v != null), fogs = fut.filter((h) => h.fog);
-  const x = { pop: mx('pop'), popSrc: 'nws-highest-block', thunder: mx('thunder'), types: wt ? ty : null, sky,
+  // the period's own chance where the NBM gives one (popPeriod), never below its highest hour (10.3 B); else the highest hour
+  const x = { pop: period ? Math.max(period.v, mx('pop')) : mx('pop'), popSrc: period ? period.src : 'highest-hour', thunder: mx('thunder'), types: wt ? ty : null, sky,
     fog: fogs.length >= 3 ? (fogs.some((h) => h.fog === 'Fog') ? 'Fog' : 'Patchy Fog') : null,
     qpf: fut.reduce((s, h) => s + h.qpf, 0), snow: fut.reduce((s, h) => s + h.snow, 0), wind: mx('wind'), gust: mx('gust'),
     windMin: Math.min(...fut.map((h) => h.wind ?? 0)), wdir: su || sv ? Math.round((Math.atan2(su, sv) * 180 / Math.PI + 360) % 360) : null,
@@ -264,6 +265,7 @@ export function build(src, now = Date.now()) {
     h.day = !sn ? h.local >= 6 && h.local < 18 : sn.polar ? sn.polar === 'day' : m > sn.rise && m < sn.set;
   }
   ourType(hours, src.type);
+  const P = nbmWindows(src.pop); ourPop(hours, P);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const S = stated(src, C), notes = [];
   const h0 = Math.floor(now / H1) * H1;
@@ -298,7 +300,7 @@ export function build(src, now = Date.now()) {
     // partial: the forecast ends inside it (the first day and night are what is left of them, and are not partial)
     const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
-      summarize(x.hrs, day));
+      summarize(x.hrs, day, popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null)));
     // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;
@@ -354,9 +356,45 @@ export function ourType(hours, ty) {
   }
 }
 
+// ---- the chance of precipitation from the NBM (pipeline/pop.py; RESEARCH.md section 25) -------------------------------------------------
+// Fitted on the development dates only (research/pop_day.py) and tested on the held-out dates: a 6-hour chance turned into the chance in one
+// of its hours, and a day's chance from the two NBM windows that split it.
+export const POP_FIT = { h6: { c: 0, i: 0 }, day: { c: [0, 0, 0, 0, 0], i: 0 } };
+const lg = (p) => { const q = Math.min(0.995, Math.max(0.005, p)); return Math.log(q / (1 - q)); }, sig = (z) => 1 / (1 + Math.exp(-z));
+export function nbmWindows(list) {
+  if (!list || !list.length) return null;
+  const P = { 1: new Map(), 6: new Map(), 12: new Map() };
+  for (const w of list) { const n = Math.round((w.b - w.a) / H1); if (P[n]) P[n].set(w.a, w.v / 100); }
+  return P;
+}
+// each hour's chance: the NBM's 1-hour chance where it has one, else its 6-hour window's chance turned into one hour's; else the NWS block's
+export function ourPop(hours, P) {
+  if (!P) return;
+  const H6 = 6 * H1;
+  for (const h of hours) {
+    if (P[1].has(h.t)) { h.pop = Math.round(100 * P[1].get(h.t)); h.popBlock = null; h.popSrc = 'nbm-1h'; continue; }
+    const a6 = Math.floor(h.t / H6) * H6;
+    if (P[6].has(a6)) { h.pop = Math.round(100 * sig(POP_FIT.h6.c * lg(P[6].get(a6)) + POP_FIT.h6.i)); h.popBlock = [a6, a6 + H6]; h.popSrc = 'nbm-6h'; }
+  }
+}
+// a period's chance (some time in its hours still ahead): its span rounded to the NBM's 6-hour boundaries; 6 or 12 hours: the NBM's own window;
+// 18 or 24 hours: the fitted formula on the two windows that split it (12 + 6 or 12 + 12) and the highest 6-hour chance, as tested; else none
+export function popPeriod(P, hrs, lead) {
+  if (!P || !hrs.length) return null;
+  const H6 = 6 * H1, r6 = (t) => Math.round(t / H6) * H6, s = r6(hrs[0].t), e = r6(hrs[hrs.length - 1].t + H1), n = (e - s) / H1;
+  const w = (a, len) => P[len] && P[len].get(a);
+  if (n === 6 || n === 12) { const v = w(s, n); return v == null ? null : { v: Math.round(100 * v), src: `nbm-${n}h` }; }
+  if (n !== 18 && n !== 24) return null;
+  const x1 = w(s, 12), x2 = w(s + 12 * H1, n - 12), six = [0, 1, 2, 3].slice(0, n / 6).map((k) => w(s + k * H6, 6));
+  if (x1 == null || x2 == null || six.some((v) => v == null)) return null;
+  const m6 = Math.max(...six), orr = 1 - (1 - x1) * (1 - x2), f = POP_FIT.day;
+  const z = f.c[0] * lg(x1) + f.c[1] * lg(x2) + f.c[2] * lg(m6) + f.c[3] * lg(orr) + f.c[4] * (lead ?? 0) + f.i;
+  return { v: Math.round(100 * sig(z)), src: 'nbm-day' };
+}
+
 export function versions(src) {
   return { nws: src.fc.grid.updateTime || null, ours: src.ours && src.ours.length ? src.ours[0].t : null,
-    type: src.type && src.type.length ? src.type[0].t : null,
+    type: src.type && src.type.length ? src.type[0].t : null, pop: src.pop && src.pop.length ? src.pop[0].a : null,
     days: src.days && src.days.h && src.days.h.length ? src.days.h[0].t : null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null };
 }
 

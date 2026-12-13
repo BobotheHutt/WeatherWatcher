@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart } from './index.js';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
@@ -91,6 +91,7 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
     if (url.endsWith('/corr/latest.json')) return J({ issue: '2020-01-01T00:00Z', path: 'corr/2020010100' });
     if (url.endsWith('/corr/days/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'corr/days/2020010103' });
     if (url.endsWith('/type/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'type/2020010103' });
+    if (url.endsWith('/pop/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'pop/2020010103' });
     throw new Error('unexpected ' + url);
   };
   const pend = []; r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil: (p) => pend.push(p) });
@@ -211,6 +212,27 @@ assert.equal(metarText(null, []), null);
   const ty = await typePart(lat, lon, { waitUntil() {} });
   assert.equal(range, `bytes=0-${blob.length - 1}`);
   assert.deepEqual(ty, [{ t: h0, snow: 0.8, ice: 0.1 }, { t: h0 + 3600e3, snow: 0.4, ice: 0.6 }, { t: h0 + 7200e3, snow: null, ice: null }]);
+  globalThis.fetch = prev;
+}
+// the NBM's chances: the place's cell of its tile, one plane per window, 255 left out
+{
+  const grid = { proj: 'lcc', nx: 2345, ny: 1597, dx_m: 2539.703, dy_m: 2539.703, lat1: 19.229, lon1: 233.7234, lov: 265, latin1: 25, latin2: 25, lad: 25, radius_m: 6371200 };
+  const lat = 46.287, lon = -119.294, [jf, if_] = lccIJ(grid, lat, lon), j = Math.round(jf), i = Math.round(if_), T = 64, tx = Math.ceil(grid.nx / T);
+  const k = Math.floor(j / T) * tx + Math.floor(i / T), tile = new Uint8Array(3 * T * T).fill(255);
+  [[0, 12], [2, 70]].forEach(([p, x]) => { tile[(p * T + (j % T)) * T + (i % T)] = x; });
+  const blob = deflateSync(Buffer.from(tile.buffer)), offsets = new Array(k).fill(0).concat([0, blob.length]);
+  const issue = new Date(Math.floor(Date.now() / 3600e3) * 3600e3 - 3600e3).toISOString().slice(0, 13) + ':00Z';
+  const windows = [['2026-12-13T07:00Z', '2026-12-13T08:00Z'], ['2026-12-13T06:00Z', '2026-12-13T12:00Z'], ['2026-12-13T06:00Z', '2026-12-13T18:00Z']];
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    url = String(url);
+    if (url.endsWith('/pop/latest.json')) return Response.json({ issue, path: 'pop/x' });
+    if (url.endsWith('/pop/x/meta.json')) return Response.json({ issue, windows, grid, tile: T, tiles_x: tx, offsets, missing: 255 });
+    if (url.endsWith('/pop/x/grid.bin')) return new Response(blob, { status: 206 });
+    return prev(url, o);
+  };
+  const p = await popPart(lat.toFixed(4), lon.toFixed(4), { waitUntil() {} });
+  assert.deepEqual(p, [{ a: Date.parse(windows[0][0]), b: Date.parse(windows[0][1]), v: 12 }, { a: Date.parse(windows[2][0]), b: Date.parse(windows[2][1]), v: 70 }]);
   globalThis.fetch = prev;
 }
 // every answer is kept out of search results
