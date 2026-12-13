@@ -261,7 +261,7 @@ RRFS about 30 minutes after the HRRR. P6: automated stations under-report light 
 
 Steps 1 and 2 change nothing a visitor sees. They make every later decision measurable.
 
-## Part 10. Consistency rules (added 2026-12-13, for the owner's review)
+## Part 10. Consistency rules (added 2026-12-13; accepted by the owner)
 
 Why: on 2026-12-13 one card on the Week view showed "Chance Light Rain" (the NWS daytime headline), "Precipitation 48%" (our maximum
 of the NWS hourly chances over the rest of the calendar day, including overnight hours with rain and snow), hourly chances of 39 to 43%,
@@ -305,8 +305,9 @@ that is enforced, how day values are defined, and how the site gets there withou
     chance as its own value from a source that forecasts it (the NBM's 6- and 12-hour chances, later the learned blend of Part 4), and the
     check is that it is at least the highest hourly chance of that period. Correct, and consistent by an explicit rule rather than by
     looking equal.
-  - Recommendation: **B**, because it answers the question visitors ask ("will it rain today?") correctly, and the check keeps it
-    consistent with the hours.
+  - **Decided 2026-12-13: B.** It is what visitors expect (the NWS and the major apps show a period chance and hourly chances), and it
+    answers the question they ask ("will it rain today?"). Unlike them, both are labeled, come from one build, and are checked: the
+    period chance is never below the highest hourly chance of the period.
 - **Words.** Headlines and sentences are generated from the timeline with a fixed vocabulary: the chance words follow the NWS terms
   (slight chance 20%, chance 30 to 50%, likely 60 to 70%, then no qualifier); the type words come from the type chances; intensity from
   the rate. Our words never come from a source's text.
