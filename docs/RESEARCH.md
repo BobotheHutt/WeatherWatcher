@@ -1524,6 +1524,49 @@ day 1 +0.0039 [+0.0020, +0.0064] and +0.0020 [+0.0006, +0.0035]; day 2 +0.0017 a
 official 0.39 (day 1) to 0.09 (day 7), the NBM 0.42 to 0.11. The NBM's chance is better than the official one we show on most periods; a
 candidate change, not yet made.
 
+## 18. Western snow in the learned precipitation estimate (2026-12-13)
+
+Section 16 left western snow as the weak spot of the learned estimate (CSI 20% for stations west of 105 W reporting snow or nothing,
+against 16% for the MRMS flag). Checks on the same 22 winter development dates, stations, inputs and cross-validation
+(`premise_west.py`; full output in `results/premise_west.txt`). Intervals: 95% over dates.
+
+**Two new inputs do not help western snow.** Radar-only 15-minute precipitation ending at H:30 and H:45 (cell and maximum within 2 km)
+and GOES cloud probability and phase (`premise_extra.py`; GOES-18 west of 105 W, GOES-19 elsewhere). Paired CSI difference, with minus
+without: West snow-or-none +0.007 [-0.000, +0.012] in one run and +0.008 [+0.003, +0.013] in a repeat (the boosted trees use a random
+validation split, so repeats differ slightly; later runs will fix the seed); all station-hours +0.012 [+0.009, +0.016]. Clear sky
+accounts for 1% of the western false alarms, so the satellite input had little to remove. A separate decision threshold for the West
+(chosen on western training rows) changes western snow CSI by -0.001 [-0.005, +0.002].
+
+**Most of the weakness was in the score, not the estimate.** Three things inflated the false alarms:
+
+1. *Stations that never report precipitation.* 64 of 511 western stations report no precipitation on any of the 22 winter dates (most
+   probably lack a working present-weather sensor). They are 12% of the western station-hours and 32% of the false alarms.
+2. *Timing.* The label is the weather at the moment of the report. 27% of the false alarms are at stations whose remarks show
+   precipitation beginning or ending earlier in the hour, or a trace amount.
+3. *The group definition.* "Snow reported or nothing" drops rain reports but keeps the estimate's calls in warm air: a correct call at a
+   station reporting rain disappears, and a call at a station reporting nothing in warm air counts as a snow false alarm. 74% of the false
+   alarms in that group had a surface wet-bulb temperature above 1 C. Staffed and automated stations have the same false-alarm ratio
+   (74% and 73%), so automated sensors missing light snow are not the main cause.
+
+**Snow scored by type.** Event: the station reports snow, at every western station-hour. A snow call: the estimate says precipitation and
+the model surface wet-bulb is at or below 1 C (HRRR categorical snow where it is missing). A snow call at a station reporting rain is a
+false alarm.
+
+| Rule | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| MRMS flag shows snow | 25% [20, 27] | 42% [36, 45] | 62% [58, 70] | 1.11 |
+| Learned, snow call | 33% [29, 35] | 45% [40, 49] | 46% [42, 51] | 0.83 |
+| Learned, snow call, without stations that never report | 36% [32, 39] | 45% [40, 49] | 35% [32, 41] | 0.70 |
+
+Learned minus the MRMS snow flag: +0.080 [+0.062, +0.105]. Counting snow calls with precipitation earlier in the hour as hits (stations
+that never report removed) raises CSI to 43%. Of the remaining false alarms of the snow call, 16% are stations reporting rain or other
+precipitation, 35% stations that never report precipitation, 14% precipitation earlier in the hour and 36% otherwise.
+
+**Consequences for the pipeline step.** No more radar inputs for this. Train and score without stations that never report precipitation
+(a station list kept from development dates only), score snow by type, and consider a label of precipitation within the hour rather than
+at the moment of the report. The estimate now under-calls western snow (bias 0.70): it catches 45% of the reports, and two of three of its
+snow calls are confirmed.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1554,6 +1597,14 @@ Premise tests (section 16; about 2.5 GB downloaded, about an hour):
 python3 premise_precip.py stations && python3 premise_precip.py metar && python3 premise_precip.py mrms && python3 premise_hrrr.py
 python3 premise_report.py && python3 premise_p3.py && python3 premise_p3.py --no-hrrr && python3 premise_p4.py
 python3 premise_arrival.py 20261205 20261211
+```
+
+Western snow checks (section 18; about 20 minutes for the inputs, about 25 for the checks):
+
+```bash
+python3 premise_extra.py
+python3 -c "import premise_precip as P; print(' '.join(P.DATES))" > $WW_DATA/premise/dates_winter.txt
+WW_DATES=$WW_DATA/premise/dates_winter.txt python3 premise_west.py
 ```
 
 Cloud forecast (section 12; about 4 GB downloaded per set, about an hour per set on four cores):

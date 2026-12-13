@@ -1,0 +1,89 @@
+1222041 station-hours, 22 dates; West snow-or-none: 238416 station-hours, 3406 snow reports
+
+Model without the recent radar and satellite inputs
+  fold 0,0: threshold 0.40, West 0.35
+  fold 0,1: threshold 0.38, West 0.38
+  fold 1,0: threshold 0.40, West 0.38
+  fold 1,1: threshold 0.40, West 0.40
+  fold 2,0: threshold 0.38, West 0.33
+  fold 2,1: threshold 0.40, West 0.38
+  fold 3,0: threshold 0.40, West 0.43
+  fold 3,1: threshold 0.43, West 0.38
+  fold 4,0: threshold 0.40, West 0.40
+  fold 4,1: threshold 0.43, West 0.43
+Model with them
+  fold 0,0: threshold 0.43, West 0.38
+  fold 0,1: threshold 0.40, West 0.40
+  fold 1,0: threshold 0.40, West 0.40
+  fold 1,1: threshold 0.40, West 0.40
+  fold 2,0: threshold 0.43, West 0.38
+  fold 2,1: threshold 0.43, West 0.38
+  fold 3,0: threshold 0.40, West 0.40
+  fold 3,1: threshold 0.38, West 0.40
+  fold 4,0: threshold 0.40, West 0.38
+  fold 4,1: threshold 0.40, West 0.40
+
+1-2. Inputs and threshold (West, snow reported or none)
+| Rule | Station-hours | Reports | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|---|
+| MRMS flag shows precipitation | 238416 | 3406 | 16% [11, 19] | 43% [39, 48] | 80% [74, 87] | 2.10 |
+| Learned, without recent radar and satellite | 238416 | 3406 | 20% [14, 24] | 48% [42, 53] | 74% [68, 83] | 1.85 |
+| Learned, with them | 238416 | 3406 | 21% [15, 25] | 48% [43, 53] | 73% [67, 82] | 1.81 |
+| Learned, with them, western threshold | 238416 | 3406 | 21% [15, 25] | 50% [45, 54] | 74% [67, 82] | 1.90 |
+CSI, With minus without the new inputs, West snow-or-none: +0.008 [+0.003, +0.013]
+CSI, With minus without the new inputs, all station-hours: +0.012 [+0.009, +0.016]
+CSI, Western threshold minus national, West snow-or-none: +0.001 [-0.003, +0.003]
+CSI, Western threshold minus national, all West station-hours: +0.007 [+0.003, +0.009]
+
+3. Staffed and automated stations (West, snow reported or none; learned with the new inputs, national threshold)
+| Rule | Station-hours | Reports | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|---|
+| Staffed: MRMS flag | 47540 | 385 | 17% [10, 22] | 55% [46, 64] | 80% [73, 89] | 2.81 |
+| Staffed: learned | 47540 | 385 | 23% [15, 28] | 63% [54, 74] | 74% [66, 84] | 2.40 |
+| Automated: MRMS flag | 190876 | 3021 | 16% [11, 19] | 41% [37, 46] | 80% [73, 86] | 2.01 |
+| Automated: learned | 190876 | 3021 | 21% [15, 25] | 47% [41, 52] | 73% [66, 82] | 1.73 |
+
+4. Stations that never report precipitation on any of the dates
+West stations: 511; never report precipitation: 64; their share of western false alarms: 32% (share of western snow-or-none station-hours 12%)
+| Rule | Station-hours | Reports | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|---|
+| Learned, all stations | 238416 | 3406 | 21% [15, 25] | 48% [43, 53] | 73% [67, 82] | 1.81 |
+| Learned, without stations that never report | 210327 | 3406 | 25% [19, 30] | 48% [43, 53] | 65% [58, 76] | 1.39 |
+| MRMS flag, without stations that never report | 210327 | 3406 | 19% [14, 22] | 43% [39, 48] | 74% [67, 83] | 1.67 |
+
+5. False alarms by condition (West, snow reported or none; learned with the new inputs, national threshold)
+All "precipitating" calls: 6163; false alarms: 4515 (FAR 73%)
+| Condition | Share of calls | FAR within | Share of false alarms |
+|---|---|---|---|
+| Station remarks show precipitation earlier in the hour | 28% | 68% | 26% |
+| Satellite: clear (cloud probability < 0.5) | 1% | 85% | 1% |
+| Satellite: cloud top liquid or clear (phase 0-1) | 1% | 97% | 2% |
+| Radar beam at the station >= 3 km above it | 14% | 71% | 14% |
+| Radar at the point < 5 dBZ | 21% | 71% | 21% |
+| Radar at the point >= 20 dBZ | 34% | 80% | 38% |
+| No neighbor within 100 km reports precipitation | 12% | 76% | 12% |
+| A neighbor within 100 km reports snow | 39% | 49% | 26% |
+| HRRR shows no precipitation | 60% | 77% | 64% |
+| Surface wet-bulb above 1 C | 55% | 97% | 73% |
+| Automated station | 85% | 73% | 85% |
+| Station never reports precipitation | 23% | 100% | 32% |
+
+If false alarms with precipitation earlier in the hour counted as hits: West snow-or-none CSI 0.208 -> 0.359
+
+6. Snow scored by type over all western station-hours
+The group above drops rain reports but keeps the estimate's calls in warm air, so a correct rain call at a station that reported
+nothing counts as a false alarm, and one at a station that reported rain disappears. Here the event is "the station reports snow"
+at every western station-hour, and a snow call is a precipitation call where the surface wet-bulb is at or below 1 C (HRRR
+categorical snow where the wet-bulb is missing). A snow call at a station reporting rain is a false alarm.
+| Rule | Station-hours | Reports | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|---|
+| MRMS flag shows snow | 250901 | 3406 | 25% [20, 27] | 42% [36, 45] | 62% [58, 70] | 1.11 |
+| Learned, snow call | 250901 | 3406 | 33% [29, 35] | 45% [40, 49] | 46% [42, 51] | 0.83 |
+| Learned, snow call, without stations that never report | 222812 | 3406 | 36% [32, 39] | 45% [40, 49] | 35% [32, 41] | 0.70 |
+Without stations that never report, counting calls with precipitation earlier in the hour as hits: CSI 0.361 -> 0.427
+CSI, learned snow call minus MRMS snow flag, all western station-hours: +0.080 [+0.062, +0.105]
+False alarms of the snow call, what the station reported instead:
+  rain or other precipitation: 16%
+  nothing, station never reports precipitation: 35%
+  nothing, remarks show precipitation earlier in the hour: 14%
+  nothing, otherwise: 36%
