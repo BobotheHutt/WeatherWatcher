@@ -5,13 +5,14 @@ Dates: the 47 dates of the precipitation tests (premise_precip.py and the held-o
   - consecutive new ice dates (at most 2 days apart) form one storm; storms in date order, every third (index 2, 5, 8, ...) is held out, and so is a storm that includes a 15th;
   - every 15th of a month is held out (as in the other tests); the other existing dates are development dates.
 Fetched per date:
-  metar D   all METARs (premise_precip.metar; the existing dates already have them)
+  metar D   all METARs (premise_precip.metar, one request at a time; the existing dates already have them)
   hrrr D    for each hour H, the HRRR run started at H-1, forecast hour 1, at each station's nearest grid point: the fields of
             premise_hrrr.py plus the temperature profile (surface, 1000, 925, 850 and 700 mb), the 2 m dew point, the percent of frozen
             precipitation, the freezing rain amount of the hour, the heights of the lowest (0 C isotherm) and highest freezing levels,
             and the surface pressure
     python3 fzra_data.py select            -> $WW_DATA/fzra/dates.json
-    python3 fzra_data.py fetch [DATES]     -> $WW_DATA/premise/metar/D.csv.gz, $WW_DATA/fzra/hrrr/D.npz
+    python3 fzra_data.py fetch [DATES]     -> $WW_DATA/fzra/hrrr/D.npz
+    python3 fzra_data.py metar [DATES]     -> $WW_DATA/premise/metar/D.csv.gz
 """
 import os, sys, csv, gzip, glob, json, collections, datetime as dt, concurrent.futures as cf
 import numpy as np
@@ -88,10 +89,6 @@ def fetch(days):
     xyz = lambda lat, lon: np.column_stack([np.cos(np.radians(lat)) * np.cos(np.radians(lon)), np.cos(np.radians(lat)) * np.sin(np.radians(lon)), np.sin(np.radians(lat))])
     _, _iy = cKDTree(xyz(la.ravel(), lo.ravel())).query(xyz(np.array([S[s]['lat'] for s in ids]), np.array([S[s]['lon'] for s in ids])))
     for day in days:
-        try:
-            PP.metar(day)
-        except Exception as e:
-            print('FAIL metar', day, repr(e), flush=True)
         fn = f'{D}/hrrr/{day}.npz'
         if os.path.exists(fn):
             continue
@@ -108,5 +105,14 @@ def fetch(days):
 if __name__ == '__main__':
     if sys.argv[1] == 'select':
         select()
+    elif sys.argv[1] == 'metar':                                    # one request at a time (the Iowa Environmental Mesonet limits the rate)
+        import time
+        PP.cf.ThreadPoolExecutor = lambda n: cf.ThreadPoolExecutor(1)
+        for day in sys.argv[2:] or json.load(open(D + '/dates.json'))['dates']:
+            for k in range(3):
+                try:
+                    PP.metar(day); break
+                except Exception as e:
+                    print('retry metar', day, repr(e)[:80], flush=True); time.sleep(60)
     elif sys.argv[1] == 'fetch':
         fetch(sys.argv[2:] or json.load(open(D + '/dates.json'))['dates'])
