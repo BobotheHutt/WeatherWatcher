@@ -1609,6 +1609,36 @@ about 6 MB a day). On Mondays the retraining workflow (`pipeline/present_train.p
 newest 7 days, and replaces the live model only if its CSI there is higher with an interval that excludes zero (report:
 `models/present/gate/`). Nothing is done until 14 days of live inputs exist.
 
+## 21. A learned precipitation type on held-out dates (2026-12-13)
+
+Question: given that a station reports precipitation, which rule gets the type right (rain, snow, or a wintry mix: freezing rain or
+drizzle, ice pellets, rain and snow together)? Rows: 138,090 station-hours with typed precipitation (102,662 on development dates,
+35,428 held out: 24,812 rain, 10,415 snow, 201 mix). The learned type uses the inputs of the learned precipitation estimate (hour-old
+neighbor reports, no MRMS wet-bulb) plus the shares of other stations within 100 km reporting rain and a mix in the hour before.
+Script `research/ptype_heldout.py`; output `research/results/ptype_heldout.txt`.
+
+Held-out dates, all rows (95% intervals over dates):
+
+| Rule | Correct | Heidke | Snow CSI | Snow POD | Snow FAR | Snow bias | Mix CSI | Mix POD |
+|---|---|---|---|---|---|---|---|---|
+| Live map rule (flag snow, else HRRR snow category) | 91% [87, 96] | 0.77 | 71% [58, 76] | 75% [59, 81] | 6% | 0.80 | 0% | 0% |
+| MRMS flag, then HRRR | 96% [94, 99] | 0.91 | 89% [75, 97] | 93% | 5% | 0.97 | 5% | 6% |
+| HRRR categories (2 m temperature when none) | 97% [95, 99] | 0.92 | 91% [76, 98] | 92% | 2% | 0.94 | 15% | 40% |
+| Learned | 97% [96, 99] | 0.93 | 92% [83, 97] | 97% | 6% | 1.03 | 0% | 0% |
+
+Learned minus live map rule: correct +0.062 [+0.016, +0.100], snow CSI +0.201 [+0.151, +0.291]. Learned minus MRMS flag then HRRR:
+correct +0.009 [+0.000, +0.017], snow CSI +0.030 [+0.001, +0.123]. Learned minus HRRR categories: correct +0.006 [-0.000, +0.016], snow CSI
++0.010 [-0.010, +0.116]. In the West, learned minus HRRR categories: snow CSI +0.074 [+0.013, +0.145] (87% against 80%).
+
+Findings:
+- The map rule put live earlier on 2026-12-13 is the weakest: where the flag marks no precipitation it takes the HRRR snow category alone,
+  which is off wherever the HRRR has no precipitation, so it calls rain (snow POD 59% at rows without a flag).
+- The learned type beats the live rule clearly and beats the MRMS flag then HRRR (lower bound at zero overall, above zero on winter
+  dates). Against the HRRR categories with the temperature fallback the gain overall is within the interval; in the West it is clear for
+  snow.
+- No rule types a wintry mix well (201 held-out cases). The learned model never predicts it; the HRRR categories find 40% with 80% false
+  alarms. A mix class needs its own work and more cases.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1757,3 +1787,7 @@ python3 dayahead.py nbm dev2C && python3 dayahead.py ndfd dev2C && python3 mlday
 
 Committed results: `results/dayahead.json.gz`, `results/dayahead_C.json.gz`, `results/dayahead_spread.json.gz`, `results/hilo_C.json.gz`, `results/coastal_C.json.gz`, `results/satellite_C.json.gz`, `results/blend_C.json.gz`, `results/consensus_C.json.gz`, `results/mosspread_C.json.gz`, `results/mosspread3_C.json.gz`, `results/hilo2_C.json.gz`, `results/winter13.json.gz`, `results/lowcheck.json.gz`, `results/westlows.json.gz`, `results/lowtonight_A.json.gz`, `results/cloudlows.json.gz`, `results/mlday_C.json.gz`, `results/mlday_wind_C.json.gz`, `results/nws_*A.json.gz`, `results/year2024_*B.json.gz`, `results/train48_*A.json.gz`, `results/ec_*A.json.gz`,
 `results/nbm5_*C.json.gz`.
+
+Section 21 (learned precipitation type):
+
+    WW_DATES=../data/premise/dates_all.txt python3 ptype_heldout.py --json ../data/premise/ptype_heldout.json
