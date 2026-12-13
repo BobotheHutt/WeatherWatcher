@@ -1,6 +1,6 @@
 # System design from a clean slate
 
-Status: draft for the owner's review, 2026-12-12. Nothing in it has been built, and nothing on the site, the Worker or the workflows has changed.
+Status: draft for the owner's review, 2026-12-12; Part 10 (consistency rules) added 2026-12-13. Parts of Part 9 have since been built (see `RESEARCH.md` sections 16 to 22); Part 10 changes the order of what remains.
 
 How it was written: as if nothing existed. Parts 1 to 7 design the system from the visitor's questions and from the data that exists today. Part 8 then lays the current build over that design: what fits, what changes, what is replaced. Part 9 gives the order of work.
 
@@ -260,6 +260,108 @@ RRFS about 30 minutes after the HRRR. P6: automated stations under-report light 
 9. **Generated words and ranges** from the state across the page.
 
 Steps 1 and 2 change nothing a visitor sees. They make every later decision measurable.
+
+## Part 10. Consistency rules (added 2026-12-13, for the owner's review)
+
+Why: on 2026-12-13 one card on the Week view showed "Chance Light Rain" (the NWS daytime headline), "Precipitation 48%" (our maximum
+of the NWS hourly chances over the rest of the calendar day, including overnight hours with rain and snow), hourly chances of 39 to 43%,
+NWS text saying 40%, a high of 48° (our day 1 to 3 forecast) above hourly temperatures that peak at 47° (the NWS grid), and a low of 37°
+under overnight hours that never fall below 40°. The same night the map colored radar echo over the Tri-Cities as snow (the MRMS label)
+where stations reported nothing falling and our own estimate said nothing was reaching the ground, and the 90-minute sentence took its
+type from the NWS forecast text instead of our estimate. Parts 1 to 5 already require one answer per question. What they do not say is how
+that is enforced, how day values are defined, and how the site gets there without contradicting itself on the way. These rules close that.
+
+### 10.1 One timeline per place is the only source of what the page shows
+
+- For every place, one **timeline** holds one value per quantity per time step: the past hour, now, every 5 minutes to 2 hours, every hour
+  to day 7. Quantities: temperature, dew point, feels-like, wind, gust and direction, sky cover, chance of precipitation, amount, the chances
+  of rain, snow and ice (freezing rain, freezing drizzle or sleet), thunder; and the day values of 10.3.
+- Every number, word, icon and color on the page is computed from the timeline. No display reads a source (NWS grid, NWS text, a model,
+  the radar's label) directly.
+- The map and the timeline read the same fields: at the visitor's place, the map's type and timing equal the page's.
+- The timeline is built on our side (pipeline and Worker), so every visitor and every view of the same version sees the same numbers.
+
+### 10.2 Moving to the timeline happens one quantity at a time, everywhere at once
+
+- A quantity (for example the precipitation type) moves to a new source on every display that shows it in the same release: map colors,
+  the current conditions, the precipitation tile, the 90-minute sentence and bars, the hourly strip, the day cards and the summary lines.
+- Until a quantity has moved, it stays on its old source everywhere. A release that moves it on some displays and not on others does not
+  ship. (The precipitation type broke this on 2026-12-13: the map's light layer and "now" used our estimate, the radar echo and the
+  90-minute sentence did not.)
+
+### 10.3 Day and period values are defined once
+
+- **Today, tonight, a day.** One definition everywhere: a day is midnight to midnight local time; "today" is the rest of today from now;
+  "tonight" is 6 PM to 6 AM. Quoted NWS periods (6 AM to 6 PM, 6 PM to 6 AM) appear only inside quoted NWS text.
+- **High and low.** The high is the highest temperature of the day and the low the lowest of the night, from the timeline. The hourly curve
+  is adjusted so that it reaches the stated high and low (the true extreme can fall between two whole hours; the curve is not left a
+  degree short). The rule that holds after adjustment: no hour is above the high or below the low, and the curve touches both.
+- **Amount.** The amount for a period is the sum of the hours in it.
+- **Chance of precipitation for a period.** The chance that precipitation falls at some time in a period is higher than the chance in any
+  one of its hours, because the hours are not independent. Two ways to keep the display consistent; the owner decides:
+  - **A.** Show only hourly chances, and give the day the highest hourly chance, labeled "highest chance today". Simple and always
+    visibly consistent; it understates the chance of getting wet at some time today.
+  - **B.** Show both, each labeled: "chance today" (some time during the day) and the hourly chances. The timeline carries the period
+    chance as its own value from a source that forecasts it (the NBM's 6- and 12-hour chances, later the learned blend of Part 4), and the
+    check is that it is at least the highest hourly chance of that period. Correct, and consistent by an explicit rule rather than by
+    looking equal.
+  - Recommendation: **B**, because it answers the question visitors ask ("will it rain today?") correctly, and the check keeps it
+    consistent with the hours.
+- **Words.** Headlines and sentences are generated from the timeline with a fixed vocabulary: the chance words follow the NWS terms
+  (slight chance 20%, chance 30 to 50%, likely 60 to 70%, then no qualifier); the type words come from the type chances; intensity from
+  the rate. Our words never come from a source's text.
+
+### 10.4 Every build checks itself before it publishes
+
+Each build of the timeline runs checks on its own output and does not publish if one fails (the last good version stays up, and the
+failure is reported in the job summary). At least:
+- no hour above the day's high or below the night's low, and the curve touches both;
+- the period chance is at least the highest hourly chance in the period (option B), or equals it (option A);
+- the period amount equals the sum of its hours;
+- every word matches its numbers (the chance word matches the chance, the type word the type chances, "ending at" the first dry step);
+- at a station with a report less than 30 minutes old, "now" matches the report (10.7);
+- the map field at a sample of places equals the timeline there.
+
+### 10.5 One version per page load
+
+Parts of the state refresh at different rates (precipitation every 5 minutes, hours every hour, days a few times a day). Each publish
+writes a **manifest**: the version of every part. The page reads the manifest once and fetches every part at that version, so one page
+view never mixes two builds. A part that is late keeps its previous version in the manifest; it is never mixed with a newer version of a
+part it depends on.
+
+### 10.6 Storage serves both the map and the place
+
+The map reads one image per field and time (as now). The page needs the whole timeline of one place, so the timeline is also stored by
+place: tiles of nearby places, each holding every time step and every quantity, so that one read (or a handful) answers a place. Both are
+written from the same build, under the same manifest version.
+
+### 10.7 Seams in time and space are blended, never switched
+
+- Where one source hands over to another (the radar forecast to the model hours, 1 km to 2.5 km, the hourly part to the daily part), the
+  weights change gradually over the hand-over period. No quantity may change source in one step.
+- Where a station has a fresh report, "now" at the station's cell equals the report, and the estimate around it is blended toward it. A
+  station report shown beside "now" therefore never contradicts it.
+
+### 10.8 The disagreements that are allowed, and how they are shown
+
+Only content we quote and do not control may differ from our numbers:
+- **NWS alerts**, shown unaltered and labeled as official. An alert can disagree with our forecast (a Winter Weather Advisory while we
+  show rain); it is never edited or hidden for that.
+- **NWS forecast text**, shown as the National Weather Service's own words in a clearly labeled place, never next to our numbers as if
+  it measured the same thing, and never used to build our words.
+- **The raw radar**, as a layer a visitor chooses, labeled as the radar's reflectivity and its own type label.
+Everything else on the page is ours and follows 10.1 to 10.7.
+
+### 10.9 Order of work (amends Part 9)
+
+Building the timeline comes before more forecast work, because every forecast improvement added before it widens the mix of sources on
+the page.
+1. Write the timeline (10.1) from the sources in use today: the NWS grid, our hourly correction, our day 1 to 3 forecast, our precipitation
+   estimate and type, the radar forecast, with the definitions of 10.3, the checks of 10.4, the manifest of 10.5 and the storage of 10.6.
+2. Switch every display to it, one quantity at a time and everywhere at once (10.2).
+3. Audit the site against it: every display either reads the timeline or is a defect.
+4. Then continue Part 9 (the learned blend, type beyond 2 hours, the temperature present) as changes inside the timeline, each passing the
+   ship rule and the checks.
 
 ---
 
