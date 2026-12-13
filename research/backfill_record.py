@@ -9,6 +9,8 @@ import premise_precip as PP
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(os.path.dirname(PP.D), 'backfill')
+OUT = os.environ.get('BF_OUT', OUT)                       # another output directory (a second backfill)
+HOURS = [int(h) for h in os.environ.get('BF_HOURS', '1,7,13,19').split(',')]   # issue hours (UTC), each at 20 past
 
 
 def one(at):
@@ -25,7 +27,7 @@ def one(at):
 
 if __name__ == '__main__':
     days = sys.argv[1:] or PP.DATES
-    jobs = [f'{d}{h:02d}20' for d in days for h in (1, 7, 13, 19)]
+    jobs = [f'{d}{h:02d}20' for d in days for h in HOURS]
     done = set()
     rd = os.path.join(OUT, 'record', 'radar')
     for d in os.listdir(rd) if os.path.isdir(rd) else []:

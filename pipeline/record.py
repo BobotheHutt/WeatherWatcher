@@ -16,6 +16,8 @@ Values are the images' codes: 0 = no radar coverage, otherwise 1 + reflectivity 
 Writes DEST/record/radar/YYYYmmdd/YYYYmmddHHMMSS.npz:
     ids (stations), minutes (lead of each frame; 0 = the newest observation), kind (0 observed, 1 forecast to 90 minutes, 2 radar forecast beyond 90 minutes, 3 hourly radar-to-HRRR blend to 6 hours),
     at, near (uint8, frames x stations), issued (ISO time)
+    pminutes, pat, pnear   when the run has precipitation-now frames (meta.json "precip"; LONG_ROOT/<base>/regional/*.png): the same
+                           sampling of the MRMS flag's share of precipitating cells, codes 0 = no coverage, otherwise 1 + round(20 x share)
 """
 import sys, os, json, math, datetime as dt
 import numpy as np
@@ -64,11 +66,26 @@ def radar(out_dir, long_root, stations, dest):
         mins.append(m); kinds.append(k); ats.append(a); nears.append(n)
     if not mins:
         print('record: no frames'); return 1
+    extra = {}
+    pr = meta.get('precip') or {}
+    if pr.get('base'):                                              # precipitation now from the MRMS flag, to 90 minutes (nowcast.precip_outputs)
+        pm, pa, pn = [], [], []
+        for nm in pr.get('frames', []):
+            p = os.path.join(long_root, pr['base'].strip('/'), 'regional', nm + '.png')
+            if not os.path.exists(p):
+                continue
+            img = np.asarray(Image.open(p).convert('L'))
+            if img.shape != (H, W):
+                continue
+            a, n = sample(img, cx, cy, ok)
+            pm.append(0 if nm == 'o0' else int(nm[1:])); pa.append(a); pn.append(n)
+        if pm:
+            extra = {'pminutes': np.array(pm, np.int16), 'pat': np.stack(pa), 'pnear': np.stack(pn)}
     t0 = dt.datetime.strptime(meta['issued'][:19], '%Y-%m-%dT%H:%M:%S')
     path = os.path.join(dest, 'record', 'radar', f'{t0:%Y%m%d}', f'{t0:%Y%m%d%H%M%S}.npz')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     np.savez_compressed(path, ids=np.array([s['id'] for s in st]), minutes=np.array(mins, np.int16), kind=np.array(kinds, np.int8),
-                        at=np.stack(ats), near=np.stack(nears), issued=np.array(meta['issued']))
+                        at=np.stack(ats), near=np.stack(nears), issued=np.array(meta['issued']), **extra)
     print(f'record: {path} frames {len(mins)} (to {max(mins)} min) stations {int(ok.sum())} bytes {os.path.getsize(path)}')
     return 0
 

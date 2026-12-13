@@ -12,8 +12,13 @@ What is scored (precipitation yes or no; the page counts 20 dBZ and more as prec
     radar      lead 0: the radar now at a place without a station (at >= 20 dBZ); leads 5 to 90 minutes: the radar forecast; 95 to 120:
                its extension; 125 to 400: the hourly radar-to-HRRR blend
     persist    the radar now carried unchanged to every lead (the baseline a forecast must beat)
-    page       lead 0 only: what the page says at the station itself (precipNow: at >= 20 dBZ, or near >= 20 dBZ when the station's report
-               says it is precipitating)
+    page       lead 0 only: the page's reflectivity rule at the station itself (at >= 20 dBZ, or near >= 20 dBZ when the station's report
+               says it is precipitating); the page used it until 2026-12-13 and still does when a run has no flag frames
+    flag       runs with flag frames (record.py pat, pnear): the MRMS flag's precipitating share >= 0.5 at the place, now and carried along
+               the motion to 90 minutes
+    flagpersist  the flag now carried unchanged (its baseline)
+    pageflag   lead 0 only: what the page says with the flag frames (precipNow: share >= 0.5 at the place, or within about 10 km when the
+               station's report says it is precipitating)
 Groups: all reports; "snow": reports of snow or of no precipitation (the other types left out); "light": reports of light precipitation
 or of none (moderate and heavy left out); the West (west of 105 W), the Plains (105 W
 to 90 W), the East.
@@ -30,6 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wxobs
 
 TH = 21                       # image code of 20 dBZ (codes are 1 + dBZ; 0 = no coverage)
+PTH = 11                      # flag frames: code of a precipitating share of 0.5 (codes are 1 + round(20 x share); site/app.js PRECIP_SHARE)
+PRODS = ('radar', 'persist', 'page', 'flag', 'flagpersist', 'pageflag')
 WIN = 600                     # seconds between the frame's time and the report
 BANDS = [('now', 0, 0), ('5 to 30 min', 5, 30), ('35 to 60 min', 35, 60), ('65 to 90 min', 65, 90), ('95 to 120 min', 95, 120),
          ('2 to 4 h', 121, 240), ('4 to 6.7 h', 241, 400)]
@@ -86,7 +93,7 @@ def score_day(rdir, wxdir, stations, day, csv=None):
     gmask = {'all': np.ones(nst, bool), 'west': lon < -105, 'plains': (lon >= -105) & (lon < -90), 'east': lon >= -90}
     V = np.concatenate([r['t0'] + 60 * r['minutes'].astype(np.int64) for r in recs])
     M = match(obs, nst, V)
-    C = {g: {p: {} for p in ('radar', 'persist', 'page')} for g in GROUPS}
+    C = {g: {p: {} for p in PRODS} for g in GROUPS}
     row = 0
     for r in recs:
         at, near, mins = r['at'], r['near'], r['minutes']
@@ -95,11 +102,19 @@ def score_day(rdir, wxdir, stations, day, csv=None):
             row += len(mins); continue
         cov = at[i0] > 0
         now = at[i0] >= TH
+        pm = r.get('pminutes'); pidx = {int(m): j for j, m in enumerate(pm)} if pm is not None else {}
+        pat, pnear = r.get('pat'), r.get('pnear')
+        pnow = pat[pidx[0]] >= PTH if 0 in pidx else None
         for k, m in enumerate(mins):
             mk = M[row + k]; have = (mk >= 0) & cov
             y = np.zeros(nst, bool); ty = np.zeros(nst, np.int8); it = np.zeros(nst, np.int8)
             y[have] = obs['precip'][mk[have]] == 1; ty[have] = obs['typ'][mk[have]]; it[have] = obs['inten'][mk[have]]
             prods = {'radar': at[k] >= TH, 'persist': now} if m > 0 else {'radar': now, 'page': now | ((near[i0] >= TH) & y)}
+            if pnow is not None and int(m) in pidx:
+                if m > 0:
+                    prods.update(flag=pat[pidx[int(m)]] >= PTH, flagpersist=pnow)
+                else:
+                    prods.update(flag=pnow, pageflag=pnow | ((pnear[pidx[0]] >= PTH) & y))
             for g in GROUPS:
                 gm = have & (((ty == 0) | (ty == 3)) if g == 'snow' else (it <= 1) if g == 'light' else gmask[g])
                 if not gm.any():
@@ -111,7 +126,7 @@ def score_day(rdir, wxdir, stations, day, csv=None):
                     c[0] += int((ff & yy).sum()); c[1] += int((ff & ~yy).sum()); c[2] += int((~ff & yy).sum()); c[3] += int(gm.sum())
         row += len(mins)
     return {'day': f'{day:%Y-%m-%d}', 'issues': len(recs), 'counts': C,
-            'note': 'counts are [hits, false alarms, misses, rows]; leads in minutes; 20 dBZ threshold; reports within 10 minutes'}
+            'note': 'counts are [hits, false alarms, misses, rows]; leads in minutes; 20 dBZ, or a flag share of 0.5; reports within 10 minutes'}
 
 
 def band_sum(c, lo, hi):
@@ -148,14 +163,17 @@ def summary(days):
         G = {}
         for nm, lo, hi in BANDS:
             e = {}
-            for p in ('radar', 'persist', 'page'):
-                A = np.array([band_sum(d['counts'][g][p], lo, hi) for d in days])
+            for p in PRODS:
+                A = np.array([band_sum(d['counts'][g].get(p, {}), lo, hi) for d in days])
                 if A[:, 3].sum() == 0:
                     continue
                 e[p] = {**stats(A), 'rows': int(A[:, 3].sum())}
             if 'radar' in e and 'persist' in e:
                 e['radar_minus_persist_csi'] = csi_diff(np.array([band_sum(d['counts'][g]['radar'], lo, hi) for d in days]),
                                                         np.array([band_sum(d['counts'][g]['persist'], lo, hi) for d in days]))
+            if 'flag' in e and 'flagpersist' in e:
+                e['flag_minus_persist_csi'] = csi_diff(np.array([band_sum(d['counts'][g].get('flag', {}), lo, hi) for d in days]),
+                                                       np.array([band_sum(d['counts'][g].get('flagpersist', {}), lo, hi) for d in days]))
             if e:
                 G[nm] = e
         out['groups'][g] = G
@@ -165,7 +183,7 @@ def summary(days):
 def markdown(s):
     pct = lambda x: f'{100 * x[0]:.0f}% [{100 * x[1]:.0f}, {100 * x[2]:.0f}]'
     L = [f"### Precipitation against station reports ({len(s['days'])} days, {s['days'][0]} to {s['days'][-1]})", '',
-         'Precipitation yes or no at 20 dBZ, against the station report nearest the valid time. "Now" is the radar at a place without a station; '
+         'Precipitation yes or no at 20 dBZ (MRMS flag rows: a precipitating share of 0.5), against the station report nearest the valid time. "Now" is the radar at a place without a station; '
          'the page row is what the page says at the station itself. Intervals: 95% over days.', '']
     for g, nm in (('all', 'All reports'), ('snow', 'Snow or no precipitation'), ('light', 'Light or no precipitation'), ('west', 'West of 105 W')):
         G = s['groups'].get(g, {})
@@ -183,7 +201,14 @@ def markdown(s):
                      + (f'{df[0]:+.3f} [{df[1]:+.3f}, {df[2]:+.3f}]' if df else '') + ' |')
             if b == 'now' and 'page' in e:
                 p = e['page']
-                L.append(f"| now, page at the station | {p['rows']} | {pct(p['csi'])} | {pct(p['pod'])} | {pct(p['far'])} | {p['bias'][0]:.2f} | | |")
+                L.append(f"| now, page at the station (20 dBZ rule) | {p['rows']} | {pct(p['csi'])} | {pct(p['pod'])} | {pct(p['far'])} | {p['bias'][0]:.2f} | | |")
+            if 'flag' in e:
+                r = e['flag']; ps = pct(e['flagpersist']['csi']) if 'flagpersist' in e else ''; df = e.get('flag_minus_persist_csi')
+                L.append(f"| {b}, MRMS flag | {r['rows']} | {pct(r['csi'])} | {pct(r['pod'])} | {pct(r['far'])} | {r['bias'][0]:.2f} | {ps} | "
+                         + (f'{df[0]:+.3f} [{df[1]:+.3f}, {df[2]:+.3f}]' if df else '') + ' |')
+            if b == 'now' and 'pageflag' in e:
+                p = e['pageflag']
+                L.append(f"| now, page at the station (flag rule) | {p['rows']} | {pct(p['csi'])} | {pct(p['pod'])} | {pct(p['far'])} | {p['bias'][0]:.2f} | | |")
         L.append('')
     return '\n'.join(L) + '\n'
 

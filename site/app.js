@@ -12,7 +12,13 @@ const MAPLIBRE = {
 const STYLES = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
 const US_VIEW = { center: [-96, 38.5], zoom: 3.3 };
 const LEVEL_ZOOM = 4.8;                 // below this zoom the coarse national images are used
-const RAIN_DBZ = 20;                    // threshold used in the verification work
+const RAIN_DBZ = 20;                    // reflectivity rule for precipitation at a place, used when a run has no flag frames
+// Precipitation at a place, from the MRMS precipitation flag (meta.precip): the share of the 4.4 km cell's 1 km cells that the flag marks as
+// precipitating, at least one half. On the winter test dates it found 63% of the precipitation stations reported, the 20 dBZ rule 35%, with
+// as many false alarms per call (docs/RESEARCH.md section 19).
+const PRECIP_SHARE = 0.5;
+const wetAt = (x) => (x.pat != null ? x.pat >= PRECIP_SHARE : x.at >= RAIN_DBZ);
+const wetNear = (x) => (x.pnear != null ? x.pnear >= PRECIP_SHARE : x.near >= RAIN_DBZ);
 const STALE_MIN = 25;
 const KT_MPH = 1.150779, KMH_MPH = 1 / 1.609344;
 // One color family per kind of precipitation (MRMS precipitation type), each from light to heavy: 13 colors for 10, 15, ... 70+ dBZ.
@@ -548,7 +554,7 @@ function compass16(dg) { return dg == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E',
 // what is ahead: the radar at this place first, when it shows precipitation here or approaching; then the forecast's changes
 function renderAhead() {
   const d = F.data; if (!d) return;
-  const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && x.near >= RAIN_DBZ) ? [pointSentence(S.series)] : [];
+  const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && wetNear(x)) ? [pointSentence(S.series)] : [];
   const items = ahead(d), end = d.days[0] ? d.days[0].t1 : Date.now() + 12 * H1;
   let head = r[0];
   if (!head) { const p = items.find((x) => x.precip && x.t < end); if (p) { head = p.s; items.splice(items.indexOf(p), 1); } else head = todaySentence(d); }
@@ -655,17 +661,19 @@ function renderRainStrip(show) {
   const snowy = pn && pn.kind ? pn.kind === 'snow' : !!(h0 && isSnowy(h0));
   const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[snowy ? 'snow' : S.palette], lv = LEVEL_DBZ[snowy ? 'snow' : 'rain'];
   const col = (z) => cols[Math.max(0, Math.min(12, Math.floor((z - 10) / 5)))];
+  // with flag frames the bars follow the flag (at least the lowest bar where it shows precipitation, none where it does not)
+  const barZ = (z, wet, flag) => (wet ? Math.max(z, RAIN_DBZ - 5) : flag ? -1 : z);
   const bar = (z, tag) => z >= RAIN_DBZ - 5 ? `<${tag} style="height:${Math.max(3, y(z))}%;background:${col(z)}"></${tag}>` : '';
   const pts = s.filter((x) => x.minutes >= 0 && x.minutes <= 90), n = pts.length;
   el.innerHTML = `<div class="rs" role="img" aria-label="Radar intensity at this place for the next 90 minutes">`
     + `<div class="rs-y" aria-hidden="true">${[[snowy ? lo : RAIN_DBZ, 'Light'], [lv[0], 'Moderate'], [lv[1], 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
     + `<div class="rs-plot">${lv.map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
-    + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(x.near, 'u')}${bar(x.at, 's')}</i>`).join('') + '</div>'
+    + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(barZ(x.near, wetNear(x), x.pnear != null), 'u')}${bar(barZ(x.at, wetAt(x), x.pat != null), 's')}</i>`).join('') + '</div>'
     + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`;
   el.hidden = false;
 }
-// Is it raining or snowing here now? Where the radar covers the place it decides: precipitation at the point, or within about 10 km when a
-// station report of the last hour says so; nothing within 10 km means it has stopped, whatever an older report said. Without radar, a station
+// Is it raining or snowing here now? Where the radar covers the place it decides: precipitation at the point (the MRMS flag, or 20 dBZ for a
+// run without flag frames: wetAt), or within about 10 km when a station report of the last hour says so; nothing within 10 km means it has stopped, whatever an older report said. Without radar, a station
 // report less than an hour old. The NWS forecast for the hour is not used for "now": it can lag (19% an hour into rain, Richland, 2026-12-09).
 const PRECIP_RX = /rain|drizzle|shower|thunder|snow|sleet|ice pellets|hail|graupel|flurr/i;
 const PN_WORDS = { rain: ['', 'Light Rain', 'Rain', 'Heavy Rain'], snow: ['', 'Light Snow', 'Snow', 'Heavy Snow'] };
@@ -675,9 +683,9 @@ function precipNow(d) {
   const h0 = d.hours.find((h) => !h.past) || d.hours[0], kind = oKind || (h0 && isSnowy(h0) ? 'snow' : 'rain');
   const s = S.series, r = s && s.find((x) => x.minutes === 0);
   if (r && r.covered) {
-    const at = r.at >= RAIN_DBZ;
-    if (!at && !(r.near >= RAIN_DBZ && oKind)) return { dry: true };
-    const end = s.filter((x) => x.kind === 'fcst').find((x) => x.near < RAIN_DBZ);
+    const at = wetAt(r);
+    if (!at && !(wetNear(r) && oKind)) return { dry: true };
+    const end = s.filter((x) => x.kind === 'fcst').find((x) => !wetNear(x));
     const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
     return { kind, lv: at ? (r.at >= lv[1] ? 3 : r.at >= lv[0] ? 2 : 1) : 1, src: 'radar', end: end ? end.minutes : null };
   }
@@ -1419,6 +1427,7 @@ const version = () => S.meta.rev || S.meta.issued;
 // (the same radar can come again with new satellite images); the radar images, and everything made from them, are kept per cycle.
 const cycId = (M) => M.issued + '|' + ((M.long && M.long.base) || '');
 function frameUrl(level, name, M = S.meta) {
+  if (level.startsWith('p:')) return `${DATA}/${M.precip.base}${level.slice(2)}/${name}.png`;   // flag frames (precipitation at a place)
   const L = M && M.long;
   if (L && M._long && M._long.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
   return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(M.rev || M.issued)}`;
@@ -1500,8 +1509,9 @@ function stageReady(meta, fineFrames, T) {
   }
   return ok;
 }
-// reflectivity at the place, for the given frames: at the point and the strongest within R cells
-async function pointSeries(level, frames, R) {
+// reflectivity at the place, for the given frames: at the point and the strongest within R cells; with flag frames (meta.precip) also the
+// precipitating share at the point (pat) and the largest within R cells (pnear), for frames whose minutes are a multiple of pEvery
+async function pointSeries(level, frames, R, pEvery = 5) {
   const m = S.meta, lv = m.levels[level], b = m.bounds;
   const cx = Math.floor((S.loc.lon - b.west) / (b.east - b.west) * lv.width);
   const cy = Math.floor((mercY(b.north) - mercY(S.loc.lat)) / (mercY(b.north) - mercY(b.south)) * lv.height);
@@ -1511,7 +1521,14 @@ async function pointSeries(level, frames, R) {
     const x0 = Math.max(0, cx - R), y0 = Math.max(0, cy - R), w = Math.min(lv.width, cx + R + 1) - x0, h = Math.min(lv.height, cy + R + 1) - y0;
     const p = d.ctx.getImageData(x0, y0, w, h).data; let at = 0, near = 0, covered = true;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = p[(j * w + i) * 4]; const dbz = v ? v - 1 : -1; near = Math.max(near, dbz); if (x0 + i === cx && y0 + j === cy) { at = dbz; covered = v !== 0; } }
-    return { minutes: f.minutes, kind: f.kind, at, near, covered };
+    let pat = null, pnear = null;
+    if (m.precip && m.precip.frames.includes(f.name) && f.minutes % pEvery === 0) {
+      try {
+        const q = (await decode('p:' + level, f.name)).ctx.getImageData(x0, y0, w, h).data; pat = -1; pnear = -1;
+        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = q[(j * w + i) * 4], sh = v ? (v - 1) / 20 : -1; pnear = Math.max(pnear, sh); if (x0 + i === cx && y0 + j === cy) pat = sh; }
+      } catch (e) { pat = pnear = null; }                         // without the flag frame this frame uses the reflectivity rule
+    }
+    return { minutes: f.minutes, kind: f.kind, at, near, covered, pat, pnear };
   }));
 }
 // The next 90 minutes at the place in one short sentence, from the radar and the radar forecast, with the type from the same rule as the
@@ -1525,14 +1542,14 @@ function pointSentence(s) {
   const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
   const what = (dbz) => (dbz >= lv[1] ? 'Heavy ' : dbz >= lv[0] ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 && kind === 'rain' ? ', possibly hail,' : '');
   // falling here: at the point, or within 10 km with a station report of it in the last hour (precipNow)
-  const here = now.at >= RAIN_DBZ ? now.at : pn && pn.kind && pn.src === 'radar' && now.near >= RAIN_DBZ ? RAIN_DBZ : null;
+  const here = wetAt(now) ? Math.max(now.at, 0) : pn && pn.kind && pn.src === 'radar' && wetNear(now) ? 0 : null;
   if (here != null) {
-    const end = fc.find((x) => x.near < RAIN_DBZ);
+    const end = fc.find((x) => !wetNear(x));
     return end ? `${what(here)} ending in about ${end.minutes} minutes.` : `${what(here)} for at least the next 90 minutes.`;
   }
   const word = kind === 'snow' ? 'Snow' : 'Rain';
-  const a = fc.find((x) => x.at >= RAIN_DBZ), e = fc.find((x) => x.near >= RAIN_DBZ);
-  if (!e) return now.near >= RAIN_DBZ ? `${word} nearby, not expected here in the next 90 minutes.` : `No ${kind} expected in the next 90 minutes.`;
+  const a = fc.find(wetAt), e = fc.find(wetNear);
+  if (!e) return wetNear(now) ? `${word} nearby, not expected here in the next 90 minutes.` : `No ${kind} expected in the next 90 minutes.`;
   if (a && a.minutes !== e.minutes) return `${word} likely to start in ${e.minutes} to ${a.minutes} minutes.`;
   return `${word} likely to start in about ${e.minutes} minutes.`;
 }
@@ -1544,9 +1561,9 @@ async function loadSoon() {
   const loc = S.loc, ver = version();
   let s = null, fine = false;
   try {
-    const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2);
-    // the regional images only when something is near on the national ones
-    fine = !!nat && Math.max(...nat.map((x) => x.near)) >= 15;
+    const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2, 30);
+    // the regional images only when something is near on the national ones (reflectivity, or the flag every 30 minutes)
+    fine = !!nat && (Math.max(...nat.map((x) => x.near)) >= 15 || nat.some((x) => x.pnear != null && x.pnear >= PRECIP_SHARE));
     s = fine ? await pointSeries('regional', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2) : nat;
   } catch (e) { s = null; fine = false; }
   if (loc !== S.loc || ver !== version()) return;

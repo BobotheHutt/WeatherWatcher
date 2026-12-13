@@ -16,6 +16,9 @@ Output (all Web Mercator, so the browser can place the images without reprojecti
 With --long DIR, the map's preview frames beyond 90 minutes are written to DIR for the R2 bucket (pipeline/longrange.py: radar
 extrapolation to 2 hours, then the radar handed over to the HRRR to 6 hours); meta.json names them under "long".
 
+With --long DIR, the precipitation-now frames are also written there: radar/v3/<issue>/precip/{regional,national}/o0.png and f5.png ... f90.png, the newest
+MRMS PrecipFlag scan's share of precipitating cells per 4.4 km cell (national: the largest in each 4 x 4 block), carried along the motion; meta.json names them under "precip".
+
 With --fine DIR [--fine-have LISTING], the 1 km loop of the map is written to DIR for the R2 bucket (pipeline/fine.py): one file
 per MRMS scan of the last hour, radar/v2/scan/YYYYmmddHHMMSS.bin (scans named in LISTING, the output of `aws s3 ls` of that prefix,
 are not written again), and one forecast file per run, radar/v2/fcst/YYYYmmddHHMMSS.bin. meta.json names them under "fine".
@@ -107,6 +110,47 @@ def type_frac(key):
     pr = np.maximum((v > 0).reshape(875, 4, 1750, 4).sum(axis=(1, 3)), 1)
     share = lambda c: ((v == c).reshape(875, 4, 1750, 4).sum(axis=(1, 3)) / pr).astype(np.float32)
     return share(3), share(7)
+
+
+def precip_share(key):
+    """share of the covered 0.01 degree cells with precipitation in the MRMS flag (flag > 0), per 4.4 km working-grid cell, and coverage"""
+    v = flag_raw(key)
+    cov = (v >= -2).reshape(875, 4, 1750, 4).sum(axis=(1, 3))
+    pr = (v > 0).reshape(875, 4, 1750, 4).sum(axis=(1, 3))
+    return (pr / np.maximum(cov, 1)).astype(np.float32), (cov > 0).astype(np.uint8)
+
+
+def share_mercator(sh, cov, maps):
+    """a 0 to 1 share on the working grid -> Web Mercator image: 0 = no coverage, otherwise 1 + round(20 * share) (steps of 0.05)"""
+    mx, my, H, W = maps
+    ss = cv2.remap(sh.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    cc = cv2.remap(cov, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    out = 1 + np.rint(np.clip(ss, 0, 1) * 20).astype(np.uint8)
+    out[cc == 0] = 0
+    return out
+
+
+def precip_outputs(long_dir, t0, flags, tmaps, cov0, maps):
+    """precipitation now from the MRMS flag, for the page's "is it precipitating here" (RESEARCH.md section 19): the newest scan's share
+    of precipitating cells per 4.4 km cell, carried along the motion to 90 minutes like the snow share; written next to the long frames"""
+    k0 = nearest_key(flags, t0)
+    if not k0:
+        return None
+    sh, cov = precip_share(k0)
+    base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'
+    names = {'o0': (sh, cov)}
+    for L in LEADS:
+        px, py = tmaps[L]
+        f = cv2.remap(sh, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), C_BLUR * L) if C_BLUR * L > 0.3 else f, cov0)
+    for nm, (a, c) in names.items():
+        img = share_mercator(a, c, maps)
+        save_png(os.path.join(long_dir, base, 'regional', nm + '.png'), img)
+        H, W = img.shape                                            # national: the largest share in each 4 x 4 block (the page's first check)
+        b = img[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
+        save_png(os.path.join(long_dir, base, 'national', nm + '.png'), b.max(axis=(1, 3)).astype(np.uint8))
+    return {'base': base, 'frames': list(names), 'time': key_time(k0).isoformat() + 'Z',
+            'encoding': '0 = no coverage; otherwise 1 + round(20 x share of the 0.01 degree cells with precipitation in MRMS PrecipFlag)'}
 
 
 def nearest_key(keys, t, tol=150):
@@ -412,6 +456,12 @@ def main():
         except Exception as e:
             print('long range failed:', repr(e))
     t_long = time.time() - t_long
+    precip_meta = None
+    if long_dir:
+        try:                                                        # without it the page uses the reflectivity rule
+            precip_meta = precip_outputs(long_dir, t0, flags, tmaps, cov0, maps)
+        except Exception as e:
+            print('precipitation flag frames failed:', repr(e)[:160])
     listing.sort(key=lambda f: f['minutes'])
     nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
     fine_meta, t_fine = None, time.time()
@@ -435,6 +485,7 @@ def main():
         'motion': 'motion.json',
         **({'fine': fine_meta} if fine_meta else {}),
         **({'long': long_meta} if long_meta else {}),
+        **({'precip': precip_meta} if precip_meta else {}),
         'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
     }
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
