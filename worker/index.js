@@ -11,6 +11,8 @@
 //     (cached 20 seconds) and then reads every file from that exact commit. Commit URLs never change, so they can be
 //     cached for a long time, and all files a page uses come from the same cycle.
 
+import { build as buildTimeline } from './timeline.js';
+
 const GH_REPO = 'BobotheHutt/weatherwatcher';
 const WORKFLOW = 'nowcast.yml';
 const RAW = `https://raw.githubusercontent.com/${GH_REPO}`;
@@ -311,7 +313,7 @@ async function oursPart(lat, lon, ctx) {
 }
 // days 1 to 3 at the place (pipeline/days13.py): one tile of corr/days/ by byte range, as oursPart. Temperature and dew point are half the
 // NBM plus the MOS correction (th, dh; the page adds half the official forecast), wind the adjusted NBM wind in mph; null when there is none
-async function daysPart(lat, lon, ctx) {
+export async function daysPart(lat, lon, ctx) {
   const latest = await cached('cd/latest', async () => [await (await fetch(`${DATA}/corr/days/latest.json`, { cf: { cacheTtl: 0 } })).json(), 300], ctx);
   if (Date.now() - Date.parse(latest.issue) > 9 * H1) return null;
   return cached(`cd/${latest.path}/${lat},${lon}`, async () => {
@@ -331,6 +333,9 @@ async function daysPart(lat, lon, ctx) {
     return [{ h, hl }, 6 * 3600];
   }, ctx);
 }
+// The forecast of one place as one timeline (docs/SYSTEM.md, Part 10; worker/timeline.js), built here from the NWS grid, our next 12 hours, our
+// days 1 to 3 and the station report, and streamed as NDJSON lines {k, v} or {k, err}: "tl" (the timeline) and "alerts" (the active alerts,
+// quoted as issued). A timeline whose checks fail is not sent while an earlier good one of the place is cached (kept 6 hours); it is logged.
 export function forecast(url, ctx) {
   const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
   if (!(lat >= -15 && lat <= 72 && lon >= -180 && lon <= 180 && url.searchParams.get('lat') && url.searchParams.get('lon'))) {
@@ -339,12 +344,24 @@ export function forecast(url, ctx) {
   const la = lat.toFixed(4), lo = lon.toFixed(4);
   const { readable, writable } = new TransformStream(), w = writable.getWriter(), enc = new TextEncoder();
   const send = (k, p) => p.then((v) => ({ k, v }), (e) => ({ k, err: String((e && e.message) || e) })).then((x) => w.write(enc.encode(JSON.stringify(x) + '\n')));
-  const fc = fcPart(la, lo, ctx);
-  ctx.waitUntil(Promise.all([
-    send('fc', fc), send('alerts', alertsPart(la, lo, ctx)), send('ours', oursPart(la, lo, ctx)), send('days', daysPart(la, lo, ctx)),
-    send('obs', fc.then((f) => obsPart(f.stations, lat, lon, f.grid.elevation, ctx))),
-  ]).finally(() => w.close().catch(() => {})));
+  ctx.waitUntil(Promise.all([send('tl', timelinePart(la, lo, lat, lon, ctx)), send('alerts', alertsPart(la, lo, ctx))])
+    .finally(() => w.close().catch(() => {})));
   return new Response(readable, { headers: { ...CORS, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now()) {
+  const fc = await fcPart(la, lo, ctx);
+  const [ours, days, obs] = await Promise.all([oursPart(la, lo, ctx).catch(() => null), daysPart(la, lo, ctx).catch(() => null),
+    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null)]);
+  const src = { fc, ours, days, obs, lat: +la, lon: +lo };
+  const v = buildTimeline(src, now);
+  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
+  if (!v.checks.length) {
+    if (c) ctx.waitUntil(c.put(key, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=21600' } })));
+    return v;
+  }
+  console.error('timeline checks failed', la, lo, JSON.stringify(v.checks));
+  const good = c ? await c.match(key) : null;
+  return good ? { ...(await good.json()), stale: true } : v;
 }
 
 // which workflows to start at a cron time (every 5 minutes): the nowcast always, the hourly correction at :10 (the NBM run

@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart } from './index.js';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
@@ -71,16 +71,16 @@ assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 20)), ['nowcast.yml']);
 const n0 = calls.length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
 await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(calls.length - n0, 2);
 
-// /v1/forecast: four parts, one line each; a failed part has "err"; a station report too old is skipped for the next station
+// /v1/forecast: the timeline and the alerts, one line each; a failed part has "err"; a station report too old is skipped for the next station
 {
-  const T = '2026-12-06T23:00:00+00:00', now = new Date(Date.now() - 20 * 60e3).toISOString(), old = new Date(Date.now() - 3 * 3600e3).toISOString();
+  const T = new Date(Math.floor(Date.now() / 3600e3) * 3600e3 - 3600e3).toISOString().replace('.000Z', '+00:00'), now = new Date(Date.now() - 20 * 60e3).toISOString(), old = new Date(Date.now() - 3 * 3600e3).toISOString();
   globalThis.caches = undefined;
   globalThis.fetch = async (url) => {
     url = String(url);
     const J = (x) => Response.json(x);
     if (url.includes('/points/')) return J({ properties: { forecastGridData: 'https://api.weather.gov/gridpoints/PDT/1,2', forecastHourly: 'https://api.weather.gov/h',
       forecast: 'https://api.weather.gov/d', observationStations: 'https://api.weather.gov/st', timeZone: 'America/Los_Angeles', relativeLocation: { properties: { city: 'Richland', state: 'WA' } } } });
-    if (url.endsWith('/gridpoints/PDT/1,2')) return J({ properties: { updateTime: T, elevation: { value: 120 }, temperature: { uom: 'degC', values: [{ validTime: T + '/PT1H', value: 5 }] }, extra: { values: [1] } } });
+    if (url.endsWith('/gridpoints/PDT/1,2')) return J({ properties: { updateTime: T, elevation: { value: 120 }, temperature: { uom: 'degC', values: [{ validTime: T + '/PT6H', value: 5 }] }, extra: { values: [1] } } });
     if (url.endsWith('/h')) return J({ properties: { periods: [{ startTime: T, shortForecast: 'Patchy Fog', other: 1 }] } });
     if (url.endsWith('/d')) return J({ properties: { periods: [{ startTime: T, endTime: T, name: 'Tonight', isDaytime: false, temperature: 33, shortForecast: 'Fog', detailedForecast: 'Fog.', icon: 'x' }] } });
     if (url.includes('/st?limit=4')) return J({ features: [['KAAA', -119.2, 46.2], ['KBBB', -119.3, 46.3]].map(([id, lo, la]) => ({ properties: { stationIdentifier: id, name: id, elevation: { value: 130 } }, geometry: { coordinates: [lo, la] } })) });
@@ -95,15 +95,13 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
   const pend = []; r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil: (p) => pend.push(p) });
   assert.equal(r.status, 200); assert.match(r.headers.get('Content-Type'), /ndjson/);
   const parts = Object.fromEntries((await r.text()).trim().split('\n').map((l) => JSON.parse(l)).map((x) => [x.k, x]));
-  assert.deepEqual(Object.keys(parts).sort(), ['alerts', 'days', 'fc', 'obs', 'ours']);
-  const fc = parts.fc.v;
-  assert.equal(fc.tz, 'America/Los_Angeles'); assert.deepEqual(fc.rel, { city: 'Richland', state: 'WA' }); assert.equal(fc.grid.elevation, 120);
-  assert.deepEqual(fc.grid.temperature, { values: [{ validTime: T + '/PT1H', value: 5 }] }); assert.equal(fc.grid.extra, undefined);
-  assert.deepEqual(fc.hourly, [[T, 'Patchy Fog']]); assert.equal(fc.periods[0].icon, undefined); assert.equal(fc.stations.length, 2);
+  assert.deepEqual(Object.keys(parts).sort(), ['alerts', 'tl']);
+  const tl = parts.tl.v;
+  assert.equal(tl.tz, 'America/Los_Angeles'); assert.deepEqual(tl.rel, { city: 'Richland', state: 'WA' }); assert.deepEqual(tl.checks, []);
+  assert.equal(tl.hours.length, 6); assert.equal(tl.quoted.periods[0].text, 'Fog.');
   assert.ok(parts.alerts.err);                                         // the page fetches the alerts itself
-  assert.equal(parts.obs.v.obs.station, 'KBBB'); assert.equal(parts.obs.v.obs.temp, 41);
-  assert.equal(parts.ours.v, null);                                    // an old correction is not given
-  assert.equal(parts.days.v, null);                                    // nor old days 1 to 3
+  assert.equal(tl.now.src, 'station'); assert.equal(tl.now.station, 'KBBB'); assert.equal(tl.now.temp, 41); assert.equal(tl.now.word, 'Fog');
+  assert.equal(tl.versions.ours, null); assert.equal(tl.versions.days, null);   // an old correction and old days 1 to 3 are not used
   assert.equal((await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=x'), {})).status, 400);
 
   // a METAR newer than the NWS feed is used (with the pressure change from the METAR 3 hours before); both too old gives "old"
@@ -117,9 +115,9 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
     return prev(url);
   };
   r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil() {} });
-  let o = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'obs').v;
-  assert.equal(o.why, 'metar'); assert.equal(o.obs.station, 'KBBB'); assert.equal(o.obs.text, 'Light Rain');
-  assert.equal(Math.round(o.obs.temp * 10), 469); assert.equal(Math.round(o.obs.wind * 10), 92); assert.equal(o.obs.vis, 16093.44); assert.equal(Math.round(o.obs.dp3), -50);
+  let o = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'tl').v.now;
+  assert.equal(o.src, 'station'); assert.equal(o.station, 'KBBB'); assert.equal(o.word, 'Light Rain');
+  assert.equal(o.temp, 46.9); assert.equal(o.wind, 9.2); assert.equal(o.vis, 16093.44); assert.equal(Math.round(o.dp3), -50);
   globalThis.fetch = async (url) => {
     url = String(url);
     if (url.includes('aviationweather.gov')) return Response.json([{ obsTime: t(120), temp: 9, dewp: 1, wspd: 0, clouds: [] }]);
@@ -127,8 +125,8 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
     return prev(url);
   };
   r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil() {} });
-  o = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'obs').v;
-  assert.deepEqual(o, { obs: null, why: 'old' });
+  o = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'tl').v;
+  assert.equal(o.now.src, 'forecast'); assert.equal(o.obsWhy, 'old');
   globalThis.fetch = prev;
 }
 assert.equal(metarText('-RA BR', ['OVC']), 'Light Rain and Mist');
@@ -184,8 +182,7 @@ assert.equal(metarText(null, []), null);
     if (url.endsWith('/corr/days/x/grid.bin')) { range = o.headers.Range; return new Response(blob, { status: 206 }); }
     return prev(url, o);
   };
-  r = await handleFetch(new Request(`https://api.weatherwatcher.net/v1/forecast?lat=${lat}&lon=${lon}`), {}, { waitUntil() {} });
-  const d = (await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'days').v;
+  const d = await daysPart(lat.toFixed(4), lon.toFixed(4), { waitUntil() {} });
   assert.equal(range, `bytes=0-${blob.length - 1}`);
   const h = d.h;
   assert.equal(h.length, 2); assert.equal(h[0].t, Date.parse(issue) + 12 * 3600e3);

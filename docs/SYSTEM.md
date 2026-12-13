@@ -371,12 +371,12 @@ the page.
 next 12 hours, our days 1 to 3, the station report). It is a pure function with the checks of 10.4 built in, tested in
 `worker/timeline.test.mjs` on synthetic inputs (each rule of 10.3, 10.4 and 10.7, and that each check catches the fault it is for) and on
 recorded responses for nine places (Kansas City, Seattle, Denver, Miami, Boston, Phoenix, Buffalo, Anchorage, Salt Lake City): every
-check passes. Nothing on the site or the Worker uses it yet (step 2).
+check passes.
 
 What it does:
 - hours from the past hour to day 7; our day 1 to 3 and our next 12 hours replace the official values as on the page today, and where
   each ends its difference from the next source fades out over 6 and 3 hours (10.7); the current hour, before our first hour, leans
-  halfway toward it; a station report less than 30 minutes old sets the current hour and fades out over 3 hours;
+  halfway toward it; a station report less than 90 minutes old (the page's existing rule) sets the current hour and fades out over 3 hours;
 - days (midnight to midnight) and nights (6 PM to 6 AM), each with its high (7 AM to 7 PM) or low (7 PM to 8 AM), chance, amount, snow, types, sky and words; the
   curve is moved to reach the stated high and low (our day 1 to 3 values, else the NWS grid) except where our next 12 hours are, and the
   high and low are then read off the curve, so the hours and the day always agree;
@@ -393,8 +393,27 @@ stated high and low on all 55 recorded days and 63 nights after the first (the f
 forecast). Cost:
 - A build takes about 1 to 9 ms of CPU in a warm Worker and about 25 ms in a cold one (Node on this machine). The owner's account is on
   the Workers paid plan, which allows far more CPU per request and includes 30 million CPU milliseconds a month for the account; at 10 ms
-  a build, even 100,000 page views a month use about 1 million. Built timelines will still be cached per place and version (step 2), so repeat
-  visits do not rebuild. The output is about 60 KB of JSON for a week, about 6 KB compressed.
+  a build, even 100,000 page views a month use about 1 million. The inputs it is built from are each cached by the Worker as before, so a
+  build costs only its own CPU. The output is about 60 KB of JSON for a week, about 6 KB compressed.
+
+### 10.11 Status of the switch (step 2, built 2026-12-13, not yet live)
+
+Done as one release, as the owner chose (traffic is low and the old page already had inconsistencies), on the working branch only:
+- the Worker's `/v1/forecast` streams two parts, `tl` (the timeline, built per request from the cached parts) and `alerts`; a timeline
+  that fails a check is logged and replaced by the last one for the place that passed (kept in the Cloudflare cache for 6 hours, marked
+  `stale`), or sent as it is when there is none;
+- the page draws everything from the timeline: the current conditions, the Today sentence and what is ahead, the hours, the days and
+  nights and their words and symbols; its own forecast code (the NWS fetches, the merging of our hours and days, the words) is removed.
+  The NWS text is shown as quoted content, labeled as the NWS forecast; alerts still come from the NWS (through the Worker, else directly);
+- the map colors echo by our estimate's type where it has weight, and draws echo our estimate finds not reaching the ground faint;
+- `node worker/timeline.test.mjs` runs before every Worker deploy.
+
+Checked locally with recorded inputs for Kansas City, Seattle, Buffalo, Anchorage and Miami: Today, Week and the radar map render with no
+page errors, and the numbers shown equal the timeline's.
+
+Stopgaps that remain (each inside the timeline, so the page does not change when they are replaced): the day chance from the NWS blocks
+(NBM chances next, RESEARCH 24); amounts spread evenly over the NWS 6-hour blocks; the 5-minute radar part (the 90-minute strip and the
+radar headline) is still assembled in the browser from our frames; type beyond 2 hours is the NWS grid's (task: type to 6 hours).
 
 ---
 

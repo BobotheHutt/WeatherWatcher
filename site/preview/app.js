@@ -108,7 +108,7 @@ function sunTimes(ms, lat, lon) {
 
 // ---- icons --------------------------------------------------------------------------------------------------------
 const icon = (id, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-function iconFromText(t, day) {        // NWS short forecast wording to an icon
+function iconFromText(t, day) {        // a station report's words ("Light Snow", "Overcast") to an icon
   t = String(t || '').toLowerCase();
   if (/thunder|t-storm/.test(t)) return 'thunder';
   if (/freezing|sleet|ice|wintry/.test(t) || (/snow/.test(t) && /rain/.test(t))) return 'mix';
@@ -123,20 +123,8 @@ function iconFromText(t, day) {        // NWS short forecast wording to an icon
   if (/wind|breezy|blustery/.test(t)) return 'wind';
   return day ? 'pday' : 'pnight';
 }
-function iconFromHour(h) {             // grid values to an icon, for hours without NWS wording
-  const types = (h.wx || []).map((w) => w.weather || '').join(' ');
-  if (h.pop >= 30) {
-    if (/thunder/.test(types)) return 'thunder';
-    if (/freezing|sleet/.test(types) || (/snow/.test(types) && /rain/.test(types))) return 'mix';
-    if (/snow/.test(types)) return 'snow';
-    if (/drizzle/.test(types)) return 'drizzle';
-    return 'rain';
-  }
-  if (/fog/.test(types)) return 'fog';
-  const s = h.sky ?? 50;
-  return s <= 12 ? (h.day ? 'sun' : 'moon') : s <= 50 ? (h.day ? 'pday' : 'pnight') : s <= 87 ? (h.day ? 'mday' : 'mnight') : 'cloud';
-}
-const isSnowy = (h) => /snow|sleet|freezing/.test((h.wx || []).map((w) => w.weather || '').join(' ') + ' ' + (h.text || '').toLowerCase());
+// snow or ice in most of the precipitation the timeline expects in an hour (its type shares)
+const snowy = (h) => !!h.types && h.types.snow + h.types.ice >= 0.5;
 // a temperature to a color on one fixed scale (deg F), used for the lines
 const TSTOPS = [[-10, '#7a68e0'], [15, '#4d7fe0'], [32, '#45a6e0'], [50, '#47b59a'], [65, '#d9b93c'], [80, '#ee8c35'], [95, '#de4a3a']];
 // temperatures as text: the same scale in darker tones for the light theme and lighter ones for the dark theme (class tc reads --tl or --td)
@@ -159,52 +147,9 @@ async function getJSON(u, tries = 3) {
     await new Promise((ok) => setTimeout(ok, 600 * (k + 1)));
   }
 }
-const DUR = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/;
-function intervals(field) {        // [{a, b, v}] in ms
-  if (!field || !field.values) return [];
-  return field.values.map(({ validTime, value }) => {
-    const [s, d] = validTime.split('/'), m = d.match(DUR), a = Date.parse(s);
-    return { a, b: a + ((+(m[1] || 0)) * 24 + (+(m[2] || 0))) * H1 + (+(m[3] || 0)) * 60e3, v: value };
-  });
-}
-function hourly(field) {           // Map of hour start (ms) to value
-  const out = new Map();
-  for (const x of intervals(field)) for (let t = x.a; t < x.b; t += H1) out.set(t, x.v);
-  return out;
-}
-// Fetched in three parts that are drawn as each arrives (loadForecast): the forecast, the active alerts, and the station report.
-// The forecast as the NWS gives it, trimmed to what the page uses: the same shape as the "fc" part of the Worker's /v1/forecast.
-async function nwsFc(lat, lon) {
-  const pt = (await getJSON(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`)).properties;
-  const [g, h, d, st] = await Promise.all([getJSON(pt.forecastGridData), getJSON(pt.forecastHourly).catch(() => null), getJSON(pt.forecast).catch(() => null),
-    getJSON(pt.observationStations + '?limit=4').catch(() => null)]);
-  const G = g.properties, rel = pt.relativeLocation && pt.relativeLocation.properties;
-  return { grid: { ...G, elevation: G.elevation && G.elevation.value }, tz: pt.timeZone, rel: rel ? { city: rel.city, state: rel.state } : null,
-    hourly: h ? h.properties.periods.map((x) => [x.startTime, x.shortForecast]) : null,
-    periods: d ? d.properties.periods : null,
-    stations: st ? st.features.slice(0, 4).map((s) => ({ id: s.properties.stationIdentifier, name: s.properties.name, lat: s.geometry.coordinates[1],
-      lon: s.geometry.coordinates[0], elev: s.properties.elevation && s.properties.elevation.value })) : null };
-}
-function fromFc(x) {
-  const G = x.grid, C2F = (c) => c == null ? null : c * 1.8 + 32, K2M = (k) => k == null ? null : k * KMH_MPH;
-  const f = {}; for (const k of ['temperature', 'apparentTemperature', 'dewpoint', 'relativeHumidity', 'skyCover', 'windDirection', 'windSpeed', 'windGust',
-    'probabilityOfPrecipitation', 'probabilityOfThunder', 'weather']) f[k] = hourly(G[k]);
-  const text = new Map((x.hourly || []).map(([t, s]) => [Date.parse(t), s]));
-  const times = [...f.temperature.keys()].sort((a, b) => a - b);
-  const hours = times.map((t) => ({
-    t, temp: C2F(f.temperature.get(t)), feels: C2F(f.apparentTemperature.get(t)), dpt: C2F(f.dewpoint.get(t)), rh: f.relativeHumidity.get(t),
-    sky: f.skyCover.get(t), wdir: f.windDirection.get(t), wind: K2M(f.windSpeed.get(t)), gust: K2M(f.windGust.get(t)),
-    pop: f.probabilityOfPrecipitation.get(t) || 0, thunder: f.probabilityOfThunder.get(t) || 0, wx: (f.weather.get(t) || []).filter(Boolean), text: text.get(t) || null,
-  }));
-  return {
-    tz: x.tz, rel: x.rel, updated: Date.parse(G.updateTime), hours,
-    maxT: intervals(G.maxTemperature).map((x) => ({ ...x, v: C2F(x.v) })), minT: intervals(G.minTemperature).map((x) => ({ ...x, v: C2F(x.v) })),
-    qpf: intervals(G.quantitativePrecipitation).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })), snow: intervals(G.snowfallAmount).map((x) => ({ ...x, v: (x.v || 0) / 25.4 })),
-    periods: (x.periods || []).map((x) => ({ a: Date.parse(x.startTime), b: Date.parse(x.endTime), name: x.name, day: x.isDaytime, temp: x.temperature,
-      short: x.shortForecast, text: x.detailedForecast })),
-    hzGrid: intervals(G.hazards), stations: x.stations, gElev: G.elevation,
-  };
-}
+// The forecast arrives as one timeline per place (docs/SYSTEM.md, Part 10; worker/timeline.js), built by the Worker from the NWS grid, our
+// corrections and the station report. Every number, word and icon on the page is drawn from it; the active alerts and the NWS forecast
+// text are shown as issued, as the National Weather Service's own.
 // The Worker's /v1/forecast: one request, one line per part as each is ready; calls part(k, value) for each part it has
 async function apiForecast(lat, lon, part) {
   const r = await fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
@@ -261,101 +206,7 @@ function hazards(d) {
   }
   return out.filter((x) => x.b > Date.now()).sort((x, y) => hzRank(y.sig) - hzRank(x.sig) || x.a - y.a);
 }
-// the nearest station that represents the place: within 30 km, within 300 m of the elevation of the forecast grid cell, and with a report
-// less than 90 minutes old. In the mountains the nearest airport can be a valley 1,000 m below the place; then the forecast hour is used instead.
 const kmBetween = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
-// the change in pressure over about 3 hours, from the station's earlier reports (Pa), or null
-async function pres3h(id, p) {
-  const pr = (q) => q.seaLevelPressure && q.seaLevelPressure.value != null ? q.seaLevelPressure.value : q.barometricPressure && q.barometricPressure.value;
-  const now = pr(p), t = Date.parse(p.timestamp); if (now == null) return null;
-  try {
-    const f = (await getJSON(`https://api.weather.gov/stations/${id}/observations?start=${new Date(t - 4 * H1).toISOString()}&limit=20`, 1)).features || [];
-    const old = f.map((x) => x.properties).filter((q) => pr(q) != null && Math.abs(t - Date.parse(q.timestamp) - 3 * H1) <= 40 * 60000)
-      .sort((a, b) => Math.abs(t - Date.parse(a.timestamp) - 3 * H1) - Math.abs(t - Date.parse(b.timestamp) - 3 * H1))[0];
-    return old ? now - pr(old) : null;
-  } catch (e) { return null; }
-}
-async function latestObs(st, lat, lon, elev) {
-  if (!st) return { obs: null, why: 'none' };
-  let why = 'none', old = false;
-  for (const s of st) {
-    if (kmBetween(lat, lon, s.lat, s.lon) > 30) { why = 'elev'; continue; }
-    if (elev != null && s.elev != null && Math.abs(s.elev - elev) > 300) { why = 'elev'; continue; }
-    try {
-      const p = (await getJSON(`https://api.weather.gov/stations/${s.id}/observations/latest`, 1)).properties;
-      if (p.temperature.value == null || Date.now() - Date.parse(p.timestamp) > 90 * 60e3) { old = true; continue; }
-      const v = (k) => p[k] && p[k].value;
-      return { obs: { t: Date.parse(p.timestamp), station: s.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
-        dpt: v('dewpoint') == null ? null : v('dewpoint') * 1.8 + 32, rh: v('relativeHumidity'), wdir: v('windDirection'),
-        wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
-        pres: v('seaLevelPressure') ?? v('barometricPressure'), vis: v('visibility'),
-        feels: v('windChill') != null ? v('windChill') * 1.8 + 32 : v('heatIndex') != null ? v('heatIndex') * 1.8 + 32 : null, dp3: await pres3h(s.id, p) } };
-    } catch (e) { /* next station */ }
-  }
-  return { obs: null, why: old ? 'old' : why };
-}
-
-// ---- data: our corrected next 12 hours (R2) ---------------------------------------------------------------------
-// Lambert conformal conic (spherical), the NBM grid: latitude and longitude to fractional row and column
-function lccIJ(g, lat, lon) {
-  const r = Math.PI / 180, p1 = g.latin1 * r, p2 = g.latin2 * r, p0 = g.lad * r, l0 = g.lov * r;
-  const n = Math.abs(p1 - p2) < 1e-9 ? Math.sin(p1) : Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(Math.tan(Math.PI / 4 + p2 / 2) / Math.tan(Math.PI / 4 + p1 / 2));
-  const Fc = Math.cos(p1) * Math.pow(Math.tan(Math.PI / 4 + p1 / 2), n) / n, rho = (p) => g.radius_m * Fc / Math.pow(Math.tan(Math.PI / 4 + p / 2), n);
-  const xy = (la, lo) => { const d = (((lo * r - l0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return [rho(la * r) * Math.sin(n * d), rho(p0) - rho(la * r) * Math.cos(n * d)]; };
-  const [x1, y1] = xy(g.lat1, g.lon1), [x, y] = xy(lat, lon);
-  return [(y - y1) / g.dy_m, (x - x1) / g.dx_m];
-}
-// our corrected next 12 hours from R2 directly (the Worker's "ours" part does the same near the visitor)
-async function ours(lat, lon) {
-  const latest = await (await fetch(`${DATA}/corr/latest.json`, { cache: 'no-cache' })).json();
-  if (Date.now() - Date.parse(latest.issue) > 3 * H1) throw new Error('stale');
-  const m = await (await fetch(`${DATA}/${latest.path}/meta.json`)).json();
-  let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
-  if (j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) throw new Error('outside');
-  const T = m.tile, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T);
-  const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${m.offsets[k]}-${m.offsets[k + 1] - 1}` } });
-  if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
-  const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  const at = (v, L) => { const x = a[((v * 12 + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
-  const t0 = Date.parse(m.issue);
-  return m.leads_h.map((h, L) => ({ t: t0 + h * H1, temp: at(0, L), dpt: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
-}
-// our days 1 to 3 from R2 directly (the Worker's "days" part does the same): temperature and dew point as half the NBM plus the MOS
-// correction (th, dh: the shown value is half the official forecast plus this), wind as the adjusted NBM wind in mph, and the highs and lows
-// (hl: periods with v, the high or low being half the official one plus v) (pipeline/days13.py)
-async function days13(lat, lon) {
-  const latest = await (await fetch(`${DATA}/corr/days/latest.json`, { cache: 'no-cache' })).json();
-  if (Date.now() - Date.parse(latest.issue) > 9 * H1) throw new Error('stale');
-  const m = await (await fetch(`${DATA}/${latest.path}/meta.json`)).json();
-  let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
-  if (j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) throw new Error('outside');
-  const T = m.tile, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T), nl = m.leads_h.length;
-  const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${m.offsets[k]}-${m.offsets[k + 1] - 1}` } });
-  if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
-  const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  const at = (v, L) => { const x = a[((v * nl + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; };
-  const t0 = Date.parse(m.issue);
-  const h = m.leads_h.map((h, L) => ({ t: t0 + h * H1, th: at(0, L), dh: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH }));
-  const hl = (m.hilo || []).map((p, q) => { const x = a[((3 * nl + q) * T + (j % T)) * T + (i % T)];
-    return { kind: p.kind, s: Date.parse(p.start), e: Date.parse(p.end), v: x === m.missing ? null : x / 10 }; });
-  return { h, hl };
-}
-// a value of the 3-hourly day 1 to 3 series at hour t, linear between the two steps around it; null outside it or where a step is missing
-function at3(dd, t, k) {
-  if (!dd || !dd.length || t < dd[0].t || t > dd[dd.length - 1].t) return null;
-  let b = dd.findIndex((x) => x.t >= t); const B = dd[b], A = dd[Math.max(0, b - 1)];
-  if (B.t === t) return B[k];
-  if (A[k] == null || B[k] == null) return null;
-  return A[k] + (B[k] - A[k]) * (t - A.t) / (B.t - A.t);
-}
-// feels-like temperature (NWS definitions: wind chill at or below 50 F with wind above 3 mph, heat index from 80 F)
-function feelsLike(t, rh, w) {
-  if (t <= 50 && w > 3) return 35.74 + 0.6215 * t - 35.75 * Math.pow(w, 0.16) + 0.4275 * t * Math.pow(w, 0.16);
-  if (t >= 80 && rh != null) { const R = rh; return -42.379 + 2.04901523 * t + 10.14333127 * R - 0.22475541 * t * R - 0.00683783 * t * t - 0.05481717 * R * R + 0.00122874 * t * t * R + 0.00085282 * t * R * R - 0.00000199 * t * t * R * R; }
-  return t;
-}
-function rhFrom(t, td) { const c = (f) => (f - 32) / 1.8, es = (x) => Math.exp(17.625 * x / (243.04 + x)); return Math.max(1, Math.min(100, 100 * es(c(td)) / es(c(t)))); }
-
 // ---- forecast state -------------------------------------------------------------------------------------------------
 const F = { data: null, token: 0 };
 let fmtCache = {};
@@ -364,89 +215,30 @@ const dayKey = (t) => fmt(t, { year: 'numeric', month: '2-digit', day: '2-digit'
 const hourOf = (t) => +fmt(t, { hour: 'numeric', hourCycle: 'h23' });
 const clock = (t) => fmt(t, { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (t) => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
-const sumOver = (iv, a, b) => iv.reduce((s, x) => { const o = Math.min(b, x.b) - Math.max(a, x.a); return o > 0 ? s + x.v * o / (x.b - x.a) : s; }, 0);
 
-function build(d, o, D) {
-  const { lat, lon } = S.loc, now = Date.now();
-  const dd = Array.isArray(D) ? D : D && D.h, hl = (D && D.hl) || [];   // an array: saved before the highs and lows were added
-  if (dd) {   // days 1 to 3: half the official value plus ours for temperature and dew point, our wind; the next 12 hours below replace these
-    for (const h of d.hours) {
-      const th = at3(dd, h.t, 'th'), dh = at3(dd, h.t, 'dh'), w = at3(dd, h.t, 'wind');
-      if (th == null && w == null) continue;
-      if (th != null && h.temp != null) h.temp = h.temp / 2 + th;
-      if (dh != null && h.dpt != null) h.dpt = Math.min(h.dpt / 2 + dh, h.temp);
-      if (w != null && h.wind != null) h.wind = w;
-      h.rh = h.dpt != null && h.temp != null ? rhFrom(h.temp, h.dpt) : h.rh; if (h.temp != null) h.feels = feelsLike(h.temp, h.rh, h.wind ?? 0);
-    }
-  }
-  if (o) {   // our values replace the official temperature, dew point and wind hour by hour; feels-like and humidity follow
-    const by = new Map(o.map((x) => [x.t, x]));
-    for (const h of d.hours) { const x = by.get(h.t); if (!x || x.temp == null) continue;
-      h.temp = x.temp; if (x.dpt != null) h.dpt = Math.min(x.dpt, x.temp); if (x.wind != null) h.wind = x.wind;
-      h.rh = h.dpt != null ? rhFrom(h.temp, h.dpt) : h.rh; h.feels = feelsLike(h.temp, h.rh, h.wind ?? 0); h.ours = true; }
-  }
-  // days: from today, as long as there are hours; sun times at local noon
-  const days = [], byKey = new Map();
-  for (const h of d.hours) {
-    const k = dayKey(h.t);
-    if (!byKey.has(k)) { const x = { k, hrs: [] }; byKey.set(k, x); days.push(x); }
-    byKey.get(k).hrs.push(h);
-  }
-  const todayK = dayKey(now);
-  while (days.length && days[0].k < todayK) days.shift();
-  for (const x of days) {
-    x.t0 = x.hrs[0].t; x.t1 = x.hrs[x.hrs.length - 1].t + H1;
-    const noon = x.hrs.find((h) => hourOf(h.t) === 12) || x.hrs[Math.floor(x.hrs.length / 2)];
-    x.sun = sunTimes(noon.t, lat, lon);
-    for (const h of x.hrs) h.day = x.sun.polar ? x.sun.polar === 'day' : h.t + H1 / 2 > x.sun.rise && h.t + H1 / 2 < x.sun.set;
-  }
-  for (const h of d.hours) if (h.day == null) h.day = true;
-  for (const h of d.hours) { h.past = h.t + H1 <= now; h.ic = h.text ? iconFromText(h.text, h.day) : iconFromHour(h); }
+// the timeline as the page draws it: hours and days in the place's time zone, with the hazards of each and the NWS text quoted per day
+function fromTimeline(tl, alerts) {
+  const now = Date.now();
+  const d = { tz: tl.tz, rel: tl.rel, updated: tl.updated, alerts: alerts || [], now: tl.now, obsWhy: tl.obsWhy, next: tl.next,
+    periods: (tl.quoted && tl.quoted.periods) || [], hzGrid: (tl.quoted && tl.quoted.hazards) || [] };
+  F.data = d; fmtCache = {};
+  d.obs = tl.now && tl.now.src === 'station' ? { t: tl.now.t, station: tl.now.station, temp: tl.now.temp, text: tl.now.word, dp3: tl.now.dp3 } : null;
+  d.hours = tl.hours.map((h) => ({ ...h, past: h.t + H1 <= now, ours: h.src === 'ours' }));
   d.hz = hazards(d);
   for (const h of d.hours) h.hz = d.hz.find((z) => z.a < h.t + H1 && z.b > h.t) || null;
-  for (const x of days) {
-    const fut = x.hrs.filter((h) => !h.past), use = fut.length ? fut : x.hrs;
-    const mid = (iv) => iv.a + (iv.b - iv.a) / 2;
-    const mx = d.maxT.find((iv) => dayKey(mid(iv)) === x.k), mn = d.minT.find((iv) => dayKey(mid(iv) - 12 * H1) === x.k);
-    const temps = x.hrs.map((h) => h.temp).filter((v) => v != null);
-    // days 1 to 3: half the official high (low) plus ours, for our period that holds the middle of the official one
-    const ours = (iv, kind) => { const p = iv && hl.find((p) => p.kind === kind && p.v != null && mid(iv) >= p.s && mid(iv) < p.e); return p ? iv.v / 2 + p.v : null; };
-    const ohi = ours(mx, 'max'), olo = ours(mn, 'min');
-    x.hi = ohi != null ? ohi : mx ? mx.v : Math.max(...temps); x.lo = olo != null ? olo : mn ? mn.v : Math.min(...temps);
-    x.hiFromGrid = !!mx; x.loTonight = !!mn;
-    x.pop = Math.max(0, ...use.map((h) => h.pop));
-    const a = Math.max(x.t0, x.k === todayK ? now : 0);
-    x.qpf = sumOver(d.qpf, a, x.t1); x.snow = sumOver(d.snow, a, x.t1);
-    x.gust = Math.max(0, ...use.map((h) => h.gust || 0)); x.wind = Math.max(0, ...use.map((h) => h.wind || 0)); x.windMin = Math.min(...use.map((h) => h.wind ?? 0));
-    let su = 0, sv = 0; for (const h of use) if (h.wdir != null && h.wind) { su += h.wind * Math.sin(h.wdir * Math.PI / 180); sv += h.wind * Math.cos(h.wdir * Math.PI / 180); }
-    x.wdir = su || sv ? (Math.atan2(su, sv) * 180 / Math.PI + 360) % 360 : null;
-    x.hz = d.hz.filter((z) => z.a < x.t1 && z.b > Math.max(x.t0, now));
-    const rh = use.map((h) => h.rh).filter((v) => v != null); x.rh = rh.length ? [Math.min(...rh), Math.max(...rh)] : null;
-    x.dayP = d.periods.find((p) => p.day && dayKey(p.a) === x.k && p.b > now);
-    x.nightP = d.periods.find((p) => !p.day && dayKey(p.a) === x.k && hourOf(p.a) >= 12);
-    const p = x.dayP || x.nightP;
-    x.short = p ? p.short : null;
-    x.ic = p ? iconFromText(p.short, !!x.dayP) : iconFromHour(use.find((h) => hourOf(h.t) === 14) || use[0]);
-    x.snowy = x.hrs.some((h) => h.pop >= 30 && isSnowy(h));
-    x.name = x.k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'short' });
-    x.long = x.k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'long' });
-    x.date = fmt(x.t0 + 12 * H1, { month: 'short', day: 'numeric' });
-  }
-  d.days = days.slice(0, 7);
+  const todayK = dayKey(now);
+  d.days = tl.days.filter((x) => x.t1 > now).slice(0, 7).map((x) => {
+    const k = dayKey(x.t0), hrs = d.hours.filter((h) => h.t >= x.t0 && h.t < x.t1);
+    return { ...x, k, hrs, hz: d.hz.filter((z) => z.a < x.t1 && z.b > Math.max(x.t0, now)),
+      dayP: d.periods.find((p) => p.day && dayKey(p.a) === k && p.b > now), nightP: d.periods.find((p) => !p.day && dayKey(p.a) === k && hourOf(p.a) >= 12),
+      snowy: hrs.some((h) => h.pop >= 30 && snowy(h)),
+      name: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'short' }), long: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'long' }),
+      date: fmt(x.t0 + 12 * H1, { month: 'short', day: 'numeric' }) };
+  });
   return d;
 }
 
-// ---- what is ahead: the few changes that matter, in words ----------------------------------------------------------
-function precipWord(hrs) {
-  const t = hrs.map((h) => (h.wx || []).map((w) => w.weather).join(' ') + ' ' + (h.text || '')).join(' ').toLowerCase();
-  if (/thunder/.test(t)) return 'Showers and thunderstorms';
-  if (/freezing rain|freezing drizzle/.test(t)) return 'Freezing rain';
-  if (/snow/.test(t) && /rain/.test(t)) return 'Rain and snow';
-  if (/snow/.test(t)) return 'Snow';
-  if (/sleet/.test(t)) return 'Sleet';
-  if (/drizzle/.test(t) && !/rain/.test(t)) return 'Drizzle';
-  return 'Rain';
-}
+// ---- what is ahead: the few changes that matter, in words, from the timeline's numbers ------------------------------------------
 function when(t) {
   const now = Date.now(), k = dayKey(t), h = hourOf(t);
   const part = h < 5 ? 'overnight' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
@@ -454,33 +246,24 @@ function when(t) {
   return day;
 }
 function ahead(d) {
-  const out = [], now = Date.now(), hrs = d.hours.filter((h) => !h.past), next48 = hrs.slice(0, 48);
-  const wet = (h) => h.pop >= 50;
-  // precipitation: now, or the first likely spell within 48 hours, with its end and amount
-  if (next48.length && wet(next48[0])) {
-    const end = next48.findIndex((h) => h.pop < 30);
-    const spell = end < 0 ? next48 : next48.slice(0, end), amt = sumOver(d.qpf, now, spell[spell.length - 1].t + H1);
-    out.push({ t: now, precip: true, s: `${precipWord(spell)} ${end < 0 ? 'continuing through the next two days' : 'ending around ' + clock(next48[end].t) + (dayKey(next48[end].t) !== dayKey(now) ? ' ' + fmt(next48[end].t, { weekday: 'long' }) : '')}` + (amt >= 0.05 ? `, about ${U.p(amt)} more.` : '.') });
-  } else {
-    const i = next48.findIndex(wet);
-    if (i >= 0) {
-      const rest = next48.slice(i), e = rest.findIndex((h) => h.pop < 30), spell = e < 0 ? rest : rest.slice(0, e);
-      const amt = sumOver(d.qpf, spell[0].t, spell[spell.length - 1].t + H1);
-      out.push({ t: spell[0].t, precip: true, s: `${precipWord(spell)} likely from about ${clock(spell[0].t)} ${when(spell[0].t)}` + (e >= 0 ? ` until about ${clock(rest[e].t)}` : '') + (amt >= 0.05 ? `, about ${U.p(amt)}.` : '.') });
-    } else {
-      const mx = next48.reduce((a, h) => h.pop > a.pop ? h : a, { pop: 0 });
-      if (mx.pop >= 20) out.push({ t: mx.t, precip: true, s: `A ${mx.pop}% chance of ${precipWord([mx]).toLowerCase()} ${when(mx.t)}; otherwise dry for the next two days.` });
-      else out.push({ t: now + 47 * H1, s: 'No precipitation expected in the next two days.' });
-    }
-  }
+  const out = [], now = Date.now(), hrs = d.hours.filter((h) => !h.past), next48 = hrs.slice(0, 48), x = d.next;
+  // precipitation: now, or the first likely spell within 48 hours, with its end and amount (timeline: next)
+  const amt = (v, more) => v.snow >= 0.1 ? `, about ${U.sn(v.snow)} ${more ? 'more snow' : 'of snow'}` : v.qpf >= 0.05 ? `, about ${U.p(v.qpf)}${more ? ' more' : ''}` : '';
+  if (x && !x.single && x.a <= now) {
+    out.push({ t: now, precip: true, s: `${x.word} ${x.b == null ? 'continuing through the next two days' : 'ending around ' + clock(x.b) + (dayKey(x.b) !== dayKey(now) ? ' ' + fmt(x.b, { weekday: 'long' }) : '')}` + amt(x, true) + '.' });
+  } else if (x && !x.single) {
+    out.push({ t: x.a, precip: true, s: `${x.word} likely from about ${clock(x.a)} ${when(x.a)}` + (x.b != null ? ` until about ${clock(x.b)}` : '') + amt(x) + '.' });
+  } else if (x) {
+    out.push({ t: x.a, precip: true, s: `A ${x.pop}% chance of ${x.word.toLowerCase()} ${when(x.a)}; otherwise dry for the next two days.` });
+  } else out.push({ t: now + 47 * H1, s: 'No precipitation expected in the next two days.' });
   // tomorrow compared with today
   const [td, tm] = d.days;
-  if (td && tm && td.hiFromGrid && tm.hiFromGrid) {
+  if (td && tm && td.hi != null && tm.hi != null) {
     const diff = U.t(tm.hi) - U.t(td.hi);
     out.push({ t: tm.t0 + 12 * H1, s: `Tomorrow: high ${deg(tm.hi)}, ` + (Math.abs(diff) < 3 ? 'about the same as today.' : `${Math.abs(diff)}&deg; ${diff > 0 ? 'warmer' : 'colder'} than today.`) });
   }
   // freezing or heat in the week, strong gusts in the next two days
-  const fr = d.days.find((x) => x.loTonight && x.lo <= 32), was = d.days.slice(0, d.days.indexOf(fr)).some((x) => x.lo <= 32);
+  const fr = d.days.find((x) => x.lo != null && x.lo <= 32), was = d.days.slice(0, d.days.indexOf(fr)).some((x) => x.lo <= 32);
   if (fr && !was && fr !== d.days[0]) out.push({ t: fr.t0 + 20 * H1, s: `Below freezing ${fr.long} night, low ${deg(fr.lo)}.` });
   else if (fr === d.days[0] && fr.lo <= 32) out.push({ t: fr.t0 + 20 * H1, s: `Below freezing tonight, low ${deg(fr.lo)}.` });
   const hot = d.days.find((x) => x.hi >= 95);
@@ -646,28 +429,26 @@ function tiles(d, cur, h0, td, pn) {
   ];
   return T.map(([k, l, v, sub, pic, lv]) => `<div class="tile t-${k}"><small>${tIc(k)}${l}</small><b>${v}</b>${lv || ''}${[].concat(sub || []).filter(Boolean).map((x) => `<span>${x}</span>`).join('')}${pic || ''}</div>`).join('');
 }
-// the rest of today in one sentence, from the NWS day and night periods
+// the rest of today in one line each for the day and the night, from the timeline's words
 function todaySentence(d) {
   const td = d.days[0]; if (!td) return '';
-  const lc = (x) => (x || '').toLowerCase(), dp = td.dayP, np = td.nightP;
-  const sc = (x) => { const t = lc(x); return t.charAt(0).toUpperCase() + t.slice(1); };
-  const line = (p) => `<span class="hl2"><b>${esc(p.name)}:</b> ${esc(sc(p.short))}</span>`;
-  return [dp, np].filter(Boolean).map(line).join('');
+  const line = (name, w, t, lab) => `<span class="hl2"><b>${name}:</b> ${esc(w)}${t != null ? `, ${lab} ${deg(t)}` : ''}</span>`;
+  return (td.hi != null ? line('Today', td.word, td.hi, 'high') : '') + (td.night ? line('Tonight', td.night.word, td.lo, 'low') : '');
 }
 // the next 90 minutes at the place, in 5-minute bars: solid at the place, light within about 10 km; shown only when the radar line is
 function renderRainStrip(show) {
   const s = S.series, el = $('rainStrip');
   if (!show || !s || !S.seriesFine) { el.hidden = true; el.innerHTML = ''; return; }
   const pn = F.data && F.data.pn, h0 = F.data && (F.data.hours.find((h) => !h.past) || F.data.hours[0]);
-  const snowy = pn && pn.kind ? pn.kind === 'snow' : !!(h0 && isSnowy(h0));
-  const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[pn && pn.kind === 'ice' ? 'ice' : snowy ? 'snow' : S.palette], lv = LEVEL_DBZ[snowy ? 'snow' : 'rain'];
+  const sn = pn && pn.kind ? pn.kind === 'snow' : !!(h0 && snowy(h0));
+  const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[pn && pn.kind === 'ice' ? 'ice' : sn ? 'snow' : S.palette], lv = LEVEL_DBZ[sn ? 'snow' : 'rain'];
   const col = (z) => cols[Math.max(0, Math.min(12, Math.floor((z - 10) / 5)))];
   // with flag frames the bars follow the flag (at least the lowest bar where it shows precipitation, none where it does not)
   const barZ = (z, wet, flag) => (wet ? Math.max(z, RAIN_DBZ - 5) : flag ? -1 : z);
   const bar = (z, tag) => z >= RAIN_DBZ - 5 ? `<${tag} style="height:${Math.max(3, y(z))}%;background:${col(z)}"></${tag}>` : '';
   const pts = s.filter((x) => x.minutes >= 0 && x.minutes <= 90), n = pts.length;
   el.innerHTML = `<div class="rs" role="img" aria-label="Radar intensity at this place for the next 90 minutes">`
-    + `<div class="rs-y" aria-hidden="true">${[[snowy ? lo : RAIN_DBZ, 'Light'], [lv[0], 'Moderate'], [lv[1], 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
+    + `<div class="rs-y" aria-hidden="true">${[[sn ? lo : RAIN_DBZ, 'Light'], [lv[0], 'Moderate'], [lv[1], 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
     + `<div class="rs-plot">${lv.map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
     + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(barZ(x.near, wetNear(x), x.pnear != null), 'u')}${bar(barZ(x.at, wetAt(x), x.pat != null), 's')}</i>`).join('') + '</div>'
     + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`;
@@ -689,7 +470,7 @@ function precipNow(d) {
   // section 21) when the run has them; otherwise a station report of the last hour, then the forecast hour
   const h0 = d.hours.find((h) => !h.past) || d.hours[0];
   const kind = r && r.covered && r.psnow != null ? (r.pice != null && r.pice >= 0.5 ? 'ice' : r.psnow >= 0.5 ? 'snow' : 'rain')
-    : oKind || (h0 && isSnowy(h0) ? 'snow' : 'rain');
+    : oKind || (h0 && h0.types && h0.types.ice >= 0.5 ? 'ice' : h0 && snowy(h0) ? 'snow' : 'rain');
   if (r && r.covered) {
     const at = wetAt(r);
     if (!at && !(wetNear(r) && oKind)) return { dry: true };
@@ -699,35 +480,35 @@ function precipNow(d) {
   }
   return oKind ? { kind, lv: oLv, src: 'station', station: o.station } : null;
 }
-// sky words from the cloud cover, with the NWS categories (88% and over cloudy, 51 to 87 mostly cloudy, 26 to 50 partly, 6 to 25 mostly clear)
+// sky words from the cloud cover, in the timeline's words (worker/timeline.js skyWord: the NWS cover classes)
 function skyWords(h) {
-  const c = h.sky ?? 50, day = h.day;
-  return c >= 88 ? 'Cloudy' : c >= 51 ? 'Mostly Cloudy' : c >= 26 ? (day ? 'Partly Sunny' : 'Partly Cloudy') : c >= 6 ? (day ? 'Mostly Sunny' : 'Mostly Clear') : (day ? 'Sunny' : 'Clear');
+  const c = h.sky ?? 50, k = c <= 12 ? 0 : c <= 37 ? 1 : c <= 62 ? 2 : c <= 87 ? 3 : 4;
+  return (h.day ? ['Sunny', 'Mostly Sunny', 'Partly Sunny', 'Mostly Cloudy', 'Cloudy'] : ['Clear', 'Mostly Clear', 'Partly Cloudy', 'Mostly Cloudy', 'Cloudy'])[k];
 }
 function renderNow(d) {
-  const h0 = d.hours.find((h) => !h.past) || d.hours[0], o = d.obs, td = d.days[0];
-  const cur = o ? { temp: o.temp, text: o.text, feels: o.feels ?? o.temp, wind: o.wind, gust: o.gust, wdir: o.wdir, rh: o.rh, dpt: o.dpt, pres: o.pres, vis: o.vis }
-    : { temp: h0.temp, text: h0.text, feels: h0.feels, wind: h0.wind, gust: h0.gust, wdir: h0.wdir, rh: h0.rh, dpt: h0.dpt };
+  const h0 = d.hours.find((h) => !h.past) || d.hours[0], o = d.obs, td = d.days[0], n = d.now || {};
+  // now, from the timeline: the station report when it is recent (the current hour of the timeline equals it), else the current hour
+  const cur = { temp: n.temp, text: n.word, feels: n.feels, wind: n.wind, gust: n.gust, wdir: n.wdir, rh: n.rh, dpt: n.dpt, pres: n.pres, vis: n.vis };
   // the words for now: precipitation now (radar or a recent report) wins; when the radar shows none nearby, a report or a forecast hour that
   // speaks of precipitation gives way to the cloud cover
   const pn = d.pn;
   if (pn && pn.kind) cur.text = o && Date.now() - o.t < H1 && PRECIP_RX.test(o.text || '') ? o.text : PN_WORDS[pn.kind][pn.lv];
-  else if (pn && pn.dry && PRECIP_RX.test(cur.text || h0.text || '')) cur.text = skyWords(h0);
+  else if (pn && pn.dry && PRECIP_RX.test(cur.text || '')) cur.text = skyWords(h0);
   $('now').hidden = $('today').hidden = false;
   $('nowT').innerHTML = deg(cur.temp); $('nowT').classList.add('tc'); $('nowT').style.cssText = tvars(cur.temp);
-  $('nowIc').innerHTML = `<use href="#i-${iconFromText(cur.text || h0.text, h0.day)}"/>`;
-  $('nowCond').textContent = cur.text || h0.text || '';
+  $('nowIc').innerHTML = `<use href="#i-${iconFromText(cur.text, h0.day)}"/>`;
+  $('nowCond').textContent = cur.text || '';
   const feels = cur.feels != null && cur.temp != null && Math.abs(U.t(cur.feels) - U.t(cur.temp)) >= 3;
   $('nowSub').innerHTML = (feels ? `Feels like <b class="tc" style="${tvars(cur.feels)}">${deg(cur.feels)}</b> &middot; ` : '') + `High <b class="tc" style="${tvars(td.hi)}">${deg(td.hi)}</b> &middot; Low <b class="tc" style="${tvars(td.lo)}">${deg(td.lo)}</b>`;
   const amt = [td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ');
   renderAhead();
   $('heroT').innerHTML = deg(cur.temp); $('heroT').classList.add('tc'); $('heroT').style.cssText = tvars(cur.temp);
-  $('heroIc').innerHTML = `<use href="#i-${iconFromText(cur.text || h0.text, h0.day)}"/>`;
-  $('heroCond').textContent = cur.text || h0.text || '';
+  $('heroIc').innerHTML = `<use href="#i-${iconFromText(cur.text, h0.day)}"/>`;
+  $('heroCond').textContent = cur.text || '';
   const tb = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`;
   $('heroHL').innerHTML = (feels ? `<span>Feels like</span>${tb(cur.feels)}` : '') + `<span>High</span>${tb(td.hi)}<span>Low tonight</span>${tb(td.lo)}`;
   // the card behind the current conditions takes the color of the sky: sun, cloud, rain, storm, snow, fog or night
-  const ik = iconFromText(cur.text || h0.text, h0.day), sn = td.sun || {}, nowT = Date.now();
+  const ik = iconFromText(cur.text, h0.day), sn = td.sun || {}, nowT = Date.now();
   const twi = [sn.rise, sn.set].some((t) => t && Math.abs(nowT - t) < 45 * 60e3);   // within 45 minutes of sunrise or sunset
   let sky = { mday: 'cloud', cloud: 'cloud', wind: 'cloud', fog: 'fog', rain: 'rain', drizzle: 'rain', thunder: 'storm', snow: 'snow', mix: 'snow' }[ik];
   if (!sky) sky = twi ? 'dusk' : h0.day ? 'sun' : 'night';
@@ -1036,7 +817,7 @@ function renderWeek(d) {
   const wlo = Math.min(...days.map((x) => x.lo ?? x.hi)), whi = Math.max(...days.map((x) => x.hi ?? x.lo)), wsp = Math.max(1, whi - wlo), wp = (v) => ((v - wlo) / wsp * 100).toFixed(1);
   const wbar = (x) => x.hi == null || x.lo == null ? '' : `<span class="wbar" aria-hidden="true"><i style="left:${wp(x.lo)}%;right:${(100 - wp(x.hi)).toFixed(1)}%;background:linear-gradient(90deg,${tcolor(x.lo)},${tcolor(x.hi)})"></i></span>`;
   const head = days.map((x) => `<button class="wd" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}" aria-label="${x.long}, ${x.date}">`
-    + `<span class="wn">${x.name}</span><span class="wdt">${x.date}</span>${icon(x.ic)}<span class="wtx">${esc(x.short || '')}</span>`
+    + `<span class="wn">${x.name}</span><span class="wdt">${x.date}</span>${icon(x.ic)}<span class="wtx">${esc(x.word)}</span>`
     + `<span class="whi tc" style="${tvars(x.hi)}">${deg(x.hi)}</span>${wbar(x)}<span class="wlo tc" style="${tvars(x.lo)}">${deg(x.lo)}</span></button>`).join('');
   const hz = days.map((x) => { const z = x.hz[0]; return `<div>${z ? `<span class="hzb" style="--a:${hzColor(z.sig, z.name)}" title="${esc(x.hz.map((q) => q.name).join(', '))}"><i></i><em>${esc(z.name)}${x.hz.length > 1 ? ` and ${x.hz.length - 1} more` : ''}</em></span>` : ''}</div>`; }).join('');
   const pr = days.map((x) => {
@@ -1075,7 +856,7 @@ function renderWeekRows(d) {
     const lo = x.lo ?? x.hi, hi = x.hi ?? x.lo, z = x.hz[0];
     const dot = i === 0 && cur != null ? `<em style="left:${Math.max(0, Math.min(100, pos(cur)))}%" title="Now ${deg(cur)}"></em>` : '';
     return `<button class="wr" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}" aria-label="${x.long}, ${x.date}">`
-      + `<span class="d"><b>${i === 0 ? 'Today' : x.name}</b><small>${x.date}</small></span>${icon(x.ic)}<span class="cx">${esc(x.short || '')}</span>`
+      + `<span class="d"><b>${i === 0 ? 'Today' : x.name}</b><small>${x.date}</small></span>${icon(x.ic)}<span class="cx">${esc(x.word)}</span>`
       + `<span class="pp ${x.pop >= 30 ? 'rain' : 'dry'}">${precipSym(x.qpf, x.snow)}<span><b>${x.pop}%</b><small>${amt || '&nbsp;'}</small></span></span>`
       + `<span class="lo tc" style="${tvars(lo)}">${deg(lo)}</span><span class="bar"><i style="left:${pos(lo)}%;right:${100 - pos(hi)}%;background:linear-gradient(90deg,${tcolor(lo)},${tcolor(hi)})"></i>${dot}</span><span class="hi tc" style="${tvars(hi)}">${deg(hi)}</span>`
       + `<span class="wn2">${windSym(windLevel(x.wind, x.gust))}<span><b>${LEVEL_WORDS.wind[windLevel(x.wind, x.gust)]}</b><small>${x.wdir != null ? compass16(x.wdir) + ' ' : ''}${U.w(x.windMin)}&ndash;${U.w(x.wind)}${x.gust >= x.wind + 5 ? `, gusts ${U.w(x.gust)}` : ''}</small></span></span>`
@@ -1123,7 +904,7 @@ function drawWeekChart(d) {
   const pb = Hc + gap + Hp;
   for (const h of hrs) if (h.pop > 0) {
     const hh = Math.max(1, h.pop / 100 * Hp);
-    s += `<rect x="${x(h.t).toFixed(1)}" y="${(pb - hh).toFixed(1)}" width="${Math.max(1.2, dw / 24 - 0.4).toFixed(1)}" height="${hh.toFixed(1)}" fill="${isSnowy(h) ? 'var(--snow)' : 'var(--rain)'}" opacity="${h.past ? 0.35 : 0.85}"/>`;
+    s += `<rect x="${x(h.t).toFixed(1)}" y="${(pb - hh).toFixed(1)}" width="${Math.max(1.2, dw / 24 - 0.4).toFixed(1)}" height="${hh.toFixed(1)}" fill="${snowy(h) ? 'var(--snow)' : 'var(--rain)'}" opacity="${h.past ? 0.35 : 0.85}"/>`;
   }
   s += `<line x1="0" x2="${W}" y1="${pb + 0.5}" y2="${pb + 0.5}" stroke="var(--line2)"/>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = s;
@@ -1277,8 +1058,9 @@ function renderDetail(d) {
   const x = d.days.find((dd) => dd.k === S.day); if (!x) return;
   const today = x === d.days[0];
   const tom = d.days[1] && x === d.days[1] ? 'Tomorrow. ' : '';
-  const cmp = !today && d.days[0].hiFromGrid && x.hiFromGrid ? (() => { const df = U.t(x.hi) - U.t(d.days[0].hi); return Math.abs(df) < 3 ? ' About the same as today.' : ` ${Math.abs(df)}&deg; ${df > 0 ? 'warmer' : 'colder'} than today.`; })() : '';
-  $('daySum').innerHTML = `${tom}${x.short ? esc(x.short) + '. ' : ''}High ${deg(x.hi)}, low ${deg(x.lo)}${x.loTonight ? ' at night' : ''}.${cmp}`;
+  const cmp = !today && d.days[0].hi != null && x.hi != null ? (() => { const df = U.t(x.hi) - U.t(d.days[0].hi); return Math.abs(df) < 3 ? ' About the same as today.' : ` ${Math.abs(df)}&deg; ${df > 0 ? 'warmer' : 'colder'} than today.`; })() : '';
+  $('daySum').innerHTML = `${tom}${esc(x.word)}. ${[x.hi != null ? `High ${deg(x.hi)}` : '', x.lo != null ? `${x.hi != null ? 'low' : 'Low'} ${deg(x.lo)} at night` : ''].filter(Boolean).join(', ')}.${cmp}`
+    + (x.night ? ` Night: ${esc(x.night.word.charAt(0).toLowerCase() + x.night.word.slice(1))}.` : '');
   $('dayHz').innerHTML = x.hz.map((z) => `<p class="hzline" style="--a:${hzColor(z.sig, z.name)}"><b>${esc(z.name)}</b>, ${hzSpan(z)}.`
     + (z.alert ? ` <button type="button" data-alert="${esc(z.alert.id)}">Read the statement</button>` : '') + '</p>').join('');
   const sun = x.sun, dl = sun.rise ? (sun.set - sun.rise) / 60e3 : null;
@@ -1292,7 +1074,8 @@ function renderDetail(d) {
   ];
   $('dayFacts').innerHTML = facts.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
   const link = `https://forecast.weather.gov/MapClick.php?lat=${S.loc.lat}&lon=${S.loc.lon}`;
-  $('dayText').innerHTML = [x.dayP, x.nightP].filter(Boolean).map((p) => `<p><a href="${link}" rel="noopener">${esc(p.name)}</a>${esc(p.text)}</p>`).join('');
+  const qt = [x.dayP, x.nightP].filter(Boolean);
+  $('dayText').innerHTML = qt.length ? '<p class="note">National Weather Service forecast:</p>' + qt.map((p) => `<p><a href="${link}" rel="noopener">${esc(p.name)}</a>${esc(p.text)}</p>`).join('') : '';
 }
 function hourChart(d, hrs, rows, more = S.more, C = COL) {
   if (!hrs.length) return '<p class="note">No hourly values.</p>';
@@ -1330,8 +1113,8 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
       s += atXY(precipSym(0, 0, pnow.lv, pnow.kind === 'snow'), cx - 22, y0.pop + 10, 44, 16);
       s += txt(cx, y0.pop + 43, pnow.kind === 'ice' ? 'Ice' : pnow.kind === 'snow' ? 'Snow' : 'Rain', `font-size="12" fill="${pnow.kind === 'ice' ? PALETTES.ice[6] : `var(--${pnow.kind === 'snow' ? 'snow' : 'rain'})`}" font-weight="650"`);
     } else if (h.pop > 0) {
-      const base = y0.pop + 29, wet = h.pop >= 30, sn = isSnowy(h);
-      const sa = sn ? sumOver(d.snow, h.t, h.t + H1) : 0, a = sumOver(d.qpf, h.t, h.t + H1);
+      const base = y0.pop + 29, wet = h.pop >= 30, sn = snowy(h);
+      const sa = sn ? h.snow : 0, a = h.qpf;
       if (h.pop >= 20) s += atXY(precipSym(a, sa, sn ? snowRateLevel(sa) : rateLevel(a), sn), cx - 22, y0.pop + 10, 44, 16);
       s += txt(cx, base + 14, `${h.pop}%`, `font-size="12" fill="${wet ? 'var(--rain)' : 'var(--muted)'}" font-weight="${wet ? 650 : 400}"`);
       if (sa >= 0.05) s += txt(cx, base + 28, U.sn(sa).replace(' in', '&Prime;'), 'font-size="11" fill="var(--snow)" font-weight="600"');
@@ -1360,33 +1143,29 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
 }
 
 // ---- loading the forecast ----------------------------------------------------------------------------------------
-// The parts as fetched (P) are kept, and saved in the browser for the place, so a return visit draws the last forecast at once and
-// replaces each part as a fresh one arrives. F.data is built from the parts each time one changes.
-const P = { key: null, n: null, alerts: null, obs: null, o: null, dd: null, at: 0, alertsAt: 0 };
+// The timeline and the alerts as fetched (P) are kept, and saved in the browser for the place, so a return visit draws the last forecast at
+// once and replaces it when the new one arrives. F.data is made from them each time one changes.
+const P = { key: null, tl: null, alerts: null, at: 0, alertsAt: 0 };
 const placeKey = () => S.loc.slug || `${S.loc.lat.toFixed(3)},${S.loc.lon.toFixed(3)}`;
-const OBS_MAX = 90 * 60e3, SAVED_MAX = 24 * H1, STALE = 20 * 60e3;
+const SAVED_MAX = 6 * H1, STALE = 20 * 60e3;
 function restoreParts(key) {
-  Object.assign(P, { key, n: null, alerts: null, obs: null, o: null, dd: null, at: 0, alertsAt: 0 });
+  Object.assign(P, { key, tl: null, alerts: null, at: 0, alertsAt: 0 });
   try {
-    const v = JSON.parse(store.get('ww.fc'));
-    if (!v || v.key !== key || Date.now() - v.at > SAVED_MAX) return;
-    Object.assign(P, { n: v.n, alerts: v.alerts, o: Date.now() - v.at < 2 * H1 ? v.o : null, dd: Date.now() - v.at < 6 * H1 ? v.dd : null, at: v.at, alertsAt: v.alertsAt || 0,
-      obs: v.obs && v.obs.obs && Date.now() - v.obs.obs.t < OBS_MAX ? v.obs : null });     // an old station report is not shown as current
+    const v = JSON.parse(store.get('ww.tl'));
+    if (!v || v.key !== key || Date.now() - v.at > SAVED_MAX || !v.tl || v.tl.v !== 2) return;
+    Object.assign(P, { tl: v.tl, alerts: v.alerts, at: v.at, alertsAt: v.alertsAt || 0 });
   } catch (e) {}
 }
 let saveT;
-function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.n) store.set('ww.fc', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, n: P.n, alerts: P.alerts, obs: P.obs, o: P.o, dd: P.dd })); }, 500); }
+function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.tl) store.set('ww.tl', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, tl: P.tl, alerts: P.alerts })); }, 500); }
 function compose() {
-  if (!P.n) return;
-  const d = structuredClone(P.n);
-  d.alerts = P.alerts || []; d.obs = P.obs ? P.obs.obs : null; d.obsWhy = P.obs ? P.obs.why : 'wait';
-  fmtCache = {};
-  F.data = d; build(d, P.o, P.dd); renderAll(); staleNote();
+  if (!P.tl) return;
+  fromTimeline(P.tl, P.alerts); renderAll(); staleNote();
 }
 // a note only when what is shown is not current: the saved forecast while the new one loads, or a refresh that failed
 function staleNote(failed) {
   const age = Date.now() - P.at;
-  if (!P.n || (age < STALE && !failed)) { $('msg').hidden = true; return; }
+  if (!P.tl || (age < STALE && !failed)) { $('msg').hidden = true; return; }
   $('msg').hidden = false;
   $('msg').textContent = failed ? `The forecast could not be refreshed; showing the one from ${clock(P.at)}.` : `Showing the forecast from ${clock(P.at)}; updating.`;
 }
@@ -1394,31 +1173,28 @@ async function loadForecast() {
   if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc, key = placeKey();
   $('intro').hidden = true;
-  if (P.key !== key) { restoreParts(key); F.data = null; if (P.n) compose(); }
-  if (!P.n) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
+  if (P.key !== key) { restoreParts(key); F.data = null; if (P.tl) compose(); }
+  if (!P.tl) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
   F.fetchedAt = Date.now();
-  const take = (k, extra) => (v) => { if (tok !== F.token || P.key !== key || v == null) return; P[k] = v; Object.assign(P, extra ? extra() : {}); compose(); saveParts(); };
-  const put = { fc: (v) => take('n', () => ({ at: Date.now() }))(fromFc(v)), alerts: take('alerts', () => ({ alertsAt: Date.now() })), obs: take('obs'), ours: take('o'), days: take('dd') };
-  // the Worker first (one request, cached near the visitor); any part it did not give in 6 seconds is fetched from the NWS and R2 directly
-  const got = {};
-  await Promise.race([apiForecast(lat, lon, (k, v) => { got[k] = true; if (put[k]) put[k](v); }).catch(() => {}), new Promise((ok) => setTimeout(ok, 6000))]);
-  if (tok !== F.token) return;
-  const fcP = got.fc ? Promise.resolve() : nwsFc(lat, lon).then(put.fc);
-  const parts = [fcP,
-    got.alerts ? null : nwsAlerts(lat, lon).then(put.alerts),
-    got.ours ? null : ours(lat, lon).then(put.ours).catch(() => null),
-    got.days ? null : days13(lat, lon).then(put.days).catch(() => null),
-    got.obs ? null : fcP.then(() => { const n = P.n; return n && latestObs(n.stations, lat, lon, n.gElev); }).then(put.obs)];
-  const [n] = await Promise.allSettled(parts.filter(Boolean));
-  if (tok !== F.token) return;
-  if (n.status !== 'fulfilled') {
-    if (P.n) staleNote(true);
+  let gotTl = false, gotAlerts = false;
+  const ok = () => tok === F.token && P.key === key;
+  try {
+    await apiForecast(lat, lon, (k, v) => {
+      if (!ok() || v == null) return;
+      if (k === 'tl') { gotTl = true; P.tl = v; P.at = Date.now(); } else if (k === 'alerts') { gotAlerts = true; P.alerts = v; P.alertsAt = Date.now(); } else return;
+      compose(); saveParts();
+    });
+  } catch (e) {}
+  if (!ok()) return;
+  if (!gotAlerts && gotTl) nwsAlerts(lat, lon).then((a) => { if (ok()) { P.alerts = a; P.alertsAt = Date.now(); compose(); saveParts(); } }).catch(() => {});
+  if (!gotTl) {
+    if (P.tl) staleNote(true);
     else { $('msg').hidden = false; $('msg').textContent = 'The forecast is not available for this place right now. The National Weather Service covers the United States and its territories.'; }
   }
 }
 // the alerts alone, more often than the forecast: drawn again only when they change
 async function refreshAlerts() {
-  if (!S.loc || !P.n || P.key !== placeKey()) return;
+  if (!S.loc || !P.tl || P.key !== placeKey()) return;
   const key = P.key;
   try {
     const a = await nwsAlerts(S.loc.lat, S.loc.lon);
@@ -1553,7 +1329,7 @@ function pointSentence(s) {
   const now = s.find((x) => x.minutes === 0), fc = s.filter((x) => x.kind === 'fcst');
   if (!now || !now.covered) return 'No radar data at this place right now.';
   const d = F.data, pn = d && d.pn, h0 = d && (d.hours.find((h) => !h.past) || d.hours[0]);
-  const kind = pn && pn.kind ? pn.kind : h0 && isSnowy(h0) ? 'snow' : 'rain';
+  const kind = pn && pn.kind ? pn.kind : h0 && h0.types && h0.types.ice >= 0.5 ? 'ice' : h0 && snowy(h0) ? 'snow' : 'rain';
   const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
   const what = (dbz) => kind === 'ice' ? 'Freezing rain or sleet' : (dbz >= lv[1] ? 'Heavy ' : dbz >= lv[0] ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 && kind === 'rain' ? ', possibly hail,' : '');
   // falling here: at the point, or within 10 km with a station report of it in the last hour (precipNow)
@@ -2073,6 +1849,16 @@ const PRECIP_GLSL = `uniform sampler2D u_p0; uniform sampler2D u_p1; uniform vec
       if (cw < 0.01) return 0.0;
       return smoothstep(0.45, 0.55, (u_pw.x * ca * a.b + u_pw.y * cb * b.b) / cw) * smoothstep(0.3, 0.7, cw) * u_pw.z;
     }
+    // our estimate where its frames cover the point (docs/SYSTEM.md 10.1: the map's type and timing equal the page's): x the share of snow,
+    // y 1 where precipitation reaches the ground, z the weight of the frames (0 where they do not cover the point)
+    vec3 oursAt(vec2 uv) {
+      if (u_pw.z <= 0.0) return vec3(0.0);
+      vec4 a = texture2D(u_p0, uv), b = texture2D(u_p1, uv);
+      float ca = step(0.5 / 255.0, a.r), cb = step(0.5 / 255.0, b.r), cw = u_pw.x * ca + u_pw.y * cb;
+      if (cw < 0.01) return vec3(0.0);
+      float v = ((u_pw.x * ca * a.r + u_pw.y * cb * b.r) * 255.0 - cw) / (20.0 * cw);
+      return vec3((u_pw.x * ca * a.g + u_pw.y * cb * b.g) / cw, smoothstep(0.45, 0.55, v), smoothstep(0.3, 0.7, cw) * u_pw.z);
+    }
     vec4 lightPrecip(vec4 c, float dbz, vec2 uv, float ic) {
       if (u_pw.z <= 0.0) return c;
       vec4 a = texture2D(u_p0, uv), b = texture2D(u_p1, uv);
@@ -2175,8 +1961,10 @@ function fineProgram(gl) {
       float hl = smoothstep(2.0, 40.0, u) * smoothstep(38.0, 42.0, dbz);
       float x = clamp(dbz / 100.0, 0.0, 1.0);
       vec2 puv = (w - u_fr.xy) / (u_fr.zw - u_fr.xy); float ic = iceAt(puv);
+      vec3 o = oursAt(puv); sn = mix(sn, smoothstep(0.4, 0.6, o.x), o.z);       // the type is ours where our frames cover the point
       vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
       c = lightPrecip(c, dbz, puv, ic);
+      c.a *= mix(1.0, 0.35, o.z * (1.0 - o.y));      // echo that our estimate finds is not reaching the ground is drawn faint
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -2700,8 +2488,10 @@ function coarseProgram(gl) {
       float hl = smoothstep(0.15, 0.35, dot(u_w * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(cov, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
       float x = clamp(dbz / 100.0, 0.0, 1.0);
       float ic = iceAt(v_t);
+      vec3 o = oursAt(v_t); sn = mix(sn, smoothstep(0.4, 0.6, o.x), o.z);       // the type is ours where our frames cover the point
       vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
       c = lightPrecip(c, dbz, v_t, ic);
+      c.a *= mix(1.0, 0.35, o.z * (1.0 - o.y));      // echo that our estimate finds is not reaching the ground is drawn faint
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);

@@ -74,14 +74,41 @@ export function skyWord(cover, day) {
 }
 export function headline(x, day) {
   const w = chanceWord(x.pop);
-  if (!w) return skyWord(x.sky, day);
+  if (!w) return x.fog ? x.fog : skyWord(x.sky, day);
   const t = typeWord(x.types, x.thunder >= 30);
   return w === 'slight' ? `Slight Chance of ${t}` : w === 'chance' ? `Chance of ${t}` : w === 'likely' ? `${t} Likely` : t;
+}
+
+// the icon for the same numbers as the words (the page draws it from its icon set)
+export function iconOf(x, day) {
+  if (chanceWord(x.pop)) {
+    const t = typeWord(x.types, x.thunder >= 30);
+    return t === 'Showers and Thunderstorms' ? 'thunder' : t === 'Snow' ? 'snow' : t === 'Rain' || t === 'Precipitation' ? 'rain' : 'mix';
+  }
+  if (x.fog) return 'fog';
+  const c = x.sky ?? 0;
+  return c <= 12 ? (day ? 'sun' : 'moon') : c <= 62 ? (day ? 'pday' : 'pnight') : c <= 87 ? (day ? 'mday' : 'mnight') : 'cloud';
+}
+// sunrise and sunset (NOAA's simplified equations, as before on the page)
+export function sunTimes(ms, lat, lon) {
+  const r = Math.PI / 180, e = r * 23.4397, d = ms / 864e5 - 0.5 + 2440588 - 2451545, lw = -lon * r, phi = lat * r;
+  const n = Math.round(d - 0.0009 - lw / (2 * Math.PI)), ds = 0.0009 + lw / (2 * Math.PI) + n;
+  const M = r * (357.5291 + 0.98560028 * ds), L = M + r * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + r * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L)), noon = 2451545 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+  const c = (Math.sin(-0.833 * r) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
+  const toMs = (j) => (j + 0.5 - 2440588) * 864e5;
+  if (c < -1) return { rise: null, set: null, polar: 'day' }; if (c > 1) return { rise: null, set: null, polar: 'night' };
+  const w = Math.acos(c), set = 2451545 + 0.0009 + (w + lw) / (2 * Math.PI) + n + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+  return { rise: toMs(noon - (set - noon)), set: toMs(set) };
 }
 
 // the NWS grid weather of one hour as shares of rain, snow and ice (each entry counts once; thunderstorms count as rain)
 const KIND = { rain: 'rain', rain_showers: 'rain', drizzle: 'rain', thunderstorms: 'rain', snow: 'snow', snow_showers: 'snow', blowing_snow: null,
   freezing_rain: 'ice', freezing_drizzle: 'ice', sleet: 'ice', ice_pellets: 'ice', hail: 'rain' };
+function fogOf(wx) {
+  const f = (wx || []).find((w) => w && w.weather === 'fog'); if (!f) return null;
+  return /areas|widespread|definite|likely/.test(f.coverage || '') ? 'Fog' : 'Patchy Fog';
+}
 function typesOf(wx) {
   const o = { rain: 0, snow: 0, ice: 0 }; let n = 0;
   for (const w of wx || []) { const k = w && KIND[w.weather]; if (k) { o[k]++; n++; } }
@@ -110,6 +137,7 @@ function at3(dd, t, k) {
 // Seams are blended (10.7): where a source ends, its difference from the next source at its last hour fades out over the following hours
 // instead of the value jumping.
 const FADE_OURS = 3, FADE_DAYS = 6, FADE_OBS = 3;
+export const OBS_MAX = 90 * 60e3;
 function fadeAfter(hours, iLast, key, delta, n) {
   for (let k = 1; k <= n && iLast + k < hours.length; k++) { const h = hours[iLast + k]; if (h[key] != null) h[key] += delta * (1 - k / (n + 1)); }
 }
@@ -129,7 +157,7 @@ function hoursFrom(src, now) {
     const per = (b) => b && b.v ? b.v / 25.4 * H1 / (b.b - b.a) : 0;          // stopgap: the block amount spread evenly over its hours
     out.push({ t, temp: C2F(v('temperature')), dpt: C2F(v('dewpoint')), sky: v('skyCover'), wdir: v('windDirection'),
       wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
-      pop: pb ? pb.v || 0 : 0, popBlock: pb ? [pb.a, pb.b] : null, thunder: v('probabilityOfThunder') || 0, types: typesOf(v('weather')),
+      pop: pb ? pb.v || 0 : 0, popBlock: pb ? [pb.a, pb.b] : null, thunder: v('probabilityOfThunder') || 0, types: typesOf(v('weather')), fog: fogOf(v('weather')),
       qpf: per(qb), snow: per(sb), src: 'nws' });
   }
   // days 1 to 3: half the official value plus ours (temperature, dew point), our wind; the difference fades out after the last step
@@ -157,13 +185,15 @@ function hoursFrom(src, now) {
     // the hours before our first one (the current hour, while the next issue is not out) lean toward it
     if (first > 0) { fadeBefore(out, first, 'temp', dT0, 1); fadeBefore(out, first, 'dpt', dD0, 1); }
   }
-  // a station report less than 30 minutes old sets "now"; its difference from the forecast fades out over the next hours (10.7)
+  // a station report less than 90 minutes old (the Worker chooses the station: near, at a similar elevation) is "now": the current hour
+  // takes its values, and its difference from the forecast fades out over the next hours (10.7)
   const o = src.obs && src.obs.obs;
-  if (o && now - o.t <= 30 * 60e3 && o.temp != null) {
+  if (o && now - o.t <= OBS_MAX && o.temp != null) {
     const i = out.findIndex((h) => h.t <= now && now < h.t + H1);
     if (i >= 0 && out[i].temp != null) {
-      const dT = o.temp - out[i].temp, dD = o.dpt != null && out[i].dpt != null ? o.dpt - out[i].dpt : 0;
-      out[i].temp = o.temp; if (o.dpt != null) out[i].dpt = o.dpt; out[i].obs = o.t;
+      const h = out[i], dT = o.temp - h.temp, dD = o.dpt != null && h.dpt != null ? o.dpt - h.dpt : 0;
+      h.temp = o.temp; if (o.dpt != null) h.dpt = o.dpt; h.obs = o.t;
+      if (o.wind != null) { h.wind = o.wind; h.gust = o.gust; if (o.wdir != null) h.wdir = o.wdir; }
       fadeAfter(out, i, 'temp', dT, FADE_OBS); fadeAfter(out, i, 'dpt', dD, FADE_OBS);
     }
   }
@@ -208,9 +238,14 @@ function summarize(hrs, day) {
   for (const h of fut) if (h.types && h.pop) { for (const k in ty) ty[k] += h.types[k] * h.pop; wt += h.pop; }
   if (wt) for (const k in ty) ty[k] /= wt;
   const lit = fut.filter((h) => !day || (h.local >= 7 && h.local < 19)), sky = lit.length ? lit.reduce((s, h) => s + (h.sky || 0), 0) / lit.length : null;
+  let su = 0, sv = 0; for (const h of fut) if (h.wdir != null && h.wind) { su += h.wind * Math.sin(h.wdir * Math.PI / 180); sv += h.wind * Math.cos(h.wdir * Math.PI / 180); }
+  const rh = fut.map((h) => h.rh).filter((v) => v != null), fogs = fut.filter((h) => h.fog);
   const x = { pop: mx('pop'), popSrc: 'nws-highest-block', thunder: mx('thunder'), types: wt ? ty : null, sky,
-    qpf: fut.reduce((s, h) => s + h.qpf, 0), snow: fut.reduce((s, h) => s + h.snow, 0), wind: mx('wind'), gust: mx('gust') };
-  x.word = headline(x, day);
+    fog: fogs.length >= 3 ? (fogs.some((h) => h.fog === 'Fog') ? 'Fog' : 'Patchy Fog') : null,
+    qpf: fut.reduce((s, h) => s + h.qpf, 0), snow: fut.reduce((s, h) => s + h.snow, 0), wind: mx('wind'), gust: mx('gust'),
+    windMin: Math.min(...fut.map((h) => h.wind ?? 0)), wdir: su || sv ? Math.round((Math.atan2(su, sv) * 180 / Math.PI + 360) % 360) : null,
+    rh: rh.length ? [Math.min(...rh), Math.max(...rh)] : null };
+  x.word = headline(x, day); x.ic = iconOf(x, day);
   return x;
 }
 
@@ -218,6 +253,13 @@ export function build(src, now = Date.now()) {
   const tz = src.fc.tz, C = clock(tz);
   const hours = hoursFrom(src, now);
   for (const h of hours) h.local = C.hour(h.t);
+  // sunrise and sunset of each local day (at local noon), and whether the middle of each hour is in daylight
+  const sunOf = new Map(), lat = src.lat, lon = src.lon;
+  for (const h of hours) { const k = C.day(h.t); if (!sunOf.has(k) && h.local === 12) sunOf.set(k, lat == null ? null : sunTimes(h.t, lat, lon)); }
+  for (const h of hours) {
+    const sn = sunOf.get(C.day(h.t)) || (lat == null ? null : sunTimes(h.t, lat, lon)), m = h.t + H1 / 2;
+    h.day = !sn ? h.local >= 6 && h.local < 18 : sn.polar ? sn.polar === 'day' : m > sn.rise && m < sn.set;
+  }
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const S = stated(src, C), notes = [];
   const h0 = Math.floor(now / H1) * H1;
@@ -229,7 +271,7 @@ export function build(src, now = Date.now()) {
     // rounded here, before the days are read off the hours, so a day's values are exactly those of its hours as sent
     for (const k of ['temp', 'dpt', 'rh', 'feels', 'wind', 'gust']) if (h[k] != null) h[k] = Math.round(h[k] * 10) / 10;
     if (h.types) for (const k in h.types) h.types[k] = Math.round(h.types[k] * 100) / 100;
-    h.word = headline(h, h.local >= 6 && h.local < 18);
+    h.word = headline(h, h.day); h.ic = iconOf(h, h.day);
     h.past = h.t + H1 <= now;
   }
   const fut = hours.filter((h) => !h.past), todayK = C.day(now);
@@ -257,8 +299,36 @@ export function build(src, now = Date.now()) {
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;
   };
-  const out = { v: 1, built: now, tz, versions: versions(src), hours, days: days.map((x) => fin(x, true)), nights: nights.map((x) => fin(x, false)), notes,
-    obs: hours.some((h) => h.obs != null) ? { t: src.obs.obs.t, temp: src.obs.obs.temp, station: src.obs.obs.station } : null };
+  const D = days.map((x) => fin(x, true)), N = nights.map((x) => fin(x, false));
+  // each day carries the low of the night that starts on it, and that night's words (the Week view shows a day and its night)
+  for (const d of D) {
+    const n = N.find((x) => x.k === d.k); d.sun = sunOf.get(d.k) || (lat == null ? null : sunTimes(d.t0 + 12 * H1, lat, lon));
+    d.lo = n ? n.lo : null; d.loStated = n ? n.loStated : null; d.night = n ? { word: n.word, ic: n.ic, pop: n.pop } : null;
+  }
+  const cur = hours.find((h) => h.t <= now && now < h.t + H1) || fut[0];
+  // the next precipitation in the next 48 hours: the first spell of hours with a chance of 50% or more, until the chance falls below 30%;
+  // without one, the hour with the highest chance (the summary line of the page says these in words)
+  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.pop >= 50);
+  let next = null;
+  if (i0 >= 0) {
+    const rest = n48.slice(i0), e = rest.findIndex((h) => h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
+    next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
+  } else if (n48.length) {
+    const m = n48.reduce((a, h) => h.pop > a.pop ? h : a, n48[0]);
+    if (m.pop >= 20) next = { a: m.t, b: null, word: typeWord(m.types, m.thunder >= 30), qpf: m.qpf, snow: m.snow, pop: m.pop, single: true };
+  }
+  const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t;
+  const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: Date.parse(src.fc.grid.updateTime) || null, versions: versions(src),
+    hours, days: D, nights: N, next, notes,
+    // now: the station report when it is less than 90 minutes old, else the forecast for the current hour
+    now: cur ? { t: fresh ? o.t : cur.t, src: fresh ? 'station' : 'forecast', station: fresh ? o.station : null, temp: cur.temp, dpt: cur.dpt, rh: cur.rh,
+      feels: cur.feels, wind: cur.wind, gust: cur.gust, wdir: cur.wdir, sky: cur.sky, day: cur.day, word: fresh && o.text ? o.text : cur.word,
+      pres: fresh ? o.pres : null, vis: fresh ? o.vis : null, dp3: fresh ? o.dp3 : null } : null,
+    obsWhy: src.obs ? (fresh ? null : src.obs.why === 'metar' ? 'old' : src.obs.why || 'none') : 'none',
+    obs: fresh ? { t: o.t, temp: o.temp, station: o.station } : null,
+    // quoted, never used to build our numbers or words (10.8): the NWS forecast text and the hazards in the grid
+    quoted: { periods: (src.fc.periods || []).map((p) => ({ a: Date.parse(p.startTime), b: Date.parse(p.endTime), name: p.name, day: p.isDaytime, text: p.detailedForecast })),
+      hazards: intervals(src.fc.grid.hazards).filter((x) => x.b > now) } };
   out.checks = check(out);
   return out;
 }
@@ -286,7 +356,11 @@ export function check(T) {
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
     if (d.pop < mh) bad.push(`${d.k}: chance for the day ${d.pop} below the highest hourly chance ${mh}`);
     if (Math.abs(d.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`${d.k}: amount is not the sum of its hours`);
-    if (d.word !== headline(d, true)) bad.push(`${d.k}: words do not match the numbers`);
+    if (d.word !== headline(d, true) || d.ic !== iconOf(d, true)) bad.push(`${d.k}: words do not match the numbers`);
+  }
+  if (T.now && T.now.src === 'station') {
+    const h = T.hours.find((x) => x.obs === T.now.t);
+    if (!h || h.temp !== T.now.temp) bad.push('now does not match the current hour');
   }
   for (const n of T.nights) {
     const hrs = fut.filter((h) => (h.local >= 18 || h.local < 6) && C.day(h.local >= 18 ? h.t : h.t - 12 * H1) === n.k);
@@ -297,9 +371,8 @@ export function check(T) {
     if (n.pop < mh) bad.push(`night ${n.k}: chance ${n.pop} below the highest hourly chance ${mh}`);
   }
   for (const h of T.hours) {
-    if (h.word !== headline(h, h.local >= 6 && h.local < 18)) bad.push(`hour ${h.t}: words do not match the numbers`);
+    if (h.word !== headline(h, h.day) || h.ic !== iconOf(h, h.day)) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);
-    if (h.obs != null && T.obs && Math.abs(h.temp - T.obs.temp) > eps) bad.push('now does not match the station report');
   }
   return bad;
 }

@@ -64,12 +64,12 @@ const steps = [14, 15, 16, 17].map((i) => at(i).temp - F(tempC(i)));     // 3, 2
 [3, 2, 1, 0].forEach((v, i) => assert.ok(Math.abs(steps[i] - v) <= 0.05, steps));   // hours are sent to 0.1 degree
 assert.ok(Math.abs(at(1).temp - F(tempC(1)) - 2) <= 0.05);                   // the current hour leans halfway toward our first hour
 
-// 7. a station report less than 30 minutes old sets now and fades out; an older one does not
+// 7. a station report less than 90 minutes old sets now and fades out; an older one does not
 const obs = { obs: { t: NOW - 10 * 60e3, temp: 50, dpt: 30, station: 'Test' } };
 T = build({ fc: fc(), obs }, NOW);
-assert.deepEqual(T.checks, []); assert.equal(at(1).temp, 50); assert.equal(T.obs.temp, 50);
-T = build({ fc: fc(), obs: { obs: { ...obs.obs, t: NOW - 40 * 60e3 } } }, NOW);
-assert.equal(T.obs, null); assert.notEqual(at(1).temp, 50);
+assert.deepEqual(T.checks, []); assert.equal(at(1).temp, 50); assert.equal(T.now.temp, 50); assert.equal(T.now.src, 'station');
+T = build({ fc: fc(), obs: { obs: { ...obs.obs, t: NOW - 100 * 60e3 } } }, NOW);
+assert.equal(T.obs, null); assert.notEqual(at(1).temp, 50); assert.equal(T.now.src, 'forecast');
 
 // 8. the checks catch what they are for
 T = build({ fc: fc() }, NOW);
@@ -85,7 +85,8 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
 // recorded responses: build and print the checks
 for (const f of process.argv.slice(2)) {
   const src = {}; for (const l of fs.readFileSync(f, 'utf8').trim().split('\n')) { const x = JSON.parse(l); if (!x.err) src[x.k] = x.v; }
-  const R = build(src, fs.statSync(f).mtimeMs);
+  const [, la, lo] = (f.match(/_(-?[\d.]+)_(-?[\d.]+)\.ndjson$/) || []).map(Number);
+  const R = build({ ...src, lat: la, lon: lo }, fs.statSync(f).mtimeMs);
   console.log(f, R.checks.length ? R.checks : 'checks pass', R.notes.length ? R.notes : '');
 }
 console.log('timeline tests pass');
