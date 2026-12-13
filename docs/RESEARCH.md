@@ -1736,6 +1736,36 @@ at once.
 
 Script `research/fzra_leads.py`; output `research/results/fzra_leads.txt`.
 
+## 24. The NBM's chance of precipitation against the official one on held-out dates (2026-12-13)
+
+Section 17 found the NBM's 12-hour chance better than the official NWS chance the page shows, on development dates only. The same
+comparison on the held-out dates (the 15th of each month of 2025, and May to November 2026: 19 issue days), with `pipeline/score_pop.py`
+unchanged: issue at 11 UTC, the 12-hour periods ending at 00 and 12 UTC for 7 days, each forecast at the station's nearest grid point,
+truth 0.01 inch or more measured in the period (hourly METAR amounts), about 41,000 station periods per lead. Brier score, official minus
+the NBM, with a 95% interval over issue days (negative: the official forecast is better):
+
+| Period | Official | NBM | Official minus NBM |
+|---|---|---|---|
+| day 1, to 00 UTC | 0.0799 | 0.0805 | -0.0006 [-0.0033, +0.0022] |
+| day 1, to 12 UTC | 0.0735 | 0.0712 | +0.0022 [+0.0002, +0.0047] |
+| day 2 | 0.0875, 0.0833 | 0.0882, 0.0829 | -0.0007 [-0.0019, +0.0005]; +0.0004 [-0.0002, +0.0011] |
+| day 3 | 0.0950, 0.0964 | 0.0952, 0.0945 | -0.0001 [-0.0009, +0.0005]; +0.0018 [-0.0004, +0.0041] |
+| day 4 | 0.1069, 0.1013 | 0.1064, 0.0988 | +0.0005 [-0.0018, +0.0031]; +0.0025 [-0.0006, +0.0058] |
+| day 5 | 0.1119, 0.0989 | 0.1086, 0.0970 | +0.0033 [+0.0004, +0.0061]; +0.0019 [-0.0000, +0.0041] |
+| day 6 | 0.1109, 0.1063 | 0.1088, 0.1049 | +0.0021 [-0.0002, +0.0045]; +0.0014 [-0.0023, +0.0050] |
+| day 7 | 0.1169 | 0.1148 | +0.0021 [-0.0003, +0.0049] |
+
+Both are reliable: pooled over all periods, forecasts of 25 to 34% verified 23% of the time for both, 55 to 64% verified 47% (official)
+and 46% (NBM), 95 to 100% verified 81% and 82%. The NBM is ahead on 10 of 13 periods, but by 1 to 3% of the Brier score, and only 2 of
+the 13 intervals exclude zero; the official forecast is ahead on 3 periods (none significantly).
+
+What this decides: on held-out data the NBM's chance is about as good as the official one, not clearly better, so accuracy alone is
+no reason to switch. What the NBM adds is the shape the timeline needs (`SYSTEM.md` 10.3): hourly chances to 48 hours and 6-hour chances
+to day 7 instead of the official 3- to 12-hour blocks, and 12- and 24-hour chances from the same model, from which a chance for the
+whole day can be made consistent with the hourly ones. Moving the timeline's chance to the NBM would cost no measurable accuracy; a
+calibrated chance for a local day built from them still has to be tested before it replaces the highest block chance.
+Full table: `results/pop_heldout.md`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1897,6 +1927,11 @@ Section 22 (freezing rain and sleet):
     python3 fzra_data.py metar                    # station reports, one request at a time
     python3 fzra_heldout.py --json ../data/fzra/fzra_heldout.json
     python3 fzra_train.py                         # after ptype_train.py; adds model['ice']
+
+Section 24 (chance of precipitation, held-out), from the repository root:
+
+    python3 pipeline/score_pop.py data/popheld/out --stations data/backfill/stations.json --p01 data/premise/p01 \
+      --days 20250115,20250215,...,20251215,20260515,...,20261115 --md research/results/pop_heldout.md
 
 Section 23 (type at 2 to 6 hours):
 
