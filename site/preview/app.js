@@ -30,6 +30,7 @@ const PALETTES = {
   standard: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'],
   safe: ['#f6e27a', '#f8d35a', '#fbbf45', '#fca836', '#f48c22', '#e8731a', '#d45d12', '#bc4a0b', '#a33d07', '#8c3306', '#772a05', '#662406', '#662406'],
   snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'],
+  ice: ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b', '#88183b', '#88183b', '#88183b'],
   hail: ['#f45ad6', '#f45ad6', '#f45ad6', '#f45ad6', '#f45ad6', '#f04ad0', '#ee3cc6', '#e02fbb', '#d021ad', '#c4149f', '#c4149f', '#c4149f', '#c4149f'],
 };
 const LEVEL_DBZ = { rain: [30, 40], snow: [20, 30] };   // light below the first, heavy from the second (map legend, Today, the summary)
@@ -628,8 +629,8 @@ function tiles(d, cur, h0, td, pn) {
   const T = [
     // precipitation now (radar or a recent station report) first, the NWS chance for the rest of today under it; otherwise the NWS chance, with
     // the amount only when one is forecast
-    pn && pn.kind ? ['pop', 'Precipitation', pn.kind === 'snow' ? 'Snow now' : 'Rain now',
-      [pn.src === 'radar' ? (pn.end ? `ending in about ${pn.end} min` : 'for at least the next 90 min') : `reported at ${pn.station}`, `rest of today: ${td.pop}% chance`], '',
+    pn && pn.kind ? ['pop', 'Precipitation', pn.kind === 'ice' ? 'Ice now' : pn.kind === 'snow' ? 'Snow now' : 'Rain now',
+      [...(pn.kind === 'ice' ? ['freezing rain or sleet'] : []), pn.src === 'radar' ? (pn.end ? `ending in about ${pn.end} min` : 'for at least the next 90 min') : `reported at ${pn.station}`, `rest of today: ${td.pop}% chance`], '',
       lvLine(precipSym(0, 0, pn.lv, pn.kind === 'snow'), LEVEL_WORDS.rain[pn.lv])]
     : ['pop', 'Precipitation', `${td.pop}%`, (td.qpf >= 0.005 || td.snow >= 0.05) ? `chance here; ${[td.qpf >= 0.005 ? U.p(td.qpf) : '', td.snow >= 0.05 ? `${U.sn(td.snow)} snow` : ''].filter(Boolean).join(', ')}` : 'chance here, rest of today', '',
       (td.qpf >= 0.005 || td.snow >= 0.05) ? lvLine(precipSym(td.qpf, td.snow), td.snow >= 0.05 ? LEVEL_WORDS.snow[snowLevel(td.snow)] : LEVEL_WORDS.rain[rainLevel(td.qpf)]) : ''],
@@ -659,7 +660,7 @@ function renderRainStrip(show) {
   if (!show || !s || !S.seriesFine) { el.hidden = true; el.innerHTML = ''; return; }
   const pn = F.data && F.data.pn, h0 = F.data && (F.data.hours.find((h) => !h.past) || F.data.hours[0]);
   const snowy = pn && pn.kind ? pn.kind === 'snow' : !!(h0 && isSnowy(h0));
-  const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[snowy ? 'snow' : S.palette], lv = LEVEL_DBZ[snowy ? 'snow' : 'rain'];
+  const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[pn && pn.kind === 'ice' ? 'ice' : snowy ? 'snow' : S.palette], lv = LEVEL_DBZ[snowy ? 'snow' : 'rain'];
   const col = (z) => cols[Math.max(0, Math.min(12, Math.floor((z - 10) / 5)))];
   // with flag frames the bars follow the flag (at least the lowest bar where it shows precipitation, none where it does not)
   const barZ = (z, wet, flag) => (wet ? Math.max(z, RAIN_DBZ - 5) : flag ? -1 : z);
@@ -676,15 +677,19 @@ function renderRainStrip(show) {
 // run without flag frames: wetAt), or within about 10 km when a station report of the last hour says so; nothing within 10 km means it has stopped, whatever an older report said. Without radar, a station
 // report less than an hour old. The NWS forecast for the hour is not used for "now": it can lag (19% an hour into rain, Richland, 2026-12-09).
 const PRECIP_RX = /rain|drizzle|shower|thunder|snow|sleet|ice pellets|hail|graupel|flurr/i;
-const PN_WORDS = { rain: ['', 'Light Rain', 'Rain', 'Heavy Rain'], snow: ['', 'Light Snow', 'Snow', 'Heavy Snow'] };
+const PN_WORDS = { rain: ['', 'Light Rain', 'Rain', 'Heavy Rain'], snow: ['', 'Light Snow', 'Snow', 'Heavy Snow'],
+  ice: ['', 'Freezing Rain or Sleet', 'Freezing Rain or Sleet', 'Freezing Rain or Sleet'] };
+const KIND_WORD = { rain: 'rain', snow: 'snow', ice: 'freezing rain or sleet' };
+const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 function precipNow(d) {
   const o = d.obs && Date.now() - d.obs.t < H1 ? d.obs : null, txt = o && o.text || '';
-  const oKind = !PRECIP_RX.test(txt) ? null : /snow|sleet|ice pellets|flurr|graupel/i.test(txt) ? 'snow' : 'rain', oLv = /heavy/i.test(txt) ? 3 : /light/i.test(txt) ? 1 : 2;
+  const oKind = !PRECIP_RX.test(txt) ? null : /freezing|sleet|ice pellets/i.test(txt) ? 'ice' : /snow|flurr|graupel/i.test(txt) ? 'snow' : 'rain', oLv = /heavy/i.test(txt) ? 3 : /light/i.test(txt) ? 1 : 2;
   const s = S.series, r = s && s.find((x) => x.minutes === 0);
-  // the kind: the learned type at the place (its probability of snow, RESEARCH.md section 21) when the run has it; otherwise a station
-  // report of the last hour, then the forecast hour
+  // the kind: the learned icing call and type at the place (freezing rain or sleet, RESEARCH.md section 22; else its probability of snow,
+  // section 21) when the run has them; otherwise a station report of the last hour, then the forecast hour
   const h0 = d.hours.find((h) => !h.past) || d.hours[0];
-  const kind = r && r.covered && r.psnow != null ? (r.psnow >= 0.5 ? 'snow' : 'rain') : oKind || (h0 && isSnowy(h0) ? 'snow' : 'rain');
+  const kind = r && r.covered && r.psnow != null ? (r.pice != null && r.pice >= 0.5 ? 'ice' : r.psnow >= 0.5 ? 'snow' : 'rain')
+    : oKind || (h0 && isSnowy(h0) ? 'snow' : 'rain');
   if (r && r.covered) {
     const at = wetAt(r);
     if (!at && !(wetNear(r) && oKind)) return { dry: true };
@@ -1323,7 +1328,7 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
     const pnow = i === 0 && h.t <= Date.now() && d.pn && d.pn.kind ? d.pn : null;
     if (pnow) {        // precipitation now, from radar or a recent station report, in place of the forecast chance for this hour
       s += atXY(precipSym(0, 0, pnow.lv, pnow.kind === 'snow'), cx - 22, y0.pop + 10, 44, 16);
-      s += txt(cx, y0.pop + 43, pnow.kind === 'snow' ? 'Snow' : 'Rain', `font-size="12" fill="var(--${pnow.kind === 'snow' ? 'snow' : 'rain'})" font-weight="650"`);
+      s += txt(cx, y0.pop + 43, pnow.kind === 'ice' ? 'Ice' : pnow.kind === 'snow' ? 'Snow' : 'Rain', `font-size="12" fill="${pnow.kind === 'ice' ? PALETTES.ice[6] : `var(--${pnow.kind === 'snow' ? 'snow' : 'rain'})`}" font-weight="650"`);
     } else if (h.pop > 0) {
       const base = y0.pop + 29, wet = h.pop >= 30, sn = isSnowy(h);
       const sa = sn ? sumOver(d.snow, h.t, h.t + H1) : 0, a = sumOver(d.qpf, h.t, h.t + H1);
@@ -1524,20 +1529,21 @@ async function pointSeries(level, frames, R, pEvery = 5) {
     const x0 = Math.max(0, cx - R), y0 = Math.max(0, cy - R), w = Math.min(lv.width, cx + R + 1) - x0, h = Math.min(lv.height, cy + R + 1) - y0;
     const p = d.ctx.getImageData(x0, y0, w, h).data; let at = 0, near = 0, covered = true;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = p[(j * w + i) * 4]; const dbz = v ? v - 1 : -1; near = Math.max(near, dbz); if (x0 + i === cx && y0 + j === cy) { at = dbz; covered = v !== 0; } }
-    let pat = null, pnear = null, psnow = null;
+    let pat = null, pnear = null, psnow = null, pice = null;
     if (m.precip && m.precip.frames.includes(f.name) && f.minutes % pEvery === 0) {
       try {
         const q = (await decode('p:' + level, f.name)).ctx.getImageData(x0, y0, w, h).data; pat = -1; pnear = -1;
         // with the learned type (meta.precip.info.type) the green channel is its probability of snow: read where the estimate is highest
-        const typed = !!(m.precip.info && m.precip.info.type); let best = -2;
+        // with the icing call (meta.precip.info.ice) the blue channel is freezing rain or sleet, threshold at 128, read at the same cell
+        const typed = !!(m.precip.info && m.precip.info.type), iced = !!(m.precip.info && m.precip.info.ice); let best = -2;
         for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
           const o = (j * w + i) * 4, v = q[o], sh = v ? (v - 1) / 20 : -1, here = x0 + i === cx && y0 + j === cy;
           pnear = Math.max(pnear, sh); if (here) pat = sh;
-          if (typed && v && (sh > best || (sh === best && here))) { best = sh; psnow = q[o + 1] / 255; }
+          if (typed && v && (sh > best || (sh === best && here))) { best = sh; psnow = q[o + 1] / 255; if (iced) pice = q[o + 2] / 255; }
         }
-      } catch (e) { pat = pnear = psnow = null; }                 // without the flag frame this frame uses the reflectivity rule
+      } catch (e) { pat = pnear = psnow = pice = null; }                 // without the flag frame this frame uses the reflectivity rule
     }
-    return { minutes: f.minutes, kind: f.kind, at, near, covered, pat, pnear, psnow };
+    return { minutes: f.minutes, kind: f.kind, at, near, covered, pat, pnear, psnow, pice };
   }));
 }
 // The next 90 minutes at the place in one short sentence, from the radar and the radar forecast, with the type from the same rule as the
@@ -1549,16 +1555,16 @@ function pointSentence(s) {
   const d = F.data, pn = d && d.pn, h0 = d && (d.hours.find((h) => !h.past) || d.hours[0]);
   const kind = pn && pn.kind ? pn.kind : h0 && isSnowy(h0) ? 'snow' : 'rain';
   const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
-  const what = (dbz) => (dbz >= lv[1] ? 'Heavy ' : dbz >= lv[0] ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 && kind === 'rain' ? ', possibly hail,' : '');
+  const what = (dbz) => kind === 'ice' ? 'Freezing rain or sleet' : (dbz >= lv[1] ? 'Heavy ' : dbz >= lv[0] ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 && kind === 'rain' ? ', possibly hail,' : '');
   // falling here: at the point, or within 10 km with a station report of it in the last hour (precipNow)
   const here = wetAt(now) ? Math.max(now.at, 0) : pn && pn.kind && pn.src === 'radar' && wetNear(now) ? 0 : null;
   if (here != null) {
     const end = fc.find((x) => !wetNear(x));
     return end ? `${what(here)} ending in about ${end.minutes} minutes.` : `${what(here)} for at least the next 90 minutes.`;
   }
-  const word = kind === 'snow' ? 'Snow' : 'Rain';
+  const word = cap1(KIND_WORD[kind] || 'rain');
   const a = fc.find(wetAt), e = fc.find(wetNear);
-  if (!e) return wetNear(now) ? `${word} nearby, not expected here in the next 90 minutes.` : `No ${kind} expected in the next 90 minutes.`;
+  if (!e) return wetNear(now) ? `${word} nearby, not expected here in the next 90 minutes.` : `No ${KIND_WORD[kind] || 'rain'} expected in the next 90 minutes.`;
   if (a && a.minutes !== e.minutes) return `${word} likely to start in ${e.minutes} to ${a.minutes} minutes.`;
   return `${word} likely to start in about ${e.minutes} minutes.`;
 }
@@ -1740,7 +1746,7 @@ const OVERLAY = {
   lut(gl) {        // the color table, shared by both layers
     const lk = S.palette + '/' + S.smooth; if (this.flutKey === lk) return;
     this.flut = this.flut || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.flut);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, fineLut());
     for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
     this.flutKey = lk;
   },
@@ -2041,8 +2047,8 @@ function loadFlow(file) {
   }).catch(() => {}).finally(() => { delete FN.flowLoading[file]; });
 }
 // the color table of the 1 km layer, over 0 to 100 dBZ: the palette's 5 dBZ steps, or a continuous ramp through the same colors
-function fineLut() {          // three rows: rain (the chosen palette), snow, hail
-  return new Uint8Array([...lutRow(PALETTES[S.palette]), ...lutRow(PALETTES.snow), ...lutRow(PALETTES.hail)]);
+function fineLut() {          // four rows: rain (the chosen palette), snow, hail, freezing rain or sleet (ice)
+  return new Uint8Array([...lutRow(PALETTES[S.palette]), ...lutRow(PALETTES.snow), ...lutRow(PALETTES.hail), ...lutRow(PALETTES.ice)]);
 }
 function lutRow(pal) {
   const out = new Uint8Array(256 * 4), cols = pal.map(hex), smooth = S.smooth === 'ramp';
@@ -2060,7 +2066,14 @@ function lutRow(pal) {
 // where the radar shows less than 10 dBZ and the estimate shows precipitation, both layers draw the lightest color of its kind, snow where the
 // frame's green channel (share of snow) is at least one half. The frames come every 5 minutes; between two the estimate is blended in time.
 const PRECIP_GLSL = `uniform sampler2D u_p0; uniform sampler2D u_p1; uniform vec3 u_pw;
-    vec4 lightPrecip(vec4 c, float dbz, vec2 uv) {
+    float iceAt(vec2 uv) {          // freezing rain or sleet: the learned icing call (blue, threshold at 128), 0 to 1
+      if (u_pw.z <= 0.0) return 0.0;
+      vec4 a = texture2D(u_p0, uv), b = texture2D(u_p1, uv);
+      float ca = step(0.5 / 255.0, a.r), cb = step(0.5 / 255.0, b.r), cw = u_pw.x * ca + u_pw.y * cb;
+      if (cw < 0.01) return 0.0;
+      return smoothstep(0.45, 0.55, (u_pw.x * ca * a.b + u_pw.y * cb * b.b) / cw) * smoothstep(0.3, 0.7, cw) * u_pw.z;
+    }
+    vec4 lightPrecip(vec4 c, float dbz, vec2 uv, float ic) {
       if (u_pw.z <= 0.0) return c;
       vec4 a = texture2D(u_p0, uv), b = texture2D(u_p1, uv);
       float ca = step(0.5 / 255.0, a.r), cb = step(0.5 / 255.0, b.r), cw = u_pw.x * ca + u_pw.y * cb;
@@ -2068,7 +2081,7 @@ const PRECIP_GLSL = `uniform sampler2D u_p0; uniform sampler2D u_p1; uniform vec
       float v = ((u_pw.x * ca * a.r + u_pw.y * cb * b.r) * 255.0 - cw) / (20.0 * cw);     // code = 1 + 20 x value
       float sn = smoothstep(0.4, 0.6, (u_pw.x * ca * a.g + u_pw.y * cb * b.g) / cw);
       float e = smoothstep(0.45, 0.55, v) * smoothstep(0.3, 0.7, cw) * u_pw.z * (1.0 - smoothstep(9.0, 11.0, dbz));
-      vec4 l = mix(texture2D(u_lut, vec2(0.125, 0.5 / 3.0)), texture2D(u_lut, vec2(0.125, 1.5 / 3.0)), sn);
+      vec4 l = mix(mix(texture2D(u_lut, vec2(0.125, 0.5 / 4.0)), texture2D(u_lut, vec2(0.125, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(0.125, 3.5 / 4.0)), ic);
       return mix(c, l, e);
     }`;
 const PT = { tex: new Map(), loading: {}, blob: new Map(), list: null, listKey: null };
@@ -2161,8 +2174,9 @@ function fineProgram(gl) {
       float sn = smoothstep(0.35, 0.65, u) * (1.0 - smoothstep(1.35, 1.65, u)) * (1.0 - edge);
       float hl = smoothstep(2.0, 40.0, u) * smoothstep(38.0, 42.0, dbz);
       float x = clamp(dbz / 100.0, 0.0, 1.0);
-      vec4 c = mix(mix(texture2D(u_lut, vec2(x, 0.5 / 3.0)), texture2D(u_lut, vec2(x, 1.5 / 3.0)), sn), texture2D(u_lut, vec2(x, 2.5 / 3.0)), hl);
-      c = lightPrecip(c, dbz, (w - u_fr.xy) / (u_fr.zw - u_fr.xy));
+      vec2 puv = (w - u_fr.xy) / (u_fr.zw - u_fr.xy); float ic = iceAt(puv);
+      vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
+      c = lightPrecip(c, dbz, puv, ic);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -2685,8 +2699,9 @@ function coarseProgram(gl) {
       float sn = smoothstep(0.4, 0.6, dot(u_w * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(cov, 0.001));    // share of snow (alpha)
       float hl = smoothstep(0.15, 0.35, dot(u_w * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(cov, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
       float x = clamp(dbz / 100.0, 0.0, 1.0);
-      vec4 c = mix(mix(texture2D(u_lut, vec2(x, 0.5 / 3.0)), texture2D(u_lut, vec2(x, 1.5 / 3.0)), sn), texture2D(u_lut, vec2(x, 2.5 / 3.0)), hl);
-      c = lightPrecip(c, dbz, v_t);
+      float ic = iceAt(v_t);
+      vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
+      c = lightPrecip(c, dbz, v_t, ic);
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -3006,7 +3021,7 @@ document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' |
 function drawScale() {          // the legend: rain from 10 to 55 dBZ and snow from 0 to 45, under the words light, moderate and heavy
   const bar = (p) => p.slice(0, 10).map((c) => `<i style="background:${c}"></i>`).join('');
   $('rscale').innerHTML = bar(PALETTES[S.palette]); $('sscale').innerHTML = bar(['#dbe8f9', '#c6dbf6', ...PALETTES.snow]);
-  $('hscale').innerHTML = `<i style="background:${PALETTES.hail[7]}"></i>`;
+  $('iscale').innerHTML = bar(PALETTES.ice); $('hscale').innerHTML = `<i style="background:${PALETTES.hail[7]}"></i>`;
 }
 drawScale();
 dragScroll($('hours')); railDrag();

@@ -34,6 +34,9 @@ PROD = {'z': 'MergedReflectivityQCComposite_00.50', 'rate': 'PrecipRate_00.00', 
 HK = ('prate', 'csnow', 'crain', 'cfrzr', 'cicep', 'tcdc', 'refc', 't2m')
 HWANT = {'prate': 'PRATE:surface', 'csnow': 'CSNOW:surface', 'crain': 'CRAIN:surface', 'cfrzr': 'CFRZR:surface', 'cicep': 'CICEP:surface',
          'tcdc': 'TCDC:entire atmosphere', 'refc': 'REFC:entire atmosphere', 't2m': 'TMP:2 m above ground'}
+HX = {'tsfc': 'TMP:surface', 'd2m': 'DPT:2 m above ground', 't1000': 'TMP:1000 mb', 't925': 'TMP:925 mb', 't850': 'TMP:850 mb',
+      't700': 'TMP:700 mb', 'cpofp': 'CPOFP:surface', 'frzr': 'FRZR:surface', 'hgt0c': 'HGT:0C isotherm',
+      'hgtfrz': 'HGT:highest tropospheric freezing level', 'psfc': 'PRES:surface'}     # the icing call's extra HRRR fields (research/fzra_data.py)
 FEATS = ['zat', 'znear', 'zpt', 'rate', 'ratemax', 'flag', 'fsnow', 'rqi', 'beam', 'nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100',
          'lon', 'lat'] + ['h_' + k for k in HK]
 PRECIP = ('DZ', 'RA', 'SN', 'SG', 'PL', 'GR', 'GS', 'UP')
@@ -81,6 +84,18 @@ def parse_wx(codes):
     snow = 'FZ' not in found and 'PL' not in found and sg and not rd
     kind = 2 if ('FZ' in found or 'PL' in found or (sg and rd)) else 1 if sg else 0 if (rd or 'GR' in found) else -1
     return True, snow, kind
+
+
+def icing(codes):
+    """freezing rain, freezing drizzle or ice pellets in the present weather (research/premise_report.parse_wx types 'freezing' and
+    'ice pellets'; the icing call's label)"""
+    for tok in (codes or '').split():
+        if tok.startswith('VC') or 'BL' in tok or 'DR' in tok:
+            continue
+        t = tok.lstrip('+-'); ph = {t[i:i + 2] for i in range(0, len(t), 2)}
+        if 'PL' in ph or ('FZ' in ph and ph & {'RA', 'DZ'}):
+            return True
+    return False
 
 
 def window_max(v, r):
@@ -167,7 +182,8 @@ def hrrr_fields(t):
     """HRRR forecast hour 1 of the newest run whose hour 1 is published, valid at t's hour or the hour before (as in training: the run
     started an hour before the valid hour); NaN fields when none is"""
     import pygrib
-    nan = {('h_' + k): np.full((NY, NX), np.nan, np.float32) for k in HK}
+    nan = {('h_' + k): np.full((NY, NX), np.nan, np.float32) for k in list(HK) + list(HX)}
+    want = dict(HWANT, **HX)
     for back in (0, 1):
         valid = t.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=back)
         run = valid - dt.timedelta(hours=1)
@@ -179,15 +195,15 @@ def hrrr_fields(t):
         lines = [l.split(':') for l in idx]; rng = {}
         for i, l in enumerate(lines):
             tag = f'{l[3]}:{l[4]}'
-            for k, w in HWANT.items():
+            for k, w in want.items():
                 if tag == w and k not in rng and (k not in ('prate', 'csnow', 'crain', 'cfrzr', 'cicep') or 'ave' not in ':'.join(l[5:])):
                     rng[k] = (int(l[1]), int(lines[i + 1][1]) - 1 if i + 1 < len(lines) else '')
-        if len(rng) < len(HWANT):
+        if any(k not in rng for k in HWANT):                       # the extra fields are optional (the icing call is skipped without them)
             continue
         with cf.ThreadPoolExecutor(4) as ex:
             msgs = dict(zip(rng, ex.map(lambda k: pygrib.fromstring(http(url, rng[k])), rng)))
         jj, ii, ok = hrrr_map(next(iter(msgs.values())))
-        out = {}
+        out = dict(nan)
         for k, g in msgs.items():
             v = np.ma.filled(g.values, np.nan).astype(np.float32)
             out['h_' + k] = np.where(ok, v[jj, ii], np.nan)
@@ -201,7 +217,7 @@ def icao(sid):
 
 def station_reports(t, stations, text=None):
     """the latest report within 75 minutes before t (and up to 5 minutes after) of each listed station, from aviationweather.gov's cache:
-    -> (lat, lon, precipitating, snow, kind) arrays (kind: parse_wx)"""
+    -> (lat, lon, precipitating, snow, kind, icing) arrays (kind: parse_wx; icing: icing())"""
     want = {icao(s): (v['lat'], v['lon']) for s, v in stations.items()}
     text = text if text is not None else gzip.decompress(http(METARS, timeout=30)).decode()
     best = {}
@@ -214,11 +230,12 @@ def station_reports(t, stations, text=None):
             continue
         if sid not in best or ot > best[sid][0]:
             best[sid] = (ot, r.get('wx_string') or '')
-    rows = [(*want[s], *parse_wx(w)) for s, (_, w) in best.items()]
+    rows = [(*want[s], *parse_wx(w), icing(w)) for s, (_, w) in best.items()]
     if not rows:
         return None
     a = np.array(rows, dtype=object)
-    return a[:, 0].astype(float), a[:, 1].astype(float), a[:, 2].astype(bool), a[:, 3].astype(bool), a[:, 4].astype(int)
+    return (a[:, 0].astype(float), a[:, 1].astype(float), a[:, 2].astype(bool), a[:, 3].astype(bool), a[:, 4].astype(int),
+            a[:, 5].astype(bool))
 
 
 def xyz(lat, lon):
@@ -229,11 +246,12 @@ def xyz(lat, lon):
 def neighbor_fields(rep, own_km=3.0):
     """station-report inputs for every working-grid cell (premise_p3.neighbors on the grid); chord distances (km), exact enough to 300 km"""
     from scipy.spatial import cKDTree
-    out = {k: np.full((NY, NX), np.nan, np.float32) for k in ('nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100', 'nb_r100', 'nb_m100')}
+    out = {k: np.full((NY, NX), np.nan, np.float32) for k in ('nb_p50', 'nb_p100', 'nb_s100', 'nb_dist', 'nb_n100', 'nb_r100', 'nb_m100', 'nb_i100')}
     if rep is None:
         return out
-    slat, slon, p, sn, kind = rep
+    slat, slon, p, sn, kind, ic = rep
     ra, mx = (p & (kind == 0)).astype(float), (p & (kind == 2)).astype(float)     # reporting rain, a wintry mix (the type model's inputs)
+    ice = (p & ic).astype(float)                                                   # reporting freezing rain or ice pellets (the icing call's)
     S = cKDTree(xyz(slat, slon))
     Pt = cKDTree(xyz(slat[p], slon[p])) if p.any() else None
     LO, LA = np.meshgrid(LON, LAT)
@@ -251,7 +269,7 @@ def neighbor_fields(rep, own_km=3.0):
         out['nb_p100'][sl] = np.where(n100 > 0, p100 / np.maximum(n100, 1), np.nan).reshape(shp)
         out['nb_p50'][sl] = np.where(n50 > 0, p50 / np.maximum(n50, 1), np.nan).reshape(shp)
         out['nb_s100'][sl] = np.where(n100 > 0, s100 / np.maximum(n100, 1), np.nan).reshape(shp)
-        for k, w in (('nb_r100', ra), ('nb_m100', mx)):
+        for k, w in (('nb_r100', ra), ('nb_m100', mx), ('nb_i100', ice)):
             out[k][sl] = np.where(n100 > 0, np.bincount(i, weights=w[j], minlength=n) / np.maximum(n100, 1), np.nan).reshape(shp)
         if Pt is not None:
             dd, _ = Pt.query(c, k=2, distance_upper_bound=300.0)
@@ -301,11 +319,33 @@ def features(t, list_day, stations, beam, metar_text=None):
     t2 = time.time()
     F.update(H); F.update(neighbor_fields(rep))
     F['beam'] = beam
+    F.update(profile_fields(F))
     LO, LA = np.meshgrid(LON, LAT)
     F['lon'] = LO.astype(np.float32); F['lat'] = LA.astype(np.float32)
     info = {'keys': {k: (os.path.basename(v) if v else None) for k, v in keys.items()}, 'hrrr_valid': hvalid.isoformat() + 'Z' if hvalid else None,
             'reports': 0 if rep is None else int(len(rep[0])), 'seconds_download': round(t2 - t1, 1), 'seconds_inputs': round(time.time() - t2, 1)}
     return F, cov, info
+
+
+def profile_fields(F):
+    """the icing call's derived inputs (research/fzra_heldout.derived): the warmest temperature (C) at 1000, 925, 850 or 700 mb at least
+    10 hPa above the ground, and the depth between the lowest and highest freezing levels (m)"""
+    ps = F['h_psfc'] / 100.0
+    warm = np.full((NY, NX), -99.0, np.float32)
+    for p, k in ((1000, 'h_t1000'), (925, 'h_t925'), (850, 'h_t850'), (700, 'h_t700')):
+        with np.errstate(invalid='ignore'):
+            warm = np.where(p <= ps - 10, np.fmax(warm, F[k] - 273.15), warm)
+    return {'warm_aloft': np.where(warm > -99, warm, np.nan).astype(np.float32), 'frz_depth': (F['h_hgtfrz'] - F['h_hgt0c']).astype(np.float32)}
+
+
+def ice_value(I, F, m):
+    """the icing call (RESEARCH.md section 22) at the cells of m: the probability moved so that its threshold is at 0.5 (0 elsewhere)"""
+    out = np.zeros((NY, NX), np.float32)
+    if m.any():
+        X = np.column_stack([F[k][m].astype(np.float32) for k in I['features']])
+        p = I['model'].predict_proba(X)[:, 1]; th = I['threshold']
+        out[m] = np.where(p < th, 0.5 * p / th, 0.5 + 0.5 * (p - th) / (1 - th))
+    return out
 
 
 def predict(model, F, cov):
@@ -346,7 +386,7 @@ def record_inputs(path, t0, F, v, feats, stations, model_name):
 def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None, cats=None):
     """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry.
     record = (stations, root): also write the inputs at those stations to root/record/present/YYYYmmdd/<issue>.npz
-    cats = {model frame name: (radar weight a, HRRR any-category share, HRRR snow share)} (longrange.build): frames at the radar layer's
+    cats = {model frame name: (radar weight a, HRRR any-category share, snow share, icing share)} (longrange.build): frames at the radar layer's
     model hours, handed over from the last learned frame to the HRRR's categories with the radar layer's weights"""
     import cv2
     t1 = time.time()
@@ -355,10 +395,12 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         print('present:', info); return None
     v = predict(model, F, cov)
     t2 = time.time()
-    T = model.get('type')
+    T, I = model.get('type'), model.get('ice')
     if record:                                                      # (station list, root): inputs at the stations, for retraining
         try:
-            rf = list(model['features']) + [k for k in (T['features'] if T else []) if k not in model['features']]
+            rf = list(model['features'])
+            for extra in (T, I):
+                rf += [k for k in (extra['features'] if extra else []) if k not in rf]
             record_inputs(os.path.join(record[1], 'record', 'present', f'{t0:%Y%m%d}', f'{t0:%Y%m%d%H%M%S}.npz'), t0, F, v,
                           rf, record[0], model.get('name'))
         except Exception as e:
@@ -375,34 +417,50 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
             info['type'] = T.get('name')
         except Exception as e:
             print('present: the learned type failed:', repr(e)[:160])
-    names = {'o0': (v0, s0, cov.astype(np.uint8))}
+    # the icing call (blue channel, 0 to 255): freezing rain, freezing drizzle or ice pellets, as a probability moved so that its threshold
+    # is at 0.5 (128), at the same cells as the type; 0 without it (a model file without it, or the HRRR's profile fields missing)
+    i0 = np.zeros((NY, NX), np.float32)
+    if I:
+        try:
+            m = cov & (v0 >= 0.3) & np.isfinite(F['h_t850']) & np.isfinite(F['h_psfc'])
+            i0 = ice_value(I, F, m)
+            info['ice'] = I.get('name'); info['ice_cells'] = int((i0 >= 0.5).sum())
+        except Exception as e:
+            print('present: the icing call failed:', repr(e)[:160])
+    names = {'o0': (v0, s0, i0, cov.astype(np.uint8))}
     for L in leads:
         px, py = tmaps[L]
         mv = lambda a: cv2.remap(a, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         f = mv(v0)
-        names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, mv(s0), cov0)
+        names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, mv(s0), mv(i0), cov0)
     if cats and leads:
-        vl, sl, _ = names[f'f{max(leads)}']
-        for nm, (a, anyc, sn) in sorted(cats.items(), key=lambda t: int(t[0][1:])):
-            sc = np.where(anyc > 0, sn / np.maximum(anyc, 1e-6), sl)                # the HRRR's snow share where it has precipitation
-            names[nm] = ((a * vl + (1 - a) * anyc).astype(np.float32), (a * sl + (1 - a) * sc).astype(np.float32), cov0)
+        vl, sl, il, _ = names[f'f{max(leads)}']
+        for nm, c in sorted(cats.items(), key=lambda t: int(t[0][1:])):
+            a, anyc, sn = c[:3]; ic = c[3] if len(c) > 3 else None
+            share = lambda x, own: np.where(anyc > 0, x / np.maximum(anyc, 1e-6), own)   # the HRRR's share among its precipitation
+            sc = share(sn, sl); icc = share(ic, il) if ic is not None and I else il
+            names[nm] = ((a * vl + (1 - a) * anyc).astype(np.float32), (a * sl + (1 - a) * sc).astype(np.float32),
+                         (a * il + (1 - a) * icc).astype(np.float32), cov0)
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'
     mx, my, H, W = maps
-    for nm, (a, sn, c) in names.items():                              # red = the code, green = the snow share (see above), blue = 0
+    for nm, (a, sn, ice, c) in names.items():                         # red = the code, green = the snow share, blue = the icing call (above)
         aa = cv2.remap(a.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         ss = cv2.remap(sn, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        ii = cv2.remap(ice, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         cc = cv2.remap(c, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         img = encode(aa); img[cc == 0] = 0
         g = np.rint(np.clip(ss, 0, 1) * 255).astype(np.uint8); g[cc == 0] = 0
-        save_png(os.path.join(long_dir, base, 'regional', nm + '.png'), np.dstack([img, g, np.zeros_like(g)]))
+        b = np.rint(np.clip(ii, 0, 1) * 255).astype(np.uint8); b[cc == 0] = 0
+        save_png(os.path.join(long_dir, base, 'regional', nm + '.png'), np.dstack([img, g, b]))
         blk = lambda x: x[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
-        nr, ng = blk(img).max(axis=(1, 3)).astype(np.uint8), np.rint(blk(g).mean(axis=(1, 3))).astype(np.uint8)
-        save_png(os.path.join(long_dir, base, 'national', nm + '.png'), np.dstack([nr, ng, np.zeros_like(ng)]))
+        nr, ng, nb = blk(img).max(axis=(1, 3)).astype(np.uint8), np.rint(blk(g).mean(axis=(1, 3))).astype(np.uint8), np.rint(blk(b).mean(axis=(1, 3))).astype(np.uint8)
+        save_png(os.path.join(long_dir, base, 'national', nm + '.png'), np.dstack([nr, ng, nb]))
     info.update(seconds_predict=round(t2 - t1 - info['seconds_download'] - info['seconds_inputs'], 1), seconds_total=round(time.time() - t1, 1))
     print('present:', info)
     return {'base': base, 'frames': list(names), 'time': t0.isoformat() + 'Z', 'method': 'learned', 'model': model.get('name'),
             'encoding': 'red: 0 = no coverage; otherwise 1 + round(20 x value); value = probability of precipitation now, moved so '
-                        'that the decision threshold is at 0.5. green: share of snow, 0 to 255', 'info': info}
+                        'that the decision threshold is at 0.5. green: share of snow, 0 to 255. blue: freezing rain or ice pellets, probability moved so that '
+                        'the decision threshold is at 128, 0 to 255', 'info': info}
 
 
 if __name__ == '__main__':

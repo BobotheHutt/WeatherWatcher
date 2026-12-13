@@ -1688,8 +1688,16 @@ themselves imperfect (automated stations cannot report ice pellets without an ob
 false alarms may be real icing. The test covers only places where a station reports precipitation; on the map it would be applied to the
 cells the precipitation estimate calls wet.
 
-Not live. Going live needs the HRRR temperature profile and freezing levels in the live step, a model file entry, the blue channel of the
-learned frames, a map color, and the word on the Today page.
+Live since 2026-12-13: the call trained on all 87 dates (`research/fzra_train.py`, 363,327 rows, 6,292 icing; threshold 0.10 as tested)
+is part of the live model file (`models/present/model.pkl`, key `ice`, input names as the live step's: `nb_ice`, `nb_snow`, `nb_rain` are
+`nb_i100`, `nb_s100`, `nb_r100`). The live step (`pipeline/present.py`) reads the extra HRRR fields from the same forecast-hour-1 file,
+applies the call where the precipitation estimate is 0.3 or more, and writes it in the blue channel of the learned frames (probability moved
+so that the threshold is at 128), carried along the motion like the snow share; at the model hours it is handed over to the HRRR's share of
+freezing rain or ice pellets among its precipitation categories, with the radar layer's weight. The map draws ice colors where blue is 128 or
+more, over the light layer and over the radar's own echo; the Today page says "freezing rain or sleet". One difference from training: the
+neighbor shares use each station's latest report (up to 75 minutes old), while the training rows used the reports of the hour before. In a
+first live run (2026-12-13 06:48Z) 296 cells were called icing now, mostly along the warm edge of a snow area over Quebec; the step took
+32 s instead of 28.5. The weekly retraining keeps the call as it is.
 
 Script `research/fzra_heldout.py`; output `research/results/fzra_heldout.txt`.
 
@@ -1853,3 +1861,4 @@ Section 22 (freezing rain and sleet):
     python3 fzra_data.py fetch                    # HRRR fields per date
     python3 fzra_data.py metar                    # station reports, one request at a time
     python3 fzra_heldout.py --json ../data/fzra/fzra_heldout.json
+    python3 fzra_train.py                         # after ptype_train.py; adds model['ice']
