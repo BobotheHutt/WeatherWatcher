@@ -2,8 +2,10 @@
 next 24, 48 and 72 hours. Run by the nowcast workflow every 5 minutes; a product is made only when its source has a newer issue than
 the stored files, so most runs only read three small listings and snow/index.json (the products stored by the last run that wrote any).
 
-Sources (all official NOAA data, nothing computed but the sums of the forecast periods):
-    on the ground   SNODAS snow depth (NOHRSC, archived at NSIDC), daily for 06 UTC, 30 arc seconds (about 1 km)
+Sources (official NOAA data; computed here: the sums of periods, and the snow on the ground carried forward):
+    on the ground   SNODAS snow depth (NOHRSC, archived at NSIDC), daily for 06 UTC, 30 arc seconds (about 1 km), carried forward to the
+                    end of the newest unbroken run of NOHRSC 6-hour analyses after it, in 3-hour steps with the weather of each step from
+                    the HRRR (RESEARCH 28; see estimate()); the analysis alone when there is no 6-hour analysis after it yet
     past N hours    NOHRSC National Snowfall Analysis version 2, 0.04 degrees: its own 24-, 48- or 72-hour analysis (ending 00 and 12 UTC)
                     when that is the newest, else the sum of its newest 4, 8 or 12 six-hour analyses (ending every 6 hours; RESEARCH 26)
     next N hours    the NWS National Digital Forecast Database snowfall (ds.snow.bin), 6-hour amounts, 2.5 km; the sum of the 4, 8 or 12
@@ -13,7 +15,7 @@ Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px
     snow/<product>-<YYYYmmddHH>-<n|r>.png   (past N hours: <product>v<ddHHMM>-..., the time NOHRSC wrote the file, which it reissues
                                             under the same name with more snow reports; each reissue is read again) gray: the amount in code k: k / 10 in up to 10 in (k 100), then 10 + (k - 100) / 2 in up
                                             to 60 in (k 200), then 60 + 2 (k - 200) in (k 254: 168 in); 0 = none or outside the data
-    products: depth, since (the NOHRSC snowfall since the depth's time, from its 6-hour analyses), past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
+    products: depth (depthv<ddHHMM>-<end>: carried forward to <end>, v: when NOHRSC last wrote its 6-hour analyses), past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
     hour for next). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}, "resorts": file}.
     snow/resorts-<YYYYmmddHHMM>.json        the ski areas with each product's lowest and highest amount over the area (at the sources'
                                             own resolution, sampled every 500 m inside the area's outline, or within 1.5 km of a point):
@@ -32,6 +34,7 @@ import satellite as SAT
 
 NOHRSC = 'https://www.nohrsc.noaa.gov/snowfall_v2/data'
 NSIDC = 'https://noaadata.apps.nsidc.org/NOAA/G02158/masked'
+HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
 NDFD = 'https://tgftp.nws.noaa.gov/SL.us008001/ST.opnl/DF.gr2/DC.ndfd/AR.conus/VP.001-003/ds.snow.bin'
 SKI = 'https://tiles.openskimap.org/geojson/ski_areas.geojson'
 SIZES = SAT.SIZES
@@ -39,10 +42,10 @@ M_IN = 39.3701
 UA = {'User-Agent': 'weatherwatcher-pipeline'}
 
 
-def http(url, head=False, tries=3):
+def http(url, head=False, tries=3, rng=None):
     for k in range(tries):
         try:
-            req = urllib.request.Request(url, headers=UA, method='HEAD' if head else 'GET')
+            req = urllib.request.Request(url, headers=UA | ({'Range': f'bytes={rng[0]}-{rng[1]}'} if rng else {}), method='HEAD' if head else 'GET')
             with urllib.request.urlopen(req, timeout=60) as r:
                 if head:
                     return r.headers
@@ -244,6 +247,76 @@ def nxt(grid):
     return out, issued
 
 
+# ---- snow on the ground carried forward (RESEARCH 28) ------------------------------------------------------------------------------
+EST = {'Tg': 0.0, 'R': 0.25, 'k': 0.9, 'm': 0.03, 'r': 1.0}     # chosen on the development dates (research/snow_depth2.py)
+HFIELDS = {'tsfc': ('TMP:surface', ''), 't2m': ('TMP:2 m above ground', ''), 'apcp': ('APCP:surface', '0-3 hour acc'), 'crain': ('CRAIN:surface', '')}
+
+
+def since_run(have, td, most=12):
+    """the unbroken run of NOHRSC 6-hour analyses after td: [(6, end), ...] (at most `most`)"""
+    run = []
+    while len(run) < most and (6, td + dt.timedelta(hours=6 * (len(run) + 1))) in have:
+        run.append((6, td + dt.timedelta(hours=6 * (len(run) + 1))))
+    return run
+
+
+def hrrr_step(v):
+    """the HRRR fields for the 3 hours ending v (the run 3 hours before, forecast hour 3): {name: grib message}"""
+    import pygrib
+    r = v - dt.timedelta(hours=3)
+    url = f'{HRRR}/hrrr.{r:%Y%m%d}/conus/hrrr.t{r:%H}z.wrfsfcf03.grib2'
+    lines = [l.split(':') for l in http(url + '.idx').decode().strip().split('\n')]
+    out = {}
+    for k, (w, lead) in HFIELDS.items():
+        i = next((i for i, l in enumerate(lines) if f'{l[3]}:{l[4]}' == w and l[5].startswith(lead) and (k != 'crain' or 'ave' not in l[5])), None)
+        if i is None:
+            raise RuntimeError(f'{w} not in {url}')
+        out[k] = pygrib.fromstring(http(url, rng=(int(lines[i][1]), int(lines[i + 1][1]) - 1 if i + 1 < len(lines) else '')))
+    return v, out
+
+
+def estimate(td, run, base, grid):
+    """SNODAS (base: {size: in}, valid td) carried forward through the 6-hour analyses in run, in 3-hour steps (RESEARCH 28):
+        new snow (half the 6-hour analysis) counts where snow is on the ground (at least 0.5 in), the HRRR surface skin temperature is at
+        most Tg, or it falls at least R in the step; k of it is added (it settles); m x (2 m temperature above 0 C) x 3 h melts; r x the
+        rain of the step (HRRR precipitation where its rain category is on) is taken away; never below 0.
+    -> ({size: in}, sampler) for the end of the run"""
+    import concurrent.futures as cf
+    P = EST
+    six = [past([f], grid)[0] for f in run]
+    steps = [td + dt.timedelta(hours=3 * (k + 1)) for k in range(2 * len(run))]
+    d = {s: a.copy() for s, a in base.items()}
+    maps = None
+    with cf.ThreadPoolExecutor(4) as ex:
+        for v, g in ex.map(hrrr_step, steps):
+            if maps is None:
+                m = g['t2m']
+                tr = Transformer.from_crs('EPSG:4326', proj_string(m.projparams), always_xy=True)
+                X0, Y0 = tr.transform(m.longitudeOfFirstGridPointInDegrees, m.latitudeOfFirstGridPointInDegrees)
+                maps = {}
+                for s, (lon, lat) in grid.lv.items():
+                    X, Y = tr.transform(lon, lat)
+                    maps[s] = (((X - X0) / m['DxInMetres']).astype(np.float32), ((Y - Y0) / m['DyInMetres']).astype(np.float32))
+            k = (int((v - td).total_seconds() // 10800) - 1) // 2          # the 6-hour analysis this step is half of
+            for s in d:
+                f = {n: np.nan_to_num(remap(np.asarray(g[n].values, np.float32), *maps[s])) for n in HFIELDS}
+                new = np.nan_to_num(six[k][s]) / 2
+                stick = (d[s] >= 0.5) | (f['tsfc'] - 273.15 <= P['Tg']) | (new >= P['R'])
+                x = d[s] + P['k'] * new * stick
+                x -= P['m'] * np.maximum(f['t2m'] - 273.15, 0) * 3
+                x -= P['r'] * f['apcp'] / 25.4 * (f['crain'] > 0.5)
+                d[s] = np.maximum(x, 0)               # NaN (outside SNODAS) stays NaN
+    return d, merc_sampler(d['r'])
+
+
+def merc_sampler(a):
+    """values of an array on the r grid at latitudes and longitudes"""
+    west, east, south, north = SAT.bounds()
+    my = lambda la: np.log(np.tan(np.pi / 4 + np.radians(la) / 2))
+    H, W = a.shape
+    return lambda la, lo: points(a, (np.asarray(lo) - west) / (east - west) * W - 0.5, (my(north) - my(np.asarray(la))) / (my(north) - my(south)) * H - 0.5)
+
+
 # ---- ski areas ------------------------------------------------------------------------------------------------------------------------
 def build_areas():
     """the operating downhill ski areas with a lift in the 48 states, from OpenSkiMap"""
@@ -376,19 +449,33 @@ def main():
     def keep(*names):                             # a source failed: keep what is stored
         for n in names:
             if n in (oldix.get('products') or {}): prods[n] = oldix['products'][n]
-    # on the ground
-    try:
-        t, url = newest_depth(now)
-        if t is None:
-            raise RuntimeError('no SNODAS day listed')
-        if not same('depth', t):
-            grid = grid or Grid(); arrs, smp = depth(url, grid); write('depth', t, arrs, {'time': iso(t)}, smp)
-    except Exception as e:
-        print('snow depth failed:', repr(e)[:200]); keep('depth')
-    # the past 24 to 72 hours
+    # the NOHRSC analyses listed (the past maps, and the snow on the ground carried forward)
     have = None
     try:
         have = past_listing(now)
+    except Exception as e:
+        print('NOHRSC listing failed:', repr(e)[:200])
+    # on the ground: the SNODAS analysis carried forward to the end of the 6-hour analyses after it
+    try:
+        td, url = newest_depth(now)
+        if td is None:
+            raise RuntimeError('no SNODAS day listed')
+        run = since_run(have or set(), td)
+        rev = past_modified(run) if run else None
+        t = run[-1][1] if run else td
+        if not same('depth', t, rev):
+            grid = grid or Grid(); arrs, smp = depth(url, grid); info = {'time': iso(td)}
+            if run:
+                try:
+                    arrs, smp = estimate(td, run, arrs, grid)
+                    info = {'time': iso(t), 'analysis': iso(td), 'revised': iso(rev), 'source': 'estimate'}
+                except Exception as e:
+                    print('snow depth estimate failed, the analysis alone:', repr(e)[:200]); t, rev = td, None
+            write('depth', t, arrs, info, smp, rev)
+    except Exception as e:
+        print('snow depth failed:', repr(e)[:200]); keep('depth')
+    # the past 24 to 72 hours
+    try:
         if not have:
             raise RuntimeError('no NOHRSC analysis listed')
         for h in (24, 48, 72):
@@ -402,24 +489,6 @@ def main():
                 write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t), 'revised': iso(rev), 'source': src}, smp, rev)
     except Exception as e:
         print('snowfall analysis failed:', repr(e)[:200]); keep('past24', 'past48', 'past72')
-    # the snowfall since the snow on the ground map (SNODAS is for 06 UTC and appears about 8 hours later): the sum of the NOHRSC 6-hour
-    # analyses that end after it, shown with that map so that snow fallen since is not hidden (official amounts only, nothing estimated)
-    try:
-        td = dt.datetime.strptime(prods['depth']['time'], '%Y-%m-%dT%H:%M:%SZ') if 'depth' in prods else None
-        have = have or past_listing(now)
-        six = sorted(t for h, t in have if h == 6 and td is not None and t > td)
-        run = []                                  # the unbroken run of 6-hour periods from the analysis time
-        for k, t in enumerate(six):
-            if t != td + dt.timedelta(hours=6 * (k + 1)):
-                break
-            run.append((6, t))
-        if run:
-            rev = past_modified(run); t = run[-1][1]
-            if not same('since', t, rev):
-                grid = grid or Grid(); arrs, smp = past(run, grid)
-                write('since', t, arrs, {'start': iso(td), 'end': iso(t), 'revised': iso(rev)}, smp, rev)
-    except Exception as e:
-        print('snowfall since the analysis failed:', repr(e)[:200]); keep('since')
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
     try:
         tag = ndfd_issue().replace(minute=0, second=0)

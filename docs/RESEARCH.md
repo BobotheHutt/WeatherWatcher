@@ -1911,6 +1911,11 @@ the snow on the ground map (as our estimate, labeled as such), pending the owner
 which this does not change. Full table: `results/snow_depth2.md`. Reproduce: `snow_depth.py fetch dev|held`, then
 `python3 snow_depth2.py fetch dev`, `python3 snow_depth2.py fetch held`, `python3 snow_depth2.py test --md results/snow_depth2.md`.
 
+Shipped 2026-12-13 after the owner's review: `pipeline/snowmap.py` `estimate()` makes the snow on the ground map this way on the map's
+grids (the inputs remapped to each grid rather than read at the nearest point), from the newest SNODAS day to the end of the unbroken run
+of NOHRSC 6-hour analyses after it (at most 12), and again whenever NOHRSC reissues one of them. The `since` product and the stripes are
+gone. When the estimate fails or no 6-hour analysis follows SNODAS yet, the map is the analysis alone.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

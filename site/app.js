@@ -1626,11 +1626,7 @@ const OVERLAY = {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(U('u_s'), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.nlut); gl.uniform1i(U('u_lut'), 1);
-    gl.uniform1f(U('u_mode'), 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
-    // snow on the ground: stripes where at least 0.5 in of snow has fallen since its analysis (NOHRSC), which the map does not hold yet
-    const sv = SNW.prod === 'depth' && sinceEntry(), ts = sv && snowTex(sv.file, lv);
-    if (ts) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ts); gl.uniform1f(U('u_mode'), 1); gl.drawArrays(gl.TRIANGLES, 0, 6); }
     gl.activeTexture(gl.TEXTURE0);
   },
   // version 2: the 1 km frames either side of the time S.T, each moved part of the way along the motion between them and blended
@@ -2091,8 +2087,6 @@ const snowDec = (k) => (k <= 100 ? k / 10 : k <= 200 ? 10 + (k - 100) / 2 : 60 +
 const SNW = { tex: new Map(), loading: {}, blob: {}, prod: 'past24', here: null };
 const SNOW_TITLES = { depth: 'Snow on the ground', past: 'Snowfall, past', next: 'Snowfall forecast, next' };
 function snowEntry() { const m = S.meta && S.meta.snowmap; return m && m.products && m.products[SNW.prod] || null; }
-// the NOHRSC snowfall since the snow on the ground analysis (only when it starts at that analysis's time)
-function sinceEntry() { const m = S.meta && S.meta.snowmap, p = m && m.products, d = p && p.depth, e = p && p.since; return d && e && e.start === d.time ? e : null; }
 function snowRect() {
   const b = S.meta.snowmap.bounds, a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
   return [a.x, a.y, c.x, c.y];
@@ -2122,13 +2116,9 @@ function snowProgram(gl) {
   const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
   gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
     + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
-  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_s, u_lut; uniform float u_op; uniform float u_mode;
+  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_s, u_lut; uniform float u_op;
     void main() {
       float k = texture2D(u_s, v_t).r * 255.0;
-      if (u_mode > 0.5) {           // new snow since the analysis: white diagonal stripes where it is at least 0.5 in (code 5)
-        float a = step(4.5, k) * step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 12.0)) * 0.5 * u_op;
-        gl_FragColor = vec4(vec3(a), a); return;
-      }
       vec4 c = texture2D(u_lut, vec2((k + 0.5) / 256.0, 0.5));
       float a = c.a * u_op; gl_FragColor = vec4(c.rgb * a, a);
     }`));
@@ -2146,8 +2136,8 @@ function snowUI() {
   $('mtitle').textContent = kind === 'depth' ? SNOW_TITLES.depth : `${SNOW_TITLES[kind]} ${h} hours`;
   $('sub').textContent = '';
   const e = snowEntry(), f = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-  const sv = kind === 'depth' && sinceEntry();
-  $('snowwhen').textContent = !e ? '' : kind === 'depth' ? `Analysis for ${f(e.time)}` + (sv ? `; striped where snow has fallen since (to ${f(sv.end)})` : '') : `${f(e.start)} to ${f(e.end)}` + (e.issued ? `, issued ${f(e.issued)}` : '');
+  // snow on the ground: our estimate (the SNODAS analysis carried forward through the snowfall and weather since), or the analysis alone
+  $('snowwhen').textContent = !e ? '' : kind === 'depth' ? (e.analysis ? `Estimate for ${f(e.time)}, from the analysis for ${f(e.analysis)} and the snowfall since` : `Analysis for ${f(e.time)}`) : `${f(e.start)} to ${f(e.end)}` + (e.issued ? `, issued ${f(e.issued)}` : '');
   notice(S.meta && !e ? 'The snow maps are not available right now.' : '');
   snowHere(e);
 }
@@ -2163,11 +2153,10 @@ async function snowHere(e) {
     return snowDec(g.getImageData(0, 0, 1, 1).data[0]);
   };
   try {
-    const sv = e === (S.meta.snowmap.products || {}).depth && sinceEntry();
-    const [v, n] = await Promise.all([at(e.file), sv ? at(sv.file).catch(() => 0) : 0]);
+    const v = await at(e.file);
     if (snowEntry() !== e) return;
     const name = S.loc.name ? S.loc.name.split(',')[0] : 'this place';
-    el.textContent = (v < 0.1 ? `None at ${name}` : `${U.sn(v)} at ${name}`) + (n >= 0.1 ? `; ${U.sn(n)} of snow has fallen there since` : '');
+    el.textContent = (v < 0.1 ? `None at ${name}` : `${U.sn(v)} at ${name}`);
   } catch (err) {}
 }
 function setSnow(p) {
