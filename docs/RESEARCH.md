@@ -1701,6 +1701,41 @@ first live run (2026-12-13 06:48Z) 296 cells were called icing now, mostly along
 
 Script `research/fzra_heldout.py`; output `research/results/fzra_heldout.txt`.
 
+## 23. Precipitation type at 2 to 6 hours from the HRRR's forecast hours (2026-12-13)
+
+Question: the map's model hours (2 to 6 hours) take the type from the HRRR's own categories, a different method from the first 2 hours.
+Do the learned icing call (section 22) and a rain-or-snow model with the same inputs (HRRR and station reports, no radar, so it can run
+at any lead) hold when they are fed the HRRR's forecast 2, 4 and 6 hours ahead, and do they beat the HRRR's categories at the same lead?
+
+Method (`research/fzra_leads.py`): the rows, dates and held-out storms of section 22. For lead L, each held-out station-hour at hour V uses
+the HRRR run started at V - (L + 1) hours, forecast hour L + 1 (as the live map's model hours do), and the other stations' reports of hour
+V - L - 1. After forecast hour 1 the HRRR files hold only the freezing rain total since the run started, so the hourly amount is the
+difference with the total one forecast hour earlier. Both models are fitted once on the development dates with forecast-hour-1 inputs (as
+live) and applied unchanged at each lead. Thresholds come from the development dates only: icing 0.10 (section 22), snow 0.48 (out of fold).
+156,876 held-out station-hours: 3,524 icing, 83,684 snow.
+
+CSI with 95% bootstrap intervals over dates (POD, FAR and bias in `research/results/fzra_leads.txt`):
+
+| Lead | Icing: learned | Icing: HRRR categories | Icing: profile rule | Snow: learned | Snow: HRRR category |
+|---|---|---|---|---|---|
+| 0 h | 29% [25, 32] | 23% [19, 26] | 24% [20, 27] | 93% [92, 95] | 73% [68, 76] |
+| 2 h | 28% [23, 31] | 23% [19, 27] | 23% [19, 27] | 93% [91, 94] | 64% [58, 67] |
+| 4 h | 27% [23, 31] | 22% [19, 26] | 23% [19, 27] | 93% [91, 94] | 66% [61, 70] |
+| 6 h | 27% [23, 31] | 22% [19, 26] | 24% [20, 28] | 92% [91, 94] | 69% [64, 73] |
+
+Learned minus HRRR categories: icing +0.048 [+0.020, +0.067] at 2 h, +0.050 [+0.025, +0.070] at 4 h, +0.047 [+0.018, +0.068] at 6 h;
+snow +0.292 [+0.252, +0.349], +0.265 [+0.225, +0.318], +0.233 [+0.196, +0.282]. Learned icing minus the profile rule stays above zero to
+6 hours (+0.031 [+0.003, +0.071] at 6 h).
+
+Reading: both models pass the ship rule against the HRRR's categories at every lead, and lose little with lead (icing CSI 29% to 27%;
+snow 93% to 92%). The HRRR's snow category under-calls snow (bias 0.67 to 0.79): it is set only where the HRRR itself has precipitation at
+the point, while the learned model decides the type from the temperature profile wherever precipitation is reported. The icing call
+still over-calls (bias about 2.1) and is right about one time in three, as at lead 0. So the type can come from one method, the learned
+models, across the whole loop. Not live: by `SYSTEM.md` Part 10 it goes into the per-place timeline after that is built, on every display
+at once.
+
+Script `research/fzra_leads.py`; output `research/results/fzra_leads.txt`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1862,3 +1897,9 @@ Section 22 (freezing rain and sleet):
     python3 fzra_data.py metar                    # station reports, one request at a time
     python3 fzra_heldout.py --json ../data/fzra/fzra_heldout.json
     python3 fzra_train.py                         # after ptype_train.py; adds model['ice']
+
+Section 23 (type at 2 to 6 hours):
+
+    python3 fzra_leads.py fetch                   # HRRR forecast hours 3, 5, 7 at the stations
+    python3 fzra_leads.py frzr                    # the freezing rain totals one forecast hour earlier
+    python3 fzra_leads.py test --json ../data/fzra/fzra_leads.json
