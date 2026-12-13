@@ -2,6 +2,25 @@
 
 Written so a new session can continue without the earlier conversation. Date of writing: 2026-12-03. Read this first, then `CLAUDE.md`, `DESIGN.md`, `RESEARCH.md` and `IDEAS.md`.
 
+**Update 2026-12-13 (latest; start here):** live on main the same day: the one-timeline forecast (`SYSTEM.md` 10.11); precipitation type to
+10 hours from our models (`pipeline/ptype.py`, RESEARCH 23); the NBM chance of precipitation in the timeline (`pipeline/pop.py`, RESEARCH 25;
+Alaska, Hawaii and Puerto Rico still use the NWS blocks); map fixes (dark rings at 10 dBZ edges in the forecast loop; range requests skip
+the browser cache); snow maps (NOHRSC reissues are read again; past 24/48/72 h move forward every 6 hours from the 6-hour analyses,
+RESEARCH 26; the Snow tab opens on Past 24 hours; snow on the ground is striped where NOHRSC shows at least 0.5 in fallen since its
+analysis, with the amount since at the place). Open, in the order the owner and Claude agreed:
+1. **Snow on the ground kept current (next).** RESEARCH 27: SNODAS + 0.85 x new snowfall was better on development dates but its
+   held-out interval included zero (9 winter days). The owner wants a real fix ("if it just snowed 6 inches, zero is wrong"). Plan:
+   candidates (a) SNODAS + k x new; (b) the same with the weather since: new snow counts on bare ground only when the HRRR ground/skin
+   or top-soil temperature is near or below freezing or the snowfall rate is high (threshold on development dates), settling by
+   temperature, melt by degree-hours, and rain on snow; (c) the HRRR's own snow depth analysis. Truth: the ACIS daily depth (already in
+   `research/snow_depth.py`) plus SNOTEL hourly depth and METAR 4/sss at 12 UTC, so each held-out day is scored at several times. Score
+   inches (MAE, bias) and snow cover yes/no (POD, FAR, CSI at 1 in), the case the owner cares about. Adding held-out days beyond the
+   15ths is the owner's decision.
+2. The 90-minute radar part (strip and sentence) into the Worker's timeline (`SYSTEM.md` 10.11 stopgaps).
+3. Cloudflare does not cache the 1 km radar `.bin` at the edge (`cf-cache-status: DYNAMIC`): a cache rule or serving through the Worker.
+4. Western snow in the estimate of precipitation now (task 31: recent radar, GOES cloud).
+Also noticed, not done: the snow forecast has no 72-hour sum when the NDFD file holds fewer than 12 six-hour periods after its issue.
+
 **Update 2026-12-12:** the owner asked for a clean-slate design of the whole system after a light-snow gap in the Mountain West. Draft in `SYSTEM.md`. The owner approved steps 1 and 2 of its Part 9: the premise tests (done, `RESEARCH.md` section 16) and the record (started: each radar run's forecast at every station goes to `record/radar/` in R2, `pipeline/record.py`). Scoring what is live against the record is next.
 
 **Update 2026-12-03 (later):** steps 1 and 2 below (study EarthTracker, survey Cloudflare) are done and the proposal for step 3 is in `AUDIT.md`. It ends with the decisions the owner must make before building. Nothing was built.

@@ -13,7 +13,7 @@ Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px
     snow/<product>-<YYYYmmddHH>-<n|r>.png   (past N hours: <product>v<ddHHMM>-..., the time NOHRSC wrote the file, which it reissues
                                             under the same name with more snow reports; each reissue is read again) gray: the amount in code k: k / 10 in up to 10 in (k 100), then 10 + (k - 100) / 2 in up
                                             to 60 in (k 200), then 60 + 2 (k - 200) in (k 254: 168 in); 0 = none or outside the data
-    products: depth, past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
+    products: depth, since (the NOHRSC snowfall since the depth's time, from its 6-hour analyses), past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
     hour for next). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}, "resorts": file}.
     snow/resorts-<YYYYmmddHHMM>.json        the ski areas with each product's lowest and highest amount over the area (at the sources'
                                             own resolution, sampled every 500 m inside the area's outline, or within 1.5 km of a point):
@@ -44,7 +44,12 @@ def http(url, head=False, tries=3):
         try:
             req = urllib.request.Request(url, headers=UA, method='HEAD' if head else 'GET')
             with urllib.request.urlopen(req, timeout=60) as r:
-                return r.headers if head else r.read()
+                if head:
+                    return r.headers
+                b, n = r.read(), r.headers.get('Content-Length')
+                if n is not None and len(b) != int(n):           # a transfer cut short: read again
+                    raise IOError(f'{len(b)} of {n} bytes')
+                return b
         except Exception:
             if k == tries - 1:
                 raise
@@ -381,6 +386,7 @@ def main():
     except Exception as e:
         print('snow depth failed:', repr(e)[:200]); keep('depth')
     # the past 24 to 72 hours
+    have = None
     try:
         have = past_listing(now)
         if not have:
@@ -396,6 +402,24 @@ def main():
                 write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t), 'revised': iso(rev), 'source': src}, smp, rev)
     except Exception as e:
         print('snowfall analysis failed:', repr(e)[:200]); keep('past24', 'past48', 'past72')
+    # the snowfall since the snow on the ground map (SNODAS is for 06 UTC and appears about 8 hours later): the sum of the NOHRSC 6-hour
+    # analyses that end after it, shown with that map so that snow fallen since is not hidden (official amounts only, nothing estimated)
+    try:
+        td = dt.datetime.strptime(prods['depth']['time'], '%Y-%m-%dT%H:%M:%SZ') if 'depth' in prods else None
+        have = have or past_listing(now)
+        six = sorted(t for h, t in have if h == 6 and td is not None and t > td)
+        run = []                                  # the unbroken run of 6-hour periods from the analysis time
+        for k, t in enumerate(six):
+            if t != td + dt.timedelta(hours=6 * (k + 1)):
+                break
+            run.append((6, t))
+        if run:
+            rev = past_modified(run); t = run[-1][1]
+            if not same('since', t, rev):
+                grid = grid or Grid(); arrs, smp = past(run, grid)
+                write('since', t, arrs, {'start': iso(td), 'end': iso(t), 'revised': iso(rev)}, smp, rev)
+    except Exception as e:
+        print('snowfall since the analysis failed:', repr(e)[:200]); keep('since')
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
     try:
         tag = ndfd_issue().replace(minute=0, second=0)
