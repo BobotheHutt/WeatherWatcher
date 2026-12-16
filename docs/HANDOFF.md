@@ -17,7 +17,7 @@ analysis, with the amount since at the place). Open, in the order the owner and 
    inches (MAE, bias) and snow cover yes/no (POD, FAR, CSI at 1 in), the case the owner cares about. Adding held-out days beyond the
    15ths is the owner's decision.
 2. The 90-minute radar part (strip and sentence) into the Worker's timeline (`SYSTEM.md` 10.11 stopgaps).
-3. Cloudflare does not cache the 1 km radar `.bin` at the edge (`cf-cache-status: DYNAMIC`): a cache rule or serving through the Worker.
+3. **Edge caching of the 1 km radar `.bin` (resolved, checked 2026-12-16).** The files are cached at Cloudflare's edge: repeat requests, whole or by range and with the page's own headers, are `cf-cache-status: HIT` (`cache-control: public, max-age=86400, immutable`), and a live page load of the radar got 136 of 143 `.bin` responses from the cache (the misses: frames published moments before). The earlier `DYNAMIC` reading is no longer seen; its cause is unknown.
 4. Western snow in the estimate of precipitation now (task 31: recent radar, GOES cloud).
 Also noticed, not done: the snow forecast has no 72-hour sum when the NDFD file holds fewer than 12 six-hour periods after its issue.
 
