@@ -2736,10 +2736,24 @@ function setView(v, push = true) {
   if (v === 'almanac' && F.data) loadAlmanac(F.data);
 }
 addEventListener('popstate', () => setView(viewFromHash(), false));
+// the last five places chosen by name (kept in this browser), for the place menu
+function recentList() { try { const v = JSON.parse(store.get('ww.recent') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+const samePlace = (a, b) => Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
+function renderRecent() {
+  const cur = S.loc, list = recentList().filter((x) => !cur || !samePlace(x, cur));
+  $('recent').innerHTML = list.map((x, i) => `<li><button class="plrow" type="button" data-i="${i}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4.5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>${esc(x.name)}</span></button>`
+    + `<button class="plx" type="button" data-x="${i}" aria-label="Remove ${esc(x.name)}">&times;</button></li>`).join('');
+  $('recent').onclick = (e) => {
+    const b = e.target.closest('[data-i],[data-x]'); if (!b) return; e.stopPropagation();
+    if (b.dataset.x != null) { const x = list[+b.dataset.x]; store.set('ww.recent', JSON.stringify(recentList().filter((y) => !samePlace(y, x)))); renderRecent(); return; }
+    const x = list[+b.dataset.i]; setLocation(x.lat, x.lon, x.name, x.slug || null);
+  };
+}
 function setLocation(lat, lon, name, slug = null) {
   S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
   if (slug) S.loc.slug = slug;
   store.set('ww.loc', JSON.stringify(S.loc));
+  if (name) store.set('ww.recent', JSON.stringify([S.loc, ...recentList().filter((x) => !samePlace(x, S.loc))].slice(0, 6)));
   // a place with its own page opens that page; any other place opens the main page, so the address always matches the place shown
   if (slug && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
   if (!slug && PAGE) { location.assign(BASE); return; }
@@ -2757,21 +2771,36 @@ $('loc').onclick = () => {
 $('search').onsubmit = async (e) => {
   e.preventDefault(); const q = $('q').value.trim(); if (!q) return;
   try {
-    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=' + encodeURIComponent(q));
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=us&q=' + encodeURIComponent(q));
     const j = await r.json();
     if (!j.length) { $('msg').hidden = false; $('msg').textContent = 'No match in the United States.'; return; }
-    const la = parseFloat(j[0].lat), lo = parseFloat(j[0].lon), nm = String(j[0].display_name).split(',').slice(0, 2).join(','), pg = await findPage(la, lo, nm);
+    const la = parseFloat(j[0].lat), lo = parseFloat(j[0].lon), nm = placeName(j[0]), pg = await findPage(la, lo, nm);
     if (pg) setLocation(pg[1], pg[2], pg[3], pg[0]); else setLocation(la, lo, nm);
   } catch (err) { $('msg').hidden = false; $('msg').textContent = 'Place search is not available right now.'; }
 };
+// a search result's name as "Place, ST": the city, town or village of the address (a ZIP code or a street address otherwise came first,
+// as in "14548, Village of Manchester"), without the "Village of" or "Town of" that OpenStreetMap puts in some official names
+function placeName(r) {
+  const a = r.address || {}, st = String(a['ISO3166-2-lvl4'] || '').replace(/^US-/, '');
+  const c = String(a.city || a.town || a.village || a.hamlet || a.suburb || a.municipality || a.county || r.name || '').replace(/^(City|Town|Village|Borough|Township|Hamlet) of /i, '');
+  return c ? (st ? `${c}, ${st}` : c) : String(r.display_name).split(',').slice(0, 2).join(',');
+}
 // the frozen header: search opens under it; the current temperature appears once the Now card is out of view; the section in view is marked
 function openSearch(on, focus = true) {
   if (!on && !S.loc) on = true;
   $('searchbar').hidden = !on; $('placeBtn').setAttribute('aria-expanded', on);
+  if (on) {               // the place menu opens under the place name (on narrow screens, across the width)
+    renderRecent();
+    const b = $('placeBtn').getBoundingClientRect(), r = $('hdrrow').getBoundingClientRect(), sb = $('searchbar');
+    sb.style.top = Math.round(r.bottom - $('hdr').getBoundingClientRect().top + 4) + 'px';
+    sb.style.left = Math.round(Math.max(10, Math.min(b.left, innerWidth - sb.offsetWidth - 10))) + 'px';
+  }
   if (on && focus) { $('hdr').classList.remove('away'); $('q').focus(); }
   setHH();
 }
-$('placeBtn').onclick = $('searchIc').onclick = () => openSearch($('searchbar').hidden);
+$('placeBtn').onclick = $('searchIc').onclick = (e) => { e.stopPropagation(); openSearch($('searchbar').hidden); };
+document.addEventListener('click', (e) => { if (!$('searchbar').hidden && S.loc && !e.target.closest('#searchbar')) openSearch(false, false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('searchbar').hidden && S.loc) { openSearch(false, false); $('placeBtn').focus(); } });
 // settings: units and theme for the page, and the radar map's options; kept in this browser
 $('setBtn').onclick = (e) => { e.stopPropagation(); const o = $('settings').hidden; $('settings').hidden = !o; $('setBtn').setAttribute('aria-expanded', o); };
 const closeSettings = () => { $('settings').hidden = true; $('setBtn').setAttribute('aria-expanded', false); };
