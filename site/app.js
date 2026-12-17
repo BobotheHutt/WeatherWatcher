@@ -2636,9 +2636,8 @@ function pickWx(x) {
 function pickCard() {
   const c = $('pkcard'), x = TMP.at; if (!x) return;
   const name = x.name ? esc(x.name) : x.out ? 'Outside the United States' : 'Finding the place…';
-  const busy = x.wait || (!x.name && !x.out);
-  c.innerHTML = `${busy ? '<i class="pk-busy" role="status" aria-label="Loading"></i>' : ''}<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
-    + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || (x.wait ? '<div class="pk-now">&nbsp;</div><div class="pk-l">&nbsp;</div>' : '<div class="pk-l">The forecast is not available here right now.</div>')}</div>`
+  c.innerHTML = `<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
+    + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || (x.wait ? '<div class="pk-load" role="status"><span>Loading the forecast</span><i class="pk-busy"></i></div>' : '<div class="pk-l">The forecast is not available here right now.</div>')}</div>`
     + (x.ok ? `<div class="pk-b"><button type="button" class="tbtn pri" data-pk="keep">Make this my place</button></div>` : '');
   c.hidden = false;
   c.onclick = (e) => {
