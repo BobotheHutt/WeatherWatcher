@@ -2585,6 +2585,7 @@ function setMotion() {
 // in every view without saving it (a bar says so, with the way back); "Keep this place" makes it the place, as a search would
 function pickBind() {
   map.on('click', (e) => {
+    if (TMP.at) pickClose();        // a single click anywhere on the map closes the card; a double click opens one at the new spot
     if (map.getLayer('ski-dot') && map.queryRenderedFeatures(e.point, { layers: ['ski-dot'] }).length) return;
     if (AL.on) { const ids = map.getStyle().layers.map((l) => l.id).filter((id) => /^al-.*fill$/.test(id)); if (ids.length && map.queryRenderedFeatures(e.point, { layers: ids }).length) { pickClose(); return; } }
     const t = TMP.tap, now = Date.now(); TMP.tap = { t: now, x: e.point.x, y: e.point.y };
