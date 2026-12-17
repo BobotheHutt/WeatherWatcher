@@ -61,7 +61,12 @@ jobs:
           for f in $(find corr archive -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
           done
-          aws s3 cp --endpoint-url "$R2" corr/days/latest.json s3://ww-data/corr/days/latest.json --only-show-errors --cache-control "public, max-age=30"
+          # the pointer only moves forward: a rerun of an older hour keeps its files but does not replace a newer issue
+          cur=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/corr/days/latest.json - 2>/dev/null | python -c "import json,sys; print(json.load(sys.stdin)['issue'])" 2>/dev/null || true)
+          new=$(python -c "import json; print(json.load(open('corr/days/latest.json'))['issue'])")
+          if [ -n "$cur" ] && [[ "$new" < "$cur" ]]; then echo "corr/days/latest.json: $cur is newer than $new; left as is"; else
+            aws s3 cp --endpoint-url "$R2" corr/days/latest.json s3://ww-data/corr/days/latest.json --only-show-errors --cache-control "public, max-age=30"
+          fi
 
   # The NBM's chances of precipitation (pipeline/pop.py): 1-, 6- and 12-hour windows for the timeline's hourly, day and night chances.
   # Independent of the day 1 to 3 forecast above. Issues older than 2 days are deleted.
@@ -96,7 +101,12 @@ jobs:
           for f in $(find pop -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
           done
-          aws s3 cp --endpoint-url "$R2" pop/latest.json s3://ww-data/pop/latest.json --only-show-errors --cache-control "public, max-age=30"
+          # the pointer only moves forward: a rerun of an older hour keeps its files but does not replace a newer issue
+          cur=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/pop/latest.json - 2>/dev/null | python -c "import json,sys; print(json.load(sys.stdin)['issue'])" 2>/dev/null || true)
+          new=$(python -c "import json; print(json.load(open('pop/latest.json'))['issue'])")
+          if [ -n "$cur" ] && [[ "$new" < "$cur" ]]; then echo "pop/latest.json: $cur is newer than $new; left as is"; else
+            aws s3 cp --endpoint-url "$R2" pop/latest.json s3://ww-data/pop/latest.json --only-show-errors --cache-control "public, max-age=30"
+          fi
           OLD=$(date -u -d '2 days ago' +%Y%m%d%H)
           for p in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/pop/ | awk '/PRE/ {print $2}' | tr -d /); do
             if [ "$p" \< "$OLD" ]; then aws s3 rm --endpoint-url "$R2" --recursive "s3://ww-data/pop/$p/" --only-show-errors; fi
