@@ -83,9 +83,9 @@ body { background: linear-gradient(180deg, var(--skyB) var(--hh, 120px), var(--b
 #placeBtn:hover { background: var(--sel); }
 /* a refresh in progress: a thin bar sliding along the header's bottom edge, over it (it takes no space, so nothing moves) */
 #busy { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; overflow: hidden; pointer-events: none; } #busy[hidden] { display: none; }
-#busy::before { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); border-radius: 2px; animation: busyBar 1.2s ease-in-out infinite; }
+#busy::before, #pkcard .pk-busy::before { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--accent); border-radius: 2px; animation: busyBar 1.2s ease-in-out infinite; }
 @keyframes busyBar { from { left: -30%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) { #busy::before { width: 100%; left: 0; opacity: .5; animation: none; } }
+@media (prefers-reduced-motion: reduce) { #busy::before, #pkcard .pk-busy::before { width: 100%; left: 0; opacity: .5; animation: none; } }
 #placeBtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #placeBtn svg { flex: none; width: 12px; height: 12px; color: var(--muted); }
 #brand + #placeBtn::before { content: ''; width: 1px; height: 20px; background: var(--line2); margin: 0 6px 0 -6px; }
@@ -478,10 +478,9 @@ body:not([data-layer="snow"]) :is(#snowwhen, #snowpick, #snowscale, #snowhere, #
 #pkcard { position: absolute; z-index: 4; width: 270px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(10,25,40,.22); }
 #pktip { position: absolute; z-index: 5; width: 14px; height: 14px; background: var(--panel); border: 1px solid var(--line2); transform: rotate(45deg); pointer-events: none; }
 #pktip.r { border-top: 0; border-right: 0; } #pktip.l { border-bottom: 0; border-left: 0; }
+#pkcard { overflow: hidden; } #pkcard .pk-busy { position: absolute; left: 0; right: 0; top: 0; height: 3px; overflow: hidden; pointer-events: none; }
 #pkcard .pk-r { font-size: 14px; margin: 6px 0 10px; } #pkcard .pk-now { display: flex; align-items: baseline; gap: 8px; min-height: 30px; } #pkcard .pk-now b { font-size: 24px; font-weight: 600; } #pkcard .pk-l { color: var(--muted); margin-top: 2px; min-height: 20px; } #pkcard .pk-b { display: flex; gap: 8px; } #pkcard .pk-b .tbtn { flex: 1; min-height: 38px; border-radius: 10px; }
 #pkcard .pk-b .tbtn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
-#viewbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; font-size: 14.5px; } #viewbar[hidden] { display: none; }
-#viewbar span { flex: 1; min-width: 0; } #viewbar .tbtn { min-height: 36px; border-radius: 10px; }
 #skitip, #altip { position: absolute; z-index: 5; width: 14px; height: 14px; background: var(--panel); border: 1px solid var(--line2); transform: rotate(45deg); pointer-events: none; }
 #skitip.r, #altip.r { border-top: 0; border-right: 0; } #skitip.l, #altip.l { border-bottom: 0; border-left: 0; }
 .sk-h { display: flex; align-items: flex-start; gap: 10px; }

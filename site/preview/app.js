@@ -38,7 +38,7 @@ const LEVEL_DBZ = { rain: [30, 40], snow: [20, 30] };   // light below the first
 // ---- small helpers ----------------------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 // a look at another place from the map (see pickBind): the saved place while another is shown, and the clicked spot
-const TMP = { home: null, at: null, seq: 0, last: 0 };
+const TMP = { at: null, seq: 0, last: 0, tap: null };
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -1184,7 +1184,7 @@ function restoreParts(key) {
   } catch (e) {}
 }
 let saveT;
-function saveParts() { if (TMP.home) return; clearTimeout(saveT); saveT = setTimeout(() => { if (P.tl) store.set('ww.tl', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, tl: P.tl, alerts: P.alerts })); }, 500); }
+function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.tl) store.set('ww.tl', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, tl: P.tl, alerts: P.alerts })); }, 500); }
 function compose() {
   if (!P.tl) return;
   fromTimeline(P.tl, P.alerts); renderAll(); staleNote();
@@ -1408,6 +1408,7 @@ function startMap() {
   map = new maplibregl.Map({
     container: 'map', style: STYLES[S.theme], center: S.loc ? [S.loc.lon, S.loc.lat] : US_VIEW.center, zoom: S.loc ? 7 : US_VIEW.zoom,
     minZoom: 1.5, maxZoom: 19, renderWorldCopies: true, attributionControl: false, dragRotate: false, pitchWithRotate: false,
+    doubleClickZoom: false,         // a double click (or tap) opens the spot's card; zoom is the wheel, the buttons and a pinch
   });
   map.touchZoomRotate.disableRotation();
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
@@ -2586,19 +2587,19 @@ function pickBind() {
   map.on('click', (e) => {
     if (map.getLayer('ski-dot') && map.queryRenderedFeatures(e.point, { layers: ['ski-dot'] }).length) return;
     if (AL.on) { const ids = map.getStyle().layers.map((l) => l.id).filter((id) => /^al-.*fill$/.test(id)); if (ids.length && map.queryRenderedFeatures(e.point, { layers: ids }).length) { pickClose(); return; } }
-    pickAt(e.lngLat.lat, e.lngLat.lng);
+    const t = TMP.tap, now = Date.now(); TMP.tap = { t: now, x: e.point.x, y: e.point.y };
+    if (!t || now - t.t > 400 || Math.hypot(e.point.x - t.x, e.point.y - t.y) > 20) return;
+    TMP.tap = null; pickAt(e.lngLat.lat, e.lngLat.lng);
   });
   map.on('move', pickPlace);
 }
 async function pickAt(lat, lon) {
   const seq = ++TMP.seq; skiClose(); alClose();
-  TMP.at = { lat, lon, name: null, ok: false, radar: null, tl: null, alerts: null };
+  TMP.at = { lat, lon, name: null, ok: false, radar: null, tl: null, wait: true };
   pickCard(); pickPlace();
-  // the place's forecast, the same single request as for one's own place (kept at the edge a few minutes); "Weather here" uses it as is
-  apiForecast(lat, lon, (k, v) => {
-    if (seq !== TMP.seq || v == null) return;
-    if (k === 'tl') { TMP.at.tl = v; pickCard(); pickPlace(); } else if (k === 'alerts') TMP.at.alerts = v;
-  }).catch(() => {});
+  // the place's forecast, the same single request as for one's own place (kept at the edge a few minutes)
+  apiForecast(lat, lon, (k, v) => { if (seq === TMP.seq && k === 'tl' && v != null) { TMP.at.tl = v; TMP.at.wait = false; pickCard(); pickPlace(); } })
+    .catch(() => {}).finally(() => { if (seq === TMP.seq && TMP.at.wait) { TMP.at.wait = false; pickCard(); pickPlace(); } });
   // the radar reading there now (the images are loaded already)
   (async () => {
     try {
@@ -2634,14 +2635,15 @@ function pickWx(x) {
 function pickCard() {
   const c = $('pkcard'), x = TMP.at; if (!x) return;
   const name = x.name ? esc(x.name) : x.out ? 'Outside the United States' : 'Finding the place…';
-  c.innerHTML = `<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
-    + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || '<div class="pk-now">&nbsp;</div><div class="pk-l">&nbsp;</div>'}</div>`
-    + (x.ok ? `<div class="pk-b"><button type="button" class="tbtn pri" data-pk="view">Weather here</button><button type="button" class="tbtn" data-pk="keep">Make this my place</button></div>` : '');
+  const busy = x.wait || (!x.name && !x.out);
+  c.innerHTML = `${busy ? '<i class="pk-busy" role="status" aria-label="Loading"></i>' : ''}<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
+    + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || (x.wait ? '<div class="pk-now">&nbsp;</div><div class="pk-l">&nbsp;</div>' : '<div class="pk-l">The forecast is not available here right now.</div>')}</div>`
+    + (x.ok ? `<div class="pk-b"><button type="button" class="tbtn pri" data-pk="keep">Make this my place</button></div>` : '');
   c.hidden = false;
   c.onclick = (e) => {
     if (e.target.closest('.sk-x')) { pickClose(); return; }
     const b = e.target.closest('[data-pk]'); if (!b) return; const p = TMP.at; pickClose();
-    if (b.dataset.pk === 'keep') setLocation(p.lat, p.lon, p.name, null, true); else viewPlace(p.lat, p.lon, p.name, p);
+    setLocation(p.lat, p.lon, p.name, null, true);
   };
 }
 function pickClose() { TMP.at = null; TMP.seq++; $('pkcard').hidden = true; $('pkcard').innerHTML = ''; $('pktip').hidden = true; }
@@ -2655,26 +2657,6 @@ function pickPlace() {      // beside the spot on wider screens (as the alert ca
   card.style.left = `${Math.max(8, left)}px`; card.style.top = `${Math.max(8, Math.min(H - h - 8, y - h / 2))}px`;
   tip.className = right ? 'r' : 'l'; tip.style.left = `${right ? x + 11 : x - 25}px`; tip.style.top = `${y - 7}px`;
 }
-function viewPlace(lat, lon, name, got) {
-  if (!TMP.home) TMP.home = S.loc;
-  S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
-  S.day = null; F.data = null; S.series = null; $('place').textContent = S.loc.name; viewBar();
-  setMarker(); loadSoon();
-  // the card's forecast when it has come (alerts too): drawn as is, not fetched again
-  if (got && got.tl && got.alerts) { F.token++; busy(false); $('intro').hidden = true; Object.assign(P, { key: placeKey(), tl: got.tl, alerts: got.alerts, at: Date.now(), alertsAt: Date.now() }); compose(); }
-  else loadForecast();
-}
-function viewBar() {
-  const on = !!TMP.home; $('viewbar').hidden = !on;
-  if (on) { $('vbName').textContent = S.loc.name; $('vbBack').textContent = `Back to ${TMP.home.name || 'your location'}`; }
-  setHH();
-}
-$('vbBack').onclick = () => {
-  const h = TMP.home; if (!h) return; TMP.home = null; S.loc = h; viewBar();
-  S.day = null; F.data = null; S.series = null; $('place').textContent = h.name || 'Your location';
-  setMarker(); loadForecast(); loadSoon();
-};
-$('vbKeep').onclick = () => { const x = S.loc; setLocation(x.lat, x.lon, x.name, x.slug || null, true); };
 function setMarker() {
   if (!map || !S.loc) return;
   if (S.marker) S.marker.remove();
@@ -2851,7 +2833,6 @@ function renderRecent() {
   };
 }
 function setLocation(lat, lon, name, slug = null, stay = false) {
-  if (TMP.home) { TMP.home = null; viewBar(); }
   S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
   if (slug) S.loc.slug = slug;
   store.set('ww.loc', JSON.stringify(S.loc));
