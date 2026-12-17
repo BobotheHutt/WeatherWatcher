@@ -28,7 +28,10 @@ analysis, with the amount since at the place). Open, in the order the owner and 
    15ths is the owner's decision.
 2. The 90-minute radar part (strip and sentence) into the Worker's timeline (`SYSTEM.md` 10.11 stopgaps).
 3. **Edge caching of the 1 km radar `.bin` (resolved, checked 2026-12-16).** The files are cached at Cloudflare's edge: repeat requests, whole or by range and with the page's own headers, are `cf-cache-status: HIT` (`cache-control: public, max-age=86400, immutable`), and a live page load of the radar got 136 of 143 `.bin` responses from the cache (the misses: frames published moments before). The earlier `DYNAMIC` reading is no longer seen; its cause is unknown.
-4. Western snow in the estimate of precipitation now (task 31: recent radar, GOES cloud).
+4. Retrain the estimate of precipitation now on cleaner labels, for the whole country (RESEARCH 18): leave out stations that never
+   report precipitation (a list kept from development dates only), and score precipitation within the hour as well as at the moment of
+   the report. Radar totals and GOES cloud were tested as inputs and add almost nothing. Formerly "western snow": the West scored worst,
+   but the cause is not western.
 Also noticed, not done: the snow forecast has no 72-hour sum when the NDFD file holds fewer than 12 six-hour periods after its issue.
 
 **Update 2026-12-12:** the owner asked for a clean-slate design of the whole system after a light-snow gap in the Mountain West. Draft in `SYSTEM.md`. The owner approved steps 1 and 2 of its Part 9: the premise tests (done, `RESEARCH.md` section 16) and the record (started: each radar run's forecast at every station goes to `record/radar/` in R2, `pipeline/record.py`). Scoring what is live against the record is next.
