@@ -113,9 +113,13 @@ body { background: linear-gradient(180deg, var(--skyB) var(--hh, 120px), var(--b
 .plrow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 .plrow:hover { background: var(--sel); } .plrow svg { flex: none; width: 18px; height: 18px; color: var(--accent); }
 #loc { margin-top: 6px; }
-#recent { list-style: none; margin: 4px 0 0; padding: 4px 0 0; border-top: 1px solid var(--line2); } #recent:empty { display: none; }
+#recent { margin: 4px 0 0; padding: 4px 0 0; border-top: 1px solid var(--line2); } #recent:empty { display: none; }
+#recent ul { list-style: none; margin: 0; padding: 0; } #recent h4 { margin: 8px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 #recent li { display: flex; align-items: center; } #recent .plrow { flex: 1; min-width: 0; } #recent .plrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#recent .plx { flex: none; width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 18px; cursor: pointer; } #recent .plx:hover { background: var(--sel); color: inherit; }
+#recent .plnow { cursor: default; font-weight: 600; } #recent .plnow:hover { background: none; }
+#recent .plx, #recent .plst { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+#recent .plx:hover, #recent .plst:hover:not(:disabled) { background: var(--sel); color: inherit; } #recent .plst svg { width: 18px; height: 18px; }
+#recent .plst.on { color: #e0a100; } #recent .plst.on:hover { color: #e0a100; } #recent .plst:disabled { opacity: .35; cursor: default; }
 #search input { flex: 1; min-width: 0; border: 1px solid var(--line2); background: var(--card); border-radius: 10px; padding: 8px 12px; min-height: 42px; }
 #search .tbtn { min-height: 42px; border-radius: 10px; }
 section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }

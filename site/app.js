@@ -2819,24 +2819,51 @@ function setView(v, push = true) {
   if (v === 'almanac' && F.data) loadAlmanac(F.data);
 }
 addEventListener('popstate', () => setView(viewFromHash(), false));
-// the last five places chosen by name (kept in this browser), for the place menu
-function recentList() { try { const v = JSON.parse(store.get('ww.recent') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+// the place menu's lists (kept in this browser): up to five favorites, which stay until unstarred, in the order they were starred; and the
+// last five other places chosen by name, the oldest dropped first
+const FAV_MAX = 5, RECENT_MAX = 5;
+const listOf = (k) => { try { const v = JSON.parse(store.get(k) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+const favList = () => listOf('ww.fav'), recentList = () => listOf('ww.recent');
 const samePlace = (a, b) => Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
+const isFav = (x) => favList().some((y) => samePlace(x, y));
+const plain = (x) => ({ lat: x.lat, lon: x.lon, name: x.name, ...(x.slug ? { slug: x.slug } : {}) });
+function setFav(x, on) {
+  const f = favList().filter((y) => !samePlace(x, y)), r = recentList().filter((y) => !samePlace(x, y));
+  if (on) { if (f.length >= FAV_MAX) return; f.push(plain(x)); } else r.unshift(plain(x));
+  store.set('ww.fav', JSON.stringify(f)); store.set('ww.recent', JSON.stringify(r.slice(0, RECENT_MAX + 1)));
+  renderRecent();
+}
+const STAR = (on) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.6l2.3 4.7 5.1.7-3.7 3.6.9 5.1L10 14.3l-4.6 2.4.9-5.1-3.7-3.6 5.1-.7z" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+const CLOCK = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4.5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const PIN = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 0-6 6c0 4.5 6 10 6 10s6-5.5 6-10a6 6 0 0 0-6-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="8" r="2.2" fill="currentColor"/></svg>';
+const CHECK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.6 3.6 7.4-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function renderRecent() {
-  const cur = S.loc, list = recentList().filter((x) => !cur || !samePlace(x, cur));
-  $('recent').innerHTML = list.map((x, i) => `<li><button class="plrow" type="button" data-i="${i}"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 6v4.5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>${esc(x.name)}</span></button>`
-    + `<button class="plx" type="button" data-x="${i}" aria-label="Remove ${esc(x.name)}">&times;</button></li>`).join('');
+  const cur = S.loc && S.loc.name ? S.loc : null, notCur = (x) => !cur || !samePlace(x, cur);
+  const fav = favList(), favs = fav.filter(notCur), full = fav.length >= FAV_MAX;
+  const rec = recentList().filter((x) => notCur(x) && !fav.some((y) => samePlace(x, y))).slice(0, RECENT_MAX);
+  const star = (x, on, k) => {
+    const off = !on && full, label = on ? `Remove ${esc(x.name)} from favorites` : off ? 'Remove a favorite to add another' : `Add ${esc(x.name)} to favorites`;
+    return `<button class="plst${on ? ' on' : ''}" type="button" data-s="${k}" aria-pressed="${on}" aria-label="${label}" title="${label}"${off ? ' disabled' : ''}>${STAR(on)}</button>`;
+  };
+  const row = (x, k, ic, extra) => `<li><button class="plrow" type="button" data-i="${k}">${ic}<span>${esc(x.name)}</span></button>${extra}</li>`;
+  const all = { c: cur }; favs.forEach((x, i) => { all['f' + i] = x; }); rec.forEach((x, i) => { all['r' + i] = x; });
+  $('recent').innerHTML = (cur ? `<ul class="plcur"><li><span class="plrow plnow" aria-label="Shown now: ${esc(cur.name)}">${CHECK}<span>${esc(cur.name)}</span></span>${star(cur, isFav(cur), 'c')}</li></ul>` : '')
+    + (favs.length ? `<h4>Favorites</h4><ul>${favs.map((x, i) => row(x, 'f' + i, PIN, star(x, true, 'f' + i))).join('')}</ul>` : '')
+    + (rec.length ? `<h4>Recent</h4><ul>${rec.map((x, i) => row(x, 'r' + i, CLOCK, star(x, false, 'r' + i)
+      + `<button class="plx" type="button" data-x="r${i}" aria-label="Remove ${esc(x.name)}">&times;</button>`)).join('')}</ul>` : '');
   $('recent').onclick = (e) => {
-    const b = e.target.closest('[data-i],[data-x]'); if (!b) return; e.stopPropagation();
-    if (b.dataset.x != null) { const x = list[+b.dataset.x]; store.set('ww.recent', JSON.stringify(recentList().filter((y) => !samePlace(y, x)))); renderRecent(); return; }
-    const x = list[+b.dataset.i]; setLocation(x.lat, x.lon, x.name, x.slug || null);
+    const b = e.target.closest('[data-i],[data-x],[data-s]'); if (!b) return; e.stopPropagation();
+    if (b.dataset.s) { const x = all[b.dataset.s]; setFav(x, !isFav(x)); return; }
+    if (b.dataset.x) { const x = all[b.dataset.x]; store.set('ww.recent', JSON.stringify(recentList().filter((y) => !samePlace(y, x)))); renderRecent(); return; }
+    const x = all[b.dataset.i]; setLocation(x.lat, x.lon, x.name, x.slug || null);
   };
 }
 function setLocation(lat, lon, name, slug = null, stay = false) {
   S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
   if (slug) S.loc.slug = slug;
   store.set('ww.loc', JSON.stringify(S.loc));
-  if (name) store.set('ww.recent', JSON.stringify([S.loc, ...recentList().filter((x) => !samePlace(x, S.loc))].slice(0, 6)));
+  // a favorite is not added to the recent places; the place left behind stays in them (current place plus the five shown)
+  if (name && !isFav(S.loc)) store.set('ww.recent', JSON.stringify([plain(S.loc), ...recentList().filter((x) => !samePlace(x, S.loc) && !isFav(x))].slice(0, RECENT_MAX + 1)));
   // a place with its own page opens that page; any other place opens the main page, so the address always matches the place shown
   if (slug && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
   if (!slug && PAGE) { location.assign(BASE + (stay ? '#' + S.view : '')); return; }
