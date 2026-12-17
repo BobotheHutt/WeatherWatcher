@@ -37,6 +37,8 @@ const LEVEL_DBZ = { rain: [30, 40], snow: [20, 30] };   // light below the first
 
 // ---- small helpers ----------------------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
+// a look at another place from the map (see pickBind): the saved place while another is shown, and the clicked spot
+const TMP = { home: null, at: null, seq: 0, last: 0 };
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -1182,7 +1184,7 @@ function restoreParts(key) {
   } catch (e) {}
 }
 let saveT;
-function saveParts() { clearTimeout(saveT); saveT = setTimeout(() => { if (P.tl) store.set('ww.tl', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, tl: P.tl, alerts: P.alerts })); }, 500); }
+function saveParts() { if (TMP.home) return; clearTimeout(saveT); saveT = setTimeout(() => { if (P.tl) store.set('ww.tl', JSON.stringify({ key: P.key, at: P.at, alertsAt: P.alertsAt, tl: P.tl, alerts: P.alerts })); }, 500); }
 function compose() {
   if (!P.tl) return;
   fromTimeline(P.tl, P.alerts); renderAll(); staleNote();
@@ -1323,10 +1325,10 @@ function stageReady(meta, fineFrames, T) {
 }
 // reflectivity at the place, for the given frames: at the point and the strongest within R cells; with flag frames (meta.precip) also the
 // precipitating share at the point (pat) and the largest within R cells (pnear), for frames whose minutes are a multiple of pEvery
-async function pointSeries(level, frames, R, pEvery = 5) {
+async function pointSeries(level, frames, R, pEvery = 5, loc = S.loc) {
   const m = S.meta, lv = m.levels[level], b = m.bounds;
-  const cx = Math.floor((S.loc.lon - b.west) / (b.east - b.west) * lv.width);
-  const cy = Math.floor((mercY(b.north) - mercY(S.loc.lat)) / (mercY(b.north) - mercY(b.south)) * lv.height);
+  const cx = Math.floor((loc.lon - b.west) / (b.east - b.west) * lv.width);
+  const cy = Math.floor((mercY(b.north) - mercY(loc.lat)) / (mercY(b.north) - mercY(b.south)) * lv.height);
   if (cx < 0 || cy < 0 || cx >= lv.width || cy >= lv.height) return null;
   return Promise.all(frames.map(async (f) => {
     const d = await decode(level, f.name);
@@ -1410,6 +1412,7 @@ function startMap() {
   map.touchZoomRotate.disableRotation();
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
+  pickBind();
   map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState);
   let pf; map.on('moveend', () => { clearTimeout(pf); pf = setTimeout(prefetchFine, 400); });
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
@@ -2577,6 +2580,88 @@ function setMotion() {
   const f = S.motion.vectors.map(([lon, lat, u, v]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { bearing: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speed: Math.hypot(u, v) } }));
   map.getSource('motion').setData({ type: 'FeatureCollection', features: f });
 }
+// ---- a look at another place from the map: a click opens a card with the place's name and the radar there; "Weather here" shows that place
+// in every view without saving it (a bar says so, with the way back); "Keep this place" makes it the place, as a search would
+function pickBind() {
+  map.on('click', (e) => {
+    if (map.getLayer('ski-dot') && map.queryRenderedFeatures(e.point, { layers: ['ski-dot'] }).length) return;
+    if (AL.on) { const ids = map.getStyle().layers.map((l) => l.id).filter((id) => /^al-.*fill$/.test(id)); if (ids.length && map.queryRenderedFeatures(e.point, { layers: ids }).length) { pickClose(); return; } }
+    pickAt(e.lngLat.lat, e.lngLat.lng);
+  });
+  map.on('move', pickPlace);
+}
+async function pickAt(lat, lon) {
+  const seq = ++TMP.seq; skiClose(); alClose();
+  TMP.at = { lat, lon, name: null, ok: false, radar: null };
+  pickCard(); pickPlace();
+  // the radar reading there now (the images are loaded already)
+  (async () => {
+    try {
+      if (!S.meta) return;
+      const f = S.frames.filter((x) => x.minutes === 0 && !x.long); const s = f.length ? await pointSeries('regional', f, 0, 5, { lat, lon }) : null;
+      if (seq !== TMP.seq) return; TMP.at.radar = s && s[0] ? s[0] : null; pickCard();
+    } catch (e) {}
+  })();
+  // the place's name: at most one lookup a second (the free service's limit), only the newest click
+  const wait = TMP.last + 1100 - Date.now(); if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+  if (seq !== TMP.seq) return; TMP.last = Date.now();
+  try {
+    const r = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=12&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`)).json();
+    if (seq !== TMP.seq) return;
+    const us = r && r.address && r.address.country_code === 'us';
+    TMP.at.name = us ? placeName(r) : null; TMP.at.ok = us; TMP.at.out = !us && !!(r && r.address);
+  } catch (e) { if (seq === TMP.seq) { TMP.at.ok = true; TMP.at.name = null; } }
+  if (seq === TMP.seq) { if (TMP.at.ok && !TMP.at.name) TMP.at.name = `${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`; pickCard(); pickPlace(); }
+}
+function pickWord(x) {
+  if (!x || !x.covered) return '';
+  const wet = (x.pat != null && x.pat >= PRECIP_SHARE) || x.at >= RAIN_DBZ; if (!wet) return 'No precipitation on the radar now.';
+  const kind = x.pice != null && x.pice >= 0.5 ? 'ice' : x.psnow != null ? (x.psnow >= 0.5 ? 'snow' : 'rain') : 'rain';
+  if (kind === 'ice') return 'Freezing rain or sleet now.';
+  const lv = LEVEL_DBZ[kind], d = Math.max(x.at, 0);
+  return `${d >= lv[1] ? 'Heavy' : d >= lv[0] ? 'Moderate' : 'Light'} ${kind} now.`;
+}
+function pickCard() {
+  const c = $('pkcard'), x = TMP.at; if (!x) return;
+  const name = x.name ? esc(x.name) : x.out ? 'Outside the United States' : 'Finding the place…';
+  c.innerHTML = `<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
+    + `<p class="pk-r">${x.out ? 'Forecasts here cover the United States.' : esc(pickWord(x.radar)) || '&nbsp;'}</p>`
+    + (x.ok ? `<div class="pk-b"><button type="button" class="tbtn pri" data-pk="view">Weather here</button><button type="button" class="tbtn" data-pk="keep">Make this my place</button></div>` : '');
+  c.hidden = false;
+  c.onclick = (e) => {
+    if (e.target.closest('.sk-x')) { pickClose(); return; }
+    const b = e.target.closest('[data-pk]'); if (!b) return; const p = TMP.at; pickClose();
+    if (b.dataset.pk === 'keep') setLocation(p.lat, p.lon, p.name, null, true); else viewPlace(p.lat, p.lon, p.name);
+  };
+}
+function pickClose() { TMP.at = null; TMP.seq++; $('pkcard').hidden = true; $('pkcard').innerHTML = ''; $('pktip').hidden = true; }
+function pickPlace() {      // beside the spot on wider screens (as the alert card); at the bottom on phones
+  const card = $('pkcard'), tip = $('pktip'); if (!TMP.at || card.hidden || !map) return;
+  if (SKI_SHEET.matches) { tip.hidden = true; return; }
+  const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight, w = card.offsetWidth, h = card.offsetHeight;
+  const p = map.project([TMP.at.lon, TMP.at.lat]), x = p.x, y = p.y, off = x < -10 || x > W + 10 || y < -10 || y > H + 10;
+  card.style.visibility = off ? 'hidden' : ''; tip.hidden = off; if (off) return;
+  const right = x + 18 + w <= W - 8 || x < W / 2, left = right ? Math.min(x + 18, W - 8 - w) : x - 18 - w;
+  card.style.left = `${Math.max(8, left)}px`; card.style.top = `${Math.max(8, Math.min(H - h - 8, y - h / 2))}px`;
+  tip.className = right ? 'r' : 'l'; tip.style.left = `${right ? x + 11 : x - 25}px`; tip.style.top = `${y - 7}px`;
+}
+function viewPlace(lat, lon, name) {
+  if (!TMP.home) TMP.home = S.loc;
+  S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
+  S.day = null; F.data = null; S.series = null; $('place').textContent = S.loc.name; viewBar();
+  setMarker(); loadForecast(); loadSoon();
+}
+function viewBar() {
+  const on = !!TMP.home; $('viewbar').hidden = !on;
+  if (on) { $('vbName').textContent = S.loc.name; $('vbBack').textContent = `Back to ${TMP.home.name || 'your location'}`; }
+  setHH();
+}
+$('vbBack').onclick = () => {
+  const h = TMP.home; if (!h) return; TMP.home = null; S.loc = h; viewBar();
+  S.day = null; F.data = null; S.series = null; $('place').textContent = h.name || 'Your location';
+  setMarker(); loadForecast(); loadSoon();
+};
+$('vbKeep').onclick = () => { const x = S.loc; setLocation(x.lat, x.lon, x.name, x.slug || null, true); };
 function setMarker() {
   if (!map || !S.loc) return;
   if (S.marker) S.marker.remove();
@@ -2752,18 +2837,19 @@ function renderRecent() {
     const x = list[+b.dataset.i]; setLocation(x.lat, x.lon, x.name, x.slug || null);
   };
 }
-function setLocation(lat, lon, name, slug = null) {
+function setLocation(lat, lon, name, slug = null, stay = false) {
+  if (TMP.home) { TMP.home = null; viewBar(); }
   S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
   if (slug) S.loc.slug = slug;
   store.set('ww.loc', JSON.stringify(S.loc));
   if (name) store.set('ww.recent', JSON.stringify([S.loc, ...recentList().filter((x) => !samePlace(x, S.loc))].slice(0, 6)));
   // a place with its own page opens that page; any other place opens the main page, so the address always matches the place shown
   if (slug && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
-  if (!slug && PAGE) { location.assign(BASE); return; }
+  if (!slug && PAGE) { location.assign(BASE + (stay ? '#' + S.view : '')); return; }
   S.day = null; F.data = null; S.series = null;
   $('place').textContent = name || 'Your location'; $('q').value = ''; $('q').blur(); openSearch(false);
-  if (map) { setMarker(); map.flyTo({ center: [lon, lat], zoom: 7.5, essential: false }); }
-  setView('today');
+  if (map) { setMarker(); if (!stay) map.flyTo({ center: [lon, lat], zoom: 7.5, essential: false }); }
+  if (!stay) setView('today');
   loadForecast(); loadSoon();
 }
 $('loc').onclick = () => {
