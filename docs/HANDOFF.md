@@ -2,7 +2,17 @@
 
 Written so a new session can continue without the earlier conversation. Date of writing: 2026-12-03. Read this first, then `CLAUDE.md`, `DESIGN.md`, `RESEARCH.md` and `IDEAS.md`.
 
-**Update 2026-12-13 (latest; start here):** live on main the same day: the one-timeline forecast (`SYSTEM.md` 10.11); precipitation type to
+**Update 2026-12-17 (latest; start here):** site and pipeline changes, all live on main. Today: our own short today and tonight
+lines under the headline and a "Coming up" box with up to three later changes; the NWS text is only in the Week tab's day details. Place
+menu: favorites (up to five, starred, never pushed out) and the last five recent places; names as "City, ST" (`placeName()`). The refresh
+indicator is a thin bar on the header's bottom edge, so the page does not move. Map: a double click opens a card with the spot's name and
+weather and "Make this my place" (DESIGN.md, Map place card). Workflows: `hourly.yml` and `days13.yml` upload `latest.json` only when the
+new issue is not older than the current one (a manual rerun of an old hour had pointed the page back to it; checked working on the 19Z run).
+Worker: each NWS request gets 4 seconds, then a new try (3 at most), after a card once waited about 10 seconds (not reproduced).
+The owner declined, for now: a 30 fps cap on the radar loop, a new look for the light precipitation the radar misses, and building the
+Almanac ahead of time. The open list below is unchanged.
+
+**Update 2026-12-13:** live on main the same day: the one-timeline forecast (`SYSTEM.md` 10.11); precipitation type to
 10 hours from our models (`pipeline/ptype.py`, RESEARCH 23); the NBM chance of precipitation in the timeline (`pipeline/pop.py`, RESEARCH 25;
 Alaska, Hawaii and Puerto Rico still use the NWS blocks); map fixes (dark rings at 10 dBZ edges in the forecast loop; range requests skip
 the browser cache); snow maps (NOHRSC reissues are read again; past 24/48/72 h move forward every 6 hours from the 6-hour analyses,
