@@ -1187,7 +1187,7 @@ function compose() {
   if (!P.tl) return;
   fromTimeline(P.tl, P.alerts); renderAll(); staleNote();
 }
-// a refresh in progress is shown by the turning icon next to the place name (a line in the page would push everything down and back);
+// a refresh in progress is shown by a thin bar on the header's bottom edge (a line in the page would push everything down and back);
 // the note under the tabs only when a refresh failed and the forecast shown is old
 function staleNote(failed) {
   const age = Date.now() - P.at;
@@ -1195,7 +1195,7 @@ function staleNote(failed) {
   $('msg').hidden = false;
   $('msg').textContent = `The forecast could not be refreshed; showing the one from ${clock(P.at)}.`;
 }
-function busy(on) { $('busy').hidden = !on; if (on && P.at) $('busy').title = `Showing the forecast from ${clock(P.at)}; updating`; }
+function busy(on) { $('busy').hidden = !on; }
 async function loadForecast() {
   if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc, key = placeKey();

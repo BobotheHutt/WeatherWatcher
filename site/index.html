@@ -40,7 +40,6 @@
   <div id="hdrrow" class="wrap">
     <a id="brand" href="/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b6bcb"/><stop offset="1" stop-color="#14a89a"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="16" r="2.6" fill="#fff"/><path d="M16 16L22.4 9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>WeatherWatcher</a>
     <button id="placeBtn" type="button" aria-expanded="false" aria-controls="searchbar" title="Change the place"><span id="place">Choose a place</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
-    <span id="busy" hidden role="status" aria-label="Updating the forecast"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M15.5 2.5v3.8h-3.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     <button id="hAlert" type="button" hidden></button>
     <div id="today" hidden aria-label="Current conditions">
       <svg id="nowIc" class="ic" aria-hidden="true"><use href="#i-cloud"/></svg><span id="nowT"></span>
@@ -69,6 +68,7 @@
     <button id="loc" class="plrow" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 0-6 6c0 4.5 6 10 6 10s6-5.5 6-10a6 6 0 0 0-6-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="8" r="2.2" fill="currentColor"/></svg>Use my location</button>
     <ul id="recent" aria-label="Recent places"></ul>
   </div>
+  <div id="busy" hidden role="status" aria-label="Updating the forecast"></div>
 </header>
 <main class="wrap">
   <p id="msg" hidden></p>
