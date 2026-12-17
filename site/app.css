@@ -478,7 +478,7 @@ body:not([data-layer="snow"]) :is(#snowwhen, #snowpick, #snowscale, #snowhere, #
 #pkcard { position: absolute; z-index: 4; width: 270px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(10,25,40,.22); }
 #pktip { position: absolute; z-index: 5; width: 14px; height: 14px; background: var(--panel); border: 1px solid var(--line2); transform: rotate(45deg); pointer-events: none; }
 #pktip.r { border-top: 0; border-right: 0; } #pktip.l { border-bottom: 0; border-left: 0; }
-#pkcard .pk-r { font-size: 14px; margin: 8px 0 10px; } #pkcard .pk-b { display: flex; gap: 8px; } #pkcard .pk-b .tbtn { flex: 1; min-height: 38px; border-radius: 10px; }
+#pkcard .pk-r { font-size: 14px; margin: 6px 0 10px; } #pkcard .pk-now { display: flex; align-items: baseline; gap: 8px; min-height: 30px; } #pkcard .pk-now b { font-size: 24px; font-weight: 600; } #pkcard .pk-l { color: var(--muted); margin-top: 2px; min-height: 20px; } #pkcard .pk-b { display: flex; gap: 8px; } #pkcard .pk-b .tbtn { flex: 1; min-height: 38px; border-radius: 10px; }
 #pkcard .pk-b .tbtn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
 #viewbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; font-size: 14.5px; } #viewbar[hidden] { display: none; }
 #viewbar span { flex: 1; min-width: 0; } #viewbar .tbtn { min-height: 36px; border-radius: 10px; }

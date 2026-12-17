@@ -2592,8 +2592,13 @@ function pickBind() {
 }
 async function pickAt(lat, lon) {
   const seq = ++TMP.seq; skiClose(); alClose();
-  TMP.at = { lat, lon, name: null, ok: false, radar: null };
+  TMP.at = { lat, lon, name: null, ok: false, radar: null, tl: null, alerts: null };
   pickCard(); pickPlace();
+  // the place's forecast, the same single request as for one's own place (kept at the edge a few minutes); "Weather here" uses it as is
+  apiForecast(lat, lon, (k, v) => {
+    if (seq !== TMP.seq || v == null) return;
+    if (k === 'tl') { TMP.at.tl = v; pickCard(); pickPlace(); } else if (k === 'alerts') TMP.at.alerts = v;
+  }).catch(() => {});
   // the radar reading there now (the images are loaded already)
   (async () => {
     try {
@@ -2613,25 +2618,30 @@ async function pickAt(lat, lon) {
   } catch (e) { if (seq === TMP.seq) { TMP.at.ok = true; TMP.at.name = null; } }
   if (seq === TMP.seq) { if (TMP.at.ok && !TMP.at.name) TMP.at.name = `${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? 'E' : 'W'}`; pickCard(); pickPlace(); }
 }
-function pickWord(x) {
-  if (!x || !x.covered) return '';
-  const wet = (x.pat != null && x.pat >= PRECIP_SHARE) || x.at >= RAIN_DBZ; if (!wet) return 'No precipitation on the radar now.';
-  const kind = x.pice != null && x.pice >= 0.5 ? 'ice' : x.psnow != null ? (x.psnow >= 0.5 ? 'snow' : 'rain') : 'rain';
-  if (kind === 'ice') return 'Freezing rain or sleet now.';
-  const lv = LEVEL_DBZ[kind], d = Math.max(x.at, 0);
-  return `${d >= lv[1] ? 'Heavy' : d >= lv[0] ? 'Moderate' : 'Light'} ${kind} now.`;
+// the card's weather: now (temperature and words, the words not speaking of precipitation the radar there does not show), today's high and
+// tonight's low, the wind
+function pickWx(x) {
+  const tl = x.tl; if (!tl || !tl.now) return '';
+  const n = tl.now, now = Date.now(), h0 = (tl.hours || []).find((h) => h.t + H1 > now), td = (tl.days || []).find((d) => d.t1 > now) || {};
+  const r = x.radar, dry = r && r.covered && !((r.pat != null && r.pat >= PRECIP_SHARE) || r.at >= RAIN_DBZ);
+  const word = dry && h0 && PRECIP_RX.test(n.word || '') ? skyWords(h0) : n.word || '';
+  const tb = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`;
+  const calm = n.wind == null || U.w(n.wind) === 0, gust = n.gust != null && n.gust >= (n.wind || 0) + 5 ? U.w(n.gust) : null;
+  const wind = n.wind == null ? '' : calm ? 'Calm' : `${n.wdir != null ? compass16(n.wdir) + ' ' : ''}${U.w(n.wind)} ${U.wu()}${gust ? `, gusts ${gust}` : ''}`;
+  return `<div class="pk-now">${tb(n.temp)}<span>${esc(word)}</span></div>`
+    + `<div class="pk-l">High ${tb(td.hi)} &middot; Low ${tb(td.lo)}${wind ? ` &middot; Wind ${wind}` : ''}</div>`;
 }
 function pickCard() {
   const c = $('pkcard'), x = TMP.at; if (!x) return;
   const name = x.name ? esc(x.name) : x.out ? 'Outside the United States' : 'Finding the place…';
   c.innerHTML = `<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
-    + `<p class="pk-r">${x.out ? 'Forecasts here cover the United States.' : esc(pickWord(x.radar)) || '&nbsp;'}</p>`
+    + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || '<div class="pk-now">&nbsp;</div><div class="pk-l">&nbsp;</div>'}</div>`
     + (x.ok ? `<div class="pk-b"><button type="button" class="tbtn pri" data-pk="view">Weather here</button><button type="button" class="tbtn" data-pk="keep">Make this my place</button></div>` : '');
   c.hidden = false;
   c.onclick = (e) => {
     if (e.target.closest('.sk-x')) { pickClose(); return; }
     const b = e.target.closest('[data-pk]'); if (!b) return; const p = TMP.at; pickClose();
-    if (b.dataset.pk === 'keep') setLocation(p.lat, p.lon, p.name, null, true); else viewPlace(p.lat, p.lon, p.name);
+    if (b.dataset.pk === 'keep') setLocation(p.lat, p.lon, p.name, null, true); else viewPlace(p.lat, p.lon, p.name, p);
   };
 }
 function pickClose() { TMP.at = null; TMP.seq++; $('pkcard').hidden = true; $('pkcard').innerHTML = ''; $('pktip').hidden = true; }
@@ -2645,11 +2655,14 @@ function pickPlace() {      // beside the spot on wider screens (as the alert ca
   card.style.left = `${Math.max(8, left)}px`; card.style.top = `${Math.max(8, Math.min(H - h - 8, y - h / 2))}px`;
   tip.className = right ? 'r' : 'l'; tip.style.left = `${right ? x + 11 : x - 25}px`; tip.style.top = `${y - 7}px`;
 }
-function viewPlace(lat, lon, name) {
+function viewPlace(lat, lon, name, got) {
   if (!TMP.home) TMP.home = S.loc;
   S.loc = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, name: name || '' };
   S.day = null; F.data = null; S.series = null; $('place').textContent = S.loc.name; viewBar();
-  setMarker(); loadForecast(); loadSoon();
+  setMarker(); loadSoon();
+  // the card's forecast when it has come (alerts too): drawn as is, not fetched again
+  if (got && got.tl && got.alerts) { F.token++; busy(false); $('intro').hidden = true; Object.assign(P, { key: placeKey(), tl: got.tl, alerts: got.alerts, at: Date.now(), alertsAt: Date.now() }); compose(); }
+  else loadForecast();
 }
 function viewBar() {
   const on = !!TMP.home; $('viewbar').hidden = !on;
