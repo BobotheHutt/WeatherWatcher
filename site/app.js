@@ -1187,20 +1187,22 @@ function compose() {
   if (!P.tl) return;
   fromTimeline(P.tl, P.alerts); renderAll(); staleNote();
 }
-// a note only when what is shown is not current: the saved forecast while the new one loads, or a refresh that failed
+// a refresh in progress is shown by the turning icon next to the place name (a line in the page would push everything down and back);
+// the note under the tabs only when a refresh failed and the forecast shown is old
 function staleNote(failed) {
   const age = Date.now() - P.at;
-  if (!P.tl || (age < STALE && !failed)) { $('msg').hidden = true; return; }
+  if (!P.tl || (age < STALE && !failed) || !failed) { $('msg').hidden = true; return; }
   $('msg').hidden = false;
-  $('msg').textContent = failed ? `The forecast could not be refreshed; showing the one from ${clock(P.at)}.` : `Showing the forecast from ${clock(P.at)}; updating.`;
+  $('msg').textContent = `The forecast could not be refreshed; showing the one from ${clock(P.at)}.`;
 }
+function busy(on) { $('busy').hidden = !on; if (on && P.at) $('busy').title = `Showing the forecast from ${clock(P.at)}; updating`; }
 async function loadForecast() {
   if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc, key = placeKey();
   $('intro').hidden = true;
   if (P.key !== key) { restoreParts(key); F.data = null; if (P.tl) compose(); }
   if (!P.tl) { $('msg').hidden = false; $('msg').textContent = 'Loading the forecast'; }
-  F.fetchedAt = Date.now();
+  F.fetchedAt = Date.now(); busy(!!P.tl);
   let gotTl = false, gotAlerts = false;
   const ok = () => tok === F.token && P.key === key;
   try {
@@ -1211,6 +1213,7 @@ async function loadForecast() {
     });
   } catch (e) {}
   if (!ok()) return;
+  busy(false);
   if (!gotAlerts && gotTl) nwsAlerts(lat, lon).then((a) => { if (ok()) { P.alerts = a; P.alertsAt = Date.now(); compose(); saveParts(); } }).catch(() => {});
   if (!gotTl) {
     if (P.tl) staleNote(true);
