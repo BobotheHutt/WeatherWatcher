@@ -129,12 +129,16 @@ async function cached(key, make, ctx) {
   if (c && ttl > 0) ctx.waitUntil(c.put(req, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${ttl}` } })));
   return v;
 }
+// each try is given 4 seconds: the NWS sometimes leaves a request hanging for many seconds, and a second try usually answers at once.
+// A try that timed out is repeated at once; one that failed with a server error after a short pause.
+const NWS_WAIT = 4000;
 async function nws(u, tries = 3) {
   for (let k = 0; ; k++) {
-    const r = await fetch(u, { headers: NWS_H }).catch((e) => ({ ok: false, status: 0, e }));
-    if (r.ok) return r.json();
-    if ((r.status && r.status < 500) || k >= tries - 1) throw new Error(`${u.replace(NWS, '')} ${r.status}`);
-    await new Promise((ok) => setTimeout(ok, 400 * (k + 1)));
+    let r;
+    try { r = await fetch(u, { headers: NWS_H, signal: AbortSignal.timeout(NWS_WAIT) }); if (r.ok) return await r.json(); }
+    catch (e) { r = { ok: false, status: 0, e }; }
+    if ((r.status && r.status < 500) || k >= tries - 1) throw new Error(`${u.replace(NWS, '')} ${r.status || 'timeout'}`);
+    if (r.status) await new Promise((ok) => setTimeout(ok, 400 * (k + 1)));
   }
 }
 const kmBetween = (a, b, c, d) => { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
