@@ -33,6 +33,7 @@ If the newest observation is more than 30 minutes old nothing is written.
 import sys, os, re, gzip, json, time, datetime as dt, urllib.request, urllib.parse
 import xml.etree.ElementTree as ET
 import multiprocessing as mp
+import concurrent.futures as cf
 import numpy as np, cv2
 from PIL import Image
 
@@ -362,9 +363,27 @@ def national(img):
     return out
 
 
-def save_png(path, arr):
+_PNG = {'pool': None, 'jobs': []}
+
+
+def _write_png(path, arr):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     Image.fromarray(arr, 'L' if arr.ndim == 2 else 'RGB').save(path, optimize=True, compress_level=9)
+
+
+def save_png(path, arr):
+    """writes the image in a background thread (Pillow encodes without holding the GIL, so 4 threads encode about 4 images at once; the
+    files are byte for byte those of a serial write; RESEARCH.md section 31). The caller must not change arr afterwards; png_wait() waits
+    for every image written so far and raises the first error."""
+    if _PNG['pool'] is None:
+        _PNG['pool'] = cf.ThreadPoolExecutor(4)
+    _PNG['jobs'].append(_PNG['pool'].submit(_write_png, path, arr))
+
+
+def png_wait():
+    jobs, _PNG['jobs'] = _PNG['jobs'], []
+    for f in jobs:
+        f.result()
 
 
 def motion_vectors(flow, cur, spacing=24):
@@ -561,6 +580,7 @@ def main():
         **({'precip': precip_meta} if precip_meta else {}),
         'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
     }
+    png_wait()                                                      # every image is written before meta.json and soon.build reads them
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
     if long_dir:
         try:                                                        # the next 90 minutes at any place, for the Worker (pipeline/soon.py)

@@ -19,7 +19,7 @@ coverage are left out; tiles with no coverage at all are listed in "nodata".
 Flow: an RGB PNG on the 8.8 km Web Mercator grid of the 4.4 km images, covering the same bounds: R and G = 128 + 2 x the
 motion in tile pixels (zoom 6, 512 px tiles) per 10 minutes, east and south.
 """
-import io, json
+import io, json, concurrent.futures as cf
 import numpy as np, cv2
 from PIL import Image
 
@@ -190,7 +190,8 @@ def forecast_file(v, flow, maps_by_lead, merc, issued, c_blur, prob_match, pool=
     _, cm = to_mosaic(z, cov)
     wr = Writer()
     frames, nodata = {}, None
-    for L in sorted(maps_by_lead):
+
+    def lead(L):
         px, py = maps_by_lead[L]
         dx = cv2.remap(px - gxw, wx, wy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         dy = cv2.remap(py - gyw, wx, wy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -205,9 +206,13 @@ def forecast_file(v, flow, maps_by_lead, merc, issued, c_blur, prob_match, pool=
                 sn = cv2.GaussianBlur(sn, (0, 0), s)
             if hl is not None:
                 hl = cv2.GaussianBlur(hl, (0, 0), s)
-        tl, nd = tiles_of(f, cm, sn >= 0.5 if sn is not None else None, hl >= 0.5 if hl is not None else None)
-        nodata = nd
-        frames[str(L)] = {k: wr.add(b) for k, b in tl.items()}
+        return tiles_of(f, cm, sn >= 0.5 if sn is not None else None, hl >= 0.5 if hl is not None else None)
+    # the leads in 4 threads (OpenCV, NumPy's sorting and Pillow's encoder work without the GIL), added to the file in lead order, so the
+    # file is byte for byte that of one lead after another (RESEARCH.md section 31)
+    with cf.ThreadPoolExecutor(4) as ex:
+        for L, (tl, nd) in zip(sorted(maps_by_lead), ex.map(lead, sorted(maps_by_lead))):
+            nodata = nd
+            frames[str(L)] = {k: wr.add(b) for k, b in tl.items()}
     idx = {'v': 2, 'z': DZ, 'size': DSIZE, 'apron': APRON, 'issued': issued, 'leads': sorted(maps_by_lead), 'flow': wr.add(flow_png(flow, merc)),
            'nodata': nodata or [], 'frames': frames}
     return pack(idx, wr.blobs), sum(len(x) for x in frames.values())

@@ -78,8 +78,11 @@ own concurrency group, so only the radar job waits for the radar job before it:
 - **cleanup:** after the radar job, deletes the radar files past their time.
 
 Also: the Python packages come from a cached environment instead of `pip install`; the listings and uploads run in parallel. Measured by
-`research/store_t1_actions.py` once a day of runs has passed (RESEARCH 31). Stage 2 (profiling the 1 km loop and the learned estimate)
-is next.
+`research/store_t1_actions.py` once a day of runs has passed (RESEARCH 31).
+
+**C1 stage 2 built 2026-12-18 (`pipeline/nowcast.py`, `pipeline/fine.py`).** The images are encoded in 4 threads and the 1 km leads are
+computed in 4 threads; the output is byte for byte the same (checked on replayed inputs, RESEARCH 31). The compute here fell from 188 s to
+100 to 121 s.
 
 **C2. Then run the radar on each new MRMS scan.** MRMS publishes every 2 minutes. With a critical path of about 60 to 90 s, a run per new
 scan (the Worker's cron checks the public bucket listing each minute, as AUDIT.md 6.4 proposed) shows radar about 2 to 3 minutes old instead

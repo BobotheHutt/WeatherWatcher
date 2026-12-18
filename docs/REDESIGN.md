@@ -17,8 +17,8 @@ A1, A2 and A7 (live). T1's result: the hourly, days 1 to 3 and NBM parts pass ev
 already takes 265 s of its 5 minutes at the median (over 5 minutes at the 90th percentile), before the store adds anything, and section 5's
 fallback does not address it. **Next:** the owner decides how the radar part is made to fit (`docs/AUDIT2.md` C1: the satellite, snow maps
 and station record off the radar's path, a prebuilt image instead of `pip install`, then profiling `fine` and `present`). Stage 1 was
-built on 2026-12-18 (`docs/AUDIT2.md` C1): measure it on a day of runs with `research/store_t1_actions.py`, add the numbers to RESEARCH 31,
-then stage 2 (profiling). The target proposed to the owner, not yet agreed: the radar job's median at most 150 s, its max at most 240 s.
+built on 2026-12-18 (`docs/AUDIT2.md` C1), and stage 2 (the compute in threads, the same output; 188 s to about 100 to 121 s here) the
+same day: measure both on a day of runs with `research/store_t1_actions.py` and add the numbers to RESEARCH 31. The target proposed to the owner, not yet agreed: the radar job's median at most 150 s, its max at most 240 s.
 Then 1b, the manifest.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:

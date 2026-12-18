@@ -2064,6 +2064,21 @@ NBM jobs a day to about 340 runs a day, so it barely changes the exposure; the 5
 Scripts: `research/store_t1.py` (one NBM version), `research/store_t1_actions.py` (the Actions record and the nowcast's stages),
 `research/store_t1_r2.py` (the bucket), `research/store_t1_worker.mjs` (the Worker's CPU). Output: `research/results/store_t1_*.json.gz`.
 
+**C1 stage 2, the compute made faster with the same output (2026-12-18).** One radar run profiled here (4 cores, as the hosted runner):
+of 215 s, the 1 km loop took 74 s, the learned estimate 64 s and the HRRR handover 41 s. Encoding PNG images took 67 s in all (45.7 s of
+it the learned estimate's 60 images at the strongest compression), Gaussian blurs 24 s and remapping 14 s, all one after another on one
+core. Two changes, neither touching a value:
+- the radar frames' and the learned estimate's images are encoded in 4 threads (Pillow releases the interpreter lock while it encodes),
+  all finished before `meta.json` and the 90-minute file are written;
+- the 1 km loop's leads are computed in 4 threads (OpenCV and NumPy also release it) and added to the file in lead order.
+
+Check: the old and new code on the same scan time (17:28:36 UTC) with every download recorded once and replayed, so both read the same
+bytes. All 161 output files are byte for byte the same (the 1 km file, the frames, the learned estimate's images, the 90-minute file);
+`meta.json` differs only in `generated` and the timings. The compute: 187.5 s old, 99.7 s and 120.9 s new (the 120.9 s run also downloaded
+everything); the learned estimate 65.0 s to 17.6 s, the 1 km loop 69.8 s to 37.5 s. A first pair with live downloads differed only in the
+learned estimate's red channel, because the station reports had changed between the runs (1,826 against 1,444); that is why the replay.
+Runner times are to be measured on a day of runs.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
