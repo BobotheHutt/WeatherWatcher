@@ -263,6 +263,9 @@ Steps 1 and 2 change nothing a visitor sees. They make every later decision meas
 
 ## Part 10. Consistency rules (added 2026-12-13; accepted by the owner)
 
+Completion plan: `docs/REDESIGN.md` (revision 4, 2026-12-18). The stopgaps named in 10.10 and 10.11 break 10.1 and are being replaced; none
+is acceptable as a lasting state (`docs/CONSISTENCY.md`).
+
 Why: on 2026-12-13 one card on the Week view showed "Chance Light Rain" (the NWS daytime headline), "Precipitation 48%" (our maximum
 of the NWS hourly chances over the rest of the calendar day, including overnight hours with rain and snow), hourly chances of 39 to 43%,
 NWS text saying 40%, a high of 48° (our day 1 to 3 forecast) above hourly temperatures that peak at 47° (the NWS grid), and a low of 37°
