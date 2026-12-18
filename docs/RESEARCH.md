@@ -1916,6 +1916,32 @@ grids (the inputs remapped to each grid rather than read at the nearest point), 
 of NOHRSC 6-hour analyses after it (at most 12), and again whenever NOHRSC reissues one of them. The `since` product and the stripes are
 gone. When the estimate fails or no 6-hour analysis follows SNODAS yet, the map is the analysis alone.
 
+## 29. Cleaner labels for the learned precipitation estimate (2026-12-18): not shipped
+
+Section 18 left two label problems. The first, stations that never report precipitation, was already handled in section 20 (left out of
+training and scoring). This tests the second: station-hours that report nothing at their minute while the remarks show precipitation
+beginning or ending earlier in the hour, or a trace (2.2% of the rows used, on development and held-out dates alike). Everything else as
+section 20's live model (hour-old neighbor reports; `present_labels.py`; `results/present_labels.txt`). Variants: *drop* leaves those rows
+out of training; *within* labels them as precipitation (precipitation within the hour). Scored against the report at its minute, which is
+what the page shows.
+
+On the development dates (out of fold), drop minus the live model -0.001 [-0.003, +0.000] CSI and within minus it -0.018 [-0.022, -0.015];
+drop was picked. Held out (the 15th), drop minus the live model:
+
+| Held out | Live model | Drop | Drop minus live |
+|---|---|---|---|
+| All | 59% [55, 61] | 58% [55, 60] | -0.003 [-0.006, -0.001] |
+| Winter dates | 58% | 58% | -0.004 [-0.008, -0.001] |
+| Summer dates | 59% | 59% | -0.002 [-0.003, -0.001] |
+| Snow reported or none | 39% | 38% | -0.011 [-0.015, -0.005] |
+| West, snow by type | 41% | 40% | -0.006 [-0.015, +0.002] |
+| All, without the reports of nothing with precipitation earlier in the hour | 62% | 62% | +0.001 [-0.001, +0.004] |
+
+Neither variant beats the live model; the live model stays. The boosted trees already treat these rows as noise: leaving them out changes
+nothing, and labeling them as precipitation teaches the model to call precipitation that has stopped. The last row shows the size of the
+scoring effect: about 3 points of CSI (59% to 62%) and 5 of FAR come from these station-hours, a limit of the "now" label rather than of
+the estimate. Western snow stays the weakest group; section 18's other causes (rain reports, warm-air calls) are in how it is scored.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1946,6 +1972,12 @@ Premise tests (section 16; about 2.5 GB downloaded, about an hour):
 python3 premise_precip.py stations && python3 premise_precip.py metar && python3 premise_precip.py mrms && python3 premise_hrrr.py
 python3 premise_report.py && python3 premise_p3.py && python3 premise_p3.py --no-hrrr && python3 premise_p4.py
 python3 premise_arrival.py 20261205 20261211
+```
+
+Cleaner labels (section 29; about 5 minutes):
+
+```bash
+WW_DATES=$WW_DATA/premise/dates_all.txt python3 present_labels.py --json $WW_DATA/premise/present_labels.json
 ```
 
 Western snow checks (section 18; about 20 minutes for the inputs, about 25 for the checks):

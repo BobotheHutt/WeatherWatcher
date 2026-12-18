@@ -1,0 +1,59 @@
+2609637 station-hours; development rows used 1798452, held out 547366; reports of nothing with precipitation earlier in the hour or a trace: 39718 development (2.2%), 12072 held out (2.2%)
+
+Development dates, out of fold, scored against the report at its minute:
+| Variant | Threshold | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|
+| baseline | 0.375 | 59% [55, 62] | 74% [71, 77] | 26% [25, 29] | 1.01 | (189 s)
+| drop | 0.450 | 58% [55, 61] | 74% [71, 78] | 27% [25, 29] | 1.02 | (218 s)
+| within | 0.575 | 57% [54, 60] | 73% [69, 76] | 28% [26, 30] | 1.01 | (246 s)
+CSI, drop minus baseline (development): -0.001 [-0.003, +0.000]
+CSI, within minus baseline (development): -0.018 [-0.022, -0.015]
+
+Picked on the development dates: drop
+
+held-out prediction baseline (269 s)
+held-out prediction drop (289 s)
+
+Held out, All:
+| Variant | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| baseline | 59% [55, 61] | 73% [70, 75] | 26% [24, 28] | 0.99 |
+| drop | 58% [55, 60] | 73% [70, 75] | 26% [24, 29] | 0.99 |
+CSI, drop minus baseline: -0.003 [-0.006, -0.001]
+
+Held out, Winter held-out dates:
+| Variant | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| baseline | 58% [54, 60] | 73% [70, 74] | 26% [24, 29] | 0.99 |
+| drop | 58% [53, 60] | 73% [69, 74] | 26% [24, 30] | 0.99 |
+CSI, drop minus baseline: -0.004 [-0.008, -0.001]
+
+Held out, Summer held-out dates:
+| Variant | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| baseline | 59% [53, 63] | 74% [68, 77] | 25% [22, 29] | 0.98 |
+| drop | 59% [53, 63] | 74% [67, 78] | 25% [22, 29] | 0.98 |
+CSI, drop minus baseline: -0.002 [-0.003, -0.001]
+
+Held out, Snow reported or none:
+| Variant | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| baseline | 39% [17, 48] | 73% [62, 78] | 55% [43, 82] | 1.62 |
+| drop | 38% [16, 47] | 72% [61, 77] | 56% [44, 83] | 1.62 |
+CSI, drop minus baseline: -0.011 [-0.015, -0.005]
+
+Held out, West, snow by type:
+| Variant | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| baseline | 41% [8, 45] | 55% [10, 63] | 39% [38, 73] | 0.89 |
+| drop | 40% [7, 45] | 53% [9, 62] | 38% [36, 71] | 0.86 |
+CSI, drop minus baseline: -0.006 [-0.015, +0.002]
+
+Held out, All, without the reports of nothing with precipitation earlier in the hour:
+| Variant | CSI | POD | FAR | Bias |
+|---|---|---|---|---|
+| baseline | 62% [58, 64] | 73% [70, 75] | 21% [19, 23] | 0.92 |
+| drop | 62% [58, 64] | 73% [70, 75] | 20% [19, 23] | 0.92 |
+CSI, drop minus baseline: +0.001 [-0.001, +0.004]
+
+292 s
