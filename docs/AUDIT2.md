@@ -22,6 +22,13 @@ the less obvious options. Section D is what I suggest doing, in order.
 | A7 | **The 10.4 checks skip parts of the nights.** The days are checked for amount = sum of hours and words = numbers; the nights are not (only the low and the chance). | `timeline.js` `check` | Add both checks for nights, with tests. | 1c |
 | A8 | **The station report is read twice, at different times.** The learned precipitation estimate uses the METARs present.py fetched at run time, and the Worker fetches the report shown as "now" per request. The two can be different reports, which is one way CONSISTENCY rows 4 and 5 happen. | `present.py` `station_reports`; `index.js` `obsPart`, `metars` | One national station file per cycle, versioned in the manifest. The estimate and the Worker both read it (C4). | 1b |
 
+**Done 2026-12-18 (A1, A2, A7), in `worker/timeline.js` with tests in `worker/timeline.test.mjs`:** where our wind replaces the NWS
+grid's, the NWS gust is scaled by the same factor, and a gust not above its wind (an hour's, a report's, or a period's strongest) is dropped.
+The chance of thunder is capped at the hour's chance of precipitation. New checks: gust above wind and thunder at most the chance of
+precipitation, for hours, days and nights; for nights, amount equal to the sum of their hours and words and icon matching the numbers. A
+night of which only its low's hours are left is checked on those hours, as it is summarized. Both remain stopgaps for the sources: the
+store's own gust and the NBM thunder (T8) replace them.
+
 A1, A2 and A7 are small and belong in step 1c. A3, A5 and A8 come with the manifest, step 1b. A4 and A6 need your decision.
 
 ## B. The 5-minute job is already at capacity (measured)

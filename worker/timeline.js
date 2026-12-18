@@ -15,7 +15,11 @@
 //     the NWS grid's 3- to 12-hour blocks, each hour carrying its block and the day the highest block chance;
 //   - the amounts are the NWS 6-hour amounts spread evenly over their hours;
 //   - the precipitation type is ours for the hours src.type covers (about 8 to 10 hours, RESEARCH.md section 23), the NWS grid's weather
-//     after that; the radar part (5-minute steps) is not yet in the timeline.
+//     after that; the radar part (5-minute steps) is not yet in the timeline;
+//   - the gust is the NWS grid's, scaled by our change to the wind speed where ours replaces it (gust over wind kept as in the NWS grid),
+//     and the direction is the NWS grid's (docs/AUDIT2.md A1);
+//   - the chance of thunder is the NWS grid's, capped at the hour's chance of precipitation (the NBM's), so it is never the higher of the two
+//     (docs/AUDIT2.md A2; the NBM's own thunder replaces it after T8).
 
 export const H1 = 3600e3;
 const KMH_MPH = 1 / 1.609344, C2F = (c) => c == null ? null : c * 1.8 + 32;
@@ -162,6 +166,7 @@ function hoursFrom(src, now) {
       pop: pb ? pb.v || 0 : 0, popBlock: pb ? [pb.a, pb.b] : null, thunder: v('probabilityOfThunder') || 0, types: typesOf(v('weather')), fog: fogOf(v('weather')),
       qpf: per(qb), snow: per(sb), src: 'nws' });
   }
+  const w0 = out.map((h) => h.wind);       // the NWS grid's wind speed, before ours replaces it
   // days 1 to 3: half the official value plus ours (temperature, dew point), our wind; the difference fades out after the last step
   const dd = src.days && (Array.isArray(src.days) ? src.days : src.days.h);
   if (dd && dd.length) {
@@ -187,6 +192,12 @@ function hoursFrom(src, now) {
     // the hours before our first one (the current hour, while the next issue is not out) lean toward it
     if (first > 0) { fadeBefore(out, first, 'temp', dT0, 1); fadeBefore(out, first, 'dpt', dD0, 1); }
   }
+  // where our wind replaced the NWS grid's, the NWS gust moves with it by the same factor, so the gust stays as far above the wind as the NWS
+  // grid has it (docs/AUDIT2.md A1); a gust that is not above the wind is no gust
+  out.forEach((h, i) => {
+    if (h.gust != null && h.wind != null && w0[i] > 0 && h.wind !== w0[i]) h.gust *= h.wind / w0[i];
+    if (h.gust != null && h.wind != null && h.gust <= h.wind) h.gust = null;
+  });
   // a station report less than 90 minutes old (the Worker chooses the station: near, at a similar elevation) is "now": the current hour
   // takes its values, and its difference from the forecast fades out over the next hours (10.7)
   const o = src.obs && src.obs.obs;
@@ -195,7 +206,7 @@ function hoursFrom(src, now) {
     if (i >= 0 && out[i].temp != null) {
       const h = out[i], dT = o.temp - h.temp, dD = o.dpt != null && h.dpt != null ? o.dpt - h.dpt : 0;
       h.temp = o.temp; if (o.dpt != null) h.dpt = o.dpt; h.obs = o.t;
-      if (o.wind != null) { h.wind = o.wind; h.gust = o.gust; if (o.wdir != null) h.wdir = o.wdir; }
+      if (o.wind != null) { h.wind = o.wind; h.gust = o.gust != null && o.gust > o.wind ? o.gust : null; if (o.wdir != null) h.wdir = o.wdir; }
       fadeAfter(out, i, 'temp', dT, FADE_OBS); fadeAfter(out, i, 'dpt', dD, FADE_OBS);
     }
   }
@@ -248,6 +259,7 @@ function summarize(hrs, day, period) {
     qpf: fut.reduce((s, h) => s + h.qpf, 0), snow: fut.reduce((s, h) => s + h.snow, 0), wind: mx('wind'), gust: mx('gust'),
     windMin: Math.min(...fut.map((h) => h.wind ?? 0)), wdir: su || sv ? Math.round((Math.atan2(su, sv) * 180 / Math.PI + 360) % 360) : null,
     rh: rh.length ? [Math.min(...rh), Math.max(...rh)] : null };
+  if (!(x.gust > x.wind)) x.gust = null;       // the strongest gust of the period, only when it is above the strongest wind
   x.word = headline(x, day); x.ic = iconOf(x, day);
   return x;
 }
@@ -265,6 +277,8 @@ export function build(src, now = Date.now()) {
   }
   ourType(hours, src.type);
   const P = nbmWindows(src.pop); ourPop(hours, P);
+  // the chance of thunder is never above the chance of precipitation (docs/AUDIT2.md A2)
+  for (const h of hours) if (h.thunder > h.pop) h.thunder = h.pop;
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const S = stated(src, C), notes = [];
   const h0 = Math.floor(now / H1) * H1;
@@ -275,6 +289,7 @@ export function build(src, now = Date.now()) {
     h.feels = h.temp == null ? null : feelsLike(h.temp, h.rh, h.wind ?? 0);
     // rounded here, before the days are read off the hours, so a day's values are exactly those of its hours as sent
     for (const k of ['temp', 'dpt', 'rh', 'feels', 'wind', 'gust']) if (h[k] != null) h[k] = Math.round(h[k] * 10) / 10;
+    if (h.gust != null && h.wind != null && h.gust <= h.wind) h.gust = null;
     if (h.types) for (const k in h.types) h.types[k] = Math.round(h.types[k] * 100) / 100;
     h.word = headline(h, h.day); h.ic = iconOf(h, h.day);
     h.past = h.t + H1 <= now;
@@ -419,22 +434,32 @@ export function check(T) {
     if (d.pop < mh) bad.push(`${d.k}: chance for the day ${d.pop} below the highest hourly chance ${mh}`);
     if (Math.abs(d.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`${d.k}: amount is not the sum of its hours`);
     if (d.word !== headline(d, true) || d.ic !== iconOf(d, true)) bad.push(`${d.k}: words do not match the numbers`);
+    if (d.gust != null && !(d.gust > d.wind)) bad.push(`${d.k}: gust not above the wind`);
+    if (d.thunder > d.pop) bad.push(`${d.k}: chance of thunder above the chance of precipitation`);
   }
   if (T.now && T.now.src === 'station') {
     const h = T.hours.find((x) => x.obs === T.now.t);
     if (!h || h.temp !== T.now.temp) bad.push('now does not match the current hour');
   }
   for (const n of T.nights) {
-    const hrs = fut.filter((h) => (h.local >= 18 || h.local < 6) && C.day(h.local >= 18 ? h.t : h.t - 12 * H1) === n.k);
+    // the hours the night was summarized from: 6 PM to 6 AM, or, when none of those is left, the hours of its low (as fin() in build)
+    let hrs = fut.filter((h) => (h.local >= 18 || h.local < 6) && C.day(h.local >= 18 ? h.t : h.t - 12 * H1) === n.k);
+    if (!hrs.length) hrs = fut.filter((h) => lowK(C, h) === n.k);
     const temps = fut.filter((h) => lowK(C, h) === n.k).map((h) => h.temp).filter((v) => v != null);
     if (temps.some((v) => v < n.lo - eps)) bad.push(`night ${n.k}: an hour below the low`);
     if (temps.length && Math.abs(Math.min(...temps) - n.lo) > eps) bad.push(`night ${n.k}: the curve does not reach the low`);
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
     if (n.pop < mh) bad.push(`night ${n.k}: chance ${n.pop} below the highest hourly chance ${mh}`);
+    if (Math.abs(n.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`night ${n.k}: amount is not the sum of its hours`);
+    if (n.word !== headline(n, false) || n.ic !== iconOf(n, false)) bad.push(`night ${n.k}: words do not match the numbers`);
+    if (n.gust != null && !(n.gust > n.wind)) bad.push(`night ${n.k}: gust not above the wind`);
+    if (n.thunder > n.pop) bad.push(`night ${n.k}: chance of thunder above the chance of precipitation`);
   }
   for (const h of T.hours) {
     if (h.word !== headline(h, h.day) || h.ic !== iconOf(h, h.day)) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);
+    if (h.gust != null && !(h.gust > h.wind)) bad.push(`hour ${h.t}: gust not above the wind`);
+    if (h.thunder > h.pop) bad.push(`hour ${h.t}: chance of thunder above the chance of precipitation`);
   }
   return bad;
 }

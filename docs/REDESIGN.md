@@ -57,7 +57,8 @@ of its hours, words and icons matching the numbers, and "now" matching a fresh s
 word matching the type chances in the day and night words as well as the hours; "ending at" equal to the first dry step (once the radar
 part is in the timeline, step 5; write the check now and test it on synthetic input); and "the map field at a sample of places equals the
 timeline there" (a check run by the publishing job on a fixed list of places, comparing the map image value with the place tile). Each new
-check gets a test in `worker/timeline.test.mjs` that shows it catches the fault it is for.
+check gets a test in `worker/timeline.test.mjs` that shows it catches the fault it is for. Done ahead of 1a (2026-12-18, `docs/AUDIT2.md` A1, A2, A7): gust above wind,
+thunder at most the chance of precipitation, and the nights' amount and words checks. Still to do in 1c: the three named above.
 
 **RESEARCH sections each later test needs** (read only these): T2: 9, 13, 13a, 13c, 13g, 13h, 24; T3: 17, 25; T4: 17, 20; T5: 12;
 T6: 23; T7: 26 and `docs/DESIGN.md` "Snow maps"; T8: none yet; T9: 1, 4, 11, 17; T10: 25. Step 1 needs none. The rules for dates and the

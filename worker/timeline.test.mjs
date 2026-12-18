@@ -122,6 +122,46 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, false);
 }
 
+// 11. wind, thunder and the nights' checks (docs/AUDIT2.md A1, A2, A7)
+{
+  // our wind (5 mph) replaces the NWS grid's (10 km/h, gust 20 km/h): the gust moves by the same factor, so it stays twice the wind
+  const kmh = 1 / 1.609344, ours = Array.from({ length: 12 }, (_, i) => ({ t: T0 + (i + 2) * H1, temp: F(tempC(i + 2)), dpt: F(tempC(i + 2) - 4), wind: 5 }));
+  let R = build({ fc: fc(), ours }, NOW), at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
+  assert.deepEqual(R.checks, []);
+  assert.deepEqual([at(5).wind, at(5).gust], [5, 10]);
+  assert.deepEqual([at(20).wind, at(20).gust], [Math.round(10 * kmh * 10) / 10, Math.round(20 * kmh * 10) / 10]);   // after ours: the NWS grid's
+  // an NWS gust not above its wind is no gust, in the hours and in the day
+  const g = fc(); g.grid.windGust = hourlyField(() => 10);
+  R = build({ fc: g }, NOW); at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
+  assert.deepEqual(R.checks, []); assert.equal(at(20).gust, null); assert.ok(R.days.every((d) => d.gust == null));
+  // a report without a gust above its wind gives the current hour none
+  R = build({ fc: fc(), obs: { obs: { t: NOW - 10 * 60e3, temp: 50, dpt: 30, wind: 12, gust: 12, station: 'Test' } } }, NOW);
+  assert.deepEqual(R.checks, []); assert.equal(R.now.gust, null);
+  // the chance of thunder is capped at the chance of precipitation
+  const t = fc(); t.grid.probabilityOfThunder = hourlyField(() => 50);
+  R = build({ fc: t }, NOW); at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
+  assert.deepEqual(R.checks, []);
+  assert.deepEqual([at(5).pop, at(5).thunder], [10, 10]); assert.deepEqual([at(13).pop, at(13).thunder], [40, 40]);
+  assert.equal(at(20).thunder, 50); assert.equal(at(20).word, 'Showers and Thunderstorms Likely');
+  // the checks catch each fault
+  R = build({ fc: fc() }, NOW);
+  const bad = (f) => { const c = structuredClone(R); f(c); return check(c); };
+  const h5 = (c) => c.hours.find((x) => x.t === T0 + 5 * H1);
+  assert.ok(bad((c) => { h5(c).gust = h5(c).wind; }).some((x) => x.includes('gust not above the wind')));
+  assert.ok(bad((c) => { c.days[1].gust = c.days[1].wind - 1; }).some((x) => x.includes(`${R.days[1].k}: gust not above`)));
+  assert.ok(bad((c) => { c.nights[1].gust = c.nights[1].wind; }).some((x) => x.includes('gust not above')));
+  assert.ok(bad((c) => { h5(c).thunder = h5(c).pop + 10; }).some((x) => x.includes('thunder above')));
+  assert.ok(bad((c) => { c.days[1].thunder = c.days[1].pop + 1; }).some((x) => x.includes('thunder above')));
+  assert.ok(bad((c) => { c.nights[1].thunder = c.nights[1].pop + 1; }).some((x) => x.includes('thunder above')));
+  assert.ok(bad((c) => { c.nights[1].qpf += 0.01; }).some((x) => x.includes(`night ${R.nights[1].k}: amount is not the sum`)));
+  assert.ok(bad((c) => { c.nights[1].word = 'Clear'; }).some((x) => x.includes(`night ${R.nights[1].k}: words do not match`)));
+  assert.ok(bad((c) => { c.nights[1].ic = 'sun'; }).some((x) => x.includes(`night ${R.nights[1].k}: words do not match`)));
+  // a night of which only the hours of its low are left (6 to 8 AM) is checked on those hours
+  const late = Date.parse('2026-12-14T12:30:00Z');       // 6:30 AM local
+  R = build({ fc: fc() }, late);
+  assert.deepEqual(R.checks, []); assert.ok(R.nights.some((n) => n.k === '2026-12-13'));
+}
+
 // recorded responses: build and print the checks
 for (const f of process.argv.slice(2)) {
   const src = {}; for (const l of fs.readFileSync(f, 'utf8').trim().split('\n')) { const x = JSON.parse(l); if (!x.err) src[x.k] = x.v; }
