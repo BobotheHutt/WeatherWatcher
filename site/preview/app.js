@@ -154,7 +154,8 @@ async function getJSON(u, tries = 3) {
 // text are shown as issued, as the National Weather Service's own.
 // The Worker's /v1/forecast: one request, one line per part as each is ready; calls part(k, value) for each part it has
 async function apiForecast(lat, lon, part) {
-  const r = await fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const m = S.meta && S.meta.rev ? `&m=${encodeURIComponent(S.meta.rev)}` : '';    // the manifest version the page shows (docs/SYSTEM.md 10.5)
+  const r = await fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${m}`);
   if (!r.ok || !r.body) throw new Error('forecast ' + r.status);
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
   for (;;) {
@@ -1207,6 +1208,8 @@ async function loadForecast() {
   F.fetchedAt = Date.now(); busy(!!P.tl);
   let gotTl = false, gotAlerts = false;
   const ok = () => tok === F.token && P.key === key;
+  try { await getMeta(); } catch (e) {}                     // the manifest first: the forecast is read at the version the map shows
+  if (!ok()) return;
   try {
     await apiForecast(lat, lon, (k, v) => {
       if (!ok() || v == null) return;
@@ -1244,7 +1247,7 @@ function frameUrl(level, name, M = S.meta) {
   if (level.startsWith('p:')) return `${DATA}/${M.precip.base}${level.slice(2)}/${name}.png`;   // flag frames (precipitation at a place)
   const L = M && M.long;
   if (L && M._long && M._long.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
-  return `${API}/v1/${level}/${name}.png?v=${encodeURIComponent(M.rev || M.issued)}`;
+  return `${DATA}/${M.base}now/${level}/${name}.png`;
 }
 function blobFor(level, name, M = S.meta) {
   const k = cycId(M) + '/' + level + '/' + name;
@@ -1271,8 +1274,12 @@ async function decode(level, name) {
 function clearUrls() { for (const k in S.urls) S.urls[k].then(URL.revokeObjectURL).catch(() => {}); S.urls = {}; }
 // true when the page took up new data now. The same radar published again keeps every image already loaded. A new radar cycle, with the
 // map shown, is loaded in the background first (stageCycle) and taken up once the frames where the loop is can be drawn.
-async function getMeta() {
-  const r = await fetch(`${API}/v1/meta.json`); if (!r.ok) throw new Error('meta ' + r.status);
+// The manifest (docs/SYSTEM.md 10.5): the radar run's meta.json with the satellite and snow entries, and the version (rev) the page names in
+// every request to the Worker; one request at a time
+let metaReq = null;
+function getMeta() { if (!metaReq) metaReq = getMeta1().finally(() => { metaReq = null; }); return metaReq; }
+async function getMeta1() {
+  const r = await fetch(`${API}/v1/manifest`); if (!r.ok) throw new Error('meta ' + r.status);
   const meta = await r.json();
   if (S.meta && (meta.rev || meta.issued) === version()) return false;
   prepMeta(meta);
@@ -1377,7 +1384,7 @@ function pointSentence(s) {
 // radar at this place, for the summary line and the 90-minute strip: read by the Worker (/v1/soon, pipeline/soon.py) for the radar run the
 // page shows, so the page downloads no radar images for it; if the Worker has none, from the images here as before (national first)
 async function soonApi(loc) {
-  const r = await fetch(`${API}/v1/soon?lat=${loc.lat.toFixed(4)}&lon=${loc.lon.toFixed(4)}&issue=${encodeURIComponent(S.meta.issued)}`);
+  const r = await fetch(`${API}/v1/soon?lat=${loc.lat.toFixed(4)}&lon=${loc.lon.toFixed(4)}&m=${encodeURIComponent(S.meta.rev)}`);
   if (!r.ok) throw new Error('soon ' + r.status);
   const v = await r.json(); if (v.issue !== S.meta.issued) throw new Error('soon: another radar run');
   return v.series;
@@ -2811,7 +2818,7 @@ async function cycleTail(first, changed) {
     S.T = first ? nowT() : Math.max(S.Tmin, Math.min(S.Tmax, S.T || 0));
     prefetchFine();
     notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
-    fetch(`${API}/v1/motion.json?v=${encodeURIComponent(version())}`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); }).catch(() => {});
+    fetch(`${DATA}/${S.meta.base}motion.json`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); }).catch(() => {});
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
     if (changed && !first) loadSoon();
@@ -3018,12 +3025,17 @@ function refreshDue(back) {
   if (R.newVer && (back || age(R.used) > 10 * MIN)) { location.reload(); return; }
   if (mapLoading && back) radarCycle(false);
   if (S.loc) {
-    if (age(F.fetchedAt) >= 15 * MIN || (back && age(F.fetchedAt) >= 2 * MIN)) loadForecast();
+    // also when the manifest the page shows names other versions of the forecast's parts than the forecast was read at
+    if (age(F.fetchedAt) >= 15 * MIN || (back && age(F.fetchedAt) >= 2 * MIN) || (age(F.fetchedAt) >= MIN && partsMoved())) loadForecast();
     else if (age(P.alertsAt) >= 2 * MIN) refreshAlerts();
     if (age(R.soon) >= 5 * MIN || (back && age(R.soon) >= 2 * MIN)) loadSoon();
   }
   if (map && AL.on && age(AL.at) >= 2 * MIN) alLoad();
   if (age(R.verAt) >= 60 * MIN) checkVersion();
+}
+function partsMoved() {
+  const a = S.meta && S.meta.manifest && S.meta.manifest.issues, b = P.tl && P.tl.versions && P.tl.versions.issues;
+  return !!a && ['corr', 'days', 'type', 'pop'].some((k) => (a[k] || null) !== ((b && b[k]) || null));
 }
 // the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
 async function checkVersion() {
