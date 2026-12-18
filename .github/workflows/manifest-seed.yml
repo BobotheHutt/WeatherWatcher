@@ -1,0 +1,38 @@
+name: Manifest seed
+
+# One-off, step 1b of docs/REDESIGN.md: names the parts already published (their pointers in R2) in the manifest (pipeline/manifest.py), so
+# that the manifest holds every part before the Worker reads it; afterwards each publishing job keeps its own part current. The radar part
+# comes from the nowcast's next run. Run once by hand; removed with phase 2 of step 1b.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2: ${{ secrets.R2_ENDPOINT }}
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Each part's pointer into the manifest
+        run: |
+          set -e
+          get() { aws s3 cp --endpoint-url "$R2" "s3://ww-data/$1" "$2" --only-show-errors; }
+          get corr/latest.json corr.json; python pipeline/manifest.py corr corr.json
+          get type/latest.json type.json; python pipeline/manifest.py type type.json
+          get corr/days/latest.json days.json; python pipeline/manifest.py days days.json
+          get pop/latest.json pop.json; python pipeline/manifest.py pop pop.json
+          get sat/latest.json sat.json
+          python -c "import json; s=json.load(open('sat.json')); json.dump({**s, 'issue': s['frames'][-1]['time']}, open('sat_entry.json','w'))"
+          python pipeline/manifest.py sat sat_entry.json
+          get snow/index.json snow.json
+          python -c "import json,datetime as dt; m=json.load(open('snow.json')); json.dump({**m, 'issue': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}, open('snow_entry.json','w'))"
+          python pipeline/manifest.py snow snow_entry.json
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - | python -c "import json,sys; m=json.load(sys.stdin); print(m['id'], {k: v.get('issue') for k, v in m['parts'].items()})"

@@ -1,31 +1,32 @@
 name: Nowcast
 
-# Reads the newest NOAA MRMS radar composites, computes a 90 minute extrapolation and publishes small images and JSON
-# files to the "data" branch (one commit, overwritten each time). The Cloudflare Worker starts this workflow every
-# 5 minutes through workflow_dispatch; GitHub's own schedule is only a slow backup, because scheduled runs are not
-# reliable on this account. The 1 km loop of the map (pipeline/fine.py) goes to the R2 bucket ww-data, written before the data
-# branch names it: one file per MRMS scan in radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/
-# (kept one hour). Each run also records its radar forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring),
-# and the runs of the last 20 minutes of each hour the learned precipitation step's inputs there in record/present/ (for retraining).
-# The preview map's frames beyond 90 minutes (pipeline/longrange.py: radar extrapolation to 2 hours, then the
-# radar handed over to the HRRR to 6 hours) go to radar/v3/<issue time>/ in the same bucket (kept three hours). Needs the repository
-# secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction); without them the map stays at 4.4 km.
+# Reads the newest NOAA MRMS radar composites, computes the radar forecast and publishes it to the R2 bucket ww-data, then names it in the
+# manifest (pipeline/manifest.py; docs/SYSTEM.md 10.5), which is all the site reads: one page view reads one manifest version and every
+# part at the version it names. The Cloudflare Worker starts this workflow every 5 minutes through workflow_dispatch; GitHub's own
+# schedule is only a slow backup, because scheduled runs are not reliable on this account. Each run's files, under radar/v3/<issue time>/
+# (kept three hours): meta.json, motion.json, the frames to 90 minutes (now/regional, now/national), the frames beyond 90 minutes
+# (pipeline/longrange.py: radar extrapolation to 2 hours, then the radar handed over to the HRRR to 6 hours), the precipitation estimate's
+# frames (precip/) and the 90-minute file for the Worker (soon.bin). The 1 km loop of the map (pipeline/fine.py): one file per MRMS scan in
+# radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/ (kept one hour). Each run also records its radar
+# forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring), and the runs of the last 20 minutes of each hour the
+# learned precipitation step's inputs there in record/present/ (for retraining). Needs the repository secrets R2_ACCESS_KEY_ID,
+# R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction).
 #
 # Four jobs (docs/AUDIT2.md C1, RESEARCH.md section 31): only "radar" is on the radar's path, and only it waits for the radar job of the
-# run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back).
-#   radar      the radar, its upload and the data branch; meta.json takes the satellite and snow map entries from their pointers in R2
-#              (sat/latest.json, snow/index.json), each written by its own job after its files, so meta.json never names a missing file
+# run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back). Each job that publishes
+# writes its own part of the manifest after its files, so the manifest never names a missing file.
+#   radar      the radar, its upload, its manifest entry ("radar"), then the station record
 #   satellite  the cloud images from the GOES satellites (pipeline/satellite.py) to sat/v2/ (kept three hours) and the cloud forecast
-#              (pipeline/satfcst.py) to sat/v2/fc/ (kept two hours); then sat/latest.json. A failure leaves the radar as it is
-#   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue; snow/index.json last
-#   cleanup    after the radar job: deletes the radar files past their time
+#              (pipeline/satfcst.py) to sat/v2/fc/ (kept two hours); then its manifest entry ("sat"). A failure leaves the radar as it is
+#   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue; snow/index.json and the entry ("snow") last
+#   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 on:
   schedule:
     - cron: '3-59/10 * * * *'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: write      # phase 1 of step 1b only: the data branch
 
 env:
   AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -57,28 +58,50 @@ jobs:
         env:
           WW_STATIONS: ${{ runner.temp }}/stations.json      # the learned precipitation step records its inputs at these stations
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
-      - name: Upload the 1 km files (before the data branch names them)
+      - name: Upload the run to R2, then name it in the manifest
         if: steps.have.outputs.detail != ''
-        continue-on-error: true      # the page falls back to the 4.4 km images
         run: |
           set -e
-          d="$RUNNER_TEMP/detail"
+          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then echo "nothing to publish"; exit 0; fi
+          stamp=$(python -c "import json,sys; i=json.load(open(sys.argv[1]))['issued']; print(i[:19].replace('-','').replace(':','').replace('T',''))" "$RUNNER_TEMP/out/meta.json")
+          # a run of a scan already published (MRMS late): its files are named by a manifest and cached as immutable, so nothing is written
+          if aws s3api head-object --endpoint-url "$R2" --bucket ww-data --key "radar/v3/$stamp/meta.json" > /dev/null 2>&1; then
+            echo "radar/v3/$stamp is already published; left as is"; exit 0
+          fi
+          d="$RUNNER_TEMP/detail"; o="$RUNNER_TEMP/out"; b="s3://ww-data/radar/v3/$stamp"
+          imm="public, max-age=86400, immutable"
           if [ -d "$d/radar/v2" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
-              --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
+              --content-type application/octet-stream --cache-control "$imm" &
           fi
           if [ -d "$d/radar/v3" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --only-show-errors \
-              --content-type image/png --cache-control "public, max-age=86400, immutable" &
+              --content-type image/png --cache-control "$imm" &
             aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*.bin' \
-              --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
+              --only-show-errors --content-type application/octet-stream --cache-control "$imm" &
           fi
+          aws s3 cp --endpoint-url "$R2" "$o/regional" "$b/now/regional" --recursive --only-show-errors --content-type image/png --cache-control "$imm" &
+          aws s3 cp --endpoint-url "$R2" "$o/national" "$b/now/national" --recursive --only-show-errors --content-type image/png --cache-control "$imm" &
+          aws s3 cp --endpoint-url "$R2" "$o/motion.json" "$b/motion.json" --only-show-errors --content-type application/json --cache-control "$imm" &
           for p in $(jobs -p); do wait "$p"; done
-          # the pointer to the newest 90-minute file for the Worker (pipeline/soon.py), after the file itself
-          if [ -f "$d/radar/soon/latest.json" ]; then
+          aws s3 cp --endpoint-url "$R2" "$o/meta.json" "$b/meta.json" --only-show-errors --content-type application/json --cache-control "$imm"
+          # the radar part of the manifest (pipeline/manifest.py), after every file it names
+          python - "$o/meta.json" "$d/radar/soon/latest.json" "$stamp" "$RUNNER_TEMP/radar_entry.json" <<'EOF'
+          import json, os, sys
+          m = json.load(open(sys.argv[1])); base = f'radar/v3/{sys.argv[3]}/'
+          e = {'issue': m['issued'], 'base': base, 'meta': base + 'meta.json'}
+          if os.path.exists(sys.argv[2]):
+              e['soon'] = json.load(open(sys.argv[2]))                # the 90-minute file's grid and frames (pipeline/soon.py), for the Worker
+          if m.get('uses'):
+              e['uses'] = m['uses']
+          json.dump(e, open(sys.argv[4], 'w'), separators=(',', ':'))
+          EOF
+          python pipeline/manifest.py radar "$RUNNER_TEMP/radar_entry.json"
+          if [ -f "$d/radar/soon/latest.json" ]; then     # phase 1 of step 1b only: the pointer the live Worker reads
             aws s3 cp --endpoint-url "$R2" "$d/radar/soon/latest.json" s3://ww-data/radar/soon/latest.json --only-show-errors \
               --content-type application/json --cache-control "public, max-age=30"
           fi
+      # PHASE 1 OF STEP 1B ONLY (removed with the Worker's switch to the manifest): the data branch the live Worker still reads
       - name: The satellite and snow map entries of meta.json, from their pointers
         if: steps.have.outputs.detail != ''
         continue-on-error: true      # without them the map offers precipitation only, as when their jobs fail
@@ -148,6 +171,7 @@ jobs:
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/scan/ > have2.txt || : > have2.txt &
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/fcst/ > havef.txt || : > havef.txt &
           aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v3/ > have3.txt || : > have3.txt &
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/manifest/v/ > havem.txt || : > havem.txt &
           wait
           old2=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S); oldf=$(date -u -d '1 hour ago' +%Y%m%d%H%M%S)
           for n in $(grep -oE '[0-9]{14}\.bin' have2.txt); do
@@ -158,6 +182,10 @@ jobs:
           done
           for n in $(grep -oE 'PRE [0-9]{14}/' have3.txt | grep -oE '[0-9]{14}'); do
             if [ "$n" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v3/$n/" --recursive --only-show-errors || true; fi
+          done
+          # manifest versions as long as the radar files they name (a page holding an older one is answered from the newest)
+          for n in $(grep -oE '[0-9]{17}-[a-z0-9]+\.json' havem.txt); do
+            if [ "${n:0:14}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/manifest/v/$n" --only-show-errors || true; fi
           done
 
   satellite:
@@ -188,10 +216,13 @@ jobs:
               --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
             for p in $(jobs -p); do wait "$p"; done
           fi
-          # the pointer the radar job copies into meta.json, after the files it names
-          python -c "import json,sys; m=json.load(open(sys.argv[1])); json.dump(m['sat'], open(sys.argv[2],'w'), separators=(',',':')) if 'sat' in m else sys.exit(0)" \
-            "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_latest.json"
-          if [ -f "$RUNNER_TEMP/sat_latest.json" ]; then
+          # the satellite part of the manifest, after the files it names; its issue is the newest frame
+          python -c "import json,sys; m=json.load(open(sys.argv[1])); s=m.get('sat'); (s and s.get('frames')) or sys.exit(0); json.dump({**s, 'issue': s['frames'][-1]['time']}, open(sys.argv[2],'w'), separators=(',',':'))" \
+            "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_entry.json"
+          if [ -f "$RUNNER_TEMP/sat_entry.json" ]; then python pipeline/manifest.py sat "$RUNNER_TEMP/sat_entry.json"; fi
+          # phase 1 of step 1b only: the pointer the data branch's meta.json takes the satellite from
+          if [ -f "$RUNNER_TEMP/sat_entry.json" ]; then
+            python -c "import json,sys; m=json.load(open(sys.argv[1])); json.dump(m['sat'], open(sys.argv[2],'w'), separators=(',',':'))" "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_latest.json"
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat_latest.json" s3://ww-data/sat/latest.json --only-show-errors \
               --content-type application/json --cache-control "no-cache"
           fi
@@ -233,10 +264,13 @@ jobs:
             aws s3 cp --endpoint-url "$R2" "$d/skiareas.json" s3://ww-data/snow/skiareas.json --only-show-errors \
               --content-type application/json --cache-control "no-cache"
           fi
-          # the entry the radar job copies into meta.json, after the files it names
+          # snow/index.json (the next run starts from it), then the snow part of the manifest, after the files it names; its issue is now
           if [ -f "$d/index.json" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/index.json" s3://ww-data/snow/index.json --only-show-errors \
               --content-type application/json --cache-control "no-cache"
+            python -c "import json,sys,datetime as dt; m=json.load(open(sys.argv[1])); m['products'] or sys.exit(0); json.dump({**m, 'issue': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}, open(sys.argv[2],'w'), separators=(',',':'))" \
+              "$d/index.json" "$RUNNER_TEMP/snow_entry.json"
+            if [ -f "$RUNNER_TEMP/snow_entry.json" ]; then python pipeline/manifest.py snow "$RUNNER_TEMP/snow_entry.json"; fi
           fi
           # files no longer named in the entry, 6 hours after their own time
           keep=$(python -c "import json,sys; m=json.load(open(sys.argv[1])).get('snowmap') or {}; print(' '.join([p['file'] for p in (m.get('products') or {}).values()] + [m.get('resorts') or '']))" "$RUNNER_TEMP/meta_snow.json")

@@ -7,7 +7,7 @@ Each publishing job uploads its own files first and then calls this with its par
 need}). It reads manifest/latest.json, replaces only its own part, writes the result as manifest/v/<id>.json (never changed afterwards)
 and then as manifest/latest.json with a conditional write (If-Match on the ETag it read; If-None-Match * when there was none). When
 another job wrote latest.json in between, R2 refuses the write (412) and this reads again and retries, so two jobs finishing at once never
-lose each other's entry. A part whose entry is not newer than the one named is left as it is (a late or repeated run never goes back).
+lose each other's entry. A part whose named entry has a later issue is left as it is (a late run never goes back); the same issue again replaces it.
 A part that is late keeps its previous entry.
 
 The manifest: {"id", "time" (when written), "parts": {PART: ENTRY}}. Readers: the Worker (/v1/manifest, and every part of /v1/forecast and
@@ -63,8 +63,8 @@ def publish(part, entry, prefix='manifest/', tries=12):
         cur, etag = read(prefix + 'latest.json', cur_path)
         parts = dict((cur or {}).get('parts', {}))
         old = parts.get(part)
-        if old and old.get('issue', '') >= entry['issue'] and old != entry:
-            print(f'manifest: {part} {old["issue"]} is not older than {entry["issue"]}; left as is')
+        if old and old.get('issue', '') > entry['issue']:
+            print(f'manifest: {part} {old["issue"]} is newer than {entry["issue"]}; left as is')
             return cur['id']
         if old == entry:
             print(f'manifest: {part} {entry["issue"]} already named ({cur["id"]})')

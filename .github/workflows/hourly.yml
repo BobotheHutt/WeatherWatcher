@@ -67,6 +67,7 @@ jobs:
           if [ -n "$cur" ] && [[ "$new" < "$cur" ]]; then echo "corr/latest.json: $cur is newer than $new; left as is"; else
             aws s3 cp --endpoint-url "$R2" corr/latest.json s3://ww-data/corr/latest.json --only-show-errors --cache-control "public, max-age=30"
           fi
+          python "$GITHUB_WORKSPACE/pipeline/manifest.py" corr corr/latest.json      # its part of the manifest (docs/SYSTEM.md 10.5)
 
   # Precipitation type for the next 10 hours (pipeline/ptype.py, RESEARCH.md section 23): the map's model hours and the forecast's first hours
   # read it. Independent of the correction above, so either can fail alone. Issues older than 2 days are deleted.
@@ -108,6 +109,7 @@ jobs:
           if [ -n "$cur" ] && [[ "$new" < "$cur" ]]; then echo "type/latest.json: $cur is newer than $new; left as is"; else
             aws s3 cp --endpoint-url "$R2" type/latest.json s3://ww-data/type/latest.json --only-show-errors --cache-control "public, max-age=30"
           fi
+          python "$GITHUB_WORKSPACE/pipeline/manifest.py" type type/latest.json      # its part of the manifest (docs/SYSTEM.md 10.5)
           OLD=$(date -u -d '2 days ago' +%Y%m%d%H)
           for p in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/type/ | awk '/PRE/ {print $2}' | tr -d /); do
             if [ "$p" \< "$OLD" ]; then aws s3 rm --endpoint-url "$R2" --recursive "s3://ww-data/type/$p/" --only-show-errors; fi

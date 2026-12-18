@@ -184,6 +184,7 @@ def learned_past(t0):
 
 
 TYPE_URL = os.environ.get('WW_TYPE', 'https://data.weatherwatcher.net/type/')
+USES = {}                                                           # the versions of other parts this run read
 
 
 def type_hours(t0):
@@ -197,6 +198,7 @@ def type_hours(t0):
         if not dt.timedelta(0) <= t0 - issue < dt.timedelta(hours=3):
             print('precipitation type: issue', latest['issue'], 'not usable at', t0); return None
         sub = latest['path'][len('type/'):]
+        USES['type'] = latest['issue']                              # the manifest records the type issue this radar run used
         meta = json.loads(get(sub + '/meta.json'))
         return ptype.load(meta, get(sub + '/grid.bin'))
     except Exception as e:
@@ -578,6 +580,7 @@ def main():
         **({'fine': fine_meta} if fine_meta else {}),
         **({'long': long_meta} if long_meta else {}),
         **({'precip': precip_meta} if precip_meta else {}),
+        **({'uses': dict(USES)} if USES else {}),
         'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
     }
     png_wait()                                                      # every image is written before meta.json and soon.build reads them
