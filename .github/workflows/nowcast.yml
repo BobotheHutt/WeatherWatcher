@@ -8,10 +8,17 @@ name: Nowcast
 # (kept one hour). Each run also records its radar forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring),
 # and the runs of the last 20 minutes of each hour the learned precipitation step's inputs there in record/present/ (for retraining).
 # The preview map's frames beyond 90 minutes (pipeline/longrange.py: radar extrapolation to 2 hours, then the
-# radar handed over to the HRRR to 6 hours) go to radar/v3/<issue time>/ in the same bucket (kept three hours). The preview map's cloud
-# images from the GOES satellites (pipeline/satellite.py) go to sat/v2/ (kept three hours), the cloud forecast (pipeline/satfcst.py)
-# to sat/v2/fc/ (kept two hours); a failure there leaves the radar as it is. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly
-# correction); without them the map stays at 4.4 km.
+# radar handed over to the HRRR to 6 hours) go to radar/v3/<issue time>/ in the same bucket (kept three hours). Needs the repository
+# secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction); without them the map stays at 4.4 km.
+#
+# Four jobs (docs/AUDIT2.md C1, RESEARCH.md section 31): only "radar" is on the radar's path, and only it waits for the radar job of the
+# run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back).
+#   radar      the radar, its upload and the data branch; meta.json takes the satellite and snow map entries from their pointers in R2
+#              (sat/latest.json, snow/index.json), each written by its own job after its files, so meta.json never names a missing file
+#   satellite  the cloud images from the GOES satellites (pipeline/satellite.py) to sat/v2/ (kept three hours) and the cloud forecast
+#              (pipeline/satfcst.py) to sat/v2/fc/ (kept two hours); then sat/latest.json. A failure leaves the radar as it is
+#   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue; snow/index.json last
+#   cleanup    after the radar job: deletes the radar files past their time
 on:
   schedule:
     - cron: '3-59/10 * * * *'
@@ -24,71 +31,93 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: auto
+  AWS_MAX_ATTEMPTS: '3'
   R2: ${{ secrets.R2_ENDPOINT }}
 
-concurrency:
-  group: nowcast
-  cancel-in-progress: false
-
 jobs:
-  nowcast:
+  radar:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: nowcast
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: pipeline/requirements.txt
-      - run: pip install -r pipeline/requirements.txt
+      - uses: ./.github/actions/pyenv
       - name: 1 km files already stored
         id: have
         run: |
           if [ -z "$R2" ]; then echo "R2 secrets not set; no 1 km files"; exit 0; fi
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/scan/ > "$RUNNER_TEMP/have2.txt" || : > "$RUNNER_TEMP/have2.txt"
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/fcst/ > "$RUNNER_TEMP/havef.txt" || : > "$RUNNER_TEMP/havef.txt"
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v3/ > "$RUNNER_TEMP/have3.txt" || : > "$RUNNER_TEMP/have3.txt"
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/ > "$RUNNER_TEMP/haves.txt" || : > "$RUNNER_TEMP/haves.txt"
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/fc/ > "$RUNNER_TEMP/havesf.txt" || : > "$RUNNER_TEMP/havesf.txt"
-          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors || true
+          aws configure set default.s3.max_concurrent_requests 32
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/scan/ > "$RUNNER_TEMP/have2.txt" || : > "$RUNNER_TEMP/have2.txt" &
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors || true &
+          wait
           echo "detail=--fine $RUNNER_TEMP/detail --fine-have $RUNNER_TEMP/have2.txt --long $RUNNER_TEMP/detail" >> "$GITHUB_OUTPUT"
       - name: Compute nowcast
         env:
           WW_STATIONS: ${{ runner.temp }}/stations.json      # the learned precipitation step records its inputs at these stations
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
-      - name: Upload the 1 km files (before the data branch names them), and delete old ones
+      - name: Upload the 1 km files (before the data branch names them)
         if: steps.have.outputs.detail != ''
         continue-on-error: true      # the page falls back to the 4.4 km images
         run: |
           set -e
-          if [ -d "$RUNNER_TEMP/detail/radar/v2" ]; then
-            (cd "$RUNNER_TEMP/detail" && for f in $(find radar/v2 -name '*.bin'); do
-              aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors \
-                --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
-            done)
+          d="$RUNNER_TEMP/detail"
+          if [ -d "$d/radar/v2" ]; then
+            aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
+              --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
           fi
-          if [ -d "$RUNNER_TEMP/detail/radar/v3" ]; then
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --only-show-errors \
-              --content-type image/png --cache-control "public, max-age=86400, immutable"
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*.bin' \
-              --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
+          if [ -d "$d/radar/v3" ]; then
+            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --only-show-errors \
+              --content-type image/png --cache-control "public, max-age=86400, immutable" &
+            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*.bin' \
+              --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
           fi
+          for p in $(jobs -p); do wait "$p"; done
           # the pointer to the newest 90-minute file for the Worker (pipeline/soon.py), after the file itself
-          if [ -f "$RUNNER_TEMP/detail/radar/soon/latest.json" ]; then
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/soon/latest.json" s3://ww-data/radar/soon/latest.json --only-show-errors \
+          if [ -f "$d/radar/soon/latest.json" ]; then
+            aws s3 cp --endpoint-url "$R2" "$d/radar/soon/latest.json" s3://ww-data/radar/soon/latest.json --only-show-errors \
               --content-type application/json --cache-control "public, max-age=30"
           fi
-          old2=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S); oldf=$(date -u -d '1 hour ago' +%Y%m%d%H%M%S)
-          for n in $(grep -oE '[0-9]{14}\.bin' "$RUNNER_TEMP/have2.txt"); do
-            if [ "${n%.bin}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v2/scan/$n" --only-show-errors || true; fi
-          done
-          for n in $(grep -oE '[0-9]{14}\.bin' "$RUNNER_TEMP/havef.txt"); do
-            if [ "${n%.bin}" \< "$oldf" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v2/fcst/$n" --only-show-errors || true; fi
-          done
-          for n in $(grep -oE 'PRE [0-9]{14}/' "$RUNNER_TEMP/have3.txt" | grep -oE '[0-9]{14}'); do
-            if [ "$n" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v3/$n/" --recursive --only-show-errors || true; fi
-          done
+      - name: The satellite and snow map entries of meta.json, from their pointers
+        if: steps.have.outputs.detail != ''
+        continue-on-error: true      # without them the map offers precipitation only, as when their jobs fail
+        run: |
+          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/sat/latest.json "$RUNNER_TEMP/sat.json" --only-show-errors || true &
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/snow/index.json "$RUNNER_TEMP/snow.json" --only-show-errors || true &
+          wait
+          python - "$RUNNER_TEMP" <<'EOF'
+          import json, os, sys, datetime as dt
+          d = sys.argv[1]; m = json.load(open(f'{d}/out/meta.json'))
+          def load(n):
+              try:
+                  return json.load(open(f'{d}/{n}'))
+              except Exception:
+                  return None
+          s = load('sat.json')
+          # the satellite entry only while its newest frame is within the loop (as a run of satellite.py that made none left none)
+          if s and s.get('frames'):
+              t = dt.datetime.strptime(s['frames'][-1]['time'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc)
+              if dt.datetime.now(dt.timezone.utc) - t <= dt.timedelta(minutes=75):
+                  m['sat'] = s
+          n = load('snow.json')
+          if n and n.get('products'):
+              m['snowmap'] = n
+          json.dump(m, open(f'{d}/out/meta.json', 'w'), separators=(',', ':'))
+          print('meta.json:', 'sat' in m and len(m['sat']['frames']), 'satellite frames;', 'snowmap' in m and len(m['snowmap']['products']), 'snow products')
+          EOF
+      - name: Publish to the data branch
+        run: |
+          set -e
+          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then echo "nothing to publish"; exit 0; fi
+          cd "$RUNNER_TEMP/out"
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "nowcast $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data:data
       - name: Record the published radar forecast at the stations (docs/SYSTEM.md, Part 6.1)
         if: steps.have.outputs.detail != ''
         continue-on-error: true      # the record never holds up the radar
@@ -104,23 +133,68 @@ jobs:
           python pipeline/record.py radar "$RUNNER_TEMP/out" "$RUNNER_TEMP/detail" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/rec"
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/rec/record" s3://ww-data/record --recursive --only-show-errors \
             --content-type application/octet-stream
-      - name: Cloud images from the GOES satellites (named in meta.json only once they are stored)
-        if: steps.have.outputs.detail != ''
-        continue-on-error: true      # without them the map offers precipitation only
-        timeout-minutes: 5
+
+  cleanup:
+    needs: radar
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: nowcast-cleanup
+      cancel-in-progress: false
+    steps:
+      - name: Delete the radar files past their time
+        run: |
+          if [ -z "$R2" ]; then exit 0; fi
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/scan/ > have2.txt || : > have2.txt &
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v2/fcst/ > havef.txt || : > havef.txt &
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/radar/v3/ > have3.txt || : > have3.txt &
+          wait
+          old2=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S); oldf=$(date -u -d '1 hour ago' +%Y%m%d%H%M%S)
+          for n in $(grep -oE '[0-9]{14}\.bin' have2.txt); do
+            if [ "${n%.bin}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v2/scan/$n" --only-show-errors || true; fi
+          done
+          for n in $(grep -oE '[0-9]{14}\.bin' havef.txt); do
+            if [ "${n%.bin}" \< "$oldf" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v2/fcst/$n" --only-show-errors || true; fi
+          done
+          for n in $(grep -oE 'PRE [0-9]{14}/' have3.txt | grep -oE '[0-9]{14}'); do
+            if [ "$n" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v3/$n/" --recursive --only-show-errors || true; fi
+          done
+
+  satellite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: nowcast-satellite
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: Cloud images from the GOES satellites, then their pointer
+        if: env.R2 != ''
         run: |
           set -e
-          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
-          cp "$RUNNER_TEMP/out/meta.json" "$RUNNER_TEMP/meta_sat.json"
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/ > "$RUNNER_TEMP/haves.txt" || : > "$RUNNER_TEMP/haves.txt" &
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/fc/ > "$RUNNER_TEMP/havesf.txt" || : > "$RUNNER_TEMP/havesf.txt" &
+          wait
+          echo '{}' > "$RUNNER_TEMP/meta_sat.json"
           python pipeline/satellite.py "$RUNNER_TEMP/sat" --have "$RUNNER_TEMP/haves.txt" --have-fc "$RUNNER_TEMP/havesf.txt" \
             --meta "$RUNNER_TEMP/meta_sat.json"
           if [ -d "$RUNNER_TEMP/sat/sat/v2" ]; then
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude 'fc/*' --only-show-errors \
-              --content-type image/webp --cache-control "public, max-age=86400, immutable"
+              --content-type image/webp --cache-control "public, max-age=86400, immutable" &
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude '*' --include 'fc/*.bin' \
-              --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
+              --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
+            for p in $(jobs -p); do wait "$p"; done
           fi
-          mv "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/out/meta.json"
+          # the pointer the radar job copies into meta.json, after the files it names
+          python -c "import json,sys; m=json.load(open(sys.argv[1])); json.dump(m['sat'], open(sys.argv[2],'w'), separators=(',',':')) if 'sat' in m else sys.exit(0)" \
+            "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_latest.json"
+          if [ -f "$RUNNER_TEMP/sat_latest.json" ]; then
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat_latest.json" s3://ww-data/sat/latest.json --only-show-errors \
+              --content-type application/json --cache-control "no-cache"
+          fi
           old=$(date -u -d '3 hours ago' +%Y%m%d%H%M); oldf=$(date -u -d '2 hours ago' +%Y%m%d%H%M)
           for n in $(grep -oE '[0-9]{12}-[nr]\.webp' "$RUNNER_TEMP/haves.txt"); do
             if [ "${n%%-*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/$n" --only-show-errors || true; fi
@@ -128,18 +202,23 @@ jobs:
           for n in $(grep -oE '[0-9]{12}-[nr]\.bin' "$RUNNER_TEMP/havesf.txt"); do
             if [ "${n%%-*}" \< "$oldf" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/fc/$n" --only-show-errors || true; fi
           done
-          # the first version's frames (no margin), once
-          if aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v1/ | grep -q webp; then
-            aws s3 rm --endpoint-url "$R2" s3://ww-data/sat/v1/ --recursive --only-show-errors || true
-          fi
-      - name: Snow maps (snow on the ground, past and forecast snowfall; made only when a source has a new issue)
-        if: steps.have.outputs.detail != ''
-        continue-on-error: true      # without them the map's Snow layer says the maps are not available
-        timeout-minutes: 4
+
+  snow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    concurrency:
+      group: nowcast-snow
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: Snow maps (snow on the ground, past and forecast snowfall; made only when a source has a new issue), index.json last
+        if: env.R2 != ''
         run: |
           set -e
-          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
-          cp "$RUNNER_TEMP/out/meta.json" "$RUNNER_TEMP/meta_snow.json"
+          echo '{}' > "$RUNNER_TEMP/meta_snow.json"
           python pipeline/snowmap.py "$RUNNER_TEMP/snowmap" --meta "$RUNNER_TEMP/meta_snow.json"
           d="$RUNNER_TEMP/snowmap/snow"
           if ls "$d"/*.png > /dev/null 2>&1; then
@@ -154,32 +233,23 @@ jobs:
             aws s3 cp --endpoint-url "$R2" "$d/skiareas.json" s3://ww-data/snow/skiareas.json --only-show-errors \
               --content-type application/json --cache-control "no-cache"
           fi
+          # the entry the radar job copies into meta.json, after the files it names
           if [ -f "$d/index.json" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/index.json" s3://ww-data/snow/index.json --only-show-errors \
               --content-type application/json --cache-control "no-cache"
           fi
-          mv "$RUNNER_TEMP/meta_snow.json" "$RUNNER_TEMP/out/meta.json"
-          # files no longer named in meta.json, 6 hours after their own time
-          keep=$(python -c "import json,sys; m=json.load(open(sys.argv[1])).get('snowmap') or {}; print(' '.join([p['file'] for p in (m.get('products') or {}).values()] + [m.get('resorts') or '']))" "$RUNNER_TEMP/out/meta.json")
+          # files no longer named in the entry, 6 hours after their own time
+          keep=$(python -c "import json,sys; m=json.load(open(sys.argv[1])).get('snowmap') or {}; print(' '.join([p['file'] for p in (m.get('products') or {}).values()] + [m.get('resorts') or '']))" "$RUNNER_TEMP/meta_snow.json")
+          if [ -z "$keep" ]; then exit 0; fi       # no entry this run: delete nothing
           old=$(date -u -d '6 hours ago' +%Y%m%d%H)
-          for n in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/snow/ | grep -oE '[a-z0-9]+-[0-9]{10}-[nr]\.png'); do
+          listing=$(aws s3 ls --endpoint-url "$R2" s3://ww-data/snow/)
+          for n in $(echo "$listing" | grep -oE '[a-z0-9]+-[0-9]{10}-[nr]\.png'); do
             f="${n%-*}"; t="${f##*-}"
             case " $keep " in *" $f "*) continue;; esac
             if [ "$t" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/snow/$n" --only-show-errors || true; fi
           done
-          for n in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/snow/ | grep -oE 'resorts-[0-9]{12}\.json'); do
+          for n in $(echo "$listing" | grep -oE 'resorts-[0-9]{12}\.json'); do
             t="${n:8:10}"
             case " $keep " in *" $n "*) continue;; esac
             if [ "$t" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/snow/$n" --only-show-errors || true; fi
           done
-      - name: Publish to the data branch
-        run: |
-          set -e
-          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then echo "nothing to publish"; exit 0; fi
-          cd "$RUNNER_TEMP/out"
-          git init -q -b data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "nowcast $(date -u +%FT%TZ)"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data:data

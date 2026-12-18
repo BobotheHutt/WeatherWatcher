@@ -1,0 +1,22 @@
+name: Pipeline Python
+description: >
+  Python 3.12 with pipeline/requirements.txt in a virtual environment kept in the Actions cache (key: Python version and the requirements
+  file), so a run restores it instead of installing the packages again (about 13 s a run before; docs/AUDIT2.md C1). Puts the
+  environment first on PATH for the later steps.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      id: py
+      with:
+        python-version: '3.12'
+    - uses: actions/cache@v5
+      id: venv
+      with:
+        path: ~/venv
+        key: venv-${{ runner.os }}-${{ steps.py.outputs.python-version }}-${{ hashFiles('pipeline/requirements.txt') }}
+    - if: steps.venv.outputs.cache-hit != 'true'
+      shell: bash
+      run: python -m venv ~/venv && ~/venv/bin/pip install -q -r pipeline/requirements.txt
+    - shell: bash
+      run: echo "$HOME/venv/bin" >> "$GITHUB_PATH"

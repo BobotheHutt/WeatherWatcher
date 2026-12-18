@@ -69,6 +69,18 @@ dollars. In order of value:
   runner time a day. It is also the step AUDIT.md section 6.5 says makes compute portable to Cloudflare Containers or elsewhere.
 - Profile `fine` (52 s) and `present` (50 s) before changing them. PNG encoding and per-frame work are the usual suspects. Not measured here.
 
+**C1 stage 1 built 2026-12-18 (`.github/workflows/nowcast.yml`, `.github/actions/pyenv`).** The workflow has four jobs, each with its
+own concurrency group, so only the radar job waits for the radar job before it:
+- **radar:** MRMS, the compute, the upload, `meta.json` and the `data` branch, then the station record;
+- **satellite** and **snow:** run beside the radar job, each writing its entry to R2 after its files (`sat/latest.json`, new;
+  `snow/index.json`, as before). The radar job copies both into `meta.json` just before it publishes, so the page reads the same
+  `meta.json` as before; satellite frames can lag one cycle;
+- **cleanup:** after the radar job, deletes the radar files past their time.
+
+Also: the Python packages come from a cached environment instead of `pip install`; the listings and uploads run in parallel. Measured by
+`research/store_t1_actions.py` once a day of runs has passed (RESEARCH 31). Stage 2 (profiling the 1 km loop and the learned estimate)
+is next.
+
 **C2. Then run the radar on each new MRMS scan.** MRMS publishes every 2 minutes. With a critical path of about 60 to 90 s, a run per new
 scan (the Worker's cron checks the public bucket listing each minute, as AUDIT.md 6.4 proposed) shows radar about 2 to 3 minutes old instead
 of 4 to 9. At about 720 runs of 1.5 minutes that is about 1,080 runner minutes a day, less than today's 1,365. It is fresher at about the
