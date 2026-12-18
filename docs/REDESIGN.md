@@ -108,7 +108,7 @@ display.
 | # | Question | Fallback if it fails |
 |---|---|---|
 | T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
-| T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, held out | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
+| T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
 | T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts) | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |
 | T5 | Cloud cover now and to 2 hours: the satellite's cloud probability converted to cover (the conversion fitted on development dates), and its forecast, against the NBM | The NBM from now on; the satellite stays the observation "now" |
@@ -143,10 +143,12 @@ Each step is finished and tested before the next one starts; nothing is left hal
 
 ## 8. Decisions for the owner
 
-- (A) Days 4 to 7 highs and lows from the NBM instead of the NWS periods.
+- (A) Decided 2026-12-18: days 4 to 7 highs and lows (past our day 1 to 3 forecast) come from whichever source is more accurate on
+  held-out dates, tested in T2 (the NBM beat the official forecast for hourly temperature on days 1 to 3, RESEARCH 13; days 4 to 7 and
+  the highs and lows themselves are untested).
 - (B) Decided 2026-12-18: 50% chance or more on the map (section 3, rule 3).
 - (T2 fallback) Decided 2026-12-18: chance and amount stay together on the NBM.
-- (C) The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the
+- (C) Decided 2026-12-18: leave them until the redesign replaces them (step 5). The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the
   conflicting values in the meantime (itself a stopgap, so only with approval).
 
 ## Audit of revision 1 (2026-12-18), and where each finding is handled
