@@ -1,8 +1,14 @@
 # Handoff
 
-Written so a new session can continue without the earlier conversation. Date of writing: 2026-12-03. Read this first, then `CLAUDE.md`, `DESIGN.md`, `RESEARCH.md` and `IDEAS.md`.
+Written so a new session can continue without the earlier conversation. First written 2026-12-03; the updates below are newest first.
 
-**Update 2026-12-17 (latest; start here):** site and pipeline changes, all live on main. Today: our own short today and tonight
+**Start here (2026-12-18):** the only work now is finishing `docs/SYSTEM.md` Part 10 by the plan in `docs/REDESIGN.md`. Its section 0,
+"Start here", says what to read (that file, SYSTEM.md Part 10 and `docs/CONSISTENCY.md`), the current step (step 1: T1, the manifest, the
+missing checks) exactly, what is already measured, the points the owner has not decided and when to raise them, and how to work. Do not read
+every document first. A 2026-12-18 attempt at T1 priced one whole store rebuilt every hour instead of the parts the design already has, and
+presented those parts as a new proposal; it was reverted (commit cd3819f). Each session finishes one step and updates REDESIGN section 0.
+
+**Update 2026-12-17:** site and pipeline changes, all live on main. Today: our own short today and tonight
 lines under the headline and a "Coming up" box with up to three later changes; the NWS text is only in the Week tab's day details. Place
 menu: favorites (up to five, starred, never pushed out) and the last five recent places; names as "City, ST" (`placeName()`). The refresh
 indicator is a thin bar on the header's bottom edge, so the page does not move. Map: a double click opens a card with the spot's name and

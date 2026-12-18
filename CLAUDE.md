@@ -1,6 +1,9 @@
 # WeatherWatcher: notes for Claude sessions
 
-Read `docs/HANDOFF.md` first (it starts with what must happen before more building), then `docs/DESIGN.md` and `docs/RESEARCH.md`. They hold the decisions and the evidence.
+Start with `docs/REDESIGN.md` section 0, "Start here": it names the current step and exactly what to read for it (about 450 lines). Read the
+other documents only when that section or the task names them; `docs/RESEARCH.md` (over 2,000 lines) is read one section at a time.
+`docs/HANDOFF.md` holds the history, the state of everything built and the lessons; read its first paragraphs and look up the rest as needed.
+Reading every document at the start fills the session's context before the work begins.
 
 ## Project
 

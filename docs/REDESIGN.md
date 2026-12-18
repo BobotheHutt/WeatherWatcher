@@ -2,6 +2,87 @@
 
 Status: plan, not built. Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
+## 0. Start here (a new session reads this section first; last updated 2026-12-18)
+
+**Read, in this order, and nothing else before starting:** this whole file; `docs/SYSTEM.md` Part 10 (the section "Part 10. Consistency
+rules", to the line before "## Sources"); `docs/CONSISTENCY.md`. That is about 450 lines and is the whole design. Do not read all of
+`docs/RESEARCH.md`, `DESIGN.md`, `AUDIT.md`, `VERIFICATION.md` or `IDEAS.md`: read only the RESEARCH sections the current step names below.
+Reading everything at the start filled a session's context before any work began (2026-12-18).
+
+**State.** Revision 4 is approved and every owner decision in section 8 is made. Nothing of it is built. The live site still has the
+mismatches of `docs/CONSISTENCY.md`; by decision C they stay until step 5. The current step is **step 1** of section 7.
+
+**The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
+
+1a. **T1, the cost of the store as designed.** The store is a set of parts, each with its own version in the manifest (10.5, section 4).
+Measure each part at the rate its own source updates, not a whole store rebuilt at once:
+- the parts and their rates: the radar part (precipitation now to 2 hours, every 5 minutes; with rule 3a to 3 hours), the hourly part
+  (our correction and type, every hour), the days 1 to 3 part (four times a day), the NBM part (to day 7, four times a day: the runs with
+  1-hour chances, RESEARCH 25);
+- for each part: bytes written per version (place tiles and map images separately; the map images only for the fields the map draws, at
+  the map's resolutions), compose time on a 4-core runner, and GitHub Actions minutes and dispatches per day in total;
+- for the Worker: CPU per request (reading one tile from each part and building the timeline; 10.10 measured the build at 1 to 9 ms warm in
+  Node), and requests per day and the cache hit rate. Workers analytics cannot be read from a session (only the R2 API path is reachable),
+  so write these two as "not measured here" and name where the owner reads them (Cloudflare dashboard, Workers and Pages, the
+  `weatherwatcher-api` Worker, Metrics). Do not stop to ask; finish the rest.
+- What each existing part writes today is in the bucket: the workflows list it with `aws s3 ls --endpoint-url "$R2" s3://ww-data/...`
+  (repository secrets), and a session whose environment notes list the Cloudflare R2 API path can list object sizes through it. The
+  new parts (the NBM fields beyond the chance, the composed map images) are measured by building one version.
+- T1 passes if every part fits its update interval with room (compose time well under the interval) and the totals stay within the
+  free Actions minutes of a public repository and the owner's Workers plan (30 million CPU ms a month included, 10.10). If it fails, the
+  fallback is section 5's (a coarser grid after 48 hours; fewer fields in the map images), not a new design. Any other change to the
+  design is proposed to the owner in chat first and written into this file only after approval.
+- Write the result as a new RESEARCH section (the next number after the last one), with the scripts in `research/`, and mark T1 done in
+  section 5's table. Heavy runs (downloads, size measurements) go to a subagent or a background job that returns only the numbers, so
+  their output does not fill the session's context.
+- Already measured on 2026-12-18 and usable as a check (the write-up was reverted because it priced the wrong thing, not because the
+  numbers were wrong): the GitHub Actions record of the 24 hours before 08:00 UTC that day had 343 runs (nowcast 293 dispatches, about
+  4.5 minutes and 1,365 runner minutes; hourly correction 28 runs, 221 minutes; the rest 41 minutes); one NBM run (00 UTC, CONUS 2.5 km,
+  1597 x 2345 points), 15 fields, hourly to 48 hours and 3-hourly to 168 (88 steps): 1.56 GB of GRIB by byte range, 2 minutes with 8
+  threads, 8.7 GB peak memory; stored one byte per value in display units (amount two bytes), 16 x 16-point tiles came to 575 MB
+  (median 35 KB per tile), and inflating one tile with `DecompressionStream` in Node took about 2 ms.
+
+1b. **The manifest (10.5).** Today each part has its own pointer, read separately by the Worker with its own cache time, so one page
+view can mix versions: `corr/latest.json` (hourly correction, 60 s), `type/latest.json` (hourly type, 60 s), `corr/days/latest.json` (days
+1 to 3, 300 s), `pop/latest.json` (NBM chances, 300 s), `radar/soon/latest.json` (radar part, 30 s), and the radar `meta.json`, which is
+still read from the GitHub `data` branch through `/v1/meta.json`. The NWS grid is fetched per request (cached 5 minutes). The timeline is
+built per request (`timelinePart` in `worker/index.js`) and cached only as the last good one per place. Build: one manifest file in R2
+naming the version of every part, written by each publish (a part that is late keeps its previous version), read once per page view; the
+Worker and the map use only the versions it names; the timeline records them (`versions()` in `worker/timeline.js` already lists them per
+source).
+
+1c. **The 10.4 checks that are not yet built.** `check()` in `worker/timeline.js` already covers: one-hour steps, numbers finite, no hour
+above the high or below the low and the curve reaching both, the period chance not below its highest hour, the day amount equal to the sum
+of its hours, words and icons matching the numbers, and "now" matching a fresh station report. Missing from 10.4 and to be added: the type
+word matching the type chances in the day and night words as well as the hours; "ending at" equal to the first dry step (once the radar
+part is in the timeline, step 5; write the check now and test it on synthetic input); and "the map field at a sample of places equals the
+timeline there" (a check run by the publishing job on a fixed list of places, comparing the map image value with the place tile). Each new
+check gets a test in `worker/timeline.test.mjs` that shows it catches the fault it is for.
+
+**RESEARCH sections each later test needs** (read only these): T2: 9, 13, 13a, 13c, 13g, 13h, 24; T3: 17, 25; T4: 17, 20; T5: 12;
+T6: 23; T7: 26 and `docs/DESIGN.md` "Snow maps"; T8: none yet; T9: 1, 4, 11, 17; T10: 25. Step 1 needs none. The rules for dates and the
+ship rule are in `CLAUDE.md`.
+
+**Open points the owner has not decided, and when to raise them.** Not needed for step 1; raise each in chat before the step named:
+1. Which grid defines "the value at a place" for precipitation. The map draws 1 km radar zoomed in, the learned estimate and `/v1/soon`
+   are on the 4.4 km working grid, the NBM is 2.5 km. Rule 1 says the radar steps equal the map frame at the place, but not at which
+   resolution. Raise before step 3.
+2. Rule 1 with 10.8 makes the map's precipitation layer draw our states (the learned estimate and its forecast), with the raw radar as a
+   layer the visitor chooses. That is a visible change to the default map. Raise before step 6.
+3. "Coming up" mentions gusts from 35 mph; the owner was asked whether 30 is better and has not answered (HANDOFF, "Parked"). Not part
+   of this plan.
+
+**How to work (rules from `CLAUDE.md` and from this redesign's history).**
+- One step (or one test) per session. At the end, update this section: what was done, the new current step, and anything learned.
+- Before building, say in chat what the step will change; wait for the owner's go-ahead before changing a workflow, the Worker or the
+  site. Docs and research scripts need no go-ahead.
+- Never present a part of this design as a new proposal; check this file first. Never write a design change here without approval.
+- A known break of any rule is raised at once with its fix, never documented as a stopgap.
+- Commit as the owner: `git -c user.name="$(git log -1 --format=%an)" -c user.email="$(git log -1 --format=%ae)" commit`, with the
+  trailers the session gives. Push to main and to the session's branch only after `git fetch origin main` and checking main is an
+  ancestor of HEAD. A push to main deploys the site and the Worker.
+- Keep scratch files out of the repository (a stop hook requires committing whatever is uncommitted).
+
 This is not a new design. `docs/SYSTEM.md` Part 10 (accepted 2026-12-13) already requires one timeline per place as the only source of
 what the page shows (10.1), moves everywhere at once (10.2), checks that stop a build (10.4), one version per page load through a manifest
 (10.5), storage that serves both the map and the place (10.6), blended seams (10.7) and a closed list of allowed disagreements (10.8). The
@@ -42,9 +123,9 @@ Alaska, Hawaii and Puerto Rico: no radar part, no type model and no correction t
 The NBM replaces the NWS forecast grid (api.weather.gov) as the source of numbers, so an hour's chance and amount come from one model run.
 The NWS stays for what 10.8 allows: alerts, and the forecast office's text in its own labeled place.
 
-**Owner decision required (A).** On 2026-12-13 the owner decided that the day's high and low follow the NWS periods. With the NBM as the
-backbone, days 4 to 7 (and the stated highs and lows after day 3) would follow the NBM instead. This reverses that decision for those days
-and needs the owner's approval.
+**Decided (A), 2026-12-18 (section 8).** On 2026-12-13 the owner decided that the day's high and low follow the NWS periods; that stays.
+For days 4 to 7, past our day 1 to 3 forecast, the stated highs and lows come from whichever source is more accurate on held-out dates
+(T2).
 
 Every handover in the table is blended over a period, never switched in one step (10.7): the radar's amount to the NBM's at 2 hours, the
 correction to the day 1 to 3 forecast at 12 hours, the day 1 to 3 forecast to the NBM at day 3, our type to the NBM's at 10 hours.
