@@ -1,7 +1,7 @@
 // Run with: node worker/timeline.test.mjs [recorded.ndjson ...]
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
-import { build, check, chanceWord, headline, H1, POP_FIT } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -160,6 +160,43 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   const late = Date.parse('2026-12-14T12:30:00Z');       // 6:30 AM local
   R = build({ fc: fc() }, late);
   assert.deepEqual(R.checks, []); assert.ok(R.nights.some((n) => n.k === '2026-12-13'));
+}
+
+// 12. the checks of step 1c (docs/REDESIGN.md): a period's type shares are those of its hours; the next spell starts at the first likely hour,
+// ends at the first hour below 30% and has the word of its hours; the radar's "ending in" is the first dry step (written ahead of step 5)
+{
+  const f = fc();                                                  // rain from 12 to 36 UTC, into the night of Dec 14
+  f.grid.weather = block([[0, 12, []], [12, 24, [{ coverage: 'chance', weather: 'rain', intensity: 'light' }]], [36, 36, []]]);
+  const R = build({ fc: f }, NOW);
+  assert.deepEqual(R.checks, []);
+  assert.ok(R.next && !R.next.single && R.next.b != null);         // the synthetic rain: 70% from 18 UTC, 5% from 24 UTC
+  const bad = (f) => { const c = structuredClone(R); f(c); return check(c); };
+  const wet = (L) => L.find((x) => x.types);
+  // a period whose types (and, to match them, its word and icon) are not those of its hours
+  const snowy = (x) => { x.types = { rain: 0, snow: 1, ice: 0 }; x.word = headline(x, true); x.ic = iconOf(x, true); };
+  const kd = wet(R.days).k, kn = wet(R.nights).k;
+  assert.ok(bad((c) => snowy(wet(c.days))).some((x) => x === `${kd}: type shares are not those of its hours`));
+  assert.ok(bad((c) => { const n = wet(c.nights); n.types = { rain: 0, snow: 1, ice: 0 }; n.word = headline(n, false); n.ic = iconOf(n, false); })
+    .some((x) => x === `night ${kn}: type shares are not those of its hours`));
+  // the next spell: its end, its start, its word, and leaving it out
+  assert.ok(bad((c) => { c.next.b += H1; }).includes('next: the spell does not end at the first hour below 30%'));
+  assert.ok(bad((c) => { c.next.b = null; }).includes('next: the spell does not end at the first hour below 30%'));
+  assert.ok(bad((c) => { c.next.a -= H1; }).includes('next: the spell does not start at the first likely hour'));
+  assert.ok(bad((c) => { c.next.word = 'Snow'; }).includes('next: the word is not that of its hours'));
+  assert.ok(bad((c) => { c.next = null; }).includes('next: a likely spell is not named'));
+  // the radar's next 90 minutes (synthetic): falling now, dry from 25 minutes
+  const steps = [0, 5, 10, 15, 20, 25, 30].map((m) => ({ minutes: m, kind: m ? 'fcst' : 'obs', here: m < 15, near: m < 25 }));
+  assert.deepEqual(checkSoon({ steps, wet: true, end: 25 }), []);
+  assert.ok(checkSoon({ steps, wet: true, end: 15 }).some((x) => x.includes('the first dry step is at 25')));
+  assert.ok(checkSoon({ steps, wet: true, end: null }).some((x) => x.includes('the first dry step is at 25')));
+  assert.ok(checkSoon({ steps, wet: false, end: null }).some((x) => x.includes('falling now')));
+  const allWet = steps.map((x) => ({ ...x, here: true, near: true }));
+  assert.deepEqual(checkSoon({ steps: allWet, wet: true, end: null }), []);
+  assert.ok(checkSoon({ steps: allWet, wet: true, end: 90 }).length);
+  const dryNow = steps.map((x) => ({ ...x, here: false }));
+  assert.deepEqual(checkSoon({ steps: dryNow, wet: false, end: null }), []);
+  assert.ok(checkSoon({ steps: dryNow, wet: false, end: 25 }).length);
+  assert.ok(bad((c) => { c.soon = { steps, wet: true, end: 15 }; }).some((x) => x.startsWith('soon:')));
 }
 
 // recorded responses: build and print the checks

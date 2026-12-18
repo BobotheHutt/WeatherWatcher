@@ -1,6 +1,6 @@
 # Completing SYSTEM.md Part 10: one value per quantity, place and time (revision 4, 2026-12-18)
 
-Status: being built; step 1a and 1b done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
+Status: being built; step 1 done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
 ## 0. Start here (a new session reads this section first; last updated 2026-12-18)
 
@@ -9,8 +9,8 @@ rules", to the line before "## Sources"); `docs/CONSISTENCY.md`. That is about 4
 `docs/RESEARCH.md`, `DESIGN.md`, `AUDIT.md`, `VERIFICATION.md` or `IDEAS.md`: read only the RESEARCH sections the current step names below.
 Reading everything at the start filled a session's context before any work began (2026-12-18).
 
-**State.** Revision 4 is approved and every owner decision in section 8 is made. Nothing of it is built. The live site still has the
-mismatches of `docs/CONSISTENCY.md`; by decision C they stay until step 5. The current step is **step 1** of section 7.
+**State.** Revision 4 is approved and every owner decision in section 8 is made. Step 1 (the cost measured, the manifest, the checks) is built; the store is not. The live site still has the
+mismatches of `docs/CONSISTENCY.md`; by decision C they stay until step 5. The current step is **step 2** of section 7 (step 1 done 2026-12-18).
 
 **Done 2026-12-18:** 1a (T1, RESEARCH 31; the pass rule below corrected by the owner) and, ahead of 1c, the checks of `docs/AUDIT2.md`
 A1, A2 and A7 (live). T1's result: the hourly, days 1 to 3 and NBM parts pass every limit; **the radar part fails**: the nowcast job
@@ -24,7 +24,18 @@ same day: measure both on a day of runs with `research/store_t1_actions.py` and 
 `radar/v3/<issue>/`; the page reads `/v1/manifest` once and names its id (m) in `/v1/forecast` and `/v1/soon`; the Worker reads every part at
 that version and records it in `versions()`; "Forecast updated" is the manifest's time; the `data` branch is no longer written and page
 views no longer reach the GitHub API. Not in the manifest yet: the NWS grid (fetched per request until the store replaces it, step 5), and
-the alerts and station reports (A5, A8: C4's national files need an R2 binding on the Worker, an owner step). **Next: 1c.**
+the alerts and station reports (A5, A8: C4's national files need an R2 binding on the Worker, an owner step).
+**1c done 2026-12-18:** `check()` in `worker/timeline.js` now also requires each day's and night's type shares to be those of its hours
+(so its word and icon follow from its hours), the "Coming up" spell to start at the first hour of 50% or more, end ("ending around") at
+the first hour below 30% and carry the word of its own hours, and a single period named there to carry that period's word; `checkSoon()`
+checks "ending in about N minutes" against the first dry 5-minute step, written ahead of step 5 and tested on synthetic steps. The map
+check runs in the radar job before anything is uploaded (`pipeline/mapcheck.py` and `.mjs`): at every station of `config/stations.json`
+and every frame to 90 minutes, the radar and estimate frames' pixels must equal what the Worker's own `soonPart()` reads for the place from
+the 90-minute file; a difference stops the run (nothing uploaded or named). Tested: each new check catches its fault in
+`worker/timeline.test.mjs`; the map check failed on one changed pixel (station, frame and both values named) and passed on the real run;
+12 real timelines pass. Not compared yet: the map's model-hour type against the timeline's hourly type, which are on different grids
+(open point 1, raise before step 3). **Step 1 is done. Next: step 2 of section 7** (tests T2, T3, T9 and T10, then T4 to T8); read the
+RESEARCH sections listed below for the test at hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
 
@@ -74,7 +85,7 @@ naming the version of every part, written by each publish (a part that is late k
 Worker and the map use only the versions it names; the timeline records them (`versions()` in `worker/timeline.js` already lists them per
 source).
 
-1c. **The 10.4 checks that are not yet built.** `check()` in `worker/timeline.js` already covers: one-hour steps, numbers finite, no hour
+1c. **The 10.4 checks that are not yet built.** *Done 2026-12-18, above.* `check()` in `worker/timeline.js` already covers: one-hour steps, numbers finite, no hour
 above the high or below the low and the curve reaching both, the period chance not below its highest hour, the day amount equal to the sum
 of its hours, words and icons matching the numbers, and "now" matching a fresh station report. Missing from 10.4 and to be added: the type
 word matching the type chances in the day and night words as well as the hours; "ending at" equal to the first dry step (once the radar

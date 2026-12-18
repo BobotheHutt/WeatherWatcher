@@ -245,11 +245,17 @@ function reach(hours, wins, notes) {
   for (const [k, v] of pins) hours[k].temp = v;
 }
 
+// the type shares of a period: its hours' shares weighted by their chances of precipitation; null when no hour has both
+export function typeShares(hrs) {
+  const ty = { rain: 0, snow: 0, ice: 0 }; let wt = 0;
+  for (const h of hrs) if (h.types && h.pop) { for (const k in ty) ty[k] += h.types[k] * h.pop; wt += h.pop; }
+  if (!wt) return null;
+  for (const k in ty) ty[k] /= wt;
+  return ty;
+}
 function summarize(hrs, day, period) {
   const fut = hrs, mx = (k) => Math.max(0, ...fut.map((h) => h[k] || 0));
-  const ty = { rain: 0, snow: 0, ice: 0 }; let wt = 0;
-  for (const h of fut) if (h.types && h.pop) { for (const k in ty) ty[k] += h.types[k] * h.pop; wt += h.pop; }
-  if (wt) for (const k in ty) ty[k] /= wt;
+  const ty = typeShares(fut), wt = ty ? 1 : 0;
   const lit = fut.filter((h) => !day || (h.local >= 7 && h.local < 19)), sky = lit.length ? lit.reduce((s, h) => s + (h.sky || 0), 0) / lit.length : null;
   let su = 0, sv = 0; for (const h of fut) if (h.wdir != null && h.wind) { su += h.wind * Math.sin(h.wdir * Math.PI / 180); sv += h.wind * Math.cos(h.wdir * Math.PI / 180); }
   const rh = fut.map((h) => h.rh).filter((v) => v != null), fogs = fut.filter((h) => h.fog);
@@ -420,6 +426,21 @@ export function versions(src) {
     manifest: src.manifest ? src.manifest.id : null, issues: src.manifest ? src.manifest.issues : null };
 }
 
+const sameShares = (a, b) => (a == null || b == null) ? a == b : ['rain', 'snow', 'ice'].every((k) => Math.abs(a[k] - b[k]) < 1e-9);
+// The radar's next 90 minutes at the place, once the timeline carries them (REDESIGN step 5): soon = {steps: [{minutes, kind, here, near}],
+// wet, end}: wet, precipitation falling at the place now (the step at 0 minutes); end, the minutes to the first forecast step with none at
+// or near the place, null when every step to 90 minutes has some. Stated "ending in about N minutes" must be that step. Written ahead of
+// step 5 and tested on synthetic steps (worker/timeline.test.mjs).
+export function checkSoon(soon) {
+  if (!soon) return [];
+  const bad = [], now = soon.steps.find((s) => s.minutes === 0), dry = soon.steps.find((s) => s.kind === 'fcst' && !s.near);
+  if (!now) return ['soon: no step at 0 minutes'];
+  if (soon.wet !== !!now.here) bad.push('soon: "falling now" is not the step at 0 minutes');
+  const end = soon.wet ? (dry ? dry.minutes : null) : null;
+  if (soon.end !== end) bad.push(`soon: ending at ${soon.end} minutes, the first dry step is at ${end}`);
+  return bad;
+}
+
 // ---- the checks (10.4): a list of failures; an empty list means the timeline may be published ------------------------------------------
 export function check(T) {
   const bad = [], C = clock(T.tz), eps = 1e-6;
@@ -437,6 +458,7 @@ export function check(T) {
     if (d.word !== headline(d, true) || d.ic !== iconOf(d, true)) bad.push(`${d.k}: words do not match the numbers`);
     if (d.gust != null && !(d.gust > d.wind)) bad.push(`${d.k}: gust not above the wind`);
     if (d.thunder > d.pop) bad.push(`${d.k}: chance of thunder above the chance of precipitation`);
+    if (!sameShares(d.types, typeShares(hrs))) bad.push(`${d.k}: type shares are not those of its hours`);
   }
   if (T.now && T.now.src === 'station') {
     const h = T.hours.find((x) => x.obs === T.now.t);
@@ -455,7 +477,26 @@ export function check(T) {
     if (n.word !== headline(n, false) || n.ic !== iconOf(n, false)) bad.push(`night ${n.k}: words do not match the numbers`);
     if (n.gust != null && !(n.gust > n.wind)) bad.push(`night ${n.k}: gust not above the wind`);
     if (n.thunder > n.pop) bad.push(`night ${n.k}: chance of thunder above the chance of precipitation`);
+    if (!sameShares(n.types, typeShares(hrs))) bad.push(`night ${n.k}: type shares are not those of its hours`);
   }
+  // the next precipitation ("Coming up", the summary line): a spell starts at the first of the next 48 hours with a chance of 50% or more and
+  // ends ("ending around") at the first hour after it with a chance below 30%, null when none is within the 48 hours; its word is that of its
+  // own hours. A single period named instead carries that period's word.
+  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.pop >= 50), x = T.next;
+  if (i0 >= 0) {
+    const rest = n48.slice(i0), e = rest.findIndex((h) => h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e);
+    if (!x || x.single) bad.push('next: a likely spell is not named');
+    else {
+      if (x.a !== sp[0].t) bad.push('next: the spell does not start at the first likely hour');
+      if (x.b !== (e < 0 ? null : rest[e].t)) bad.push('next: the spell does not end at the first hour below 30%');
+      if (x.word !== typeWord(typeShares(sp), Math.max(0, ...sp.map((h) => h.thunder || 0)) >= 30)) bad.push('next: the word is not that of its hours');
+    }
+  } else if (x && !x.single) bad.push('next: a spell without a likely hour');
+  else if (x && x.single) {
+    const p = (x.night ? T.nights : T.days).find((y) => y.k === x.k);
+    if (!p || x.word !== typeWord(p.types, p.thunder >= 30) || x.pop !== p.pop) bad.push('next: the period named does not match its words');
+  }
+  bad.push(...checkSoon(T.soon));
   for (const h of T.hours) {
     if (h.word !== headline(h, h.day) || h.ic !== iconOf(h, h.day)) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);

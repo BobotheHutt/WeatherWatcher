@@ -58,7 +58,7 @@ jobs:
         env:
           WW_STATIONS: ${{ runner.temp }}/stations.json      # the learned precipitation step records its inputs at these stations
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
-      - name: Upload the run to R2, then name it in the manifest
+      - name: Check the map against the places, upload the run to R2, then name it in the manifest
         if: steps.have.outputs.detail != ''
         run: |
           set -e
@@ -69,6 +69,12 @@ jobs:
             echo "radar/v3/$stamp is already published; left as is"; exit 0
           fi
           d="$RUNNER_TEMP/detail"; o="$RUNNER_TEMP/out"; b="s3://ww-data/radar/v3/$stamp"
+          # the map at every station against what the place shows (docs/SYSTEM.md 10.4, REDESIGN step 1c): the radar and estimate frames' pixels
+          # against the 90-minute file read with the Worker's own code. A difference stops the run here: nothing is uploaded or named, and the
+          # page keeps the previous run
+          [ -f "$RUNNER_TEMP/stations.json" ] || aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          python pipeline/mapcheck.py "$o" "$d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/mapcheck.json"
+          node pipeline/mapcheck.mjs "$RUNNER_TEMP/mapcheck.json" "$d/radar/soon/latest.json" "$d"
           imm="public, max-age=86400, immutable"
           if [ -d "$d/radar/v2" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
