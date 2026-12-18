@@ -31,7 +31,8 @@ analysis, with the amount since at the place). Open, in the order the owner and 
 4. **Cleaner labels for the estimate of precipitation now (tested 2026-12-18, not shipped; RESEARCH 29).** Stations that never report
    precipitation were already left out (section 20). Leaving out, or relabeling, reports whose remarks show precipitation earlier in the
    hour does not beat the live model on held-out dates (-0.003 [-0.006, -0.001] CSI); the live model stays. No further work planned here.
-Also noticed, not done: the snow forecast has no 72-hour sum when the NDFD file holds fewer than 12 six-hour periods after its issue.
+Fixed 2026-12-18: the snow forecast had no 72-hour map when the NDFD file held fewer than 12 six-hour periods after its issue (it ends at
+00 UTC of its third day until the NWS extends it). The longest map now holds 9 to 12 periods and the page labels it with its hours (54 to 72).
 
 **Update 2026-12-12:** the owner asked for a clean-slate design of the whole system after a light-snow gap in the Mountain West. Draft in `SYSTEM.md`. The owner approved steps 1 and 2 of its Part 9: the premise tests (done, `RESEARCH.md` section 16) and the record (started: each radar run's forecast at every station goes to `record/radar/` in R2, `pipeline/record.py`). Scoring what is live against the record is next.
 

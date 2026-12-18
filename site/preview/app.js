@@ -2116,6 +2116,12 @@ const SNOW_COLS = ['#bdd7e7', '#6baed6', '#3182bd', '#08519c', '#082694', '#ffff
 const snowDec = (k) => (k <= 100 ? k / 10 : k <= 200 ? 10 + (k - 100) / 2 : 60 + (k - 200) * 2);
 const SNW = { tex: new Map(), loading: {}, blob: {}, prod: 'past24', here: null };
 const SNOW_TITLES = { depth: 'Snow on the ground', past: 'Snowfall, past', next: 'Snowfall forecast, next' };
+// the hours a product covers: its name's, except the longest forecast, which holds as many 6-hour periods as the NWS file has (54 to 72 hours)
+function snowHours(k) {
+  const m = S.meta && S.meta.snowmap && S.meta.snowmap.products, e = m && m[k];
+  if (k === 'next72' && e && e.start && e.end) return String(Math.round((Date.parse(e.end) - Date.parse(e.start)) / 3.6e6));
+  return k.slice(4);
+}
 function snowEntry() { const m = S.meta && S.meta.snowmap; return m && m.products && m.products[SNW.prod] || null; }
 function snowRect() {
   const b = S.meta.snowmap.bounds, a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
@@ -2162,8 +2168,10 @@ function snowUI() {
   $('snowhrs').hidden = kind === 'depth';
   $('snbar').innerHTML = SNOW_COLS.map((c) => `<i style="background:${c}"></i>`).join('') + '<b></b>';
   $('snlab').innerHTML = (S.units === 'si' ? SNOW_CM : SNOW_BINS.map(String)).map((x) => `<span>${x}</span>`).join('') + `<b>${S.units === 'si' ? 'cm' : 'in'}</b>`;
+  const b72 = document.querySelector('#snowhrs [data-h="72"]'), pr = (S.meta && S.meta.snowmap && S.meta.snowmap.products) || {};
+  if (b72) { const k72 = (kind === 'past' ? 'past' : 'next') + '72'; b72.textContent = snowHours(k72) + ' h'; b72.hidden = kind !== 'depth' && S.meta && !pr[k72]; }
   if (S.layer !== 'snow') return;
-  $('mtitle').textContent = kind === 'depth' ? SNOW_TITLES.depth : `${SNOW_TITLES[kind]} ${h} hours`;
+  $('mtitle').textContent = kind === 'depth' ? SNOW_TITLES.depth : `${SNOW_TITLES[kind]} ${snowHours(p)} hours`;
   $('sub').textContent = '';
   const e = snowEntry(), f = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   // snow on the ground: our estimate (the SNODAS analysis carried forward through the snowfall and weather since), or the analysis alone
@@ -2298,7 +2306,7 @@ function skiCard() {
   const sub = [a.st, elev, a.lifts ? `${a.lifts} lift${a.lifts > 1 ? 's' : ''}` : ''].filter(Boolean).join(' &middot; ');
   const p = SNW.prod, w = a.v && a.v[p], kind = p === 'depth' ? 'depth' : p.slice(0, 4);
   const big = !w ? 'No data' : w[1] < 0.1 ? 'None' : skiRange(w).replace(/ (in|cm)$/, '<small> $1</small>');
-  const lab = kind === 'depth' ? 'Snow on the ground' : `${kind === 'past' ? 'Snowfall, past' : 'Forecast, next'} ${p.slice(4)} hours`;
+  const lab = kind === 'depth' ? 'Snow on the ground' : `${kind === 'past' ? 'Snowfall, past' : 'Forecast, next'} ${snowHours(p)} hours`;
   const tile = (k, l, cls) => { if (!P[k]) return ''; const v = a.v && a.v[k], c = v && v[1] >= 0.1 ? skiCol(v[1]) : null;
     return `<button type="button" class="sk-t${cls || ''}" data-p="${k}" aria-pressed="${k === p}"${c ? ` style="--sc:${c}"` : ''}><span>${l}</span><b>${skiRange(v)}</b></button>`; };
   const web = a.web && /^https?:\/\//.test(a.web) ? `<a href="${esc(a.web)}" target="_blank" rel="noopener">Resort website</a>` : '';
@@ -2306,7 +2314,7 @@ function skiCard() {
     + `<div class="sk-n"><h3>${esc(a.n)}</h3><div>${sub}</div></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
     + `<div class="sk-hero"${w && w[1] >= 0.1 ? ` style="--sc:${skiCol(w[1])}"` : ''}><span>${lab}</span><b>${big}</b><em>From the lowest to the highest part of the area</em></div>`
     + tile('depth', 'On the ground', ' sk-wide')
-    + `<div class="sk-g"><h4>Past</h4>${['24', '48', '72'].map((h) => tile('past' + h, h + ' h')).join('')}<h4>Forecast</h4>${['24', '48', '72'].map((h) => tile('next' + h, h + ' h')).join('')}</div>`
+    + `<div class="sk-g"><h4>Past</h4>${['24', '48', '72'].map((h) => tile('past' + h, h + ' h')).join('')}<h4>Forecast</h4>${['24', '48', '72'].map((h) => tile('next' + h, snowHours('next' + h) + ' h')).join('')}</div>`
     + `<p>Natural snow from the NOAA analyses and the NWS forecast; snowmaking is not included.</p>`
     + `<div class="sk-act"><button type="button" class="btn" id="skiFc">Forecast for this resort</button>${web}</div>`;
   card.hidden = false;
@@ -2316,7 +2324,7 @@ function skiCard() {
   skiPlace();
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && SKI.sel != null) skiClose(); });
-document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); setSnow(k === 'depth' ? 'depth' : k + h); }; });
+document.querySelectorAll('#snowpick [data-k]').forEach((b) => { b.onclick = () => { const k = b.dataset.k, h = SNW.prod === 'depth' ? '24' : SNW.prod.slice(4); const pr = (S.meta && S.meta.snowmap && S.meta.snowmap.products) || {}; setSnow(k === 'depth' ? 'depth' : pr[k + h] || !S.meta ? k + h : k + '48'); }; });
 document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () => { if (SNW.prod !== 'depth') setSnow(SNW.prod.slice(0, 4) + b.dataset.h); }; });
 // Alerts on the map: the active NWS watches, warnings and advisories of the whole country (marine alerts left out), in the NWS
 // colors. Storm-based warnings are drawn with their own polygon; the others color the forecast zones, fire weather zones or

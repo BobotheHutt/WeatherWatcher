@@ -9,7 +9,8 @@ Sources (official NOAA data; computed here: the sums of periods, and the snow on
     past N hours    NOHRSC National Snowfall Analysis version 2, 0.04 degrees: its own 24-, 48- or 72-hour analysis (ending 00 and 12 UTC)
                     when that is the newest, else the sum of its newest 4, 8 or 12 six-hour analyses (ending every 6 hours; RESEARCH 26)
     next N hours    the NWS National Digital Forecast Database snowfall (ds.snow.bin), 6-hour amounts, 2.5 km; the sum of the 4, 8 or 12
-                    periods from the first one that ends after the issue time (so the first period can have begun up to 6 hours before)
+                    periods from the first one that ends after the issue time (so the first period can have begun up to 6 hours before);
+                    the longest ("next72") holds 9 to 12 periods, as many as the file has (it ends at 00 UTC of its third day until extended)
 
 Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px wide, r: 2925 px, the cloud images' Mercator grid):
     snow/<product>-<YYYYmmddHH>-<n|r>.png   (past N hours: <product>v<ddHHMM>-..., the time NOHRSC wrote the file, which it reissues
@@ -234,9 +235,11 @@ def nxt(grid):
         X, Y = tr.transform(lon, lat)
         maps[s] = (((X - X0) / dx).astype(np.float32), ((Y - Y0) / dy).astype(np.float32))
     out = {}
+    # the longest map ("72") holds what the file has, up to 12 periods: the file ends at a fixed time (00 UTC of its third day) until the NWS
+    # extends it, so for part of each day only 9 to 11 periods remain after the issue; the map's start and end say which hours it covers
     for hours in (24, 48, 72):
-        n = hours // 6
-        if len(per) < n or any(b[0] != a[1] for a, b in zip(per[:n], per[1:n])):
+        n = hours // 6 if hours < 72 else min(12, len(per))
+        if n < (hours // 6 if hours < 72 else 9) or len(per) < n or any(b[0] != a[1] for a, b in zip(per[:n], per[1:n])):
             continue
         tot = np.sum([np.nan_to_num(x[2]) for x in per[:n]], axis=0).astype(np.float32)
         tot[~np.isfinite(per[0][2])] = np.nan
@@ -492,7 +495,7 @@ def main():
     # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
     try:
         tag = ndfd_issue().replace(minute=0, second=0)
-        # the products the last read of this file made (the 72-hour sum only when the file holds 12 six-hour periods after its issue)
+        # the products the last read of this file made (the longest from 9 to 12 six-hour periods, as many as the file holds after its issue)
         if not all([same(f'next{h}', tag) for h in (24, 48, 72) if h == 24 or f'next{h}' in old]):
             grid = grid or Grid()
             res, issued = nxt(grid)
