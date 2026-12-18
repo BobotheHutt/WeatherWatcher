@@ -12,6 +12,13 @@ Reading everything at the start filled a session's context before any work began
 **State.** Revision 4 is approved and every owner decision in section 8 is made. Nothing of it is built. The live site still has the
 mismatches of `docs/CONSISTENCY.md`; by decision C they stay until step 5. The current step is **step 1** of section 7.
 
+**Done 2026-12-18:** 1a (T1, RESEARCH 31; the pass rule below corrected by the owner) and, ahead of 1c, the checks of `docs/AUDIT2.md`
+A1, A2 and A7 (live). T1's result: the hourly, days 1 to 3 and NBM parts pass every limit; **the radar part fails**: the nowcast job
+already takes 265 s of its 5 minutes at the median (over 5 minutes at the 90th percentile), before the store adds anything, and section 5's
+fallback does not address it. **Next:** the owner decides how the radar part is made to fit (`docs/AUDIT2.md` C1: the satellite, snow maps
+and station record off the radar's path, a prebuilt image instead of `pip install`, then profiling `fine` and `present`); that is a
+workflow change and needs the go-ahead. Then 1b, the manifest.
+
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
 
 1a. **T1, the cost of the store as designed.** The store is a set of parts, each with its own version in the manifest (10.5, section 4).
@@ -28,8 +35,17 @@ Measure each part at the rate its own source updates, not a whole store rebuilt 
 - What each existing part writes today is in the bucket: the workflows list it with `aws s3 ls --endpoint-url "$R2" s3://ww-data/...`
   (repository secrets), and a session whose environment notes list the Cloudflare R2 API path can list object sizes through it. The
   new parts (the NBM fields beyond the chance, the composed map images) are measured by building one version.
-- T1 passes if every part fits its update interval with room (compose time well under the interval) and the totals stay within the
-  free Actions minutes of a public repository and the owner's Workers plan (30 million CPU ms a month included, 10.10). If it fails, the
+- T1 passes if, for every part and in total (corrected 2026-12-18: standard runners on a public repository have no minute cap, so a
+  minutes test could not fail):
+  - **run time against the interval:** each part's compose finishes well inside its own update interval (the radar part's is about 5
+    minutes, the tight one);
+  - **jobs at once:** the most jobs running at the same time stays well under GitHub's cap for the account (20 on the Free plan, 40 on
+    Pro), and the new compose jobs fit beside the nowcast without delaying it;
+  - **dispatches:** the daily total of `workflow_dispatch` calls, made with the Worker's token, stays far below the token's limit of 5,000
+    API requests an hour;
+  - **the Worker:** CPU per page view within the owner's Workers plan (30 million CPU ms a month included, 10.10);
+  - **GitHub's terms:** not a number; the write-up names the remaining risk of a job feeding a live site around the clock
+    (`docs/AUDIT.md` section 5, finding 4). If it fails, the
   fallback is section 5's (a coarser grid after 48 hours; fewer fields in the map images), not a new design. Any other change to the
   design is proposed to the owner in chat first and written into this file only after approval.
 - Write the result as a new RESEARCH section (the next number after the last one), with the scripts in `research/`, and mark T1 done in
@@ -189,7 +205,7 @@ display.
 
 | # | Question | Fallback if it fails |
 |---|---|---|
-| T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
+| T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day. **Done 2026-12-18 (RESEARCH 31):** the hourly, days 1 to 3 and NBM parts pass; the radar part fails run time against its 5 minutes as the nowcast job is built today (265 s median), which the fallback does not address; raised with the owner (`docs/AUDIT2.md` C1) | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
 | T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
 | T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts) | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |

@@ -1966,6 +1966,104 @@ the ship rule there. So the one call for the first 2 hours is the HRRR-and-stati
 already use; the radar decides where precipitation falls, not its type. The icing call is already one model (section 22 has no radar
 input). Script `research/type_one.py`; output `research/results/type_one.txt`.
 
+## 31. T1: the cost of the store, part by part (2026-12-18)
+
+The premise test T1 of `docs/REDESIGN.md` (section 5): the store as designed is four parts, each rebuilt at the rate its own source
+updates and named by its own version in the manifest (SYSTEM.md 10.5). Each part is measured at that rate. Existing parts are measured
+from what they write today and from the GitHub Actions record; the new part (the NBM fields of the store and their map images) by
+building one version.
+
+**The pass rule, corrected.** REDESIGN section 0 asked that the totals stay "within the free Actions minutes of a public repository".
+Standard GitHub-hosted runners are free and unlimited on public repositories (GitHub, "Choosing the runner for a job"), so that test could
+not fail. The owner corrected it to these limits (the design is unchanged):
+- each part's compose finishes well inside its own update interval;
+- the most jobs running at once stays well under the account's cap (GitHub, "Actions limits": 20 concurrent jobs on the Free plan, 40
+  on Pro), and new jobs fit beside the nowcast without delaying it;
+- the `workflow_dispatch` calls, made with the Worker's token, stay far below the token's 5,000 API requests an hour (GitHub, "Rate
+  limits for the REST API"; secondary limits: 900 points a minute, a POST costing 5, and 500 content-creating requests an hour);
+- the Worker's CPU per page view fits the Workers plan (30 million CPU ms a month included);
+- GitHub's terms are named as the remaining risk (below).
+
+**What was measured.** The Actions record of the 24 hours before 2026-12-18 16:00 UTC (343 runs, 376 jobs) with the stage times the
+nowcast prints, read from 24 of its logs spread over the day; the R2 bucket (objects and bytes per prefix, the newest radar run's files,
+and the tile tables of every part read by place); one NBM part built from the 06 UTC run of 2026-12-18 on this session's machine (4 cores,
+15 GB, like the public-repository runner's 4 cores and 16 GB); and the Worker's CPU per page view in Node 22 (median tile of each part
+inflated with `DecompressionStream`, and the timeline built for 7 days of hourly input).
+
+**The parts.**
+
+| Part | Rate | Compose now (job, median / max) | Interval | Written per version | Read per place |
+|---|---|---|---|---|---|
+| Radar: precipitation now to 2 h (3 h with rule 3a) | 5 min | nowcast 265 s / 348 s (p90 303 s) | 300 s | about 57 MB in about 97 files: 1 km scans (about 3.5 MB), 1 km forecast (13.2 MB), precipitation images (30 frames regional, 25.3 MB; national, 2.2 MB), `soon.bin` (8.6 MB), type packs and the rest (about 5 MB) | `soon.bin`, 32 x 32 tiles, median 1.8 KB |
+| Hourly: our correction to 12 h, our type to 10 h | 1 h | correction 468 s / 1,284 s; type 236 s / 1,206 s (two jobs at once) | 3,600 s | 98.7 MB (correction) and 5.5 MB (type) | 64 x 64 tiles: correction median 110 KB, type 2.1 KB |
+| Days 1 to 3 | 6 h | days13 103 s / 211 s; NBM chance 48 s / 66 s | 21,600 s | 139.5 MB (days 1 to 3) and 40.0 MB (NBM chance) | 64 x 64 tiles: median 153 KB and 38 KB |
+| NBM to day 7 (new; replaces the NBM chance part and the NWS grid) | 6 h | measured here: 361 s (below) | 21,600 s | 577 MB of place tiles and 125 MB of map images (below) | 16 x 16 tiles, median 34.5 KB |
+
+The nowcast's stages (24 runs, median / 90th percentile / max, seconds): MRMS download 4.8 / 5.8 / 6.8; the HRRR handover to 6 hours
+(`long`, which also makes the radar extrapolation from 95 to 120 minutes) 29.6 / 32.6 / 38.9; the 1 km loop (`fine`) 52.2 / 62.7 / 68.7;
+the learned estimate (`present`) 60.2 / 70.5 / 76.9; the whole of `nowcast.py` 158.8 / 176.3 / 199.7. The rest of the job (setup and
+`pip install` about 25 s, uploads and deletes about 13 s, satellite, snow maps, station record and the `data` branch about 13 s at their
+quickest, in the run examined step by step) make up the rest; together the 265 s median of the job.
+
+**One version of the NBM part.** 15 fields (temperature, dew point, wind, gust, direction, cloud cover, chance, amount, the chances of
+rain, freezing rain, snow and sleet, snowfall, thunder, visibility), 88 steps (hourly to 48 hours, 3-hourly to 168), 1597 x 2345
+points; 100 of the 1,320 field-steps do not exist in the NBM (chance, snowfall and thunder have no window ending at some 3-hourly steps,
+visibility ends early).
+
+| Stage | Result |
+|---|---|
+| Download and decode (byte ranges, 8 threads) | 1.56 GB of GRIB, 126 s (389 s of decoding CPU) |
+| Place tiles, 16 x 16, one byte per value in display units (amount two bytes), deflated | 14,700 tiles, 577 MB, median 34.5 KB, 95th percentile 75 KB; built in 107 s on one core |
+| Place tiles, 32 x 32 (for comparison) | 3,700 tiles, 532 MB, median 126 KB; 115 s |
+| Map images: chance, amount, the four type chances, cloud cover, snowfall; regional (1750 x 1143) and national grids; one 8-bit PNG per field, step and grid | 1.43 MB per step for all eight fields (regional per image: cloud cover 536 KB, rain 244, snow 208, chance 161, amount 59, snowfall 44, freezing rain 25, sleet 15 KB; national about a tenth); 8.6 MB to 6 hours, 68 MB to 48 hours, 125 MB to day 7; built in 14 s |
+| Whole build | 361 s, peak memory 6.8 GB (upload of the 0.7 GB not measured) |
+
+**The Worker, per page view** (Node, warm median of 200 runs; every part a cache miss): inflating the median tile of the correction 2.9 ms,
+days 1 to 3 4.1 ms, NBM chance 1.8 ms, radar 0.7 ms, and a 16 x 16 tile of the NBM part (24.5 KB) 2.0 ms; building the timeline 3.1 ms
+warm and 8.5 ms cold (63 KB of JSON). Today that is about 13 ms with every part missed (plus parsing the NWS grid, not timed). With the
+store (the NBM part replacing days 1 to 3, the NBM chance and the NWS grid) it is about 2 ms (NBM) + 3 ms (hourly part, as tiled now) + 1
+ms (radar to 2 hours) + 3 to 9 ms (timeline) = about 9 to 15 ms. At 15 ms the plan's 30 million CPU ms a month cover 2 million page views
+with every part missed; each part is then cached by the Worker. Not measured here: requests per day and the cache hit rate. Workers
+analytics are not reachable from a session; they are on the Cloudflare dashboard, Workers and Pages, `weatherwatcher-api`, Metrics.
+
+**Totals on GitHub Actions** (24 hours to 2026-12-18 16:00 UTC): 1,648 job minutes (nowcast 1,254, hourly 353, scoring 17, days 1 to 3
+15, site 8, Worker 1). Dispatches: 317 a day (nowcast 288, hourly 24, days 1 to 3 four, scoring one), about 13 an hour; GitHub's own
+schedule, kept as a backup, started 13 more runs. The most jobs running at once: 5. With the store: the NBM part runs as a job of the days
+1 to 3 workflow (four more jobs of about 6 minutes a day, no new dispatch); the nowcast loses the HRRR handover to 6 hours, at most 30 s a
+run. Dispatches stay about 317 a day, under 1% of the token's limit; the most jobs at once becomes about 6.
+
+**R2** (not a T1 limit, recorded for the cost): about 7.7 GB stored now, 4.3 GB of it the hourly correction's versions; about 28,000 writes
+a day, nearly all from the radar runs. The NBM part adds 0.7 GB a version (1.4 GB with the previous one kept) and, with one file per map
+image, about 5,600 writes a day. That is about 9 GB and 1 million writes a month, the edge of the free tier; past it R2 charges $0.015 a
+GB-month and $4.50 a million writes.
+
+**Result.**
+
+| Limit | Radar | Hourly | Days 1 to 3 | NBM | Total |
+|---|---|---|---|---|---|
+| Compose well inside the interval | **fails**: 88% of 5 minutes at the median, over it at the 90th percentile | passes: 13% median, 36% max | passes: 1% max | passes: about 2% | |
+| Jobs at once (20 or 40) | | | | | passes: 5, about 6 with the store |
+| Dispatches (5,000 an hour) | | | | | passes: about 13 an hour |
+| Worker CPU (30 million ms a month) | | | | | passes: 9 to 15 ms a fully missed page view |
+| GitHub's terms | | | | | remaining risk, below |
+
+The radar part fails before anything is added to it: the nowcast job already takes 265 s of its 300 s at the median, so each run waits for
+the one before (the effective cycle is the job, not 5 minutes; `docs/AUDIT2.md` section B). Removing the HRRR handover saves at most the 30
+s of `long`, less the extrapolation from 95 to 120 minutes that the radar part keeps, so it does not bring the job well inside 5 minutes.
+Section 5's fallback (a coarser grid after 48 hours; fewer fields in the map images) is about the size of the NBM part and does not address
+it. Making the radar part fit is a change to the workflow, raised with the owner: options in `docs/AUDIT2.md` C1 (the satellite, snow maps
+and station record off the radar's path; a prebuilt image instead of `pip install`; then profiling `fine` and `present`, 52 and 60 s).
+
+The other three parts pass every limit with a wide margin, and the NBM part's cost (0.7 GB and 6 minutes, four times a day) does not need
+the fallback.
+
+**GitHub's terms, the remaining risk.** GitHub's terms for hosted runners exclude using Actions "as part of a serverless application";
+a job feeding a live site around the clock is at best arguable as publication (`docs/AUDIT.md` section 5, finding 4). The store adds four
+NBM jobs a day to about 340 runs a day, so it barely changes the exposure; the 5-minute radar runs are what carry it.
+
+Scripts: `research/store_t1.py` (one NBM version), `research/store_t1_actions.py` (the Actions record and the nowcast's stages),
+`research/store_t1_r2.py` (the bucket), `research/store_t1_worker.mjs` (the Worker's CPU). Output: `research/results/store_t1_*.json.gz`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
