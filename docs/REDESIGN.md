@@ -34,8 +34,13 @@ and every frame to 90 minutes, the radar and estimate frames' pixels must equal 
 the 90-minute file; a difference stops the run (nothing uploaded or named). Tested: each new check catches its fault in
 `worker/timeline.test.mjs`; the map check failed on one changed pixel (station, frame and both values named) and passed on the real run;
 12 real timelines pass. Not compared yet: the map's model-hour type against the timeline's hourly type, which are on different grids
-(open point 1, raise before step 3). **Step 1 is done. Next: step 2 of section 7** (tests T2, T3, T9 and T10, then T4 to T8); read the
-RESEARCH sections listed below for the test at hand.
+(open point 1, raise before step 3). **Step 1 is done. Step 2 of section 7 is under way.**
+**T2 done 2026-12-18 (RESEARCH 33, `research/week.py`):** on set C, days 4 to 7, the NBM beats the NWS grid for temperature (5 to 6%),
+dew point, wind, cloud cover (against URMA and the METAR alike) and the highs and lows (4 to 5% highs, 3 to 4% lows), so section 2's days 4
+to 7 row stands and decision A resolves to the NBM. Days 1 to 3 repeat 13a and 13c. The NBM amount does not fail on days 1 to 3 (MAE 1 to 2%
+better, equal at 0.10 in and above, a wetter area at 0.01 in); the NWS grid has no amount past about 66 h. For the design: rain is expected
+from the chance, never from amount >= 0.01 in. **Next: T3, T9 and T10, then T4 to T8**; read the RESEARCH sections listed below for the
+test at hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
 
@@ -224,7 +229,7 @@ display.
 | # | Question | Fallback if it fails |
 |---|---|---|
 | T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day. **Done 2026-12-18 (RESEARCH 31):** the hourly, days 1 to 3 and NBM parts pass; the radar part fails run time against its 5 minutes as the nowcast job is built today (265 s median), which the fallback does not address; raised with the owner (`docs/AUDIT2.md` C1) | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
-| T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
+| T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out. **Done 2026-12-18 (RESEARCH 33):** days 4 to 7 the NBM is better for temperature, dew point, wind, cloud cover and the highs and lows (decision A: the NBM); days 1 to 3 as RESEARCH 13a; the amount does not fail (MAE better, equal at 0.10 in and above; the NWS grid has no amount past about 66 h) | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
 | T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts) | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |
 | T5 | Cloud cover now and to 2 hours: the satellite's cloud probability converted to cover (the conversion fitted on development dates), and its forecast, against the NBM | The NBM from now on; the satellite stays the observation "now" |
@@ -261,7 +266,8 @@ Each step is finished and tested before the next one starts; nothing is left hal
 
 - (A) Decided 2026-12-18: days 4 to 7 highs and lows (past our day 1 to 3 forecast) come from whichever source is more accurate on
   held-out dates, tested in T2 (the NBM beat the official forecast for hourly temperature on days 1 to 3, RESEARCH 13; days 4 to 7 and
-  the highs and lows themselves are untested).
+  the highs and lows themselves are untested). Tested 2026-12-18 (RESEARCH 33): the NBM is more accurate for days 4 to 7 highs and lows, so they come
+  from the NBM.
 - (B) Decided 2026-12-18: 50% chance or more on the map (section 3, rule 3).
 - (T2 fallback) Decided 2026-12-18: chance and amount stay together on the NBM.
 - (C) Decided 2026-12-18: leave them until the redesign replaces them (step 5). The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the

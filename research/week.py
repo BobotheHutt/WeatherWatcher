@@ -30,7 +30,7 @@ where both sources and the truth exist. 95% intervals of each difference come fr
 
     python3 week.py obs          stations (if missing), hourly METARs and the max/min groups for set C
     python3 week.py fetch        per issue time: the NBM, the official grids, URMA; amount scores on the grid
-    python3 week.py score        results/week_C.json
+    python3 week.py score        results/week_C.json (kept as week_C.json.gz)
 Writes $WW_DATA/temps/wk_obs_2026MM.npz, week_YYYYmmddHH.npz (station values and grid amount sums).
 """
 import sys, os, io, re, csv, json, datetime as dt, tempfile, urllib.parse, multiprocessing as mp

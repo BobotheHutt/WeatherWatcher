@@ -2097,6 +2097,133 @@ existing pointers and the radar job wrote its first entry at 18:31 UTC. The page
 the Worker run locally on the real bucket, the page in Chromium under its own origin; every request named the same manifest version, the
 frames came from R2, nothing reached GitHub, and the timeline's checks passed.
 
+## 33. T2: the NBM against the NWS grid, days 1 to 7 (2026-12-18)
+
+Question (REDESIGN section 5, T2): section 2 of the redesign takes temperature, dew point, wind, cloud cover and amount from the NBM out to
+day 7, and decision A takes the days 4 to 7 highs and lows from whichever source is more accurate. Which is more accurate on held-out
+dates? `research/week.py`, `results/week_C.json.gz`.
+
+**Setup.** Set C only (the 15th of May to November 2026, NBM version 5, issue times 03, 09, 15 and 21 UTC: 28 issue times). This is a
+choice between two existing sources, so nothing is tuned and the set is scored once.
+
+- NBM: the run started at T-3h (as in section 13), the grid point nearest each station.
+- Official (NDFD): for each quantity, the newest contiguous-US file whose name time is at least 10 minutes before T. That is the day 1 to 3
+  file (`..UZ98`: hourly to 36 h, then 3-hourly to about 66 h), and past it the day 4 to 7 file (`..UZ97`: 6-hourly from about 72 to
+  162 h after its base hour, issued about five times a day).
+- Leads 3, 9, ... 165 h, so every valid time is 00, 06, 12 or 18 UTC. Day d holds the leads in (24(d-1), 24d]. Day 7 has only the leads
+  to 159 h because the official grid ends at 162 h.
+- **The official amount has no day 4 to 7 file.** NDFD quantitative precipitation ends at about 66 hours. For days 4 to 7 the NBM is the
+  only amount, and it is reported alone.
+
+Truths:
+
+- Temperature, dew point and wind: the station's routine METAR nearest the hour (within 15 minutes), about 2,400 ASOS stations. Errors over
+  20 deg F or kt against the NBM are dropped, as in sections 5 and 13.
+- Cloud cover: URMA total cloud cover at the station's grid point, and the METAR sky cover as a second truth (the highest layer amount:
+  clear 0, few 19, scattered 44, broken 75, overcast or vertical visibility 100%). URMA is the NWS's own verifying analysis, but the NBM is
+  calibrated toward it. The METAR does not share that, though ASOS ceilometers see only to 12,000 ft.
+- 6-hour amount:
+  - on the 2.5 km grid: the URMA 6-hour precipitation analysis, the `wexp` file, kept inside the River Forecast Centers' areas (codes 150 to
+    162 of the `mask` file, which holds area codes, not amounts). The official grid is put on the NBM grid (nearest point).
+  - at stations: against URMA at the station, and against the sum of the six hourly METAR amounts (all six required).
+- Highs and lows: the METAR 6-hour maximum and minimum groups, as in 13c. Day k is the k-th period of each kind that starts at or after T.
+  The official day 4 to 7 file has no low that counts as day 7 by this count (its last minimum period starts 138 h after its base hour).
+
+Every comparison uses the rows where both sources and the truth exist. 95% intervals of each difference come from resampling the 7 dates
+(2,000 resamples). Days 1 to 3 repeat 13a and 13c on the same dates with other leads, as a check. The highs and lows agree with 13c to within
+0.01 deg F (day 1 high: NBM 2.03, official 1.99; day 1 low: 2.65 and 2.56).
+
+**Hourly values, MAE** (deg F, kt, % cover). Difference NBM - official, median [95% interval]; negative means the NBM is better.
+
+| | Day 1 | Day 2 | Day 3 | Day 4 | Day 5 | Day 6 | Day 7 |
+|---|---|---|---|---|---|---|---|
+| Temperature, NBM / official | 2.31 / 2.34 | 2.47 / 2.55 | 2.74 / 2.86 | 3.11 / 3.30 | 3.57 / 3.77 | 3.76 / 3.96 | 4.06 / 4.34 |
+| difference | -0.03 [-0.08, +0.03] | -0.08 [-0.13, -0.03] | -0.12 [-0.18, -0.06] | -0.20 [-0.25, -0.14] | -0.21 [-0.29, -0.13] | -0.20 [-0.30, -0.12] | -0.28 [-0.56, -0.08] |
+| Dew point, NBM / official | 2.43 / 2.40 | 2.65 / 2.68 | 2.97 / 3.05 | 3.28 / 3.47 | 3.76 / 3.98 | 4.06 / 4.24 | 4.27 / 4.48 |
+| difference | +0.02 [-0.06, +0.16] | -0.03 [-0.09, +0.06] | -0.08 [-0.16, +0.02] | -0.19 [-0.29, -0.12] | -0.22 [-0.32, -0.14] | -0.17 [-0.30, -0.08] | -0.20 [-0.54, +0.01] |
+| Wind, NBM / official | 2.19 / 2.23 | 2.37 / 2.41 | 2.54 / 2.61 | 2.66 / 2.76 | 2.73 / 2.75 | 2.73 / 2.74 | 2.85 / 2.91 |
+| difference | -0.05 [-0.06, -0.04] | -0.05 [-0.06, -0.03] | -0.06 [-0.08, -0.04] | -0.10 [-0.16, -0.07] | -0.03 [-0.05, -0.01] | -0.01 [-0.05, +0.03] | -0.06 [-0.14, -0.01] |
+| Cloud (URMA), NBM / official | 17.7 / 18.3 | 19.5 / 19.8 | 18.8 / 19.5 | 20.6 / 21.8 | 23.3 / 24.6 | 24.2 / 25.4 | 26.1 / 26.2 |
+| difference | -0.59 [-0.78, -0.39] | -0.22 [-0.41, -0.01] | -0.76 [-1.04, -0.47] | -1.21 [-1.65, -0.75] | -1.31 [-1.87, -0.75] | -1.22 [-1.90, -0.59] | -0.18 [-0.50, +0.27] |
+| Cloud (METAR), NBM / official | 25.6 / 25.8 | 27.1 / 27.4 | 25.1 / 25.9 | 26.9 / 28.2 | 29.9 / 31.1 | 31.3 / 32.4 | 32.7 / 33.3 |
+| difference | -0.25 [-0.48, +0.06] | -0.29 [-0.47, -0.03] | -0.82 [-1.11, -0.49] | -1.25 [-1.73, -0.74] | -1.28 [-2.00, -0.66] | -1.16 [-1.80, -0.64] | -0.56 [-0.92, -0.11] |
+
+About 245,000 rows a day (155,000 on day 7) for temperature, dew point and wind; 270,000 against URMA and 244,000 against the METAR for
+cloud.
+
+**Highs and lows, MAE (deg F)**, about 43,500 rows a day (21,400 for day 7 highs):
+
+| | Day 4 | Day 5 | Day 6 | Day 7 |
+|---|---|---|---|---|
+| High, NBM / official | 2.97 / 3.14 | 3.45 / 3.61 | 3.82 / 3.97 | 4.08 / 4.26 |
+| difference | -0.16 [-0.26, -0.07] | -0.16 [-0.27, -0.08] | -0.15 [-0.30, -0.03] | -0.18 [-0.36, -0.02] |
+| Low, NBM / official | 3.23 / 3.34 | 3.64 / 3.77 | 3.67 / 3.82 | not in the official grid |
+| difference | -0.11 [-0.16, -0.07] | -0.12 [-0.19, -0.06] | -0.15 [-0.24, -0.09] | |
+
+Days 1 to 3 (as 13c): highs +0.03 [-0.05, +0.14], -0.02 [-0.06, +0.04], -0.07 [-0.12, -0.03]; lows +0.08 [+0.00, +0.19], -0.01 [-0.04,
++0.04], -0.04 [-0.08, -0.01].
+
+**6-hour amount on the grid, days 1 to 3** (the URMA areas; NBM / official). Thresholds 0.01, 0.10, 0.25 and 0.50 in. FSS over 13 grid
+points (about 33 km); the other scales (1, 5, 41 points) give the same signs and are in the results file.
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| MAE (mm) | 0.542 / 0.552 | 0.540 / 0.549 | 0.644 / 0.651 |
+| MAE difference | -0.010 [-0.015, -0.005] | -0.008 [-0.014, -0.003] | -0.007 [-0.013, -0.001] |
+| Total amount, forecast / analyzed | 0.81 / 0.84 | 0.70 / 0.73 | 0.77 / 0.79 |
+| 0.01 in: CSI | 0.458 / 0.473 | 0.419 / 0.403 | 0.391 / 0.378 |
+| POD, FAR, frequency bias | 0.77, 0.47, 1.46 / 0.68, 0.39, 1.11 | 0.70, 0.49, 1.37 / 0.58, 0.43, 1.03 | 0.66, 0.51, 1.36 / 0.57, 0.47, 1.06 |
+| CSI difference | -0.015 [-0.022, -0.006] | +0.017 [+0.005, +0.032] | +0.013 [+0.005, +0.021] |
+| FSS13 difference | -0.026 [-0.032, -0.018] | +0.011 [+0.002, +0.024] | +0.007 [-0.002, +0.016] |
+| 0.10 in: CSI | 0.387 / 0.387 | 0.270 / 0.271 | 0.253 / 0.250 |
+| POD, FAR, frequency bias | 0.56, 0.44, 0.99 / 0.56, 0.45, 1.02 | 0.40, 0.54, 0.87 / 0.40, 0.55, 0.90 | 0.39, 0.58, 0.93 / 0.39, 0.59, 0.95 |
+| CSI difference | +0.000 [-0.002, +0.002] | -0.001 [-0.005, +0.004] | +0.003 [-0.001, +0.007] |
+| FSS13 difference | +0.002 [-0.000, +0.004] | +0.003 [-0.002, +0.009] | +0.005 [-0.000, +0.010] |
+| 0.25 in: CSI | 0.306 / 0.300 | 0.164 / 0.161 | 0.158 / 0.155 |
+| POD, FAR, frequency bias | 0.43, 0.49, 0.84 / 0.43, 0.50, 0.86 | 0.23, 0.63, 0.62 / 0.23, 0.65, 0.65 | 0.23, 0.67, 0.69 / 0.23, 0.67, 0.69 |
+| CSI difference | +0.007 [-0.005, +0.015] | +0.002 [-0.005, +0.012] | +0.003 [+0.000, +0.008] |
+| FSS13 difference | +0.011 [-0.006, +0.021] | +0.008 [-0.007, +0.024] | +0.006 [+0.001, +0.015] |
+| 0.50 in: CSI | 0.192 / 0.196 | 0.070 / 0.078 | 0.096 / 0.095 |
+| POD, FAR, frequency bias | 0.25, 0.56, 0.57 / 0.27, 0.57, 0.62 | 0.09, 0.72, 0.30 / 0.10, 0.72, 0.36 | 0.13, 0.73, 0.47 / 0.13, 0.74, 0.49 |
+| CSI difference | -0.005 [-0.024, +0.016] | -0.008 [-0.013, +0.005] | +0.001 [-0.002, +0.006] |
+| FSS13 difference | -0.002 [-0.043, +0.032] | -0.017 [-0.029, +0.014] | +0.003 [-0.003, +0.014] |
+
+At stations against the METAR amounts the signs are the same: the NBM's CSI is lower at 0.01 in (day 1 -0.024 [-0.031, -0.012], day 3
+-0.009 [-0.016, -0.001]) and higher at 0.10 in and above on day 1 (+0.011, +0.019, +0.024, all excluding zero). Its frequency bias at 0.01 in
+is 2.2 to 2.3 against 1.7 to 1.8 (gauges report light rain less often than the analysis).
+
+NBM alone, days 4 to 7 on the grid (no official amount to compare): CSI at 0.01 in 0.34, 0.27, 0.22, 0.24 (frequency bias 1.6 to 1.9); at
+0.25 in 0.19, 0.10, 0.08, 0.08; FSS13 at 0.10 in 0.44, 0.34, 0.27, 0.28. MAE 0.85, 0.80, 0.78, 0.95 mm.
+
+**Findings.**
+
+- **Days 4 to 7: the NBM is more accurate than the official grid for every quantity tested.**
+  - Temperature: 5 to 6% better, all four days excluding zero.
+  - Dew point: 4 to 6% on days 4 to 6; day 7 is about as large, but its interval reaches zero.
+  - Wind: 4% on day 4 and 1 to 2% on days 5 and 7; day 6 shows no clear difference.
+  - Cloud cover: about 5% on days 4 to 6 against both URMA and the METAR, so the URMA calibration does not explain it. Day 7 is smaller:
+    2% against the METAR, no clear difference against URMA.
+- **Decision A: the days 4 to 7 highs and lows come from the NBM.** Highs are 4 to 5% better on days 4 to 7, lows 3 to 4% on days 4 to 6,
+  all excluding zero. The official grid has no day 7 low to compare under this count, so the NBM is the only source there.
+- **Days 1 to 3 hourly values repeat 13a.**
+  - Temperature: equal on day 1, NBM better on days 2 and 3.
+  - Wind: NBM better on all three days.
+  - Dew point: no clear difference on any of the three days.
+  - Cloud cover: NBM better on all three days against URMA, and on days 2 and 3 against the METAR.
+- **Amount, days 1 to 3: the NBM does not fail.**
+  - MAE is 1 to 2% better on all three days, and the intervals exclude zero.
+  - At 0.10, 0.25 and 0.50 in the two are equal within their intervals, with small NBM gains on day 3.
+  - At 0.01 in the NBM's amount marks a larger area wet (frequency bias about 1.4 against 1.1). That costs it CSI on day 1 and gains CSI on
+    days 2 and 3.
+  - Under the T2 fallback decision, chance and amount stay together on the NBM. Nothing here argues against it.
+  - One consequence for the design: the NBM's amount is not a yes-or-no rain call. A trace-level amount in a dry hour is common, so whether
+    rain is expected must come from the chance (section 3 of the redesign), never from amount ≥ 0.01 in.
+- Limits:
+  - One season (May to November 2026); winter is not in set C (13h found the days 1 to 3 method held in early December).
+  - Stations are ASOS, and the cloud truths each have a known weakness (named above).
+  - Day 7 has three of its four 6-hour leads.
+  - The official forecast's days 4 to 7 come in 6-hour steps; the hourly values between them were not scored.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
