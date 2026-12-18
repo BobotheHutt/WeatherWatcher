@@ -1,6 +1,6 @@
 # Completing SYSTEM.md Part 10: one value per quantity, place and time (revision 4, 2026-12-18)
 
-Status: plan, not built. Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
+Status: being built; step 1a and 1b done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
 ## 0. Start here (a new session reads this section first; last updated 2026-12-18)
 
@@ -19,7 +19,12 @@ fallback does not address it. **Next:** the owner decides how the radar part is 
 and station record off the radar's path, a prebuilt image instead of `pip install`, then profiling `fine` and `present`). Stage 1 was
 built on 2026-12-18 (`docs/AUDIT2.md` C1), and stage 2 (the compute in threads, the same output; 188 s to about 100 to 121 s here) the
 same day: measure both on a day of runs with `research/store_t1_actions.py` and add the numbers to RESEARCH 31. The target, agreed by the owner on 2026-12-18: the radar job's median at most 150 s, its max at most 240 s, over a day of runs. The first five runs after stage 2 took 124 to 148 s (median 138 s).
-Then 1b, the manifest.
+**1b done 2026-12-18** (with `docs/AUDIT2.md` C3 and A3; RESEARCH 32): every publishing job writes its own entry of the manifest
+(`pipeline/manifest.py`; `manifest/latest.json` and `manifest/v/<id>.json` in R2, conditional writes); the radar run's files are in R2 under
+`radar/v3/<issue>/`; the page reads `/v1/manifest` once and names its id (m) in `/v1/forecast` and `/v1/soon`; the Worker reads every part at
+that version and records it in `versions()`; "Forecast updated" is the manifest's time; the `data` branch is no longer written and page
+views no longer reach the GitHub API. Not in the manifest yet: the NWS grid (fetched per request until the store replaces it, step 5), and
+the alerts and station reports (A5, A8: C4's national files need an R2 binding on the Worker, an owner step). **Next: 1c.**
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
 
@@ -60,7 +65,7 @@ Measure each part at the rate its own source updates, not a whole store rebuilt 
   threads, 8.7 GB peak memory; stored one byte per value in display units (amount two bytes), 16 x 16-point tiles came to 575 MB
   (median 35 KB per tile), and inflating one tile with `DecompressionStream` in Node took about 2 ms.
 
-1b. **The manifest (10.5).** Today each part has its own pointer, read separately by the Worker with its own cache time, so one page
+1b. **The manifest (10.5).** *Done 2026-12-18, above.* Before it, each part has its own pointer, read separately by the Worker with its own cache time, so one page
 view can mix versions: `corr/latest.json` (hourly correction, 60 s), `type/latest.json` (hourly type, 60 s), `corr/days/latest.json` (days
 1 to 3, 300 s), `pop/latest.json` (NBM chances, 300 s), `radar/soon/latest.json` (radar part, 30 s), and the radar `meta.json`, which is
 still read from the GitHub `data` branch through `/v1/meta.json`. The NWS grid is fetched per request (cached 5 minutes). The timeline is

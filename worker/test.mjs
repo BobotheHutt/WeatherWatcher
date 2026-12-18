@@ -1,47 +1,46 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart, soonPart } from './index.js';
+import worker, { handleFetch, dispatch, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart, soonPart } from './index.js';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
-const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
-let calls = [], refSha = SHA1, refOk = true;
+const ID1 = '20261203222500123-radar', ID2 = '20261203223000456-corr';
+const RADAR1 = { issue: '2026-12-03T22:22:38Z', base: 'radar/v3/20261203222238/', meta: 'radar/v3/20261203222238/meta.json' };
+const RADAR2 = { issue: '2026-12-03T22:28:36Z', base: 'radar/v3/20261203222836/', meta: 'radar/v3/20261203222836/meta.json' };
+const SAT = { issue: '2026-12-03T22:10:00Z', base: 'sat/v2/', frames: [{ name: '202612032210', time: '2026-12-03T22:10:00Z' }] };
+const MF = {
+  [ID1]: { id: ID1, time: '2026-12-03T22:25:00Z', parts: { radar: RADAR1, sat: SAT, snow: { issue: '2026-12-03T20:00:00Z', products: {} } } },
+  [ID2]: { id: ID2, time: '2026-12-03T22:30:00Z', parts: { radar: RADAR2, sat: { ...SAT, frames: [{ name: '202612032100', time: '2026-12-03T21:00:00Z' }] }, snow: { issue: '2026-12-03T22:00:00Z', products: { depth: {} } } } },
+};
+let calls = [], latestId = ID1;
 globalThis.fetch = async (url, init) => {
   url = String(url); calls.push({ url, init });
-  if (url.includes('/git/ref/heads/data')) return refOk ? Response.json({ object: { sha: refSha } }) : new Response('x', { status: 500 });
   if (url.includes('/dispatches')) return new Response(null, { status: 204 });
-  if (url.endsWith('/meta.json')) return Response.json({ issued: '2026-12-03T22:22:38Z', frames: [] });
+  if (url.endsWith('/manifest/latest.json')) return Response.json(MF[latestId]);
+  const v = url.match(/\/manifest\/v\/(.+)\.json$/); if (v) return MF[v[1]] ? Response.json(MF[v[1]]) : new Response('x', { status: 404 });
+  if (url.endsWith('/meta.json')) return Response.json({ issued: url.includes('222238') ? RADAR1.issue : RADAR2.issue, frames: [], sat: 'stale', uses: {} });
   if (url.includes('missing')) return new Response('x', { status: 404 });
   return new Response('data', { status: 200 });
 };
 const get = (p, env = { GH_TOKEN: 't' }) => handleFetch(new Request('https://api.weatherwatcher.net' + p), env);
 const last = () => calls.at(-1).url;
+const noGitHub = () => assert.ok(!calls.some((c) => /api\.github\.com\/repos\/[^/]+\/[^/]+\/git|raw\.githubusercontent/.test(c.url)), 'page views must not reach GitHub');
 
-// meta: looks up the commit, reads the file from that commit, adds "rev"
-let r = await get('/v1/meta.json'); assert.equal(r.status, 200);
-let meta = await r.json(); assert.equal(meta.rev, SHA1); assert.equal(meta.issued, '2026-12-03T22:22:38Z');
-assert.equal(last(), `https://raw.githubusercontent.com/BobotheHutt/weatherwatcher/${SHA1}/meta.json`);
-assert.equal(calls.find((c) => c.url.includes('/git/ref')).init.headers.Authorization, 'Bearer t');
-assert.equal(r.headers.get('content-type'), 'application/json'); assert.equal(r.headers.get('cache-control'), 'public, max-age=20');
-
-// the commit lookup is cached for a short time
-const n = calls.length; await get('/v1/meta.json'); assert.equal(calls.filter((c) => c.url.includes('/git/ref')).length, 1); assert.ok(calls.length === n + 1);
-
-// frames and motion pinned to a commit: immutable
-r = await get(`/v1/regional/f30.png?v=${SHA1}`); assert.equal(r.status, 200);
-assert.equal(last(), `https://raw.githubusercontent.com/BobotheHutt/weatherwatcher/${SHA1}/regional/f30.png`);
-assert.equal(r.headers.get('content-type'), 'image/png'); assert.match(r.headers.get('cache-control'), /immutable/);
-r = await get(`/v1/national/o-60.png?v=${SHA2}`); assert.equal(r.status, 200);
-r = await get(`/v1/motion.json?v=${SHA1}`); assert.equal(r.status, 200); assert.equal(last().endsWith(`${SHA1}/motion.json`), true);
-
-// compatibility with the first page version (v = issue time): read from the branch path, short cache
-r = await get('/v1/regional/f30.png?v=2026-12-03T22:22:38Z'); assert.equal(r.status, 200);
-assert.equal(last(), 'https://raw.githubusercontent.com/BobotheHutt/weatherwatcher/data/regional/f30.png'); assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
-r = await get('/v1/regional/f30.png'); assert.equal(r.status, 200);
-
-// GitHub API down: meta still served from the branch path, without rev
-resetHead(); refOk = false;
-r = await get('/v1/meta.json'); assert.equal(r.status, 200); assert.equal(last(), 'https://raw.githubusercontent.com/BobotheHutt/weatherwatcher/data/meta.json');
-assert.equal((await r.json()).rev, undefined);
-refOk = true; resetHead(); refSha = SHA2; meta = await (await get('/v1/meta.json')).json(); assert.equal(meta.rev, SHA2);
+// the manifest: the radar run's meta, its base, the manifest's id as rev, the issue times; the satellite while within 75 minutes of the radar
+let r = await get('/v1/manifest'); assert.equal(r.status, 200);
+let meta = await r.json(); assert.equal(meta.rev, ID1); assert.equal(meta.issued, RADAR1.issue); assert.equal(meta.base, RADAR1.base);
+assert.deepEqual(meta.manifest, { id: ID1, time: '2026-12-03T22:25:00Z', issues: { radar: RADAR1.issue, sat: SAT.issue, snow: '2026-12-03T20:00:00Z' } });
+assert.deepEqual(meta.sat, SAT); assert.equal(meta.snowmap, undefined); assert.equal(meta.uses, undefined);      // a snow entry without products is left out
+assert.equal(r.headers.get('content-type'), 'application/json'); assert.equal(r.headers.get('cache-control'), 'public, max-age=10');
+// a newer manifest: the newest is read again (no cache in tests); its satellite is 88 minutes older than its radar, so left out
+latestId = ID2; meta = await (await get('/v1/meta.json')).json(); assert.equal(meta.rev, ID2); assert.equal(meta.sat, undefined); assert.deepEqual(meta.snowmap.products, { depth: {} });
+// a page that names the older version gets that version, immutable; an unknown or removed one gets the newest
+r = await get(`/v1/manifest?m=${ID1}`); meta = await r.json(); assert.equal(meta.rev, ID1); assert.equal(meta.issued, RADAR1.issue); assert.match(r.headers.get('cache-control'), /immutable/);
+meta = await (await get('/v1/manifest?m=20261203000000000-radar')).json(); assert.equal(meta.rev, ID2);
+meta = await (await get('/v1/manifest?m=../x')).json(); assert.equal(meta.rev, ID2);
+// the frames by their earlier addresses: sent to the run the manifest names
+r = await get(`/v1/regional/f30.png?v=${ID1}`); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), `https://data.weatherwatcher.net/${RADAR1.base}now/regional/f30.png`);
+r = await get('/v1/national/o-60.png?v=abc'); assert.equal(r.headers.get('location'), `https://data.weatherwatcher.net/${RADAR2.base}now/national/o-60.png`);
+r = await get('/v1/motion.json'); assert.equal(r.headers.get('location'), `https://data.weatherwatcher.net/${RADAR2.base}motion.json`);
+noGitHub();
 
 // paths and methods
 assert.equal((await get('/v1/regional/f30.png/extra?v=1')).status, 404);
@@ -74,8 +73,12 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
 // /v1/forecast: the timeline and the alerts, one line each; a failed part has "err"; a station report too old is skipped for the next station
 {
   const T = new Date(Math.floor(Date.now() / 3600e3) * 3600e3 - 3600e3).toISOString().replace('.000Z', '+00:00'), now = new Date(Date.now() - 20 * 60e3).toISOString(), old = new Date(Date.now() - 3 * 3600e3).toISOString();
-  globalThis.caches = undefined;
+  globalThis.caches = undefined; calls = [];
+  const FM = { id: '20200101030500000-pop', time: '2020-01-01T03:05:00Z', parts: { corr: { issue: '2020-01-01T00:00Z', path: 'corr/2020010100' },
+    days: { issue: '2020-01-01T03:00Z', path: 'corr/days/2020010103' }, type: { issue: '2020-01-01T03:00Z', path: 'type/2020010103' },
+    pop: { issue: '2020-01-01T03:00Z', path: 'pop/2020010103' } } };
   globalThis.fetch = async (url) => {
+    calls.push({ url: String(url) });
     url = String(url);
     const J = (x) => Response.json(x);
     if (url.includes('/points/')) return J({ properties: { forecastGridData: 'https://api.weather.gov/gridpoints/PDT/1,2', forecastHourly: 'https://api.weather.gov/h',
@@ -88,10 +91,8 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
     if (url.includes('/stations/KBBB/observations/latest')) return J({ properties: { timestamp: now, temperature: { value: 5 }, textDescription: 'Fog', seaLevelPressure: { value: 102000 } } });
     if (url.includes('/stations/KBBB/observations?')) return J({ features: [] });
     if (url.includes('/alerts/active')) return new Response('x', { status: 503 });
-    if (url.endsWith('/corr/latest.json')) return J({ issue: '2020-01-01T00:00Z', path: 'corr/2020010100' });
-    if (url.endsWith('/corr/days/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'corr/days/2020010103' });
-    if (url.endsWith('/type/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'type/2020010103' });
-    if (url.endsWith('/pop/latest.json')) return J({ issue: '2020-01-01T03:00Z', path: 'pop/2020010103' });
+    if (url.endsWith('/manifest/latest.json') || url.endsWith('/manifest/v/' + FM.id + '.json')) return J(FM);
+    if (/\/manifest\/v\//.test(url)) return new Response('x', { status: 404 });
     throw new Error('unexpected ' + url);
   };
   const pend = []; r = await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294'), {}, { waitUntil: (p) => pend.push(p) });
@@ -104,6 +105,13 @@ await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches
   assert.ok(parts.alerts.err);                                         // the page fetches the alerts itself
   assert.equal(tl.now.src, 'station'); assert.equal(tl.now.station, 'KBBB'); assert.equal(tl.now.temp, 41); assert.equal(tl.now.word, 'Fog');
   assert.equal(tl.versions.ours, null); assert.equal(tl.versions.days, null);   // an old correction and old days 1 to 3 are not used
+  // the manifest's version is recorded, and "Forecast updated" is its time (docs/AUDIT2.md A3); no GitHub on a page view
+  assert.equal(tl.versions.manifest, FM.id); assert.equal(tl.versions.issues.corr, '2020-01-01T00:00Z'); assert.equal(tl.updated, Date.parse(FM.time));
+  noGitHub(); assert.ok(!calls.some((c) => /latest\.json$/.test(c.url) && !c.url.endsWith('/manifest/latest.json')), 'no part read from its own pointer');
+  // a page that names the version reads that one
+  calls = []; r = await handleFetch(new Request(`https://api.weatherwatcher.net/v1/forecast?lat=46.287&lon=-119.294&m=${FM.id}`), {}, { waitUntil() {} });
+  assert.equal((await r.text()).trim().split('\n').map((l) => JSON.parse(l)).find((x) => x.k === 'tl').v.versions.manifest, FM.id);
+  assert.ok(calls.some((c) => c.url.endsWith(`/manifest/v/${FM.id}.json`)));
   assert.equal((await handleFetch(new Request('https://api.weatherwatcher.net/v1/forecast?lat=x'), {})).status, 400);
 
   // a METAR newer than the NWS feed is used (with the pressure change from the METAR 3 hours before); both too old gives "old"
@@ -178,13 +186,12 @@ assert.equal(metarText(null, []), null);
   const prev = globalThis.fetch; let range = null;
   globalThis.fetch = async (url, o) => {
     url = String(url);
-    if (url.endsWith('/corr/days/latest.json')) return Response.json({ issue, path: 'corr/days/x' });
     if (url.endsWith('/corr/days/x/meta.json')) return Response.json({ issue, leads_h: [12, 15], grid, tile: T,
       hilo: [{ kind: 'max', start: '2026-12-12T12:00Z', end: '2026-12-13T00:00Z' }, { kind: 'min', start: '2026-12-13T00:00Z', end: '2026-12-13T12:00Z' }], tiles_x: tx, offsets, missing: -32768 });
     if (url.endsWith('/corr/days/x/grid.bin')) { range = o.headers.Range; return new Response(blob, { status: 206 }); }
     return prev(url, o);
   };
-  const d = await daysPart(lat.toFixed(4), lon.toFixed(4), { waitUntil() {} });
+  const d = await daysPart(lat.toFixed(4), lon.toFixed(4), { issue, path: 'corr/days/x' }, { waitUntil() {} });
   assert.equal(range, `bytes=0-${blob.length - 1}`);
   const h = d.h;
   assert.equal(h.length, 2); assert.equal(h[0].t, Date.parse(issue) + 12 * 3600e3);
@@ -204,12 +211,11 @@ assert.equal(metarText(null, []), null);
   const prev = globalThis.fetch; let range = null;
   globalThis.fetch = async (url, o) => {
     url = String(url);
-    if (url.endsWith('/type/latest.json')) return Response.json({ issue: iso(h0), path: 'type/x' });
     if (url.endsWith('/type/x/meta.json')) return Response.json({ issue: iso(h0), valid: [0, 1, 2].map((n) => iso(h0 + n * 3600e3)), grid: g, tile: T, tiles_x: tx, offsets });
     if (url.endsWith('/type/x/grid.bin')) { range = o.headers.Range; return new Response(blob, { status: 206 }); }
     return prev(url, o);
   };
-  const ty = await typePart(lat, lon, { waitUntil() {} });
+  const ty = await typePart(lat, lon, { issue: iso(h0), path: 'type/x' }, { waitUntil() {} });
   assert.equal(range, `bytes=0-${blob.length - 1}`);
   assert.deepEqual(ty, [{ t: h0, snow: 0.8, ice: 0.1 }, { t: h0 + 3600e3, snow: 0.4, ice: 0.6 }, { t: h0 + 7200e3, snow: null, ice: null }]);
   globalThis.fetch = prev;
@@ -226,12 +232,11 @@ assert.equal(metarText(null, []), null);
   const prev = globalThis.fetch;
   globalThis.fetch = async (url, o) => {
     url = String(url);
-    if (url.endsWith('/pop/latest.json')) return Response.json({ issue, path: 'pop/x' });
     if (url.endsWith('/pop/x/meta.json')) return Response.json({ issue, windows, grid, tile: T, tiles_x: tx, offsets, missing: 255 });
     if (url.endsWith('/pop/x/grid.bin')) return new Response(blob, { status: 206 });
     return prev(url, o);
   };
-  const p = await popPart(lat.toFixed(4), lon.toFixed(4), { waitUntil() {} });
+  const p = await popPart(lat.toFixed(4), lon.toFixed(4), { issue, path: 'pop/x' }, { waitUntil() {} });
   assert.deepEqual(p, [{ a: Date.parse(windows[0][0]), b: Date.parse(windows[0][1]), v: 12 }, { a: Date.parse(windows[2][0]), b: Date.parse(windows[2][1]), v: 70 }]);
   globalThis.fetch = prev;
 }
@@ -250,16 +255,16 @@ assert.equal(metarText(null, []), null);
   const prev = globalThis.fetch;
   globalThis.fetch = async (url, o) => {
     url = String(url);
-    if (url.endsWith('/radar/soon/latest.json')) return Response.json(L);
+    if (url.endsWith('/manifest/latest.json')) return Response.json({ id: '20261203222500123-radar', time: issue, parts: { radar: { issue, soon: L } } });
     if (url.endsWith('/' + file)) { const [a, b] = o.headers.Range.slice(6).split('-').map(Number); return new Response(blob.subarray(a, b + 1), { status: 206 }); }
     return prev(url, o);
   };
-  const v = await soonPart(lat, lon, issue, { waitUntil() {} });
+  const v = await soonPart(lat, lon, { issue, soon: L }, { waitUntil() {} });
   assert.equal(v.issue, issue);
   assert.deepEqual(v.series, [{ minutes: 0, kind: 'obs', at: 30, near: 40, covered: true, pat: 0.5, pnear: 0.7, psnow: 200 / 255, pice: 10 / 255 },
     { minutes: 5, kind: 'fcst', at: -1, near: 0, covered: false, pat: null, pnear: null, psnow: null, pice: null }]);
-  assert.equal((await soonPart(43, lon, issue, { waitUntil() {} })).series, null);                // outside the grid
-  r = await get(`/v1/soon?lat=${lat}&lon=${lon}&issue=${issue}`); assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
+  assert.equal((await soonPart(43, lon, { issue, soon: L }, { waitUntil() {} })).series, null);                // outside the grid
+  r = await get(`/v1/soon?lat=${lat}&lon=${lon}`); assert.equal(r.status, 200); assert.equal((await r.json()).issue, issue); assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
   assert.equal((await get('/v1/soon?lat=x')).status, 400);
   globalThis.fetch = prev;
 }

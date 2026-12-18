@@ -343,7 +343,7 @@ export function build(src, now = Date.now()) {
       pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) };
   }
   const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t;
-  const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: Date.parse(src.fc.grid.updateTime) || null, versions: versions(src),
+  const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: src.manifest ? Date.parse(src.manifest.time) : null, versions: versions(src),
     hours, days: D, nights: N, next, notes,
     // now: the station report when it is less than 90 minutes old, else the forecast for the current hour
     now: cur ? { t: fresh ? o.t : cur.t, src: fresh ? 'station' : 'forecast', station: fresh ? o.station : null, temp: cur.temp, dpt: cur.dpt, rh: cur.rh,
@@ -416,7 +416,8 @@ export function popPeriod(P, hrs, lead) {
 export function versions(src) {
   return { nws: src.fc.grid.updateTime || null, ours: src.ours && src.ours.length ? src.ours[0].t : null,
     type: src.type && src.type.length ? src.type[0].t : null, pop: src.pop && src.pop.length ? src.pop[0].a : null,
-    days: src.days && src.days.h && src.days.h.length ? src.days.h[0].t : null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null };
+    days: src.days && src.days.h && src.days.h.length ? src.days.h[0].t : null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null,
+    manifest: src.manifest ? src.manifest.id : null, issues: src.manifest ? src.manifest.issues : null };
 }
 
 // ---- the checks (10.4): a list of failures; an empty list means the timeline may be published ------------------------------------------

@@ -6,17 +6,17 @@
 //     this repository only, Actions: read and write. It expires; renew it before then.
 //  2. /v1/forecast?lat=&lon=: everything the page needs for a place in one streamed response (see forecast() below).
 //     /v1/alerts: the active NWS alerts in the country, trimmed for the alert layer of the map (see mapAlerts() below).
-//  3. Fetch: serves the published nowcast files from the "data" branch. raw.githubusercontent.com caches a branch
-//     path for 5 minutes and ignores the query string, so the Worker first looks up which commit the branch points to
-//     (cached 20 seconds) and then reads every file from that exact commit. Commit URLs never change, so they can be
-//     cached for a long time, and all files a page uses come from the same cycle.
+//  3. /v1/manifest[?m=]: the manifest (docs/SYSTEM.md 10.5; pipeline/manifest.py): the version of every part of what the site shows, written
+//     to R2 by each publishing job. The page reads it once and names its id (m) in every request, so one page view reads one version of
+//     each part and never mixes two builds. The answer is the radar run's meta.json with the satellite and snow entries and the manifest's
+//     id, time and issue times; /v1/meta.json is the same answer under its earlier name.
 
 import { build as buildTimeline } from './timeline.js';
 
 const GH_REPO = 'BobotheHutt/weatherwatcher';
 const WORKFLOW = 'nowcast.yml';
-const RAW = `https://raw.githubusercontent.com/${GH_REPO}`;
-const HEAD_TTL_MS = 20000;
+
+const DATA = 'https://data.weatherwatcher.net';     // the R2 bucket ww-data
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -25,32 +25,12 @@ const CORS = {
 };
 
 const FRAME = /^\/v1\/(regional|national)\/([of]-?\d{1,3})\.png$/;
-const SHA = /^[0-9a-f]{40}$/;
-
-let head = { sha: null, at: 0 };   // per-isolate cache of the commit the data branch points to
+const MID = /^\d{17}-[a-z0-9]+$/;           // a manifest id (pipeline/manifest.py)
 
 function ghHeaders(env) {
   const h = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'weatherwatcher-api' };
   if (env && env.GH_TOKEN) h.Authorization = `Bearer ${env.GH_TOKEN}`;
   return h;
-}
-
-export async function headSha(env) {
-  if (head.sha && Date.now() - head.at < HEAD_TTL_MS) return head.sha;
-  try {
-    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/git/ref/heads/data`, { headers: ghHeaders(env) });
-    if (r.ok) {
-      const sha = ((await r.json()).object || {}).sha;
-      if (SHA.test(sha)) { head = { sha, at: Date.now() }; return sha; }
-    }
-  } catch (e) { /* fall through to the last known commit */ }
-  return head.sha;
-}
-
-export function resetHead() { head = { sha: null, at: 0 }; }
-
-async function file(ref, path, ttl) {
-  return fetch(`${RAW}/${ref}/${path}`, { cf: { cacheEverything: true, cacheTtl: ttl } });
 }
 
 function reply(body, type, cache) {
@@ -71,36 +51,57 @@ async function route(request, env, ctx) {
     return new Response('Method not allowed', { status: 405, headers: CORS });
   }
   const url = new URL(request.url);
-  const v = url.searchParams.get('v');
-
-  if (url.pathname === '/v1/meta.json') {
-    const sha = await headSha(env);
-    // without a commit (GitHub API unavailable) fall back to the branch path, which may be up to 5 minutes old
-    const res = await file(sha || 'data', 'meta.json', sha ? 86400 : 30);
-    if (!res.ok) return new Response('No data yet', { status: res.status === 404 ? 404 : 502, headers: CORS });
-    if (!sha) return reply(res.body, 'application/json', 'public, max-age=20');
-    const meta = await res.json();
-    return reply(JSON.stringify({ ...meta, rev: sha }), 'application/json', 'public, max-age=20');
-  }
-
-  let path = null, type = null;
-  if (url.pathname === '/v1/motion.json') { path = 'motion.json'; type = 'application/json'; }
+  if (url.pathname === '/v1/manifest' || url.pathname === '/v1/meta.json') return manifestMeta(url, ctx);
+  // the radar frames and motion by their earlier addresses, for pages loaded before the frames moved to R2: sent to the run the manifest names
   const m = url.pathname.match(FRAME);
-  if (m) { path = `${m[1]}/${m[2]}.png`; type = 'image/png'; }
-  if (path) {
-    // a commit id pins the file for good; without one (fallback mode) read the branch path
-    const pinned = v && SHA.test(v);
-    const res = await file(pinned ? v : 'data', path, pinned ? 86400 : 60);
-    if (!res.ok) return new Response('No data', { status: res.status === 404 ? 404 : 502, headers: CORS });
-    return reply(res.body, type, pinned ? 'public, max-age=86400, immutable' : 'public, max-age=60');
+  if (m || url.pathname === '/v1/motion.json') {
+    const M = await manifest(url.searchParams.get('v'), ctx).catch(() => null), R = M && M.parts.radar;
+    if (!R) return new Response('No data', { status: 503, headers: CORS });
+    return new Response(null, { status: 302, headers: { ...CORS, Location: `${DATA}/${R.base}${m ? `now/${m[1]}/${m[2]}.png` : 'motion.json'}`, 'Cache-Control': 'public, max-age=10' } });
   }
-
   if (url.pathname === '/v1/forecast') return forecast(url, ctx);
   if (url.pathname === '/v1/soon') return soon(url, ctx);
   if (url.pathname === '/v1/alerts') return mapAlerts(ctx);
 
   if (url.pathname === '/') return new Response('WeatherWatcher API', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
   return new Response('Not found', { status: 404, headers: CORS });
+}
+
+// ---- the manifest (docs/SYSTEM.md 10.5) ------------------------------------------------------------------------------------------
+// The version a page names (m), read once per data center and kept a day (a version never changes); the newest when m is left out or its
+// version is gone (versions are kept three hours, as the radar files). The newest is asked again after 10 seconds.
+export async function manifest(id, ctx) {
+  if (id && MID.test(id)) {
+    const M = await cached(`mf/${id}`, async () => { const r = await fetch(`${DATA}/manifest/v/${id}.json`); return r.ok ? [await r.json(), 86400] : null; }, ctx);
+    if (M) return M;
+  }
+  return cached('mf/latest', async () => {
+    const r = await fetch(`${DATA}/manifest/latest.json`, { cf: { cacheTtl: 0 } });
+    if (!r.ok) throw new Error('manifest ' + r.status);
+    return [await r.json(), 10];
+  }, ctx);
+}
+// the issue time of each part a manifest names
+export const issues = (M) => Object.fromEntries(Object.entries(M.parts).map(([k, e]) => [k, e.issue]));
+// /v1/manifest: the radar run's meta.json as the page reads it, with the satellite entry while its newest frame is within 75 minutes of the
+// radar's issue (the loop's span), the snow entry when it has products, and the manifest's id (rev), time and issue times
+async function manifestMeta(url, ctx) {
+  const asked = url.searchParams.get('m');
+  let M;
+  try { M = await manifest(asked, ctx); } catch (e) { return new Response('No data yet', { status: 502, headers: CORS }); }
+  const R = M.parts.radar;
+  if (!R) return new Response('No data yet', { status: 503, headers: CORS });
+  const meta = await cached(`mf/meta/${R.meta}`, async () => {
+    const r = await fetch(`${DATA}/${R.meta}`); if (!r.ok) throw new Error('meta ' + r.status); return [await r.json(), 86400];
+  }, ctx).catch(() => null);
+  if (!meta) return new Response('No data yet', { status: 502, headers: CORS });
+  const out = { ...meta, base: R.base, rev: M.id, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  delete out.sat; delete out.snowmap; delete out.uses;
+  const S = M.parts.sat, N = M.parts.snow;
+  if (S && S.frames && S.frames.length && Date.parse(R.issue) - Date.parse(S.frames[S.frames.length - 1].time) <= 75 * 60e3) out.sat = S;
+  if (N && N.products && Object.keys(N.products).length) out.snowmap = N;
+  const pinned = asked && asked === M.id;
+  return reply(JSON.stringify(out), 'application/json', pinned ? 'public, max-age=86400, immutable' : 'public, max-age=10');
 }
 
 // ---- /v1/forecast ---------------------------------------------------------------------------------------------------
@@ -112,7 +113,7 @@ async function route(request, env, ctx) {
 // instead of "v"; the page then fetches that part itself. Each part is kept in the Cloudflare cache of the data center
 // that answered (the forecast grid 5 minutes, alerts 1 minute, station reports 2, our correction until the next hour), so
 // visitors in one area share them and the NWS is asked once.
-const NWS = 'https://api.weather.gov', DATA = 'https://data.weatherwatcher.net';
+const NWS = 'https://api.weather.gov';
 const NWS_H = { 'User-Agent': 'weatherwatcher.net', Accept: 'application/geo+json' };
 const H1 = 3600e3, KMH_MPH = 1 / 1.609344, KT_MPH = 1.150779;
 const GRID = ['temperature', 'apparentTemperature', 'dewpoint', 'relativeHumidity', 'skyCover', 'windDirection', 'windSpeed', 'windGust',
@@ -300,8 +301,8 @@ export function lccIJ(g, lat, lon) {
   return [(y - y1) / g.dy_m, (x - x1) / g.dx_m];
 }
 // our corrected next 12 hours at the place: one tile of the hourly file by byte range (as ours() in the page); null when there is none
-async function oursPart(lat, lon, ctx) {
-  const latest = await cached('co/latest', async () => [await (await fetch(`${DATA}/corr/latest.json`, { cf: { cacheTtl: 0 } })).json(), 60], ctx);
+async function oursPart(lat, lon, latest, ctx) {
+  if (!latest) return null;
   if (Date.now() - Date.parse(latest.issue) > 3 * H1) return null;
   return cached(`co/${latest.path}/${lat},${lon}`, async () => {
     const m = await cached(`co/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
@@ -318,8 +319,8 @@ async function oursPart(lat, lon, ctx) {
 }
 // days 1 to 3 at the place (pipeline/days13.py): one tile of corr/days/ by byte range, as oursPart. Temperature and dew point are half the
 // NBM plus the MOS correction (th, dh; the page adds half the official forecast), wind the adjusted NBM wind in mph; null when there is none
-export async function daysPart(lat, lon, ctx) {
-  const latest = await cached('cd/latest', async () => [await (await fetch(`${DATA}/corr/days/latest.json`, { cf: { cacheTtl: 0 } })).json(), 300], ctx);
+export async function daysPart(lat, lon, latest, ctx) {
+  if (!latest) return null;
   if (Date.now() - Date.parse(latest.issue) > 9 * H1) return null;
   return cached(`cd/${latest.path}/${lat},${lon}`, async () => {
     const m = await cached(`cd/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
@@ -340,8 +341,8 @@ export async function daysPart(lat, lon, ctx) {
 }
 // our precipitation type for the next hours at the place (pipeline/ptype.py): one tile of type/ by byte range, as oursPart. [{t, snow, ice}]
 // (probabilities moved so that the decision threshold is at 0.5; null where there is no HRRR forecast); null when there is none
-export async function typePart(lat, lon, ctx) {
-  const latest = await cached('ty/latest', async () => [await (await fetch(`${DATA}/type/latest.json`, { cf: { cacheTtl: 0 } })).json(), 60], ctx);
+export async function typePart(lat, lon, latest, ctx) {
+  if (!latest) return null;
   if (Date.now() - Date.parse(latest.issue) > 3 * H1) return null;
   return cached(`ty/${latest.path}/${lat},${lon}`, async () => {
     const m = await cached(`ty/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
@@ -355,22 +356,21 @@ export async function typePart(lat, lon, ctx) {
     return [m.valid.map((s, L) => ({ t: Date.parse(s.replace('Z', ':00Z')), snow: at(0, L), ice: at(1, L) })), 2 * 3600];
   }, ctx);
 }
-// ---- /v1/soon?lat=&lon=[&issue=] ----------------------------------------------------------------------------------------------
+// ---- /v1/soon?lat=&lon=[&m=] ----------------------------------------------------------------------------------------------
 // The next 90 minutes at the place: the radar and the precipitation estimate from now to 90 minutes, for each frame, read from one tile
-// of radar/v3/<issue>/soon.bin (pipeline/soon.py), as the page read them from the radar images (pointSeries). issue: the radar run the
-// page shows (meta.issued), kept 3 hours; the newest when left out or no longer kept. -> {issue, series: [{minutes, kind, at, near,
-// covered, pat, pnear, psnow, pice}]}, series null outside the radar area.
+// of radar/v3/<issue>/soon.bin (pipeline/soon.py), as the page read them from the radar images (pointSeries), for the radar run of the
+// manifest the page names (m; the newest when left out). -> {issue, series: [{minutes, kind, at, near, covered, pat, pnear, psnow, pice}]},
+// series null outside the radar area.
 const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
-export async function soonPart(lat, lon, issue, ctx) {
-  const L = await cached('sn/latest', async () => [await (await fetch(`${DATA}/radar/soon/latest.json`, { cf: { cacheTtl: 0 } })).json(), 30], ctx);
+export async function soonPart(lat, lon, radar, ctx) {
+  const L = radar && radar.soon;
   if (!L) return null;
-  const want = issue && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(issue) && Date.now() - Date.parse(issue) < 2.5 * H1 ? issue : L.issue;
-  // (a run newer than the cached pointer is read all the same: its file is uploaded before the page can name it; the grid and frames are fixed)
+  const want = L.issue;
   if (Date.now() - Date.parse(want) > 30 * 60e3) return null;           // the radar runs have stopped: no series rather than an old one
   const b = L.bounds, cx = Math.floor((lon - b.west) / (b.east - b.west) * L.width);
   const cy = Math.floor((mercY(b.north) - mercY(lat)) / (mercY(b.north) - mercY(b.south)) * L.height);
   if (cx < 0 || cy < 0 || cx >= L.width || cy >= L.height) return { issue: want, series: null };
-  const file = `radar/v3/${want.slice(0, 19).replace(/[-:T]/g, '')}/soon.bin`, T = L.tile, nt = L.tiles_x * L.tiles_y;
+  const file = L.file, T = L.tile, nt = L.tiles_x * L.tiles_y;
   return cached(`sn/${want}/${cx},${cy}`, async () => {
     const offs = await cached(`sn/${want}/offsets`, async () => {
       const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=0-${4 * (nt + 1) - 1}` } });
@@ -394,14 +394,14 @@ export async function soonPart(lat, lon, issue, ctx) {
 function soon(url, ctx) {
   const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return new Response('lat and lon required', { status: 400, headers: CORS });
-  return soonPart(lat, lon, url.searchParams.get('issue'), ctx)
+  return manifest(url.searchParams.get('m'), ctx).then((M) => soonPart(lat, lon, M.parts.radar, ctx))
     .then((v) => v ? reply(JSON.stringify(v), 'application/json', 'public, max-age=60') : new Response('No radar data', { status: 503, headers: CORS }))
     .catch(() => new Response('No radar data', { status: 502, headers: CORS }));
 }
 // the NBM's chances of precipitation at the place (pipeline/pop.py): one tile of pop/ by byte range, as daysPart. [{a, b, v}] windows of 1, 6
 // and 12 hours (ms; v in percent), missing ones left out; [] outside the NBM grid; null when there is none
-export async function popPart(lat, lon, ctx) {
-  const latest = await cached('pp/latest', async () => [await (await fetch(`${DATA}/pop/latest.json`, { cf: { cacheTtl: 0 } })).json(), 300], ctx);
+export async function popPart(lat, lon, latest, ctx) {
+  if (!latest) return null;
   if (Date.now() - Date.parse(latest.issue) > 12 * H1) return null;
   return cached(`pp/${latest.path}/${lat},${lon}`, async () => {
     const m = await cached(`pp/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
@@ -417,7 +417,8 @@ export async function popPart(lat, lon, ctx) {
   }, ctx);
 }
 // The forecast of one place as one timeline (docs/SYSTEM.md, Part 10; worker/timeline.js), built here from the NWS grid, our next 12 hours, our
-// days 1 to 3 and the station report, and streamed as NDJSON lines {k, v} or {k, err}: "tl" (the timeline) and "alerts" (the active alerts,
+// days 1 to 3, our type, the NBM chances (each at the version of the manifest the page names, m; the newest when left out) and the station
+// report, and streamed as NDJSON lines {k, v} or {k, err}: "tl" (the timeline) and "alerts" (the active alerts,
 // quoted as issued). A timeline whose checks fail is not sent while an earlier good one of the place is cached (kept 6 hours); it is logged.
 export function forecast(url, ctx) {
   const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
@@ -427,16 +428,18 @@ export function forecast(url, ctx) {
   const la = lat.toFixed(4), lo = lon.toFixed(4);
   const { readable, writable } = new TransformStream(), w = writable.getWriter(), enc = new TextEncoder();
   const send = (k, p) => p.then((v) => ({ k, v }), (e) => ({ k, err: String((e && e.message) || e) })).then((x) => w.write(enc.encode(JSON.stringify(x) + '\n')));
-  ctx.waitUntil(Promise.all([send('tl', timelinePart(la, lo, lat, lon, ctx)), send('alerts', alertsPart(la, lo, ctx))])
+  const M = manifest(url.searchParams.get('m'), ctx);
+  ctx.waitUntil(Promise.all([send('tl', M.then((m) => timelinePart(la, lo, lat, lon, ctx, Date.now(), m))), send('alerts', alertsPart(la, lo, ctx))])
     .finally(() => w.close().catch(() => {})));
   return new Response(readable, { headers: { ...CORS, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
-export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now()) {
-  const fc = await fcPart(la, lo, ctx);
-  const [ours, days, obs, type, pop] = await Promise.all([oursPart(la, lo, ctx).catch(() => null), daysPart(la, lo, ctx).catch(() => null),
-    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null), typePart(+la, +lo, ctx).catch(() => null),
-    popPart(la, lo, ctx).catch(() => null)]);
-  const src = { fc, ours, days, obs, type, pop, lat: +la, lon: +lo };
+export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null) {
+  M = M || await manifest(null, ctx);
+  const P = M.parts, fc = await fcPart(la, lo, ctx);
+  const [ours, days, obs, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
+    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null), typePart(+la, +lo, P.type, ctx).catch(() => null),
+    popPart(la, lo, P.pop, ctx).catch(() => null)]);
+  const src = { fc, ours, days, obs, type, pop, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   const v = buildTimeline(src, now);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
   if (!v.checks.length) {

@@ -25,7 +25,7 @@ per MRMS scan of the last hour, radar/v2/scan/YYYYmmddHHMMSS.bin (scans named in
 are not written again), and one forecast file per run, radar/v2/fcst/YYYYmmddHHMMSS.bin. meta.json names them under "fine".
 
 Pixel values: 0 = no radar coverage, otherwise 1 + reflectivity in dBZ (0, then 10 to 95 in steps of 5, rounded down).
-With --long, also radar/v3/<issue>/soon.bin and radar/soon/latest.json: the frames' values to 90 minutes by tile, for the Worker
+With --long, also radar/v3/<issue>/soon.bin and radar/soon/latest.json (the radar entry's "soon" in the manifest): the frames' values to 90 minutes by tile, for the Worker
 (pipeline/soon.py).
 Frame names: o0.png (newest observation), o-5.png ... o-60.png, f5.png ... f90.png.
 If the newest observation is more than 30 minutes old nothing is written.
@@ -165,7 +165,7 @@ def learned_past(t0):
     """the learned "now" frames of the runs of the past hour, from the meta.json published last (their own list and their own frame), so
     that the map shows the learned precipitation through the past hour: [{'time', 'base'}], newest first; only runs with the learned type"""
     try:
-        prev = json.loads(http(os.environ.get('WW_PREV_META', 'https://api.weatherwatcher.net/v1/meta.json')))
+        prev = json.loads(http(os.environ.get('WW_PREV_META', 'https://api.weatherwatcher.net/v1/manifest')))
     except Exception as e:
         print('previous meta unavailable:', repr(e)[:120]); return []
     p = prev.get('precip') or {}
@@ -184,6 +184,7 @@ def learned_past(t0):
 
 
 TYPE_URL = os.environ.get('WW_TYPE', 'https://data.weatherwatcher.net/type/')
+MANIFEST = os.environ.get('WW_MANIFEST', 'https://data.weatherwatcher.net/manifest/latest.json')
 USES = {}                                                           # the versions of other parts this run read
 
 
@@ -193,7 +194,8 @@ def type_hours(t0):
     import ptype
     try:
         get = (lambda n: open(os.path.join(TYPE_URL, n), 'rb').read()) if os.path.isdir(TYPE_URL) else (lambda n: http(TYPE_URL.rstrip('/') + '/' + n))
-        latest = json.loads(get('latest.json'))
+        # the type version the manifest names (docs/SYSTEM.md 10.5), so the map's types are those of the version the page reads
+        latest = json.loads(get('latest.json')) if os.path.isdir(TYPE_URL) else json.loads(http(MANIFEST))['parts']['type']
         issue = dt.datetime.strptime(latest['issue'], '%Y-%m-%dT%H:%MZ')
         if not dt.timedelta(0) <= t0 - issue < dt.timedelta(hours=3):
             print('precipitation type: issue', latest['issue'], 'not usable at', t0); return None

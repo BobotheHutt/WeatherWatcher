@@ -8,6 +8,15 @@ missing checks) exactly, what is already measured, the points the owner has not 
 every document first. A 2026-12-18 attempt at T1 priced one whole store rebuilt every hour instead of the parts the design already has, and
 presented those parts as a new proposal; it was reverted (commit cd3819f). Each session finishes one step and updates REDESIGN section 0.
 
+**Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
+`manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
+under `radar/v3/<issue>/`; the page reads `/v1/manifest` and names its version in every request; the Worker no longer reads the `data` branch
+or the GitHub API on page views (its token is used only for the dispatches). The `data` branch is left in place, no longer written; it can
+be deleted. The old pointers `radar/soon/latest.json` and `sat/latest.json` are no longer written or read; `corr/`, `type/`, `corr/days/` and
+`pop/latest.json` are still written (each workflow compares its new issue with its pointer) but no display reads them. Also: the nowcast workflow split into
+four jobs and the compute in threads (AUDIT2 C1, RESEARCH 31; the radar job about 140 s instead of about 215 s); checks for gust, thunder and
+the nights (AUDIT2 A1, A2, A7).
+
 **Update 2026-12-17:** site and pipeline changes, all live on main. Today: our own short today and tonight
 lines under the headline and a "Coming up" box with up to three later changes; the NWS text is only in the Week tab's day details. Place
 menu: favorites (up to five, starred, never pushed out) and the last five recent places; names as "City, ST" (`placeName()`). The refresh

@@ -2079,6 +2079,24 @@ everything); the learned estimate 65.0 s to 17.6 s, the 1 km loop 69.8 s to 37.5
 learned estimate's red channel, because the station reports had changed between the runs (1,826 against 1,444); that is why the replay.
 Runner times are to be measured on a day of runs.
 
+## 32. The manifest: R2's conditional writes (2026-12-18)
+
+Step 1b of `docs/REDESIGN.md` has every publishing job write its own entry of one manifest file in R2. Several jobs can finish at once (the
+radar every 5 minutes, the satellite and snow jobs beside it, the hourly and day 1 to 3 parts), so a plain read, change and write could lose
+an entry. The premise tested: R2 refuses a write whose condition fails, through the AWS CLI on the hosted runner.
+
+Test (a one-off workflow, removed afterwards; aws-cli 2.44.0 on ubuntu-latest), on a test object:
+- `If-None-Match: *` on a new key: written; on an existing key: refused, 412 PreconditionFailed;
+- `If-Match` with a wrong ETag: refused (412); with the current ETag: written; with the ETag from before that write: refused (412);
+- six writers at once through `pipeline/manifest.py` (each reads `latest.json` with its ETag, adds its entry, writes it back with
+  `If-Match`, and reads again on 412): all six entries kept, with up to four retries each; an entry with an older issue than the one named
+  was left as it was. Each try takes about 3 seconds (three AWS CLI calls), so the radar job's entry adds about 3 to 4 seconds.
+
+So the manifest needs no single writer (the Worker's cron with an R2 binding was the fallback). The manifest was then seeded from the
+existing pointers and the radar job wrote its first entry at 18:31 UTC. The page and the new Worker were checked together before deploying:
+the Worker run locally on the real bucket, the page in Chromium under its own origin; every request named the same manifest version, the
+frames came from R2, nothing reached GitHub, and the timeline's checks passed.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

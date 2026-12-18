@@ -12,7 +12,7 @@ Within 2 cells is the 5 x 5 block around the cell, cut at the grid's edge, as th
 
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
                                 compressed uint8, shape (frames, 6, TILE, TILE) in the order above
-    radar/soon/latest.json      the newest: issue, file, tile, tiles_x, width, height, bounds (Web Mercator), frames [{name, minutes, kind}],
+    radar/soon/latest.json      the file's description, the radar entry's "soon" in the manifest (pipeline/manifest.py): issue, file, tile, tiles_x, width, height, bounds (Web Mercator), frames [{name, minutes, kind}],
                                 typed and iced (the green and blue bytes hold the learned type and the icing call)
 """
 import os, io, json, zlib

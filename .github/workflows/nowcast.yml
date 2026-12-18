@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write      # phase 1 of step 1b only: the data branch
+  contents: read
 
 env:
   AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -97,50 +97,6 @@ jobs:
           json.dump(e, open(sys.argv[4], 'w'), separators=(',', ':'))
           EOF
           python pipeline/manifest.py radar "$RUNNER_TEMP/radar_entry.json"
-          if [ -f "$d/radar/soon/latest.json" ]; then     # phase 1 of step 1b only: the pointer the live Worker reads
-            aws s3 cp --endpoint-url "$R2" "$d/radar/soon/latest.json" s3://ww-data/radar/soon/latest.json --only-show-errors \
-              --content-type application/json --cache-control "public, max-age=30"
-          fi
-      # PHASE 1 OF STEP 1B ONLY (removed with the Worker's switch to the manifest): the data branch the live Worker still reads
-      - name: The satellite and snow map entries of meta.json, from their pointers
-        if: steps.have.outputs.detail != ''
-        continue-on-error: true      # without them the map offers precipitation only, as when their jobs fail
-        run: |
-          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then exit 0; fi
-          aws s3 cp --endpoint-url "$R2" s3://ww-data/sat/latest.json "$RUNNER_TEMP/sat.json" --only-show-errors || true &
-          aws s3 cp --endpoint-url "$R2" s3://ww-data/snow/index.json "$RUNNER_TEMP/snow.json" --only-show-errors || true &
-          wait
-          python - "$RUNNER_TEMP" <<'EOF'
-          import json, os, sys, datetime as dt
-          d = sys.argv[1]; m = json.load(open(f'{d}/out/meta.json'))
-          def load(n):
-              try:
-                  return json.load(open(f'{d}/{n}'))
-              except Exception:
-                  return None
-          s = load('sat.json')
-          # the satellite entry only while its newest frame is within the loop (as a run of satellite.py that made none left none)
-          if s and s.get('frames'):
-              t = dt.datetime.strptime(s['frames'][-1]['time'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc)
-              if dt.datetime.now(dt.timezone.utc) - t <= dt.timedelta(minutes=75):
-                  m['sat'] = s
-          n = load('snow.json')
-          if n and n.get('products'):
-              m['snowmap'] = n
-          json.dump(m, open(f'{d}/out/meta.json', 'w'), separators=(',', ':'))
-          print('meta.json:', 'sat' in m and len(m['sat']['frames']), 'satellite frames;', 'snowmap' in m and len(m['snowmap']['products']), 'snow products')
-          EOF
-      - name: Publish to the data branch
-        run: |
-          set -e
-          if [ ! -f "$RUNNER_TEMP/out/meta.json" ]; then echo "nothing to publish"; exit 0; fi
-          cd "$RUNNER_TEMP/out"
-          git init -q -b data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "nowcast $(date -u +%FT%TZ)"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" data:data
       - name: Record the published radar forecast at the stations (docs/SYSTEM.md, Part 6.1)
         if: steps.have.outputs.detail != ''
         continue-on-error: true      # the record never holds up the radar
@@ -199,7 +155,7 @@ jobs:
         if: env.R2 != ''
       - uses: ./.github/actions/pyenv
         if: env.R2 != ''
-      - name: Cloud images from the GOES satellites, then their pointer
+      - name: Cloud images from the GOES satellites, then their manifest entry
         if: env.R2 != ''
         run: |
           set -e
@@ -220,12 +176,6 @@ jobs:
           python -c "import json,sys; m=json.load(open(sys.argv[1])); s=m.get('sat'); (s and s.get('frames')) or sys.exit(0); json.dump({**s, 'issue': s['frames'][-1]['time']}, open(sys.argv[2],'w'), separators=(',',':'))" \
             "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_entry.json"
           if [ -f "$RUNNER_TEMP/sat_entry.json" ]; then python pipeline/manifest.py sat "$RUNNER_TEMP/sat_entry.json"; fi
-          # phase 1 of step 1b only: the pointer the data branch's meta.json takes the satellite from
-          if [ -f "$RUNNER_TEMP/sat_entry.json" ]; then
-            python -c "import json,sys; m=json.load(open(sys.argv[1])); json.dump(m['sat'], open(sys.argv[2],'w'), separators=(',',':'))" "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_latest.json"
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat_latest.json" s3://ww-data/sat/latest.json --only-show-errors \
-              --content-type application/json --cache-control "no-cache"
-          fi
           old=$(date -u -d '3 hours ago' +%Y%m%d%H%M); oldf=$(date -u -d '2 hours ago' +%Y%m%d%H%M)
           for n in $(grep -oE '[0-9]{12}-[nr]\.webp' "$RUNNER_TEMP/haves.txt"); do
             if [ "${n%%-*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/$n" --only-show-errors || true; fi

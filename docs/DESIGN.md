@@ -133,7 +133,7 @@ Cloudflare Worker (cron) -- workflow_dispatch --------+
 > The first build reused only part of EarthTracker's pattern (Actions plus a data branch plus a Worker that only starts jobs and proxies files). It is replaced by the plan above.
 
 ```
-NOAA MRMS (open data on AWS) --> GitHub Action "nowcast" --> `data` branch --> Worker --> site
+NOAA MRMS (open data on AWS) --> GitHub Action "nowcast" --> R2 (ww-data) + manifest --> Worker and site
                                         ^
 Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_dispatch
 ```
@@ -141,7 +141,7 @@ Cloudflare Worker (cron every 5 min) ---+   starts the Action through workflow_d
 - **Static site** on GitHub Pages at weatherwatcher.net. Plain HTML and JavaScript; MapLibre GL for the map with an OpenFreeMap vector basemap.
 - **Pipeline** is a GitHub Actions workflow that reads MRMS, computes the nowcast and publishes small files.
 - **Triggers come from the Cloudflare Worker, not GitHub's `schedule:`.** On EarthTracker, GitHub never started a scheduled run (zero in over a day, including a bare-minimum test workflow), and a second repository's 15-minute cron fired only every few hours. The Worker's cron was reliable and its dispatches started on time. `schedule:` lines may stay as a backup only. The Worker needs a secret `GH_TOKEN` (fine-grained token, this repository only, Actions read and write). **It expires; put the date in a calendar.**
-- **Serving today.** The Worker reads the files from the commit the `data` branch points to (see Decisions below). This is a stopgap: a force-pushed branch is the wrong store for images and tiles, and serving everything through the Worker counts against the free plan's request limit. Replacement: R2 with a public custom domain (decided plan above).
+- **Serving (since 2026-12-18, `docs/REDESIGN.md` step 1b).** Every part is published to the R2 bucket ww-data (public at data.weatherwatcher.net), and each publishing job then writes its own entry of the manifest (`pipeline/manifest.py`, `docs/SYSTEM.md` 10.5): `manifest/latest.json` and an unchanging copy per version, `manifest/v/<id>.json`, written with R2's conditional writes so that jobs finishing at once never lose an entry (RESEARCH 32). The page reads the manifest once through the Worker (`/v1/manifest`) and names its id in every request; the Worker reads every part at that version. The `data` branch is no longer written, and page views do not reach the GitHub API.
 
 ### Days 1 to 3 (built 2026-12-12)
 
