@@ -33,6 +33,8 @@ analysis, with the amount since at the place). Open, in the order the owner and 
 4. **Cleaner labels for the estimate of precipitation now (tested 2026-12-18, not shipped; RESEARCH 29).** Stations that never report
    precipitation were already left out (section 20). Leaving out, or relabeling, reports whose remarks show precipitation earlier in the
    hour does not beat the live model on held-out dates (-0.003 [-0.006, -0.001] CSI); the live model stays. No further work planned here.
+**Next (2026-12-18): finish SYSTEM.md Part 10 before any other building.** `docs/CONSISTENCY.md` lists the 15 places the page can contradict itself; `docs/REDESIGN.md` (revision 2) is the plan to complete Part 10. The owner asked for a second audit of revision 2 before building, then decisions A to C in its section 8.
+
 Done 2026-12-18: one rain-or-snow call for the first 2 hours (RESEARCH 30): the radar part now takes its type from the hourly model the timeline uses, which was the better call on held-out dates; map, strip, headline and hours agree.
 
 Fixed 2026-12-18: the snow forecast had no 72-hour map when the NDFD file held fewer than 12 six-hour periods after its issue (it ends at
