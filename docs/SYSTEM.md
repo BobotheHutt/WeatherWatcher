@@ -425,9 +425,11 @@ Type to 10 hours (2026-12-13): `pipeline/ptype.py`, a second job of the hourly w
 the 4.4 km working grid, in tiles read by byte range). The map's model hours take their type from it, and so does the "now" frame where it
 fell back to the HRRR's snow category; the Worker reads the place's cell (`typePart`) and the timeline sets the type of the hours it covers
 (`ourType`: icing at 0.5, else snow at 0.5, else rain, as tested in RESEARCH 23). After those hours the type is the NWS grid's weather.
-Within the first 2 hours, where the map shows precipitation it is typed by the radar-based model (RESEARCH 21), while the timeline's hours
-use the hourly models; the two agree in most places. The radar part is now read by the Worker (above) but still beside the timeline,
-not in its hours, so this difference remains.
+One rain-or-snow call (2026-12-18, RESEARCH 30): the radar part (the "now" frame and the radar forecast to 2 hours) takes its snow and
+icing values from the hourly type, for the hour the timeline gives that time (the plane valid at the end of the clock hour), so the map,
+the 90-minute strip, the headline and the hours agree (`present.py`, after the frames are moved; `info.type_first2h`). The radar-based type
+of RESEARCH 21 and 22 stays only where the hourly type has no value. In a first run it changed rain or snow at 3.5% of the wet area now and
+about 10% at 90 minutes.
 
 Chance of precipitation from the NBM (2026-12-13): `pipeline/pop.py`, a job of the days 1 to 3 workflow (four times a day), writes
 `pop/<T>/` (the NBM's 1-hour chances to 36 hours and its 6- and 12-hour chances to 174 hours, as whole percents in tiles on the NBM

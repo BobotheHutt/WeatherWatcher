@@ -445,6 +445,29 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         mv = lambda a: cv2.remap(a, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         f = mv(v0)
         names[f'f{L}'] = (cv2.GaussianBlur(f, (0, 0), c_blur * L) if c_blur * L > 0.3 else f, mv(s0), mv(i0), cov0)
+    # one rain-or-snow call for the first 2 hours (RESEARCH.md section 30): the "now" frame and the radar forecast take the type of the
+    # hourly model, for the hour the timeline gives that time (the plane valid at the end of the clock hour, worker/timeline.js ourType),
+    # so the map, the 90-minute strip and the hours agree. Without that plane (no hourly type, or outside its grid) the call above stays.
+    if ptype:
+        def ph(v, k):
+            want = v.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+            for x, a in zip(pv, (psn, pic)[k]):
+                if abs((x - want).total_seconds()) < 60:
+                    return a
+            return None
+        used = 0
+        for nm in list(names):
+            a, sn, ice, c = names[nm]
+            v = t0 + dt.timedelta(minutes=0 if nm == 'o0' else int(nm[1:]))
+            ps, pi = ph(v, 0), ph(v, 1)
+            if ps is not None:
+                sn = np.where(np.isfinite(ps), ps, sn).astype(np.float32); used += 1
+            if pi is not None and I:
+                ice = np.where(np.isfinite(pi), pi, ice).astype(np.float32)
+            names[nm] = (a, sn, ice, c)
+        if used:
+            info['type_first2h'] = f'ptype ({used} of {len(names)} frames)'
+            info.setdefault('type', 'ptype')
     if cats and leads:
         vl, sl, il, _ = names[f'f{max(leads)}']
         for nm, c in sorted(cats.items(), key=lambda t: int(t[0][1:])):
