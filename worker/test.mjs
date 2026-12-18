@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart } from './index.js';
+import worker, { handleFetch, dispatch, resetHead, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart, soonPart } from './index.js';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
@@ -233,6 +233,34 @@ assert.equal(metarText(null, []), null);
   };
   const p = await popPart(lat.toFixed(4), lon.toFixed(4), { waitUntil() {} });
   assert.deepEqual(p, [{ a: Date.parse(windows[0][0]), b: Date.parse(windows[0][1]), v: 12 }, { a: Date.parse(windows[2][0]), b: Date.parse(windows[2][1]), v: 70 }]);
+  globalThis.fetch = prev;
+}
+// the next 90 minutes at a place: one tile of radar/v3/<issue>/soon.bin, the cell's bytes per frame (pipeline/soon.py)
+{
+  const issue = new Date(Date.now() - 5 * 60e3).toISOString().slice(0, 19) + 'Z', T = 32, W = 3, H = 2;
+  const bounds = { west: -100, east: -97, south: 40, north: 42 }, mY = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
+  const cx = 1, cy = 1, lon = bounds.west + (cx + 0.5) / W * 3, yy = mY(42) - (cy + 0.5) / H * (mY(42) - mY(40)), lat = (2 * Math.atan(Math.exp(yy)) - Math.PI / 2) * 180 / Math.PI;
+  const tile = new Uint8Array(2 * 6 * T * T), put = (f, v, x) => { tile[((f * 6 + v) * T + cy) * T + cx] = x; };
+  [31, 40, 11, 15, 200, 10].forEach((x, v) => put(0, v, x));          // now: 30 dBZ, 40 near, estimate 0.5, near 0.7, snow, no ice
+  [0, 0, 255, 0, 0, 0].forEach((x, v) => put(1, v, x));               // 5 minutes: no coverage, no precipitation frame
+  const z = deflateSync(Buffer.from(tile)), head = new Uint32Array([8, 8 + z.length]);
+  const blob = Buffer.concat([Buffer.from(head.buffer), z]), file = `radar/v3/${issue.slice(0, 19).replace(/[-:T]/g, '')}/soon.bin`;
+  const L = { issue, file, tile: T, tiles_x: 1, tiles_y: 1, width: W, height: H, bounds, typed: true, iced: true,
+    frames: [{ name: 'o0', minutes: 0, kind: 'obs' }, { name: 'f5', minutes: 5, kind: 'fcst' }] };
+  const prev = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    url = String(url);
+    if (url.endsWith('/radar/soon/latest.json')) return Response.json(L);
+    if (url.endsWith('/' + file)) { const [a, b] = o.headers.Range.slice(6).split('-').map(Number); return new Response(blob.subarray(a, b + 1), { status: 206 }); }
+    return prev(url, o);
+  };
+  const v = await soonPart(lat, lon, issue, { waitUntil() {} });
+  assert.equal(v.issue, issue);
+  assert.deepEqual(v.series, [{ minutes: 0, kind: 'obs', at: 30, near: 40, covered: true, pat: 0.5, pnear: 0.7, psnow: 200 / 255, pice: 10 / 255 },
+    { minutes: 5, kind: 'fcst', at: -1, near: 0, covered: false, pat: null, pnear: null, psnow: null, pice: null }]);
+  assert.equal((await soonPart(43, lon, issue, { waitUntil() {} })).series, null);                // outside the grid
+  r = await get(`/v1/soon?lat=${lat}&lon=${lon}&issue=${issue}`); assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
+  assert.equal((await get('/v1/soon?lat=x')).status, 400);
   globalThis.fetch = prev;
 }
 // every answer is kept out of search results

@@ -25,6 +25,8 @@ per MRMS scan of the last hour, radar/v2/scan/YYYYmmddHHMMSS.bin (scans named in
 are not written again), and one forecast file per run, radar/v2/fcst/YYYYmmddHHMMSS.bin. meta.json names them under "fine".
 
 Pixel values: 0 = no radar coverage, otherwise 1 + reflectivity in dBZ (0, then 10 to 95 in steps of 5, rounded down).
+With --long, also radar/v3/<issue>/soon.bin and radar/soon/latest.json: the frames' values to 90 minutes by tile, for the Worker
+(pipeline/soon.py).
 Frame names: o0.png (newest observation), o-5.png ... o-60.png, f5.png ... f90.png.
 If the newest observation is more than 30 minutes old nothing is written.
 """
@@ -560,6 +562,13 @@ def main():
         'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
     }
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
+    if long_dir:
+        try:                                                        # the next 90 minutes at any place, for the Worker (pipeline/soon.py)
+            import soon
+            sec, size = soon.build(out_dir, long_dir, meta)
+            print(f'next 90 minutes for the Worker: {size / 1e6:.1f} MB in {sec} s')
+        except Exception as e:
+            print('next 90 minutes for the Worker failed:', repr(e)[:200])
     json.dump({'issued': meta['issued'], 'units': 'm/s', 'vectors': motion_vectors(flow, cur)},
               open(f'{out_dir}/motion.json', 'w'), separators=(',', ':'))
     print(f"issued {meta['issued']}  frames {len(listing)}  {meta['seconds']}")

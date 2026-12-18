@@ -26,7 +26,9 @@ analysis, with the amount since at the place). Open, in the order the owner and 
    `research/snow_depth.py`) plus SNOTEL hourly depth and METAR 4/sss at 12 UTC, so each held-out day is scored at several times. Score
    inches (MAE, bias) and snow cover yes/no (POD, FAR, CSI at 1 in), the case the owner cares about. Adding held-out days beyond the
    15ths is the owner's decision.
-2. The 90-minute radar part (strip and sentence) into the Worker's timeline (`SYSTEM.md` 10.11 stopgaps).
+2. **The 90-minute radar part into the Worker (done 2026-12-18).** `pipeline/soon.py` writes the frames' values to 90 minutes by tile each
+   radar run; the Worker's `/v1/soon` reads them at a place (`SYSTEM.md` 10.11). Still in the browser: the strip's and the headline's words
+   (from those values), and the radar's type within 2 hours is not yet the timeline's.
 3. **Edge caching of the 1 km radar `.bin` (resolved, checked 2026-12-16).** The files are cached at Cloudflare's edge: repeat requests, whole or by range and with the page's own headers, are `cf-cache-status: HIT` (`cache-control: public, max-age=86400, immutable`), and a live page load of the radar got 136 of 143 `.bin` responses from the cache (the misses: frames published moments before). The earlier `DYNAMIC` reading is no longer seen; its cause is unknown.
 4. **Cleaner labels for the estimate of precipitation now (tested 2026-12-18, not shipped; RESEARCH 29).** Stations that never report
    precipitation were already left out (section 20). Leaving out, or relabeling, reports whose remarks show precipitation earlier in the

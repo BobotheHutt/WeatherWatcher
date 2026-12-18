@@ -96,6 +96,7 @@ async function route(request, env, ctx) {
   }
 
   if (url.pathname === '/v1/forecast') return forecast(url, ctx);
+  if (url.pathname === '/v1/soon') return soon(url, ctx);
   if (url.pathname === '/v1/alerts') return mapAlerts(ctx);
 
   if (url.pathname === '/') return new Response('WeatherWatcher API', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
@@ -353,6 +354,49 @@ export async function typePart(lat, lon, ctx) {
     const at = (v, L) => { const x = a[((v * nh + L) * T + (j % T)) * T + (i % T)]; return x === 255 ? null : x / 250; };
     return [m.valid.map((s, L) => ({ t: Date.parse(s.replace('Z', ':00Z')), snow: at(0, L), ice: at(1, L) })), 2 * 3600];
   }, ctx);
+}
+// ---- /v1/soon?lat=&lon=[&issue=] ----------------------------------------------------------------------------------------------
+// The next 90 minutes at the place: the radar and the precipitation estimate from now to 90 minutes, for each frame, read from one tile
+// of radar/v3/<issue>/soon.bin (pipeline/soon.py), as the page read them from the radar images (pointSeries). issue: the radar run the
+// page shows (meta.issued), kept 3 hours; the newest when left out or no longer kept. -> {issue, series: [{minutes, kind, at, near,
+// covered, pat, pnear, psnow, pice}]}, series null outside the radar area.
+const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+export async function soonPart(lat, lon, issue, ctx) {
+  const L = await cached('sn/latest', async () => [await (await fetch(`${DATA}/radar/soon/latest.json`, { cf: { cacheTtl: 0 } })).json(), 30], ctx);
+  if (!L) return null;
+  const want = issue && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(issue) && Date.now() - Date.parse(issue) < 2.5 * H1 ? issue : L.issue;
+  // (a run newer than the cached pointer is read all the same: its file is uploaded before the page can name it; the grid and frames are fixed)
+  if (Date.now() - Date.parse(want) > 30 * 60e3) return null;           // the radar runs have stopped: no series rather than an old one
+  const b = L.bounds, cx = Math.floor((lon - b.west) / (b.east - b.west) * L.width);
+  const cy = Math.floor((mercY(b.north) - mercY(lat)) / (mercY(b.north) - mercY(b.south)) * L.height);
+  if (cx < 0 || cy < 0 || cx >= L.width || cy >= L.height) return { issue: want, series: null };
+  const file = `radar/v3/${want.slice(0, 19).replace(/[-:T]/g, '')}/soon.bin`, T = L.tile, nt = L.tiles_x * L.tiles_y;
+  return cached(`sn/${want}/${cx},${cy}`, async () => {
+    const offs = await cached(`sn/${want}/offsets`, async () => {
+      const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=0-${4 * (nt + 1) - 1}` } });
+      if (r.status !== 206 && r.status !== 200) throw new Error('soon ' + r.status);
+      return [Array.from(new Uint32Array((await r.arrayBuffer()).slice(0, 4 * (nt + 1)))), 3 * 3600];
+    }, ctx);
+    const k = Math.floor(cy / T) * L.tiles_x + Math.floor(cx / T);
+    const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${offs[k]}-${offs[k + 1] - 1}` } });
+    if (r.status !== 206 && r.status !== 200) throw new Error('soon tile ' + r.status);
+    const a = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const at = (f, v) => a[((f * 6 + v) * T + (cy % T)) * T + (cx % T)];
+    const series = L.frames.map((fr, f) => {
+      const v = at(f, 0), red = at(f, 2), hasP = red !== 255, rn = at(f, 3);
+      return { minutes: fr.minutes, kind: fr.kind, at: v ? v - 1 : -1, near: at(f, 1), covered: v !== 0,
+        pat: hasP ? (red ? (red - 1) / 20 : -1) : null, pnear: hasP ? (rn ? (rn - 1) / 20 : -1) : null,
+        psnow: hasP && rn && L.typed ? at(f, 4) / 255 : null, pice: hasP && rn && L.typed && L.iced ? at(f, 5) / 255 : null };
+    });
+    return [{ issue: want, series }, 3 * 3600];
+  }, ctx);
+}
+function soon(url, ctx) {
+  const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return new Response('lat and lon required', { status: 400, headers: CORS });
+  return soonPart(lat, lon, url.searchParams.get('issue'), ctx)
+    .then((v) => v ? reply(JSON.stringify(v), 'application/json', 'public, max-age=60') : new Response('No radar data', { status: 503, headers: CORS }))
+    .catch(() => new Response('No radar data', { status: 502, headers: CORS }));
 }
 // the NBM's chances of precipitation at the place (pipeline/pop.py): one tile of pop/ by byte range, as daysPart. [{a, b, v}] windows of 1, 6
 // and 12 hours (ms; v in percent), missing ones left out; [] outside the NBM grid; null when there is none

@@ -74,6 +74,11 @@ jobs:
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*.bin' \
               --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable"
           fi
+          # the pointer to the newest 90-minute file for the Worker (pipeline/soon.py), after the file itself
+          if [ -f "$RUNNER_TEMP/detail/radar/soon/latest.json" ]; then
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/detail/radar/soon/latest.json" s3://ww-data/radar/soon/latest.json --only-show-errors \
+              --content-type application/json --cache-control "public, max-age=30"
+          fi
           old2=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S); oldf=$(date -u -d '1 hour ago' +%Y%m%d%H%M%S)
           for n in $(grep -oE '[0-9]{14}\.bin' "$RUNNER_TEMP/have2.txt"); do
             if [ "${n%.bin}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/radar/v2/scan/$n" --only-show-errors || true; fi

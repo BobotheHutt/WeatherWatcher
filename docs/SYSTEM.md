@@ -414,15 +414,20 @@ Checked locally with recorded inputs for Kansas City, Seattle, Buffalo, Anchorag
 page errors, and the numbers shown equal the timeline's.
 
 Stopgaps that remain (each inside the timeline, so the page does not change when they are replaced): the chance from the NWS blocks
-outside the NBM CONUS grid (elsewhere the NBM's, RESEARCH 25); amounts spread evenly over the NWS 6-hour blocks; the 5-minute radar part (the 90-minute strip and the
-radar headline) is still assembled in the browser from our frames.
+outside the NBM CONUS grid (elsewhere the NBM's, RESEARCH 25); amounts spread evenly over the NWS 6-hour blocks. The 5-minute radar part (the 90-minute strip and the radar headline) moved to the
+Worker on 2026-12-18: each radar run writes the values the page read from its images at every 4.4 km cell (`pipeline/soon.py`,
+`radar/v3/<issue>/soon.bin`, by tile), and `/v1/soon` reads one tile for a place and the radar run the page shows. Checked: identical to
+the page's own reading at 303 places (51,813 values); the page downloads no radar images for it (69 before, at a place with snow). The
+words of the strip and the headline are still made in the browser from those values; if the Worker has none, the page reads the images
+as before.
 
 Type to 10 hours (2026-12-13): `pipeline/ptype.py`, a second job of the hourly workflow, writes `type/<T>/` (snow and icing, T to T+9 h, on
 the 4.4 km working grid, in tiles read by byte range). The map's model hours take their type from it, and so does the "now" frame where it
 fell back to the HRRR's snow category; the Worker reads the place's cell (`typePart`) and the timeline sets the type of the hours it covers
 (`ourType`: icing at 0.5, else snow at 0.5, else rain, as tested in RESEARCH 23). After those hours the type is the NWS grid's weather.
 Within the first 2 hours, where the map shows precipitation it is typed by the radar-based model (RESEARCH 21), while the timeline's hours
-use the hourly models; the two agree in most places, and become one when the radar part moves into the timeline.
+use the hourly models; the two agree in most places. The radar part is now read by the Worker (above) but still beside the timeline,
+not in its hours, so this difference remains.
 
 Chance of precipitation from the NBM (2026-12-13): `pipeline/pop.py`, a job of the days 1 to 3 workflow (four times a day), writes
 `pop/<T>/` (the NBM's 1-hour chances to 36 hours and its 6- and 12-hour chances to 174 hours, as whole percents in tiles on the NBM

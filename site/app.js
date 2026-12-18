@@ -1374,19 +1374,28 @@ function pointSentence(s) {
   if (a && a.minutes !== e.minutes) return `${word} likely to start in ${e.minutes} to ${a.minutes} minutes.`;
   return `${word} likely to start in about ${e.minutes} minutes.`;
 }
-// radar at this place, for the summary line: a cheap check on the national images first
+// radar at this place, for the summary line and the 90-minute strip: read by the Worker (/v1/soon, pipeline/soon.py) for the radar run the
+// page shows, so the page downloads no radar images for it; if the Worker has none, from the images here as before (national first)
+async function soonApi(loc) {
+  const r = await fetch(`${API}/v1/soon?lat=${loc.lat.toFixed(4)}&lon=${loc.lon.toFixed(4)}&issue=${encodeURIComponent(S.meta.issued)}`);
+  if (!r.ok) throw new Error('soon ' + r.status);
+  const v = await r.json(); if (v.issue !== S.meta.issued) throw new Error('soon: another radar run');
+  return v.series;
+}
 async function loadSoon() {
   R.soon = Date.now();
   try { await getMeta(); } catch (e) { return; }
   if (!S.loc) return;
   const loc = S.loc, ver = version();
   let s = null, fine = false;
-  try {
-    const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2, 30);
-    // the regional images only when something is near on the national ones (reflectivity, or the flag every 30 minutes)
-    fine = !!nat && (Math.max(...nat.map((x) => x.near)) >= 15 || nat.some((x) => x.pnear != null && x.pnear >= PRECIP_SHARE));
-    s = fine ? await pointSeries('regional', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2) : nat;
-  } catch (e) { s = null; fine = false; }
+  try { s = await soonApi(loc); fine = true; } catch (e) {
+    try {
+      const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2, 30);
+      // the regional images only when something is near on the national ones (reflectivity, or the flag every 30 minutes)
+      fine = !!nat && (Math.max(...nat.map((x) => x.near)) >= 15 || nat.some((x) => x.pnear != null && x.pnear >= PRECIP_SHARE));
+      s = fine ? await pointSeries('regional', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2) : nat;
+    } catch (e2) { s = null; fine = false; }
+  }
   if (loc !== S.loc || ver !== version()) return;
   S.series = s; S.seriesFine = fine;
   if (F.data) { F.data.pn = precipNow(F.data); renderNow(F.data); renderNext(F.data); } else renderAhead();
