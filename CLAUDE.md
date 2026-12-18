@@ -32,6 +32,8 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 
 ## Engineering rules
 
+- Design comes first, and no shortcuts. Nothing on the page may contradict anything else on the page: for each quantity, place and time there is one value, and every display reads it (`docs/CONSISTENCY.md`). A known break of this or any other rule is never left in place as a documented stopgap: stop and tell the owner, with the fix, before building anything else. When two rules pull against each other, ask the owner; do not pick one quietly.
+
 - A component ships only if it beats the baseline on held-out data with a bootstrap interval that excludes zero. Report neighborhood skill (FSS), POD, FAR and bias next to CSI.
 - Never tune on the held-out dates (the 15th of each month in 2025). Development dates are the 8th and 22nd.
 - Public-sensor data needs quality control. 1-minute ASOS wind data contains spikes of 109 to 125 kt next to a 15 to 20 kt gust; drop wind more than 8 kt above the gust, then apply a 3-minute median.
