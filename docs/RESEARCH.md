@@ -1966,49 +1966,6 @@ the ship rule there. So the one call for the first 2 hours is the HRRR-and-stati
 already use; the radar decides where precipitation falls, not its type. The icing call is already one model (section 22 has no radar
 input). Script `research/type_one.py`; output `research/results/type_one.txt`.
 
-## 31. T1: the cost of the store (2026-12-18)
-
-Premise test T1 of `docs/REDESIGN.md`: what one version of the store costs to build, keep and read. One store version was built from the
-NBM run of 2026-12-18 00 UTC (CONUS, 2.5 km, 1597 x 2345 points), now to day 7 at the NBM's own steps (hourly to 48 hours, then every
-3 hours to 168: 88 steps), with 15 fields: temperature, dew point, wind speed, gust, direction, cloud cover, chance of 0.01 inch,
-amount, the chances of rain, freezing rain, snow and sleet, snowfall, thunder and visibility. Accumulations and chances are the
-shortest window ending at each step. 100 of the 1,320 field-steps are absent from the run (visibility 38, thunder 22, chance 20,
-snowfall 20; mostly where the run has no window ending at that step).
-
-Values are stored in display units, one byte each (whole degrees F, whole mph, 2 degrees, whole percent, tenths of an inch of snow,
-quarter miles), with the amount in hundredths of an inch in two bytes.
-
-| Measure | Result |
-|---|---|
-| GRIB fetched from NOAA's bucket (byte ranges) | 1.56 GB, 2 minutes with 8 threads on this machine |
-| Peak memory | 8.7 GB (the runners have 16 GB) |
-| Place tiles of 16 x 16 points (40 km), all fields and steps, deflate | 14,700 tiles, 575 MB in all; median 35 KB, 95th percentile 75 KB; built in 1.7 minutes on one core |
-| Place tiles of 32 x 32 points | 3,700 tiles, 531 MB; median 127 KB |
-| Place tiles of 64 x 64 points | 925 tiles; median about 0.4 MB (an earlier run with a wrong temperature unit; the 16 and 32 rows are correct) |
-| Map images, one 8-bit PNG per field and step at full resolution | 1,320 images, 482 MB; 0.6 to 0.9 MB each for temperature, wind and cloud, under 0.1 MB for the rare fields |
-| The rest (unit conversion) | 0.7 minutes |
-| Reading a place in Node: inflate one 16 x 16 tile with DecompressionStream | 1.8 ms warm, 2.5 ms cold; reading one point's 15 x 88 values: under 0.01 ms |
-
-So one version of the whole store is about 1.06 GB and 5 to 6 minutes of compose on a 4-core runner. Storing time differences
-instead of values made the tiles larger (511 against 448 MB before the temperature fix), so values are stored as they are.
-
-GitHub Actions in the 24 hours before the test: 343 runs. The nowcast was started 293 times (1,365 runner minutes, about 4.5 minutes
-each; the Worker starts it every 5 minutes), the hourly correction 28 times (221 minutes), the rest 41 minutes. The repository is
-public, so standard runner minutes are not billed.
-
-Reading: the store is affordable if a part is rewritten only when its own source changes. The whole store rebuilt every hour would be
-about 25 GB a day uploaded and 2 to 2.5 hours of runner time a day. Split by source and time span, the parts are:
-- the NBM part (days 0 to 7), four versions a day (the runs with the 1-hour chances, section 25): about 4 GB and about 25 minutes a day;
-- the hourly part (the correction, now to 15 hours with its fade): about 15 of 88 steps, about 180 MB an hour;
-- the radar part (0 to 3 hours, precipitation only), every 5 minutes: the nowcast's output today.
-The Worker then reads one tile per part (three or four byte-range reads, as it does today), inflates them in about 2 ms each, and
-the timeline build takes 1 to 9 ms (`docs/SYSTEM.md` 10.10). That is well inside the Workers plan. T1's fallbacks (a coarser grid after
-48 hours, fewer map fields) are not needed.
-
-Not measured here: the upload time from a runner to R2, the cache hit rate per request (that needs traffic data this session cannot read;
-traffic is low), and what a visitor downloads for the map, which draws only a few fields at the map's own resolutions (measured when the
-map is built, step 6). Scripts `research/store_t1_fetch.py` and `research/store_t1_sizes.py`.
-
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -2046,7 +2003,6 @@ Cleaner labels (section 29; about 5 minutes):
 ```bash
 WW_DATES=$WW_DATA/premise/dates_all.txt python3 present_labels.py --json $WW_DATA/premise/present_labels.json
 python3 type_one.py --json $WW_DATA/premise/type_one.json       # section 30, about 10 minutes
-python3 store_t1_fetch.py 2026121800 $WW_DATA/premise && (cd $WW_DATA/premise && python3 $OLDPWD/store_t1_sizes.py)   # section 31, about 10 minutes, 7.3 GB of disk
 ```
 
 Western snow checks (section 18; about 20 minutes for the inputs, about 25 for the checks):

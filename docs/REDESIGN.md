@@ -18,17 +18,6 @@ snow amount, thunder, visibility and fog. A compose job (GitHub Actions) rebuild
 and writes it under a new manifest version (10.5). The map draws the store's fields (10.6: one image per field and time); the Worker reads
 the place's cell from the same version (10.6: tiles by place). A source never reaches a display except through the store.
 
-**The store is split into parts by source and time span (T1, RESEARCH 31; proposed 2026-12-18, awaiting the owner's approval).** A
-whole version of the store is about 1 GB and 5 to 6 minutes of compose, so it is not rebuilt as a whole every hour. Each quantity at
-each time belongs to exactly one part, which holds its final, blended value; a part is rewritten only when a source it holds changes:
-- the radar part: precipitation from now to 3 hours (the 5-minute steps and the handover of rule 3a), every 5 minutes;
-- the hourly part: every other quantity from now to 15 hours (our correction and its fade to the NBM), every hour;
-- the NBM part: everything after those, to day 7, four times a day (the runs with the 1-hour chances).
-
-A part that blends toward a later part reads that part's values at the version named in the manifest, so the seam is computed once and
-both sides of it agree. The manifest names one version of each part; the Worker reads one tile from each, and the map one image per
-field and time from the part that owns it.
-
 Observations are not forecasts and stay observations: the station report is "now" for temperature, wind, humidity, pressure and
 visibility, and the radar is "now" for precipitation. The Worker puts both into the timeline (10.7: the field around a fresh report is
 blended toward it). Where the radar covers the place, the words for precipitation now come from the radar's state, and the station's
@@ -118,7 +107,7 @@ display.
 
 | # | Question | Fallback if it fails |
 |---|---|---|
-| T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day Done 2026-12-18 (RESEARCH 31): affordable with the store split into parts (section 1); fallback not needed. Cache hits and upload time not measured | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
+| T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
 | T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
 | T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts) | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |
