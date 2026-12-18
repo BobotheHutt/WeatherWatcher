@@ -1,6 +1,6 @@
-# Completing SYSTEM.md Part 10: one value per quantity, place and time (revision 3, 2026-12-18)
+# Completing SYSTEM.md Part 10: one value per quantity, place and time (revision 4, 2026-12-18)
 
-Status: plan, not built. Revision 3, after audits of revisions 1 and 2 (findings at the end) and the owner's answers to them.
+Status: plan, not built. Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
 This is not a new design. `docs/SYSTEM.md` Part 10 (accepted 2026-12-13) already requires one timeline per place as the only source of
 what the page shows (10.1), moves everywhere at once (10.2), checks that stop a build (10.4), one version per page load through a manifest
@@ -21,7 +21,7 @@ the place's cell from the same version (10.6: tiles by place). A source never re
 Observations are not forecasts and stay observations: the station report is "now" for temperature, wind, humidity, pressure and
 visibility, and the radar is "now" for precipitation. The Worker puts both into the timeline (10.7: the field around a fresh report is
 blended toward it). Where the radar covers the place, the words for precipitation now come from the radar's state, and the station's
-reported weather is shown only for what the radar cannot see (fog, mist, haze, smoke); without radar coverage the station report decides.
+reported weather is shown only for what the radar cannot see (fog, mist, haze, smoke, and thunder, which also comes from lightning data); without radar coverage the station report decides.
 The browser decides nothing: `precipNow()` and every other override in `site/app.js` go away.
 
 ## 2. Which source fills each part (each subject to its test in section 5)
@@ -62,7 +62,8 @@ Rules:
    the place shows it (the same learned estimate and threshold). The headline, the strip, the "Now" column, the precipitation tile and
    Coming up read these steps.
 2. **An hour inside the radar part is shown by its states.** If any of its steps at the place is wet, the hour shows the state ("Rain",
-   with its type, intensity and minutes) and no chance. Its chance for the day (rule 4) and for the checks is how often a forecast wet
+   with its type, intensity and minutes) and no chance. The step at "now" is an observation and counts as certain: while precipitation is falling now, the rest of today is 100%. A forecast
+   step's chance for the day (rule 4) and for the checks is how often a forecast wet
    step at that lead turns out wet at the place (T9), not 100%: a marginal step at 100 minutes is less certain than one now. If all its
    steps are dry, the hour shows the calibrated chance of precipitation starting in it (T3), which covers new precipitation the radar cannot
    see. The hour that crosses the 2-hour edge combines its covered steps and the rest by a rule fitted and tested in T3 (not by assuming
@@ -73,15 +74,22 @@ Rules:
    place shows its chance as a number, so the map shows precipitation at the place exactly when the hour shows 50% or more. The words stay
    the NWS terms used everywhere (the normal practice of the NWS and of weather sites: 30 to 50% "chance", 60 to 70% "likely", 80% or
    more stated plainly); the match between map and hour is on the number, not the word. An hour under 50% with a dry map is consistent by
-   definition.
+   definition. Frames between two hours blend the two hours' chance values in place, without moving them along the motion, and then draw
+   at 50%, so no in-between frame draws precipitation at a place where neither hour reaches 50%. Motion after 2 hours is therefore less
+   smooth than today's model hours; that is the cost of the match.
 3a. **The handover at 2 hours.** From 2 to 3 hours the drawn area moves gradually from the radar's wet area to the 50% area (10.7): each
    frame draws the union of the radar part carried forward, faded by lead, and the 50% area, faded in; the hour at the place shows the
-   value that frame draws there (a state where the radar part still draws it, else the chance). The rule is tested on the record for jumps
-   in drawn area and for skill (T9).
-4. **Days and nights are chances**, computed from the hours (10.3), with each wet radar hour counted at its verified chance (rule 2).
+   value that frame draws there (a state where the radar part still draws it, else the chance). Carrying the radar part past 2 hours is new forecasting:
+   T9 compares it with the NBM at 2 to 3 hours under the ship rule, and if it loses, the handover ends at 2 hours. It is also tested
+   for jumps in drawn area.
+4. **Days and nights are chances**, computed from the hours (10.3), with each wet radar hour counted at its verified chance (rule 2) and "now" as certain. Combining radar hours with the NBM windows is a
+   new day chance, tested on held-out dates against RESEARCH 25's NBM-only day chance (T10) before it ships; if it fails, the day chance
+   is the larger of the NBM day chance and the radar hours' combined chance, which keeps every hour below its day.
 5. **Amounts follow states and chances.** A wet radar step carries its amount (from the radar rate, T4), at least 0.01 in for a wet hour,
    so "Rain" never shows 0.00 in. An hour after the radar part carries the NBM amount. Every hour's amount of 0.01 in or more is shown, and
-   a day's amount is the sum of its hours (10.4), so no day shows an amount its hours do not.
+   a day's amount is the sum of its hours (10.4), so no day shows an amount its hours do not. An amount shows at any chance: the expected amount, as the NWS publishes it, so a 12% hour
+   can show 0.02 in. Snow: a wet snow hour carries at least 0.1 in, every hour's snow of 0.1 in or more is shown, and a day's snow is the
+   sum of its hours.
 
 Decided (B), 2026-12-18: the map's future frames draw a 50% chance or more (rule 3).
 
@@ -107,7 +115,8 @@ display.
 | T6 | NBM rain, snow and ice after hour 10 against the NWS grid's weather | The NWS grid's weather as the type source after hour 10, for map and timeline alike |
 | T7 | NBM snowfall against NDFD snowfall (the snow maps' source today), held out | The snow maps and the timeline both take NDFD snowfall |
 | T8 | NBM thunder, visibility and fog against the NWS grid | The NWS grid for those quantities, for every display |
-| T9 | How often a forecast wet radar step verifies, by lead (the record of published radar forecasts); the 2-to-3-hour handover (rule 3a) for jumps in drawn area and skill | A wet step counts at the lowest verified rate of its lead band; the handover at its tested length |
+| T9 | How often a forecast wet radar step verifies, by lead (the record of published radar forecasts); the radar part carried 2 to 3 hours against the NBM (ship rule), and the handover's jumps in drawn area | A wet step counts at the lowest verified rate of its lead band; the handover ends at 2 hours |
+| T10 | The day chance with radar hours (rule 4) against RESEARCH 25's NBM-only day chance, held out | The larger of the NBM day chance and the radar hours' combined chance |
 
 ## 6. Display rules carried over from 10.8
 
@@ -122,7 +131,7 @@ display.
 Each step is finished and tested before the next one starts; nothing is left half moved (10.2).
 
 1. T1, then the manifest (10.5) and the 10.4 checks that already exist on paper, including "the map field equals the timeline".
-2. T2, T3 and T9 (the design depends on them), then T4 to T8.
+2. T2, T3, T9 and T10 (the design depends on them), then T4 to T8.
 3. The store and the compose job, filled from today's sources; the timeline built from it must give today's page, checked place by place.
 4. The sources in the store switched as their tests pass, with their fallbacks where they fail.
 5. The radar part into the timeline (section 3); every browser override removed.
@@ -168,3 +177,13 @@ Each step is finished and tested before the next one starts; nothing is left hal
 8. The satellite's cloud probability is not cloud cover: T5.
 9. The crossing hour assumed independence: rule 2 (fitted and tested in T3).
 10. Actions minutes and dispatches: T1.
+
+## Audit of revision 3 (2026-12-18), and where each finding is handled
+
+1. "Rain now" next to a day chance under 100%: rule 2 (the step at "now" is certain) and rule 4.
+2. In-between map frames moved along the motion could draw rain where neither hour reaches 50%: rule 3 (blend in place, then draw).
+3. Carrying the radar part from 2 to 3 hours is new forecasting: rule 3a and T9 (against the NBM; else the handover ends at 2 hours).
+4. The day chance with radar hours is an untested combination: rule 4 and T10.
+5. An amount at a low chance: rule 5 (the expected amount, at any chance, as the NWS publishes it).
+6. Snow amounts had no rules: rule 5.
+7. Thunder now was lost: section 1 (station report and lightning data).
