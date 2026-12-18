@@ -1942,6 +1942,30 @@ nothing, and labeling them as precipitation teaches the model to call precipitat
 scoring effect: about 3 points of CSI (59% to 62%) and 5 of FAR come from these station-hours, a limit of the "now" label rather than of
 the estimate. Western snow stays the weakest group; section 18's other causes (rain reports, warm-air calls) are in how it is scored.
 
+## 30. One rain-or-snow call for the first 2 hours (2026-12-18)
+
+The page types the first 2 hours twice: the map and the 90-minute radar strip use the radar-based learned type (section 21, the "now"
+call moved along the radar motion), and the timeline's hours use the HRRR-and-stations model (section 23, no radar input). The two can
+disagree at a place. Which one should make the one call? Held-out station-hours (the 15th) with typed precipitation present in both tests'
+tables: 32,464 rows on 11 dates, 9,588 of them snow; truth is the report saying snow. Each model is fitted on its own development dates,
+with its own threshold (0.5 for section 21's P(snow), as the page; 0.48 for section 23's). At lead 2 the radar-based call is the one made
+at the same station 2 hours earlier, without the motion the live map applies, so it is a lower bound of the live call there.
+
+| Call | Correct | Snow CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|
+| Radar-based, lead 0 | 97% [96, 99] | 91% [83, 97] | 97% | 6% | 1.03 |
+| HRRR-stations, lead 0 | 98% [97, 100] | 94% [85, 98] | 97% | 4% | 1.01 |
+| Radar-based, lead 2 (no motion) | 96% [94, 99] | 88% [78, 97] | 95% | 7% | 1.02 |
+| HRRR-stations, lead 2 | 98% [97, 100] | 93% [85, 98] | 96% | 3% | 1.00 |
+
+HRRR-stations minus radar-based: lead 0 snow CSI +0.022 [+0.004, +0.032], correct +0.007 [+0.001, +0.014]; lead 2 snow CSI +0.050
+[+0.009, +0.071] (against the lower bound). The two calls agree on 98.3% of rows at lead 0.
+
+Reading: the HRRR-and-stations model is the better call at lead 0, the lead where the radar-based type should be strongest, and it passes
+the ship rule there. So the one call for the first 2 hours is the HRRR-and-stations model, the one the timeline and the map's model hours
+already use; the radar decides where precipitation falls, not its type. The icing call is already one model (section 22 has no radar
+input). Script `research/type_one.py`; output `research/results/type_one.txt`.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
@@ -1978,6 +2002,7 @@ Cleaner labels (section 29; about 5 minutes):
 
 ```bash
 WW_DATES=$WW_DATA/premise/dates_all.txt python3 present_labels.py --json $WW_DATA/premise/present_labels.json
+python3 type_one.py --json $WW_DATA/premise/type_one.json       # section 30, about 10 minutes
 ```
 
 Western snow checks (section 18; about 20 minutes for the inputs, about 25 for the checks):

@@ -1,0 +1,16 @@
+32464 held-out station-hours with typed precipitation in both tables (9588 snow) on 11 dates
+
+| Call | Correct | Snow CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|
+| Radar-based, lead 0 | 97% [96, 99] | 91% [83, 97] | 97% [91, 99] | 6% [2, 10] | 1.03 |
+| HRRR-stations, lead 0 | 98% [97, 100] | 94% [85, 98] | 97% [92, 99] | 4% [1, 9] | 1.01 |
+| Radar-based, lead 1 (same station, no motion) | 97% [95, 99] | 90% [81, 97] | 96% [88, 99] | 6% [2, 11] | 1.02 |
+| Radar-based, lead 2 (same station, no motion) | 96% [94, 99] | 88% [78, 97] | 95% [85, 99] | 7% [2, 11] | 1.02 |
+| HRRR-stations, lead 2 | 98% [97, 100] | 93% [85, 98] | 96% [91, 99] | 3% [1, 8] | 1.00 |
+
+HRRR-stations, lead 0 minus Radar-based, lead 0: snow CSI +0.022 [+0.004, +0.032], correct +0.007 [+0.001, +0.014]
+HRRR-stations, lead 2 minus Radar-based, lead 2 (same station, no motion): snow CSI +0.050 [+0.009, +0.071], correct +0.017 [+0.002, +0.030]
+
+The two calls agree at lead 0 on 98.3% of rows.
+599 s
+
