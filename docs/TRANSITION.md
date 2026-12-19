@@ -16,10 +16,11 @@ one to the other changes the drawn area. What we know:
 | Mix, unmatched | 9% | better, but the area thins | 35b, 35c |
 | Mix matched to the larger-weight source (P1) | 36% at 4 h | slightly better than P2 to 4 h | 35c |
 | **Mix matched to weighted quantiles (P2)** | **9%** | **better than the switch at every lead** | 35c |
-| Range with "keep the last state" (H) | 14% | worse than P2 | 35d |
+| Range with "keep the last state" (H) | 14% (typical 4.1%) | better than the switch; 0.000 to 0.039 below P2 | 35d |
 
 Inside the radar part the map changes about 4 to 5% per frame, and that is the target: a visitor should not be able to see where the
-change happens. P2 is the candidate to beat.
+change happens. The aim of this work is the smoothest change that is still accurate enough (section 3), not the most accurate map:
+P2 is the most accurate rule found so far and serves as the reference for "accurate enough".
 
 **Why H failed** (the lessons for this design):
 - a pixel kept showing precipitation only because it showed it a frame before, so the map drifted away from both forecasts;
@@ -43,14 +44,33 @@ change happens. P2 is the candidate to beat.
 
 ## 3. What "best" means (decided before any scoring)
 
-In this order:
-1. **Accuracy no worse than P2 at any lead from 2.5 to 5 hours**, on the development dates: FSS at 33 km and 120 km, CSI against the MRMS
-   precipitation flag, CSI at stations against reports, with 95% intervals over dates. The **hour** each frame set implies is also
-   scored (a station's hour shown wet against 0.01 in measured, T3's truth), because a rule that moves rain sweeps it over more places
-   within an hour and so shows more wet hours.
-2. **The smallest largest change between frames**, over all runs (the 95th percentile of runs as well as the total).
-3. **No flicker:** a pixel should change at most once in any 60 minutes. Counted as the share of pixels that change twice or more.
-4. **The smallest typical change between frames**, and an area that moves steadily from the radar part's to the NBM's.
+The range exists to buy a smoother change with a little accuracy, so accuracy is a pass mark and smoothness is the ranking.
+
+**Accurate enough** (both, at every lead from 2.5 to 5 hours):
+1. **Better than the switch at 3 hours** (decision D as recorded): on the development dates for the search, and on the held-out dates for
+   the winner with 95% intervals over dates that exclude zero.
+2. **Within the tolerance of the best estimate (P2).** The tolerance is the difference the data could not tell apart: how much worse the
+   neighboring weights (0.25 either side of the chosen weight) were than the chosen weight on the development dates in RESEARCH 35b.
+   The candidate's mean shortfall from P2 on the development dates may not exceed it:
+
+   | Lead | Chosen weight | FSS 33 km tolerance | Station CSI tolerance |
+   |---|---|---|---|
+   | 3 h | 0.75 | 0.013 | 0.007 |
+   | 3.5 h | 0.75 | 0.009 | 0.008 |
+   | 4 h | 0.5 | 0.011 | 0.015 |
+   | 4.5 h | 0.25 | 0.003 | 0.003 |
+
+   At 2.5 hours and before and at 5 hours and after, the map is fixed (section 2 rule 1). Also reported, not ranked: FSS at 120 km, CSI,
+   POD, FAR and bias against the MRMS precipitation flag, and the **hour** each frame set implies (a station's hour shown wet against
+   0.01 in measured, T3's truth), because a rule that moves rain sweeps it over more places within an hour.
+
+**Then the smoothest**, in this order, among the rules that are accurate enough:
+1. **The smallest largest change between frames**, over all runs (the 95th percentile of runs as well as the total).
+2. **No flicker:** a pixel should change at most once in any 60 minutes. Counted as the share of pixels that change twice or more.
+3. **The smallest typical change between frames**, and an area that moves steadily from the radar part's to the NBM's.
+
+By this measure the quick range rule of RESEARCH 35d was accurate enough at 4.5 hours and too far below P2 at 3 to 4 hours (0.014 to
+0.039), and it was not smoother where it matters: its largest change was 14% against P2's 9%.
 
 ## 4. The candidate families
 
@@ -102,10 +122,10 @@ without anchors (T9e); any rule with no value behind the picture (rule 3).
 2. **Screen**: about 20 development runs (about 12 minutes to store), every family and setting, alone and combined: A (4 anchor spacings
    x 3 ways) x B (5 ranges x 2 paths, or none) x D (3 weight rules) x E (4 decays or none) is about 1,500 combinations, plus C. Each is a
    few seconds per run from the stored fields, except the motion in A2 and E (about a second per frame pair; computed once per run and
-   reused). A candidate is dropped as soon as its accuracy is clearly below P2's.
+   reused). A candidate is dropped as soon as it is clearly outside the accuracy pass mark of section 3.
 3. **Narrow**: the best 5 to 10 on all 168 development runs, with the intervals of section 3.
 4. **Check**: the one winner on the 84 held-out runs, against P2 and against the switch. It ships only if it beats the switch with
-   intervals that exclude zero and is no worse than P2.
+   intervals that exclude zero, stays within section 3's tolerance of P2, and is smoother than P2 (its largest change between frames).
 
 ## 6. What I expect, and what to try first
 
@@ -115,7 +135,7 @@ Expectations, to be checked by the search, not assumed:
 - **A2 next** (motion between anchors at 30 minutes, with A1 for what only one anchor has). It turns most of the change into movement,
   which the eye reads as weather rather than as a seam.
 - **A3 or B for the last few percent.** They spread what remains evenly over the frames; with anchors they cannot drift.
-- P2 alone is likely to stay close to the best on accuracy; the gain of this work is mostly in how the change looks, and E is the
+- P2 is likely to stay the most accurate drawing; the gain of this work is in how the change looks, and E is the
   only part likely to add accuracy.
 
 ## 7. Open points for the owner
