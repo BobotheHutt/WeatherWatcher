@@ -43,7 +43,14 @@ jobs:
       group: nowcast
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      # a fetch from github.com that hangs is retried after 1 minute instead of git's own 300 s (RESEARCH 31)
+      - id: co
+        uses: actions/checkout@v5
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.co.outcome == 'failure'
+        uses: actions/checkout@v5
+        timeout-minutes: 2
       - uses: ./.github/actions/pyenv
       - name: 1 km files already stored
         id: have
@@ -157,8 +164,14 @@ jobs:
       group: nowcast-satellite
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - id: co
+        uses: actions/checkout@v5
         if: env.R2 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: env.R2 != '' && steps.co.outcome == 'failure'
+        uses: actions/checkout@v5
+        timeout-minutes: 2
       - uses: ./.github/actions/pyenv
         if: env.R2 != ''
       - name: Cloud images from the GOES satellites, then their manifest entry
@@ -197,8 +210,14 @@ jobs:
       group: nowcast-snow
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - id: co
+        uses: actions/checkout@v5
         if: env.R2 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: env.R2 != '' && steps.co.outcome == 'failure'
+        uses: actions/checkout@v5
+        timeout-minutes: 2
       - uses: ./.github/actions/pyenv
         if: env.R2 != ''
       - name: Snow maps (snow on the ground, past and forecast snowfall; made only when a source has a new issue), index.json last
