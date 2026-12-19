@@ -3,15 +3,19 @@
 One rerun of every issue time of t3.py (frames carried to 300 minutes, as t9c.py) keeps what any drawing rule needs, so that rules are
 scored from these files in seconds instead of by rerunning the pipeline:
     v      the learned estimate's frame codes (0 = no coverage, otherwise 1 + round(20 x value)), 120 to 300 minutes every 5 minutes
+    v0     the same at issue time (for moving the NBM toward the radar)
     c      the NBM 1-hour chance blended between hour midpoints (t9.py's A), 0 to 100, 120 to 330 minutes every 5 minutes
     o      the MRMS precipitation flag on the regional grid at 120, 150, ..., 300 minutes: 0 none, 1 precipitating, 255 no coverage
     valid  covered by the radar and the NBM
     sx, sy, sid   the stations of config/stations.json on the grid
 Development dates go to $WW_DATA/t9/fields/dev/, held-out dates to $WW_DATA/t9/fields/held/ (read only by the final check of one rule).
 
-    python3 t9f.py run [N]
+    python3 t9f.py run [N]              every issue time
+    python3 t9f.py screen N AT ...      the listed development issue times only (the screening set)
+    python3 t9f.py truth PART            for every stored run of PART (dev or held): the MRMS flag at every frame from 150 to 300 minutes
+                                         -> <run>_o.npz (o5: frames x grid, as o)
 """
-import sys, os, json, shutil, tempfile, subprocess, datetime as dt, concurrent.futures as cf
+import sys, os, json, glob, shutil, tempfile, subprocess, datetime as dt, concurrent.futures as cf
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,7 +62,7 @@ def sample(out):
         f2 = fl[mi, mj]; inside = (M['mi'] >= 0) & (M['mi'] < fl.shape[0]) & (M['mj'] >= 0) & (M['mj'] < fl.shape[1])
         ok = inside & (f2 > -3)
         o[i] = np.where(ok, (f2 > 0).astype(np.uint8), 255)
-    return dict(issued=np.array(str(t0)), v=v, c=c, o=o, valid=valid, sx=cx[sok].astype(np.int16), sy=cy[sok].astype(np.int16),
+    return dict(issued=np.array(str(t0)), v=v, v0=frame(0).astype(np.uint8), c=c, o=o, valid=valid, sx=cx[sok].astype(np.int16), sy=cy[sok].astype(np.int16),
                 sid=np.array([s['id'] for s, k in zip(st, sok) if k]))
 
 
@@ -86,7 +90,38 @@ def run_job(job):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def truth_job(fn):
+    out = fn[:-4] + '_o.npz'
+    if os.path.exists(out):
+        return fn, 'cached'
+    z = np.load(fn); t0 = dt.datetime.fromisoformat(str(z['issued'])); valid = z['valid']
+    M = t9.maps(None)
+    o = np.full((len(OSTEPS),) + valid.shape, 255, np.uint8)
+    for i, m in enumerate(OSTEPS):
+        fl = t9.mrms_flag(t0 + dt.timedelta(minutes=m))
+        if fl is None:
+            continue
+        mi, mj = np.clip(M['mi'], 0, fl.shape[0] - 1), np.clip(M['mj'], 0, fl.shape[1] - 1)
+        f2 = fl[mi, mj]; inside = (M['mi'] >= 0) & (M['mi'] < fl.shape[0]) & (M['mj'] >= 0) & (M['mj'] < fl.shape[1])
+        o[i] = np.where(inside & (f2 > -3), (f2 > 0).astype(np.uint8), 255)
+    np.savez_compressed(out + '.tmp.npz', o5=o); os.replace(out + '.tmp.npz', out)
+    return fn, 'ok'
+
+
+OSTEPS = tuple(range(150, 301, 5))
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == 'truth':
+        files = sorted(f for f in glob.glob(f'{FDIR}/{sys.argv[2]}/*.npz') if not f.endswith('_o.npz') and 'tmp' not in f)
+        with cf.ThreadPoolExecutor(4) as ex:
+            for i, (f, s) in enumerate(ex.map(truth_job, files)):
+                print(i + 1, len(files), os.path.basename(f), s, flush=True)
+    if sys.argv[1] == 'screen':
+        os.makedirs(f'{FDIR}/dev', exist_ok=True)
+        with cf.ProcessPoolExecutor(int(sys.argv[2])) as ex:
+            for i, (at, s) in enumerate(ex.map(run_job, [(a, 'dev') for a in sys.argv[3:]])):
+                print(i + 1, len(sys.argv) - 3, at, s, flush=True)
     if sys.argv[1] == 'run':
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 3
         for p in ('dev', 'held'):
