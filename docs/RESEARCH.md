@@ -2079,6 +2079,18 @@ everything); the learned estimate 65.0 s to 17.6 s, the 1 km loop 69.8 s to 37.5
 learned estimate's red channel, because the station reports had changed between the runs (1,826 against 1,444); that is why the replay.
 Runner times are to be measured on a day of runs.
 
+**C1 stages 1 and 2 on a day of runs (2026-12-18 17:55 to 2026-12-19 17:55 UTC).** `research/store_t1_actions.py 2026-12-19T17:55Z`
+(output `research/results/store_t1_stage2.json.gz`). The nowcast ran 293 times (288 dispatched by the Worker, 5 by GitHub's schedule);
+one scheduled run was cancelled by the workflow's concurrency rule while a dispatched run was still going, and no radar job failed.
+The radar job: median 135 s, 90th percentile 159 s, max 470 s; 55 of 293 runs over 150 s, one over 240 s. The one over 240 s (the run
+dispatched at 02:30 UTC on 2026-12-19) spent 300 s in `actions/checkout`, whose first fetch from github.com timed out after 300 s
+("Connection timed out after 300039 milliseconds") and succeeded on the retry; its pipeline took 118 s. The next longest job took 175 s.
+Against the target agreed on 2026-12-18 (median at most 150 s, max at most 240 s): **the median passes; the max fails by that one run**,
+whose excess is GitHub's network and not the pipeline. The other jobs of the run: satellite median 53 s (max 74 s), snow 19 s (88 s),
+cleanup 15 s (23 s); they run beside the radar job, not on its path. Stage times printed by 8 sampled runs: total median 87 s (max 127 s),
+download and decode 4.9 s, the handover 29.4 s, the 1 km loop 35.5 s, the learned estimate 14.0 s. Runner minutes over the day: 1,082 for
+the nowcast, 1,465 for every workflow; peak 5 jobs at once; queue wait median 6 s, max 192 s.
+
 ## 32. The manifest: R2's conditional writes (2026-12-18)
 
 Step 1b of `docs/REDESIGN.md` has every publishing job write its own entry of one manifest file in R2. Several jobs can finish at once (the

@@ -18,7 +18,9 @@ already takes 265 s of its 5 minutes at the median (over 5 minutes at the 90th p
 fallback does not address it. **Next:** the owner decides how the radar part is made to fit (`docs/AUDIT2.md` C1: the satellite, snow maps
 and station record off the radar's path, a prebuilt image instead of `pip install`, then profiling `fine` and `present`). Stage 1 was
 built on 2026-12-18 (`docs/AUDIT2.md` C1), and stage 2 (the compute in threads, the same output; 188 s to about 100 to 121 s here) the
-same day: measure both on a day of runs with `research/store_t1_actions.py` and add the numbers to RESEARCH 31. The target, agreed by the owner on 2026-12-18: the radar job's median at most 150 s, its max at most 240 s, over a day of runs. The first five runs after stage 2 took 124 to 148 s (median 138 s).
+same day: measure both on a day of runs with `research/store_t1_actions.py` and add the numbers to RESEARCH 31. The target, agreed by the owner on 2026-12-18: the radar job's median at most 150 s, its max at most 240 s, over a day of runs. The first five runs after stage 2 took 124 to 148 s (median 138 s). Measured on the day to 2026-12-19 17:55 UTC (293 runs, RESEARCH 31): median 135 s (passes),
+max 470 s (fails, one run: the checkout's connection to github.com timed out after 300 s; the pipeline took 118 s; the next longest job
+175 s). The owner decides whether the checkout gets a shorter timeout and a retry.
 **1b done 2026-12-18** (with `docs/AUDIT2.md` C3 and A3; RESEARCH 32): every publishing job writes its own entry of the manifest
 (`pipeline/manifest.py`; `manifest/latest.json` and `manifest/v/<id>.json` in R2, conditional writes); the radar run's files are in R2 under
 `radar/v3/<issue>/`; the page reads `/v1/manifest` once and names its id (m) in `/v1/forecast` and `/v1/soon`; the Worker reads every part at

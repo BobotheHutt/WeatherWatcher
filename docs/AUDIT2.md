@@ -82,7 +82,9 @@ Also: the Python packages come from a cached environment instead of `pip install
 
 **C1 stage 2 built 2026-12-18 (`pipeline/nowcast.py`, `pipeline/fine.py`).** The images are encoded in 4 threads and the 1 km leads are
 computed in 4 threads; the output is byte for byte the same (checked on replayed inputs, RESEARCH 31). The compute here fell from 188 s to
-100 to 121 s.
+100 to 121 s. On a day of runs (2026-12-18 17:55 to 2026-12-19 17:55 UTC, 293 runs; RESEARCH 31) the
+radar job took 135 s at the median and 159 s at the 90th percentile: the median meets the target, the max (470 s) does not, because of one
+run whose checkout waited 300 s on a timed-out connection to github.com (its pipeline took 118 s; the next longest job 175 s).
 
 **C2. Then run the radar on each new MRMS scan.** MRMS publishes every 2 minutes. With a critical path of about 60 to 90 s, a run per new
 scan (the Worker's cron checks the public bucket listing each minute, as AUDIT.md 6.4 proposed) shows radar about 2 to 3 minutes old instead
