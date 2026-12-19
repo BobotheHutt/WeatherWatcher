@@ -149,20 +149,20 @@ def score():
                 P['mrms'][key] = {'fss': {str(t9.WIN[j]): round(1 - s[j, 0] / s[j, 1], 4) for j in range(len(t9.WIN))},
                                   **cats(np.sum(list(ct[key].values()), 0))}
                 P['stations'][key] = cats(np.sum(list(sc[key].values()), 0))
-            # each kind against N: FSS at every window and CSI, 95% intervals over dates
-            for k in KINDS:
-                if k == 'N' or f'{k}{m}' not in fs:
+            # each kind against N and against R: FSS at every window and CSI, 95% intervals over dates
+            for k, base in [(k, b) for b in ('N', 'R') for k in KINDS if k not in ('N', b)]:
+                if f'{k}{m}' not in fs or f'{base}{m}' not in fs:
                     continue
-                A, B = fs[f'{k}{m}'], fs[f'N{m}']; Ac, Bc = ct[f'{k}{m}'], ct[f'N{m}']
+                A, B = fs[f'{k}{m}'], fs[f'{base}{m}']; Ac, Bc = ct[f'{k}{m}'], ct[f'{base}{m}']
                 com = {d: np.concatenate([A[d], B[d], Ac[d], Bc[d]]) for d in A if d in B}
                 L = len(t9.WIN) * 2
                 for j in range(len(t9.WIN)):
-                    P['diff'][f'{k}-N {m} fss{t9.WIN[j]}'] = t9.boot_ratio(
+                    P['diff'][f'{k}-{base} {m} fss{t9.WIN[j]}'] = t9.boot_ratio(
                         com, lambda s, j=j: (1 - s[2 * j] / s[2 * j + 1]) - (1 - s[L + 2 * j] / s[L + 2 * j + 1]))
                 csi = lambda c: c[0] / max(c.sum(), 1)
-                P['diff'][f'{k}-N {m} csi'] = t9.boot_ratio(com, lambda s: csi(s[2 * L:2 * L + 3]) - csi(s[2 * L + 3:2 * L + 6]))
-                S, T = sc[f'{k}{m}'], sc[f'N{m}']; cs = {d: np.concatenate([S[d], T[d]]) for d in S if d in T}
-                P['diff'][f'{k}-N {m} station csi'] = t9.boot_ratio(cs, lambda s: csi(s[:3]) - csi(s[3:]))
+                P['diff'][f'{k}-{base} {m} csi'] = t9.boot_ratio(com, lambda s: csi(s[2 * L:2 * L + 3]) - csi(s[2 * L + 3:2 * L + 6]))
+                S, T = sc[f'{k}{m}'], sc[f'{base}{m}']; cs = {d: np.concatenate([S[d], T[d]]) for d in S if d in T}
+                P['diff'][f'{k}-{base} {m} station csi'] = t9.boot_ratio(cs, lambda s: csi(s[:3]) - csi(s[3:]))
         res[part] = P
     os.makedirs(t9.RES, exist_ok=True)
     json.dump(res, open(f'{t9.RES}/t9c.json', 'w'), indent=1)

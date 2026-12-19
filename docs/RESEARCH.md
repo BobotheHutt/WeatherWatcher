@@ -2457,6 +2457,57 @@ Differences, held out:
   than either chance map at 150 minutes, and better at 180 by a margin whose interval reaches zero on FSS (CSI excludes zero).
 - So the handover can be smooth only where the map keeps drawing states. The choice is the owner's (REDESIGN section 8, decision D).
 
+### 35b. The crossover: the radar part carried to 5 hours against the NBM's 50% area, and mixes (2026-12-19)
+
+The owner's question after the picture of the 3-hour switch: if the map switches to the NBM at 3 hours, the NBM should be the more
+accurate map there; is it? `research/t9c.py` reruns every issue time of t3.py (168 development runs, 84 held out) with the radar
+extrapolation and the learned estimate's frames carried to 300 minutes in the harness. Every 30 minutes from 120 to 300 it scores R (the
+carried radar part, value 0.5 or more), N (the NBM 1-hour chance blended between hour midpoints, 0.5 or more, t9.py's A) and the mixes
+Mw = w x value + (1 - w) x chance at 0.5 or more for w = 0.25, 0.5 and 0.75. Truths: the MRMS precipitation flag (FSS, CSI, POD, FAR,
+bias on the regional grid) and, independent of the radar, the station reports within 10 minutes of the valid time (CSI). All 252 runs
+succeeded (two failed once without output and succeeded on rerun). Results: `research/results/t9c.json.gz`.
+
+FSS at 33 km (13 pixels) and frequency bias against the MRMS flag, held out:
+
+| Lead | R | N | M0.25 | M0.5 | M0.75 | R bias | N bias | M0.5 bias |
+|---|---|---|---|---|---|---|---|---|
+| 2 h | 0.694 | 0.567 | 0.613 | 0.669 | 0.690 | 0.77 | 0.53 | 0.56 |
+| 2.5 h | 0.648 | 0.567 | 0.602 | 0.643 | 0.651 | 0.75 | 0.53 | 0.53 |
+| 3 h | 0.605 | 0.565 | 0.592 | 0.619 | 0.616 | 0.72 | 0.53 | 0.51 |
+| 3.5 h | 0.565 | 0.560 | 0.581 | 0.597 | 0.582 | 0.70 | 0.53 | 0.49 |
+| 4 h | 0.536 | 0.560 | 0.575 | 0.582 | 0.559 | 0.68 | 0.53 | 0.47 |
+| 4.5 h | 0.505 | 0.556 | 0.565 | 0.566 | 0.533 | 0.66 | 0.52 | 0.45 |
+| 5 h | 0.473 | 0.556 | 0.559 | 0.547 | 0.504 | 0.64 | 0.52 | 0.43 |
+
+Differences with 95% intervals over dates, held out:
+- R - N, FSS 33 km: +0.082 [+0.016, +0.152] at 2.5 h; +0.042 [-0.028, +0.112] at 3 h; +0.008 [-0.066, +0.076] at 3.5 h; -0.022
+  [-0.094, +0.045] at 4 h; -0.049 [-0.123, +0.019] at 4.5 h; -0.081 [-0.155, -0.013] at 5 h. Station CSI: +0.032 [+0.020, +0.049] at
+  3 h; -0.026 [-0.037, -0.004] at 4.5 h; -0.061 [-0.074, -0.025] at 5 h.
+- Development, R - N, FSS 33 km: interval above zero to 3.5 h (+0.038 [+0.010, +0.065]), +0.003 [-0.025, +0.028] at 4 h, below zero
+  from 4.5 h (-0.029 [-0.058, -0.003]).
+- The best mix on development dates by FSS 33 km: w = 0.75 at 3 and 3.5 h, 0.5 at 4 h, 0.25 at 4.5 h, the NBM alone (or 0.25, within
+  0.004) at 5 h. On held-out dates: M0.75 - R at 3 h +0.010 [-0.014, +0.028]; M0.75 - R at 3.5 h +0.017 [-0.005, +0.034], station CSI
+  +0.011 [+0.002, +0.015]; M0.5 - N at 3.5 h +0.037 [+0.011, +0.053], M0.5 - R station CSI +0.017 [+0.007, +0.026], M0.5 - N station
+  CSI +0.026 [+0.012, +0.035]; M0.5 at 4 h: - R +0.045 [-0.011, +0.096], - N +0.023 [-0.006, +0.038]; M0.25 - N at 4.5 h +0.009
+  [-0.002, +0.016].
+
+**Findings.**
+
+- **The NBM is not the better map at 3 hours.** The radar part is still ahead there (clearly at stations, by a margin whose interval
+  reaches zero on the grid). The two are even from about 3.5 to 4 hours, and the NBM is clearly ahead at 5 hours. The crossover is near
+  4 hours on both sets of dates.
+- **A mix whose weight moves from the radar part to the NBM between 3 and 5 hours draws at least as well as the better of the two at
+  every lead, and better than both near the crossover** (at 3.5 hours by station CSI against both, with intervals that exclude zero; on
+  the grid the gains are 0.01 to 0.05 and not all intervals exclude zero). The weights read from development dates fall in a near-linear
+  ramp: 1 at 2.5 hours, 0.75 at 3 to 3.5, 0.5 at 4, 0.25 at 4.5, 0 at 5.
+- **The mix as tested shrinks the drawn area.** Averaging two fields that disagree and drawing at 0.5 draws less than either: a bias of
+  0.47 at 4 hours against 0.68 for the radar part and 0.53 for the NBM. On the map this would show as the area thinning through the
+  transition (the dip of t9.py's B). The tool for this is already in the pipeline: probability matching to the member with the larger
+  weight, which keeps the mix's pattern and the area of that member (pipeline/longrange.py, section 4). The mix with probability matching,
+  with the development weights frozen, is the next test: FSS, CSI, POD, FAR and bias on held-out dates, and the jumps between frames.
+- Every map here draws too little area (bias 0.43 to 0.77 against the MRMS flag). The radar part loses area with lead because its values
+  smooth out; the NBM's 50% area is about half the observed area at every lead (section 35a).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
