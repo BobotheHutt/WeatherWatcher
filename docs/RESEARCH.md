@@ -2508,6 +2508,51 @@ Differences with 95% intervals over dates, held out:
 - Every map here draws too little area (bias 0.43 to 0.77 against the MRMS flag). The radar part loses area with lead because its values
   smooth out; the NBM's 50% area is about half the observed area at every lead (section 35a).
 
+### 35c. The matched mix from the radar part to the NBM, 2.5 to 5 hours (2026-12-19)
+
+`research/t9d.py`, held out only (the 84 runs of the 15th, rerun with the frames carried to 300 minutes as in section 35b; all succeeded,
+one on a second try). Every choice was fixed before the run: the weight on the radar part follows the ramp read from section 35b's
+development dates (1 to 150 minutes, 0.75 at 180 and 210, 0.5 at 240, 0.25 at 270, 0 from 300; linear between, every 5 minutes); the
+mix is w x value + (1 - w) x chance; P2, the candidate, is the mix probability matched over the covered area to the weighted quantiles
+of the two members (w x sorted value + (1 - w) x sorted chance), drawn at 0.5. Compared on the same runs: P1, matched to the member with
+the larger weight (the method of pipeline/longrange.py); U, the mix unmatched; S, decision D's plan (the radar part to 180 minutes, then
+the NBM's 50% area); R and N alone. Results: `research/results/t9d.json.gz`.
+
+Largest change in drawn area between consecutive frames after 120 minutes (share of the mean drawn area, summed over all runs): P2 9%
+(at 245 minutes), U 9%, P1 36% (at 245, where its matching target changes member), S 109% (at 185). Inside the radar part it is about 4
+to 5% per frame. P2's drawn area falls steadily from the radar part's to the NBM's: 4.15, 3.60, 3.18, 2.79 million pixels at 120, 180,
+240, 300 minutes, against S's 4.15, 3.89, then 2.84 one frame after 180.
+
+Held out, against the MRMS flag (FSS at 33 km, CSI, bias) and the station reports (CSI):
+
+| Lead | P2 FSS | S FSS | P2 CSI | S CSI | P2 bias | S bias | P2 station CSI | S station CSI |
+|---|---|---|---|---|---|---|---|---|
+| 3 h | 0.631 | 0.607 | 0.316 | 0.302 | 0.67 | 0.72 | 0.341 | 0.327 |
+| 3.5 h | 0.598 | 0.559 | 0.295 | 0.261 | 0.66 | 0.53 | 0.331 | 0.305 |
+| 4 h | 0.618 | 0.559 | 0.304 | 0.260 | 0.59 | 0.52 | 0.336 | 0.295 |
+| 4.5 h | 0.593 | 0.555 | 0.284 | 0.258 | 0.55 | 0.52 | 0.325 | 0.294 |
+
+At 2.5 hours and before, and at 5 hours and after, P2 is S (the weight is 1 or 0).
+
+P2 - S with 95% intervals over dates: FSS 33 km +0.024 [+0.008, +0.043] at 3 h, +0.039 [-0.012, +0.091] at 3.5 h, +0.059 [+0.040,
++0.087] at 4 h, +0.038 [+0.029, +0.053] at 4.5 h; station CSI +0.014 [+0.005, +0.019], +0.028 [+0.013, +0.038], +0.043 [+0.032,
++0.053], +0.031 [+0.025, +0.038]. P2 is also above R and N at 3 to 4.5 h on station CSI with intervals that exclude zero (P2 - N on the
+grid at 3.5 h: +0.039 [-0.012, +0.091]). P2 - P1: -0.007 [-0.015, -0.002] (FSS) at 3 h, -0.006 at 3.5 h, -0.009 [-0.027, +0.006] at
+4 h, +0.010 [+0.002, +0.023] at 4.5 h. P2 - U: +0.014 to +0.036, all intervals above zero.
+
+**Findings.**
+
+- **The matched mix passes the ship rule against decision D's plan.** It draws better at every lead from 3 to 4.5 hours (station CSI
+  with every interval above zero; on the grid every interval above zero except at 3.5 hours), and it is the same map before and after.
+- **It removes the jump.** The largest change between frames is 9%, close to the 4 to 5% of the radar part, against 109% at 185 minutes
+  for the plan. The drawn area moves steadily from the radar part's to the NBM's.
+- **The pipeline's own matching (P1) is not the method for this.** It draws slightly better at 3 to 4 hours (FSS 0.006 to 0.009) because
+  it keeps the radar part's larger area longer, then loses a third of the drawn area in one frame when the weight crosses 0.5.
+- **Before it can be built:** the chance of each hour from 3 to 5 hours that the page shows must come from the same mix, so that the map
+  and the hour never disagree (`docs/CONSISTENCY.md`); the radar part runs to 5 hours (36 frames beyond 2 hours per run instead of 12),
+  which has to be measured against the run-time target (section 31); and the ramp is the development ramp of section 35b, which this test
+  confirmed and did not change.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
