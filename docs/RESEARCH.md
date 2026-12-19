@@ -2407,6 +2407,56 @@ B - A at 150 minutes: FSS 33 km +0.015 [-0.007, +0.032] (no clear difference).
     better than A on the grid.
   - So rule 3a as specified ("faded") does not pass as tested. The decision on the handover is the owner's (REDESIGN section 8).
 
+### 35a. Decision D, option 1: the carried radar in the chances after 2 hours (2026-12-19)
+
+The owner asked for option 1 of decision D (REDESIGN section 8) to be tested. The radar part ends at 2 hours as states. The radar carried
+past it enters the chances of the hours 2 to 3 and 3 to 4 hours after the issue, and every frame after 120 minutes draws where the blended
+hour chance is 50% or more (section 3 rule 3). The map and the hour then still read one chance. `research/t9b.py`, `results/t9b.json.gz`,
+`results/t9b_fit.json.gz`.
+
+- Hour chance: logistic regression per hour, fitted on the development dates' station rows from section 35 (about 380,000 station hours
+  per hour, 3.8% measured 0.01 in or more). The inputs are the logit of the NBM 1-hour chance, the learned estimate's largest value over the
+  hour's carried steps and over its radar-part steps (at the pixel and within 2, 6 and 12 pixels), the shares of the hour they cover, and
+  the carried share times the NBM logit. The hour after that is the NBM chance alone.
+- The fit is applied at every pixel with the same inputs, so a station's hour and the map at the station agree.
+- Held out: the 84 runs of the 15th, rerun as in section 35. All succeeded.
+
+Drawn area (millions of pixels, summed over the runs) and the changed share between consecutive frames:
+
+| | Area at 120 min | Area at 125 | Area at 180 | Jump 120 to 125 | Per frame, 130 to 240 |
+|---|---|---|---|---|---|
+| Option 1 (C) | 4.15 | 2.14 | 2.06 | 81% | 4 to 5% |
+| A, the NBM's 50% area | 4.15 | 2.90 | 2.86 | 103% | 3.5 to 4% |
+| R, the carried radar (to 180) | 4.15 | 4.13 | 3.89 | 5% | 4 to 5% |
+
+Against the MRMS precipitation flag:
+
+| | FSS 2.5 km | FSS 33 km | FSS 120 km | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|---|---|
+| C at 150 min | 0.411 | 0.562 | 0.673 | 0.259 | 0.284 | 0.257 | 0.38 |
+| A at 150 min | 0.422 | 0.567 | 0.682 | 0.267 | 0.323 | 0.394 | 0.53 |
+| R at 150 min | 0.496 | 0.648 | 0.762 | 0.330 | 0.433 | 0.419 | 0.75 |
+| C at 180 min | 0.402 | 0.550 | 0.663 | 0.252 | 0.278 | 0.274 | 0.38 |
+| A at 180 min | 0.419 | 0.565 | 0.680 | 0.265 | 0.320 | 0.395 | 0.53 |
+| R at 180 min | 0.463 | 0.605 | 0.723 | 0.301 | 0.399 | 0.449 | 0.72 |
+
+Differences, held out:
+- C - A: FSS 33 km -0.004 [-0.048, +0.024] at 150 minutes and -0.014 [-0.047, +0.009] at 180; no clear difference.
+- C - R: FSS 33 km -0.086 [-0.159, -0.031] at 150 minutes and -0.055 [-0.130, +0.001] at 180; CSI -0.071 [-0.105, -0.039] and -0.050
+  [-0.085, -0.015].
+
+**Findings.**
+
+- **Option 1 does not remove the jump.** It replaces 81% of the drawn area in one frame at 2 hours, against 103% for A. It draws no better
+  than A on the grid, and it draws even less area: half the radar part's area, a bias of 0.38.
+- **The cause is the 50% rule itself, not the source of the chance.** A chance of measurable precipitation in an hour that is calibrated
+  reaches 50% over a much smaller area than the area where precipitation is falling: about half of the radar part's drawn area, and half
+  the observed area. Any map that draws a calibrated chance at 50% therefore loses about half its drawn precipitation at the handover. A
+  better chance (C is better calibrated at stations, section 35) makes this no smaller.
+- **The carried radar drawn as states (R) joins smoothly** (5% per frame, the same as inside the radar part). It also draws clearly better
+  than either chance map at 150 minutes, and better at 180 by a margin whose interval reaches zero on FSS (CSI excludes zero).
+- So the handover can be smooth only where the map keeps drawing states. The choice is the owner's (REDESIGN section 8, decision D).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

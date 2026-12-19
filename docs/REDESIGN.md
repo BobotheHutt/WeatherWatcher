@@ -274,12 +274,15 @@ Each step is finished and tested before the next one starts; nothing is left hal
   from the NBM.
 - (B) Decided 2026-12-18: 50% chance or more on the map (section 3, rule 3).
 - (T2 fallback) Decided 2026-12-18: chance and amount stay together on the NBM.
-- (D) Open, from T9 (RESEARCH 35): the handover at 2 hours. Ending the radar part at 2 hours (A) replaces the drawn area in one frame;
-  the linear fade tested for rule 3a (B) changes more area in total and scores no better. The radar carried past 2 hours does hold skill
-  (better than the NBM for the hour after the radar part, and on the grid at 150 minutes). Options: (1) end the radar part at 2 hours and
-  put the carried radar into the 2 to 3 hour chances (the fit of T9 (b)), so the 50% area itself moves toward the radar's area and the
-  map and the hour still read one chance (rule 3); its jump at 2 hours is not yet measured; (2) extend the radar part as states to
-  3 hours (the handover's jump moves to 3 hours, where the carried radar's lead over the NBM is no longer clear); (3) test another fade.
+- (D) Open, from T9 (RESEARCH 35 and 35a): the handover at 2 hours. Ending the radar part at 2 hours (A) replaces the drawn area in one
+  frame; the linear fade tested for rule 3a (B) changes more area in total and scores no better; option 1 (the carried radar in the 2 to
+  3 hour chances, tested 2026-12-19 at the owner's request) still replaces 81% in one frame and draws no better than A. The cause is rule 3
+  itself: a calibrated hourly chance reaches 50% over about half the area where precipitation falls, so every chance map at 50% halves the
+  drawn area at the handover. The radar carried as states to 3 hours joins smoothly (5% per frame) and draws best at 150 minutes. Remaining
+  choices: (2) extend the radar part as states to 3 hours (rules 2 and 4 count its steps at the verified rates; the change of kind then
+  happens at 3 hours, against the model's hourly frames); (3) accept the one-frame change at 2 hours; or revisit decision B for the frames
+  after the radar part (a threshold whose drawn area matches the observed area, at the cost of the map and the hour's word no longer meeting
+  at 50%).
   Also for the owner: "now" counted as certain (rule 2) verifies 65 to 69% against station reports.
 - (C) Decided 2026-12-18: leave them until the redesign replaces them (step 5). The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the
   conflicting values in the meantime (itself a stopgap, so only with approval).
