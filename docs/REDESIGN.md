@@ -41,16 +41,17 @@ to 7 row stands and decision A resolves to the NBM. Days 1 to 3 repeat 13a and 1
 better, equal at 0.10 in and above, a wetter area at 0.01 in); the NWS grid has no amount past about 66 h. For the design: rain is expected
 from the chance, never from amount >= 0.01 in. **T3 done 2026-12-19 (RESEARCH 34, `research/t3.py`):** the fitted chance for a dry radar hour (the NBM chance and the radar
 run's estimate near the place) beats the NBM 1-hour chance in covered hours and in the crossing hour, which is rule 2's fitted rule; the NBM
-chance alone is worse than climatology there. **T9 done 2026-12-19 (RESEARCH 35, `research/t9.py`):** the verified rates by lead are measured (a wet step is not certain,
-"now" included: 65 to 69%); the radar carried to 3 hours holds skill over the NBM; rule 3a's fade as tested is not smooth, so the handover
-waits on the owner's decision (D) in section 8. **Next: T10, then T4 to T8**; read the RESEARCH sections listed below for the test at
-hand.
+chance alone is worse than climatology there. **T9 done 2026-12-19 (RESEARCH 35, 35a; `research/t9.py`, `t9b.py`):** the verified rates by lead are measured (a wet step is
+not certain, "now" included: 65 to 69%); the radar carried to 3 hours beats the NBM and joins smoothly, while every chance map at 50% halves
+the drawn area at the handover. **Decision D (2026-12-19): the radar part runs to 3 hours.** Open with the owner: the one-frame change at 3
+hours against 10.7. **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
+at hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
 
 1a. **T1, the cost of the store as designed.** The store is a set of parts, each with its own version in the manifest (10.5, section 4).
 Measure each part at the rate its own source updates, not a whole store rebuilt at once:
-- the parts and their rates: the radar part (precipitation now to 2 hours, every 5 minutes; with rule 3a to 3 hours), the hourly part
+- the parts and their rates: the radar part (precipitation now to 3 hours, every 5 minutes; decision D), the hourly part
   (our correction and type, every hour), the days 1 to 3 part (four times a day), the NBM part (to day 7, four times a day: the runs with
   1-hour chances, RESEARCH 25);
 - for each part: bytes written per version (place tiles and map images separately; the map images only for the fields the map draws, at
@@ -156,8 +157,8 @@ Lower 48:
 | Time | Precipitation | Temperature, dew point, wind | Cloud cover | Rain, snow, ice |
 |---|---|---|---|---|
 | Now | radar and the learned estimate | station report, else the field | satellite | ours (RESEARCH 30) |
-| 5 minutes to 2 hours | the radar forecast's 5-minute steps (section 3) | our hourly correction | T5 decides: satellite forecast or NBM | ours |
-| 2 to 10 hours | NBM chance and amount | our hourly correction to 12 hours | NBM | ours |
+| 5 minutes to 3 hours | the radar forecast's 5-minute steps (section 3; to 3 hours by decision D) | our hourly correction | T5 decides: satellite forecast or NBM | ours |
+| 3 to 10 hours | NBM chance and amount | our hourly correction to 12 hours | NBM | ours |
 | 10 hours to day 3 | NBM | our day 1 to 3 forecast | NBM | NBM (T6) |
 | Days 4 to 7 | NBM | NBM | NBM | NBM |
 
@@ -171,14 +172,14 @@ The NWS stays for what 10.8 allows: alerts, and the forecast office's text in it
 For days 4 to 7, past our day 1 to 3 forecast, the stated highs and lows come from whichever source is more accurate on held-out dates
 (T2).
 
-Every handover in the table is blended over a period, never switched in one step (10.7): the radar's amount to the NBM's at 2 hours, the
+Every handover in the table is blended over a period, never switched in one step (10.7): the radar's amount to the NBM's at 3 hours, the
 correction to the day 1 to 3 forecast at 12 hours, the day 1 to 3 forecast to the NBM at day 3, our type to the NBM's at 10 hours.
 
 ## 3. Chances, states and pictures: how they relate
 
 The page shows two kinds of values, and the rule between them is exact:
 
-- **States** (what is happening or will happen at a time): "now", every 5-minute step to 2 hours, and the map's frames. A state is yes or
+- **States** (what is happening or will happen at a time): "now", every 5-minute step to 3 hours, and the map's frames. A state is yes or
   no, with a type and an intensity.
 - **Chances** (the probability that something happens in an hour, a day or a night): the hours after the radar part, the days and nights.
 
@@ -191,22 +192,23 @@ Rules:
    step's chance for the day (rule 4) and for the checks is how often a forecast wet
    step at that lead turns out wet at the place (T9), not 100%: a marginal step at 100 minutes is less certain than one now. If all its
    steps are dry, the hour shows the calibrated chance of precipitation starting in it (T3), which covers new precipitation the radar cannot
-   see. The hour that crosses the 2-hour edge combines its covered steps and the rest by a rule fitted and tested in T3 (not by assuming
+   see. The hour that crosses the 3-hour edge combines its covered steps and the rest by a rule fitted and tested in T3 (not by assuming
    the two parts independent).
-   The strip shows 90 minutes and the radar part covers 2 hours; the strip is a view of the first 90 minutes of the same steps.
+   The strip shows 90 minutes and the radar part covers 3 hours; the strip is a view of the first 90 minutes of the same steps.
 3. **After the radar part the map draws a 50% chance or more** (decided by the owner, 2026-12-18). A future map frame draws precipitation
    where the hour's chance at the cell is 50% or more, with intensity from the amount; the legend says "50% chance or more". The hour at the
    place shows its chance as a number, so the map shows precipitation at the place exactly when the hour shows 50% or more. The words stay
    the NWS terms used everywhere (the normal practice of the NWS and of weather sites: 30 to 50% "chance", 60 to 70% "likely", 80% or
    more stated plainly); the match between map and hour is on the number, not the word. An hour under 50% with a dry map is consistent by
    definition. Frames between two hours blend the two hours' chance values in place, without moving them along the motion, and then draw
-   at 50%, so no in-between frame draws precipitation at a place where neither hour reaches 50%. Motion after 2 hours is therefore less
+   at 50%, so no in-between frame draws precipitation at a place where neither hour reaches 50%. Motion after 3 hours is therefore less
    smooth than today's model hours; that is the cost of the match.
-3a. **The handover at 2 hours.** From 2 to 3 hours the drawn area moves gradually from the radar's wet area to the 50% area (10.7): each
-   frame draws the union of the radar part carried forward, faded by lead, and the 50% area, faded in; the hour at the place shows the
-   value that frame draws there (a state where the radar part still draws it, else the chance). Carrying the radar part past 2 hours is new forecasting:
-   T9 compares it with the NBM at 2 to 3 hours under the ship rule, and if it loses, the handover ends at 2 hours. It is also tested
-   for jumps in drawn area.
+3a. **The radar part runs to 3 hours** (decision D, 2026-12-19). The radar forecast's 5-minute steps go on to 180 minutes as states,
+   drawn and read exactly as rule 1 says; rules 2 and 4 count each wet step at its lead's verified rate (T9, RESEARCH 35: about two thirds
+   at the start, about half at 3 hours). Tested in T9: carried past 2 hours the radar beats the NBM for the hour after (stations) and on
+   the grid at 150 minutes, and it joins the 2-hour steps without a jump; a fade into the 50% area or a 50% area built from the carried
+   radar did not (RESEARCH 35, 35a). After 180 minutes the map draws the 50% area (rule 3); a calibrated chance reaches 50% over about half
+   the area where precipitation falls, so the drawn area changes in one frame at 3 hours (see section 8, decision D).
 4. **Days and nights are chances**, computed from the hours (10.3), with each wet radar hour counted at its verified chance (rule 2) and "now" as certain. Combining radar hours with the NBM windows is a
    new day chance, tested on held-out dates against RESEARCH 25's NBM-only day chance (T10) before it ships; if it fails, the day chance
    is the larger of the NBM day chance and the radar hours' combined chance, which keeps every hour below its day.
@@ -234,7 +236,7 @@ display.
 |---|---|---|
 | T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day. **Done 2026-12-18 (RESEARCH 31):** the hourly, days 1 to 3 and NBM parts pass; the radar part fails run time against its 5 minutes as the nowcast job is built today (265 s median), which the fallback does not address; raised with the owner (`docs/AUDIT2.md` C1) | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
 | T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out. **Done 2026-12-18 (RESEARCH 33):** days 4 to 7 the NBM is better for temperature, dew point, wind, cloud cover and the highs and lows (decision A: the NBM); days 1 to 3 as RESEARCH 13a; the amount does not fail (MAE better, equal at 0.10 in and above; the NWS grid has no amount past about 66 h) | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
-| T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts). **Done 2026-12-19 (RESEARCH 34):** passes in covered hours (25% lower Brier score) and in the crossing hour at every covered share (12%), on the live pipeline rerun at past times (the live record is one week long); the radar picture adds 3% over a recalibrated NBM chance | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
+| T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts). With the radar part to 3 hours (decision D) the fit is refitted and retested for the hours to 3 hours and the 3-hour edge before step 5 ships (the T9 runs hold the steps to 180 minutes). **Done 2026-12-19 (RESEARCH 34):** passes in covered hours (25% lower Brier score) and in the crossing hour at every covered share (12%), on the live pipeline rerun at past times (the live record is one week long); the radar picture adds 3% over a recalibrated NBM chance | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |
 | T5 | Cloud cover now and to 2 hours: the satellite's cloud probability converted to cover (the conversion fitted on development dates), and its forecast, against the NBM | The NBM from now on; the satellite stays the observation "now" |
 | T6 | NBM rain, snow and ice after hour 10 against the NWS grid's weather | The NWS grid's weather as the type source after hour 10, for map and timeline alike |
@@ -274,15 +276,12 @@ Each step is finished and tested before the next one starts; nothing is left hal
   from the NBM.
 - (B) Decided 2026-12-18: 50% chance or more on the map (section 3, rule 3).
 - (T2 fallback) Decided 2026-12-18: chance and amount stay together on the NBM.
-- (D) Open, from T9 (RESEARCH 35 and 35a): the handover at 2 hours. Ending the radar part at 2 hours (A) replaces the drawn area in one
-  frame; the linear fade tested for rule 3a (B) changes more area in total and scores no better; option 1 (the carried radar in the 2 to
-  3 hour chances, tested 2026-12-19 at the owner's request) still replaces 81% in one frame and draws no better than A. The cause is rule 3
-  itself: a calibrated hourly chance reaches 50% over about half the area where precipitation falls, so every chance map at 50% halves the
-  drawn area at the handover. The radar carried as states to 3 hours joins smoothly (5% per frame) and draws best at 150 minutes. Remaining
-  choices: (2) extend the radar part as states to 3 hours (rules 2 and 4 count its steps at the verified rates; the change of kind then
-  happens at 3 hours, against the model's hourly frames); (3) accept the one-frame change at 2 hours; or revisit decision B for the frames
-  after the radar part (a threshold whose drawn area matches the observed area, at the cost of the map and the hour's word no longer meeting
-  at 50%).
+- (D) Decided 2026-12-19: the radar part runs to 3 hours as states (section 3 rule 3a), after T9 (RESEARCH 35, 35a): ending it at 2
+  hours replaced the drawn area in one frame, a fade (B) changed more in total, and a 50% area built from the carried radar (option 1)
+  still replaced 81% in one frame and drew no better; the radar carried as states joined smoothly and drew best. Consequences: T3's fit is
+  redone for the 3-hour edge; the nowcast job makes 12 more frames per run, measured against the C1 run-time target before it is built;
+  the map's change from states to the 50% area happens at 3 hours in one frame. **Open for the owner:** that one-frame change departs from
+  10.7 ("every handover is blended, never switched in one step"), and no blend tested so far keeps the drawn area steady.
   Also for the owner: "now" counted as certain (rule 2) verifies 65 to 69% against station reports.
 - (C) Decided 2026-12-18: leave them until the redesign replaces them (step 5). The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the
   conflicting values in the meantime (itself a stopgap, so only with approval).
