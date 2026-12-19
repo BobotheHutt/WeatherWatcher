@@ -39,8 +39,10 @@ the 90-minute file; a difference stops the run (nothing uploaded or named). Test
 dew point, wind, cloud cover (against URMA and the METAR alike) and the highs and lows (4 to 5% highs, 3 to 4% lows), so section 2's days 4
 to 7 row stands and decision A resolves to the NBM. Days 1 to 3 repeat 13a and 13c. The NBM amount does not fail on days 1 to 3 (MAE 1 to 2%
 better, equal at 0.10 in and above, a wetter area at 0.01 in); the NWS grid has no amount past about 66 h. For the design: rain is expected
-from the chance, never from amount >= 0.01 in. **Next: T3, T9 and T10, then T4 to T8**; read the RESEARCH sections listed below for the
-test at hand.
+from the chance, never from amount >= 0.01 in. **T3 done 2026-12-19 (RESEARCH 34, `research/t3.py`):** the fitted chance for a dry radar hour (the NBM chance and the radar
+run's estimate near the place) beats the NBM 1-hour chance in covered hours and in the crossing hour, which is rule 2's fitted rule; the NBM
+chance alone is worse than climatology there. **Next: T9 and T10, then T4 to T8**; read the RESEARCH sections listed below for the test at
+hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
 
@@ -230,7 +232,7 @@ display.
 |---|---|---|
 | T1 | Premise: store size per version, compose time, Worker CPU and cache hits per request, GitHub Actions minutes and dispatches per day. **Done 2026-12-18 (RESEARCH 31):** the hourly, days 1 to 3 and NBM parts pass; the radar part fails run time against its 5 minutes as the nowcast job is built today (265 s median), which the fallback does not address; raised with the owner (`docs/AUDIT2.md` C1) | Coarser grid after 48 hours; fewer quantities in the map images (the place tiles keep all) |
 | T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out. **Done 2026-12-18 (RESEARCH 33):** days 4 to 7 the NBM is better for temperature, dew point, wind, cloud cover and the highs and lows (decision A: the NBM); days 1 to 3 as RESEARCH 13a; the amount does not fail (MAE better, equal at 0.10 in and above; the NWS grid has no amount past about 66 h) | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
-| T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts) | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
+| T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts). **Done 2026-12-19 (RESEARCH 34):** passes in covered hours (25% lower Brier score) and in the crossing hour at every covered share (12%), on the live pipeline rerun at past times (the live record is one week long); the radar picture adds 3% over a recalibrated NBM chance | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |
 | T5 | Cloud cover now and to 2 hours: the satellite's cloud probability converted to cover (the conversion fitted on development dates), and its forecast, against the NBM | The NBM from now on; the satellite stays the observation "now" |
 | T6 | NBM rain, snow and ice after hour 10 against the NWS grid's weather | The NWS grid's weather as the type source after hour 10, for map and timeline alike |

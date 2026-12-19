@@ -239,9 +239,11 @@ def table(dates):
     return np.concatenate(out)
 
 
-def design(T):
+def design(T, radar=True):
+    """radar=False: the NBM chance recalibrated alone (the same terms without the radar features), to separate calibration from the radar's
+    information"""
     lp = logit(T[:, 2]); f = T[:, 3:7]; up = T[:, 7:8]; c = T[:, 8:9]; k = T[:, 1:2]
-    base = np.column_stack([lp, f, up])
+    base = np.column_stack([lp, f, up]) if radar else lp[:, None]
     return np.column_stack([base * (1 - k), base * k, k, k * c, k * c * lp[:, None]])
 
 
@@ -289,21 +291,27 @@ def reliab(p, y):
 
 def score():
     Td, Th = table(DEV), table(HELD)
-    w = fit(design(Td), Td[:, 9])
-    res = {'coef': [round(float(x), 4) for x in w], 'rows_dev': int(len(Td)), 'rows_held': int(len(Th))}
-    ph = predict(w, design(Th)); di = Th[:, 0].astype(int); y = Th[:, 9]
+    w = fit(design(Td), Td[:, 9]); w0 = fit(design(Td, False), Td[:, 9])
+    res = {'coef': [round(float(x), 4) for x in w], 'coef_recal': [round(float(x), 4) for x in w0], 'rows_dev': int(len(Td)), 'rows_held': int(len(Th))}
+    ph = predict(w, design(Th)); p0 = predict(w0, design(Th, False)); di = Th[:, 0].astype(int); y = Th[:, 9]
+    Th[:, 8] = np.round(Th[:, 8] * 12) / 12                 # covered share: 1/12, 4/12, 7/12, 10/12 (the issue minute's seconds aside)
     for k, name in ((0, 'covered'), (1, 'crossing')):
         m = Th[:, 1] == k
         if not m.any():
             continue
-        a, b = ph[m], Th[m, 2]
-        res[name] = {'rows': int(m.sum()), 'base_rate': round(float(y[m].mean()), 4),
-                     'brier_fit': round(float(np.mean((a - y[m]) ** 2)), 5), 'brier_nbm': round(float(np.mean((b - y[m]) ** 2)), 5),
-                     'fit-nbm': boot(di[m], a, b, y[m]), 'cats_fit': cats(a, y[m]), 'cats_nbm': cats(b, y[m]),
-                     'reliability_fit': reliab(a, y[m]), 'reliability_nbm': reliab(b, y[m])}
+        a, b, r = ph[m], Th[m, 2], p0[m]
+        clim = Td[Td[:, 1] == k, 9].mean()
+        res[name] = {'rows': int(m.sum()), 'base_rate': round(float(y[m].mean()), 4), 'base_rate_dev': round(float(clim), 4),
+                     'brier_fit': round(float(np.mean((a - y[m]) ** 2)), 5), 'brier_recal': round(float(np.mean((r - y[m]) ** 2)), 5),
+                     'brier_nbm': round(float(np.mean((b - y[m]) ** 2)), 5), 'brier_clim': round(float(np.mean((clim - y[m]) ** 2)), 5),
+                     'fit-nbm': boot(di[m], a, b, y[m]), 'recal-nbm': boot(di[m], r, b, y[m]), 'fit-recal': boot(di[m], a, r, y[m]),
+                     'cats_fit': cats(a, y[m]), 'cats_recal': cats(r, y[m]), 'cats_nbm': cats(b, y[m]),
+                     'reliability_fit': reliab(a, y[m]), 'reliability_recal': reliab(r, y[m]), 'reliability_nbm': reliab(b, y[m])}
         for c in sorted(set(np.round(Th[m, 8], 3))):
             mm = m & (np.round(Th[:, 8], 3) == c)
-            res[name][f'share {c}'] = {'rows': int(mm.sum()), 'fit-nbm': boot(di[mm], ph[mm], Th[mm, 2], y[mm])}
+            res[name][f'share {c}'] = {'rows': int(mm.sum()), 'brier_fit': round(float(np.mean((ph[mm] - y[mm]) ** 2)), 5),
+                                       'brier_nbm': round(float(np.mean((Th[mm, 2] - y[mm]) ** 2)), 5),
+                                       'fit-nbm': boot(di[mm], ph[mm], Th[mm, 2], y[mm]), 'fit-recal': boot(di[mm], ph[mm], p0[mm], y[mm])}
     os.makedirs(RES, exist_ok=True)
     json.dump(res, open(f'{RES}/t3.json', 'w'), indent=1)
     print(json.dumps({k: (v if not isinstance(v, dict) else {x: v[x] for x in v if not x.startswith('reliab')}) for k, v in res.items()}, indent=1))

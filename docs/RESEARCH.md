@@ -2224,6 +2224,89 @@ NBM alone, days 4 to 7 on the grid (no official amount to compare): CSI at 0.01 
   - Day 7 has three of its four 6-hour leads.
   - The official forecast's days 4 to 7 come in 6-hour steps; the hourly values between them were not scored.
 
+## 34. T3: the chance of precipitation in a dry radar hour (2026-12-19)
+
+Question (REDESIGN section 5, T3; section 3 rule 2): an hour inside the radar part (to 2 hours) whose 5-minute steps at a place are all dry
+shows a chance of precipitation in it. Is a chance calibrated on the radar part's own picture better than the NBM 1-hour chance alone? The
+hour that crosses the 2-hour edge (its first part covered by dry steps, the rest not) needs a fitted rule too, not an assumption that the two
+parts are independent. `research/t3.py`, `results/t3.json.gz`.
+
+**Data: the live pipeline rerun at past times.** The live record of published radar forecasts (`record/radar/`, with the learned estimate at
+every station every 5 minutes to 2 hours) began on 2026-12-12; one week is too little to fit and score. So `pipeline/nowcast.py --long` was
+rerun as `backfill_record.py` does (section 17), with one change so that each run saw what it would have seen live: the learned estimate's
+station-report inputs come from the archived reports (Iowa Environmental Mesonet, routine and special, present weather; 2,301 to 2,380
+stations per run) instead of the current feed. The live estimate model was used; it was never trained on the 15th. Runs: every 2 hours,
+at 05, 20, 35 and 50 minutes past the hour in turn, on the 8th and 22nd of May to November 2026 (development, 168 runs) and the 15th (held
+out, 84 runs). All 252 succeeded.
+
+**Rows.** For an issue at H:mm the hour H+1 to H+2 is wholly inside the radar part ("covered"); the hour H+2 to H+3 is covered to H+2:mm
+("crossing", covered share 1/12, 1/3, 7/12 or 5/6). At each station of `config/stations.json` and each of these hours:
+
+- Dry: every step inside the hour has the learned estimate's value below 0.5 at the station (the page's wet rule) and radar coverage. Only
+  dry hours are scored, since a wet hour shows a state, not a chance.
+- Inputs: the NBM 1-hour chance of 0.01 in or more, from the newest run started at least 95 minutes before the issue, at the grid point
+  nearest the station. And the estimate's largest value inside the hour's steps at the station's pixel and within 2, 6 and 12 pixels (about 9,
+  26 and 53 km), plus the largest within 12 pixels over all steps from now to the hour's end.
+- Truth: 0.01 in or more measured in the hour (the routine report nearest the hour's end, as in section 25; trace counts as dry).
+
+About 717,000 development rows and 359,000 held-out rows. In dry radar hours precipitation is rare: 1.0% of covered hours and 1.6% of
+crossing hours measured 0.01 in or more.
+
+**Fit.** Logistic regression on development dates only. The inputs are the logit of the NBM chance and the estimate's values, with separate
+coefficients for covered and crossing hours; the crossing hour also has its covered share and that share times the NBM logit.
+To separate calibration from the radar's information, a second fit uses the same terms without the radar values ("NBM recalibrated").
+Scored once on the held-out dates. 95% intervals by resampling the 7 dates (2,000 resamples).
+
+Brier score (lower is better):
+
+| | Covered hour | Crossing hour |
+|---|---|---|
+| NBM 1-hour chance | 0.01230 | 0.01542 |
+| Climatology (the development base rate) | 0.01001 | 0.01562 |
+| NBM recalibrated | 0.00955 | 0.01392 |
+| Fit (NBM and radar) | 0.00926 | 0.01352 |
+| Fit - NBM | -0.00302 [-0.00385, -0.00217] | -0.00190 [-0.00236, -0.00140] |
+| NBM recalibrated - NBM | -0.00274 [-0.00349, -0.00199] | -0.00150 [-0.00184, -0.00110] |
+| Fit - NBM recalibrated | -0.00029 [-0.00040, -0.00016] | -0.00040 [-0.00060, -0.00023] |
+
+By the crossing hour's covered share, fit minus NBM: 1/12 -0.0013 [-0.0018, -0.0010], 1/3 -0.0022 [-0.0028, -0.0016], 7/12 -0.0020
+[-0.0025, -0.0014], 5/6 -0.0021 [-0.0029, -0.0013]. Fit minus recalibrated excludes zero at every share.
+
+Reliability (stated chance band: rows, mean stated, observed frequency):
+
+| Band | Covered, NBM | Covered, fit | Crossing, NBM | Crossing, fit |
+|---|---|---|---|---|
+| 0-9% | 162,165: 1.0%, 0.4% | 175,008: 0.7%, 0.7% | 162,163: 1.0%, 0.5% | 172,724: 0.8%, 0.8% |
+| 10-19% | 9,836: 13.7%, 4.7% | 2,786: 14.1%, 15.7% | 10,207: 13.7%, 6.6% | 4,676: 14.0%, 16.1% |
+| 20-29% | 3,638: 23.8%, 7.6% | 785: 23.7%, 19.1% | 4,019: 23.8%, 14.2% | 1,605: 24.3%, 23.6% |
+| 30-39% | 1,641: 33.8%, 12.0% | 133: 33.4%, 28.6% | 1,807: 33.9%, 19.4% | 690: 34.3%, 34.6% |
+| 40-49% | 762: 43.9%, 13.8% | 25: 42.9%, 12.0% | 920: 43.8%, 21.6% | 244: 44.3%, 39.8% |
+| 50% or more | 698: 16.3% observed | 3: none observed | 947: 32.8% observed | 124: 51.6% observed |
+
+At 50% (the map's threshold after the radar part, section 3 rule 3) the categorical scores mean little at a 1% base rate. NBM: CSI 0.048,
+POD 0.063, FAR 0.84, bias 0.39 (covered); CSI 0.089, POD 0.109, FAR 0.67, bias 0.33 (crossing). The fit almost never reaches 50% in a
+dry radar hour (covered: bias 0.002; crossing: CSI 0.022, POD 0.022, FAR 0.48, bias 0.04). FSS does not apply to station chances.
+
+**Findings.**
+
+- **T3 passes.** The fit beats the NBM 1-hour chance in covered hours (25% lower Brier score) and in the crossing hour (12%), with
+  intervals excluding zero, and in the crossing hour at every covered share.
+- **In a dry radar hour the NBM chance is poorly calibrated, and worse than climatology** in covered hours. It does not know that the radar
+  shows no precipitation at or near the place: where it says 10 to 19%, 5% verified; where it says 50 to 59%, 16%. Most of the gain is
+  this correction. Against the recalibrated NBM chance the radar's own picture adds a further 3% in both hours, intervals excluding zero.
+- **The fit is reliable** from 0 to 40% in both hours, which is nearly every row. For consistency on the page: an hour whose steps are
+  all dry shows a low chance (98% of covered rows under 10%), in agreement with its dry steps and the map.
+- What it takes live: the NBM 1-hour chance, and the radar run's estimate frames (largest value at the place and within 9, 26 and 53 km,
+  over the hour's steps and from now). Both are already in the radar run, so the compose job can apply the fit with 16 coefficients
+  (`results/t3.json.gz`, `coef`).
+- Limits:
+  - May to November 2026 only. Winter is not in the data; the live record's 15ths (December 15 is in it) are the winter check as they
+    come.
+  - Only hours with radar coverage. Alaska, Hawaii and Puerto Rico have no radar part.
+  - The reruns used archived station reports, which may differ in timing from the live feed. The live estimate model is newer than the
+    dates (trained on other dates, never on the 15th), so the runs show what today's pipeline would have published, not what was published
+    then.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
