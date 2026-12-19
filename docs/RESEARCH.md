@@ -2307,6 +2307,106 @@ dry radar hour (covered: bias 0.002; crossing: CSI 0.022, POD 0.022, FAR 0.48, b
     dates (trained on other dates, never on the 15th), so the runs show what today's pipeline would have published, not what was published
     then.
 
+## 35. T9: how often a wet radar step verifies; the radar part carried to 3 hours; the handover (2026-12-19)
+
+Question (REDESIGN section 5, T9; section 3 rules 2, 3a and 4):
+(a) how often a forecast wet radar step turns out wet at the place, by lead;
+(b) whether the radar part carried from 2 to 3 hours beats the NBM there (ship rule);
+(c) the jumps in drawn area at the handover.
+`research/t9.py`, `results/t9.json.gz`, `results/t9_record.json.gz`.
+
+**Data.**
+- The live pipeline rerun at the 252 issue times of section 34 (every 2 hours on the 8th and 22nd of May to November 2026, development, and the
+  15th, held out; archived station reports), with one change in the research harness only: the radar extrapolation and the learned
+  estimate's frames go on to 180 minutes instead of 120. All 252 succeeded.
+- For (a) also the live record of published radar forecasts, December 12 to 18 (about 2,000 runs, every 5 minutes; steps to 120 minutes),
+  as a winter check.
+- The wet rule is the page's: the learned estimate's value 0.5 or more.
+- Truth:
+  - for (a), the station's report (routine or special) nearest the step's valid time, within 10 minutes, reports precipitation;
+  - for (b), 0.01 in or more measured in the hour;
+  - for (c), the MRMS precipitation flag at the valid time.
+- 95% intervals by resampling dates (2,000 resamples).
+
+**(a) Verified rate of a wet step.** Share of forecast wet steps at a station whose report shows precipitation (about 7,000 wet steps per
+lead on the held-out dates, 13,000 on development dates, 320,000 in the live record):
+
+| Lead (min) | 0 | 30 | 60 | 90 | 120 | 150 | 180 |
+|---|---|---|---|---|---|---|---|
+| Development (May-Nov) | 65% | 62% | 58% | 55% | 52% | 49% | 47% |
+| Held out (May-Nov) | 68% [65, 70] | 66% [62, 69] | 63% [57, 66] | 59% [53, 63] | 55% [48, 60] | 53% [45, 59] | 50% [40, 56] |
+| Live record, Dec 12-18 | 69% | 68% | 64% | 61% | 59% | | |
+| Dry step reported wet (held out) | 1.4% | 1.4% | 1.8% | 1.9% | 2.2% | 2.4% | 2.6% |
+
+On the 15th of December alone the live rates fall faster (69% now, 54% at 120 minutes). Counting each held-out wet step at its lead's rate
+(from development dates) instead of as certain lowers the Brier score of the wet steps by 0.169 [0.128, 0.221].
+
+**(b) The radar part carried to 3 hours, at stations.** The hour H+3 to H+4 for an issue at H:mm (after the radar part; the carried steps
+cover it to H+3:mm). 190,528 held-out station hours, 3.8% measured 0.01 in or more. Brier score: NBM 1-hour chance 0.02527; NBM recalibrated
+(development dates) 0.02485; fit adding the carried steps (the estimate's largest value in them at the station and within about 9, 26 and
+53 km, and their covered share) 0.02419.
+
+- Fit - NBM: -0.00107 [-0.00149, -0.00064] (4% better).
+- Recalibrated - NBM: -0.00042 [-0.00075, -0.00010].
+- Fit - recalibrated: -0.00063 [-0.00119, -0.00027]. The carried radar itself adds skill past 2 hours.
+
+The fit is reliable to 60%; above 80% it over-forecasts (95% stated, 77% verified; the NBM's own top band verifies 76%).
+
+The hour drawn wet at the station:
+- Handover A (below): CSI 0.321, POD 0.403, FAR 0.388, bias 0.66.
+- Handover B: CSI 0.335, POD 0.460, FAR 0.449, bias 0.84.
+
+**(c) Drawn area and jumps.** Frames every 5 minutes. To 120 minutes both draw the radar part. After it:
+
+- A, the handover ends at 2 hours: the 50% chance area at once (chance blended in place between hours, section 3 rule 3).
+- B, rule 3a as defined for this test: the union of the carried radar, drawn where its value is at least 0.5 + 0.5 w, and the chance area,
+  drawn where the chance is at least 1 - 0.5 w, with w = (minutes - 120) / 60. The redesign says "faded"; this linear fade is my definition,
+  not the owner's.
+- R, for comparison: the carried radar alone (value 0.5 or more), the radar part extended to 3 hours.
+
+Changed area between consecutive frames, as a share of the mean drawn area (summed over the 84 held-out and 168 development runs):
+
+- In the radar part: median 7.9% per frame (5 to 120 minutes), 5.2% at 120.
+- A: 107% from 120 to 125 minutes, so the drawn area is replaced in one step. It shrinks from 12.3 to 8.3 million pixels and is mostly
+  elsewhere. After that, 3 to 4% per frame.
+- B: 10% at 125, then 17 to 22% per frame to 180. The drawn area sinks to 6.8 million pixels at 150 minutes, where both thresholds are 0.75,
+  and returns to 8.3 million at 180. Summed over 125 to 180 minutes B changes more area than A (2.06 against 1.49 mean areas).
+
+Against the MRMS precipitation flag (all runs):
+
+| | FSS 2.5 km | FSS 33 km | FSS 120 km | CSI | POD | FAR | Bias |
+|---|---|---|---|---|---|---|---|
+| A at 150 min | 0.391 | 0.539 | 0.657 | 0.243 | 0.295 | 0.422 | 0.51 |
+| B at 150 min | 0.397 | 0.553 | 0.669 | 0.248 | 0.282 | 0.328 | 0.42 |
+| R at 150 min | 0.484 | 0.641 | 0.758 | 0.319 | 0.422 | 0.432 | 0.74 |
+| A (= B) at 180 min | 0.389 | 0.537 | 0.655 | 0.242 | 0.294 | 0.424 | 0.51 |
+| R at 180 min | 0.450 | 0.599 | 0.719 | 0.291 | 0.387 | 0.461 | 0.72 |
+
+Held out, R - A:
+- At 150 minutes: FSS 33 km +0.082 [+0.016, +0.152], CSI +0.064 [+0.017, +0.101].
+- At 180 minutes: FSS 33 km +0.042 [-0.028, +0.112], CSI +0.037 [-0.011, +0.075].
+
+B - A at 150 minutes: FSS 33 km +0.015 [-0.007, +0.032] (no clear difference).
+
+**Findings.**
+
+- **(a) A wet step is not certain.**
+  - In summer and fall about two thirds of forecast wet steps are confirmed by the station at the start, about half at 2 to 3 hours;
+    winter is about the same (69% to 59%).
+  - Counting a wet step at its lead's rate passes easily against counting it as certain, so rules 2 and 4 use the rates. The table above
+    (development rates) is the one to use.
+  - **Even "now" is confirmed only 65 to 69% of the time.** Station sensors miss some light precipitation, and radar sees some that
+    evaporates before reaching the ground, so part of the gap is the truth's. But section 3 rule 2 counts "now" as certain for the day.
+    That is the owner's decision; this result says about 70% is closer.
+- **(b) The radar carried past 2 hours holds real skill.** At stations it beats the NBM 1-hour chance (4%) and the recalibrated chance
+  (2.5%) for the hour after the radar part. On the grid the carried radar alone beats the 50% chance area clearly at 150 minutes, and by a
+  similar but unclear margin at 180 minutes. The 50% chance area draws only half the area of observed precipitation (bias 0.51).
+- **(c) Neither handover is smooth.**
+  - A replaces the drawn area in one step at 2 hours (107% against 5 to 8% per frame in the radar part).
+  - B, the linear fade tested here, spreads the change but makes it larger in total. Its drawn area sinks in the middle, and it scores no
+    better than A on the grid.
+  - So rule 3a as specified ("faded") does not pass as tested. The decision on the handover is the owner's (REDESIGN section 8).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

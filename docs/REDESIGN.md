@@ -41,7 +41,9 @@ to 7 row stands and decision A resolves to the NBM. Days 1 to 3 repeat 13a and 1
 better, equal at 0.10 in and above, a wetter area at 0.01 in); the NWS grid has no amount past about 66 h. For the design: rain is expected
 from the chance, never from amount >= 0.01 in. **T3 done 2026-12-19 (RESEARCH 34, `research/t3.py`):** the fitted chance for a dry radar hour (the NBM chance and the radar
 run's estimate near the place) beats the NBM 1-hour chance in covered hours and in the crossing hour, which is rule 2's fitted rule; the NBM
-chance alone is worse than climatology there. **Next: T9 and T10, then T4 to T8**; read the RESEARCH sections listed below for the test at
+chance alone is worse than climatology there. **T9 done 2026-12-19 (RESEARCH 35, `research/t9.py`):** the verified rates by lead are measured (a wet step is not certain,
+"now" included: 65 to 69%); the radar carried to 3 hours holds skill over the NBM; rule 3a's fade as tested is not smooth, so the handover
+waits on the owner's decision (D) in section 8. **Next: T10, then T4 to T8**; read the RESEARCH sections listed below for the test at
 hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
@@ -238,7 +240,7 @@ display.
 | T6 | NBM rain, snow and ice after hour 10 against the NWS grid's weather | The NWS grid's weather as the type source after hour 10, for map and timeline alike |
 | T7 | NBM snowfall against NDFD snowfall (the snow maps' source today), held out | The snow maps and the timeline both take NDFD snowfall |
 | T8 | NBM thunder, visibility and fog against the NWS grid | The NWS grid for those quantities, for every display |
-| T9 | How often a forecast wet radar step verifies, by lead (the record of published radar forecasts); the radar part carried 2 to 3 hours against the NBM (ship rule), and the handover's jumps in drawn area | A wet step counts at the lowest verified rate of its lead band; the handover ends at 2 hours |
+| T9 | How often a forecast wet radar step verifies, by lead (the record of published radar forecasts); the radar part carried 2 to 3 hours against the NBM (ship rule), and the handover's jumps in drawn area. **Done 2026-12-19 (RESEARCH 35):** a wet step verifies 65 to 69% now, about 55% at 2 hours and 50% at 3 (the rates replace "certain"); the carried radar beats the NBM for the hour after the radar part and on the grid at 150 minutes; neither handover tested is smooth (A replaces the drawn area at 2 hours, the linear fade B changes more in total): decision (D) in section 8 | A wet step counts at the lowest verified rate of its lead band; the handover ends at 2 hours |
 | T10 | The day chance with radar hours (rule 4) against RESEARCH 25's NBM-only day chance, held out | The larger of the NBM day chance and the radar hours' combined chance |
 
 ## 6. Display rules carried over from 10.8
@@ -272,6 +274,13 @@ Each step is finished and tested before the next one starts; nothing is left hal
   from the NBM.
 - (B) Decided 2026-12-18: 50% chance or more on the map (section 3, rule 3).
 - (T2 fallback) Decided 2026-12-18: chance and amount stay together on the NBM.
+- (D) Open, from T9 (RESEARCH 35): the handover at 2 hours. Ending the radar part at 2 hours (A) replaces the drawn area in one frame;
+  the linear fade tested for rule 3a (B) changes more area in total and scores no better. The radar carried past 2 hours does hold skill
+  (better than the NBM for the hour after the radar part, and on the grid at 150 minutes). Options: (1) end the radar part at 2 hours and
+  put the carried radar into the 2 to 3 hour chances (the fit of T9 (b)), so the 50% area itself moves toward the radar's area and the
+  map and the hour still read one chance (rule 3); its jump at 2 hours is not yet measured; (2) extend the radar part as states to
+  3 hours (the handover's jump moves to 3 hours, where the carried radar's lead over the NBM is no longer clear); (3) test another fade.
+  Also for the owner: "now" counted as certain (rule 2) verifies 65 to 69% against station reports.
 - (C) Decided 2026-12-18: leave them until the redesign replaces them (step 5). The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the
   conflicting values in the meantime (itself a stopgap, so only with approval).
 
