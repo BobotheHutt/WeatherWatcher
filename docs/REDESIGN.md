@@ -43,8 +43,8 @@ from the chance, never from amount >= 0.01 in. **T3 done 2026-12-19 (RESEARCH 34
 run's estimate near the place) beats the NBM 1-hour chance in covered hours and in the crossing hour, which is rule 2's fitted rule; the NBM
 chance alone is worse than climatology there. **T9 done 2026-12-19 (RESEARCH 35, 35a; `research/t9.py`, `t9b.py`):** the verified rates by lead are measured (a wet step is
 not certain, "now" included: 65 to 69%); the radar carried to 3 hours beats the NBM and joins smoothly, while every chance map at 50% halves
-the drawn area at the handover. **Decision D (2026-12-19): the radar part runs to 3 hours.** Open with the owner: the one-frame change at 3
-hours against 10.7. **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
+the drawn area at the handover. **Decision D (2026-12-19): the radar part runs to 3 hours.** The one-frame change at 3 hours is accepted by the owner
+as the one exception to 10.7. **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
 at hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:
@@ -172,7 +172,8 @@ The NWS stays for what 10.8 allows: alerts, and the forecast office's text in it
 For days 4 to 7, past our day 1 to 3 forecast, the stated highs and lows come from whichever source is more accurate on held-out dates
 (T2).
 
-Every handover in the table is blended over a period, never switched in one step (10.7): the radar's amount to the NBM's at 3 hours, the
+Every handover in the table is blended over a period, never switched in one step (10.7), with one exception accepted by the owner:
+the map's change from the radar's states to the 50% area at 3 hours (section 3 rule 3a, decision D). Blended: the radar's amount to the NBM's at 3 hours, the
 correction to the day 1 to 3 forecast at 12 hours, the day 1 to 3 forecast to the NBM at day 3, our type to the NBM's at 10 hours.
 
 ## 3. Chances, states and pictures: how they relate
@@ -208,7 +209,7 @@ Rules:
    at the start, about half at 3 hours). Tested in T9: carried past 2 hours the radar beats the NBM for the hour after (stations) and on
    the grid at 150 minutes, and it joins the 2-hour steps without a jump; a fade into the 50% area or a 50% area built from the carried
    radar did not (RESEARCH 35, 35a). After 180 minutes the map draws the 50% area (rule 3); a calibrated chance reaches 50% over about half
-   the area where precipitation falls, so the drawn area changes in one frame at 3 hours (see section 8, decision D).
+   the area where precipitation falls, so the drawn area changes in one frame at 3 hours: the one exception to 10.7, accepted by the owner (section 8, decision D).
 4. **Days and nights are chances**, computed from the hours (10.3), with each wet radar hour counted at its verified chance (rule 2) and "now" as certain. Combining radar hours with the NBM windows is a
    new day chance, tested on held-out dates against RESEARCH 25's NBM-only day chance (T10) before it ships; if it fails, the day chance
    is the larger of the NBM day chance and the radar hours' combined chance, which keeps every hour below its day.
@@ -280,8 +281,9 @@ Each step is finished and tested before the next one starts; nothing is left hal
   hours replaced the drawn area in one frame, a fade (B) changed more in total, and a 50% area built from the carried radar (option 1)
   still replaced 81% in one frame and drew no better; the radar carried as states joined smoothly and drew best. Consequences: T3's fit is
   redone for the 3-hour edge; the nowcast job makes 12 more frames per run, measured against the C1 run-time target before it is built;
-  the map's change from states to the 50% area happens at 3 hours in one frame. **Open for the owner:** that one-frame change departs from
-  10.7 ("every handover is blended, never switched in one step"), and no blend tested so far keeps the drawn area steady.
+  the map's change from states to the 50% area happens at 3 hours in one frame. **Decided 2026-12-19: the owner accepts that one-frame
+  change as a named exception to 10.7** ("every handover is blended, never switched in one step"), since no blend tested keeps the drawn
+  area steady. It is the only exception: every other handover stays blended.
   Also for the owner: "now" counted as certain (rule 2) verifies 65 to 69% against station reports.
 - (C) Decided 2026-12-18: leave them until the redesign replaces them (step 5). The mismatches live on the page now (`docs/CONSISTENCY.md` rows 1 to 4): leave them until step 5 replaces them, or hide the
   conflicting values in the meantime (itself a stopgap, so only with approval).

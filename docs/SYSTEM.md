@@ -344,6 +344,10 @@ written from the same build, under the same manifest version.
 
 - Where one source hands over to another (the radar forecast to the model hours, 1 km to 2.5 km, the hourly part to the daily part), the
   weights change gradually over the hand-over period. No quantity may change source in one step.
+- One exception, accepted by the owner on 2026-12-19 (`docs/REDESIGN.md` section 8, decision D): the map's change from the radar
+  forecast's states to the drawn 50% chance area at 3 hours happens in one frame. A calibrated chance reaches 50% over about half the area
+  where precipitation falls, so no blend tested kept the drawn area steady (`docs/RESEARCH.md` 35, 35a). The hours and every other
+  quantity stay blended.
 - Where a station has a fresh report, "now" at the station's cell equals the report, and the estimate around it is blended toward it. A
   station report shown beside "now" therefore never contradicts it.
 
