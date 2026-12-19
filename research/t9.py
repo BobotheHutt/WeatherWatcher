@@ -28,6 +28,7 @@ proposes. The page's wet rule: the learned estimate's value 0.5 or more (site/ap
     python3 t9.py run [N]        rerun and sample every issue time (N processes, default 3); needs t3.py obs first
     python3 t9.py one AT OUT     one run (used by run)
     python3 t9.py score          -> results/t9.json
+    python3 t9.py record D0 D1   (a) on the live record from date D0 to D1 (winter check) -> results/t9_record.json
 Writes $WW_DATA/t9/run_YYYYmmddHHMM.npz.
 """
 import sys, os, io, csv, gzip, json, math, time, shutil, tempfile, subprocess, datetime as dt, concurrent.futures as cf
@@ -367,6 +368,55 @@ def score():
     return res
 
 
+# ---- the live record (winter check of (a)) ----------------------------------------------------------------------------
+CF = 'https://api.cloudflare.com/client/v4/accounts/' + os.environ.get('WW_CF_ACCOUNT', '') + '/r2/buckets/ww-data/objects'
+def record(days):
+    """(a) on the live record of published radar forecasts (record/radar/YYYYmmdd/*.npz, every run since 2026-12-12; steps 0 to 120
+    minutes), with the station reports of those days; -> results/t9_record.json. Needs WW_CF_ACCOUNT (listing the bucket)."""
+    rd = f'{OUT}/record'; os.makedirs(rd, exist_ok=True)
+    ids = [s['id'] for s in t3.stations()]
+    cnt = {}
+    for d in days:
+        x = json.loads(FT.http(f'{CF}?prefix=record/radar/{d:%Y%m%d}/&per_page=1000'))
+        keys = [o['key'] for o in x['result']]
+        wfn = f'{t3.OUT}/wx_{d:%Y%m%d}.csv.gz'
+        if not os.path.exists(wfn):
+            rows = []; ms = t3.model_stations()
+            for k in range(0, len(ms), 150):
+                for r in csv.DictReader(io.StringIO(t3.iem(ms[k:k + 150], d - dt.timedelta(days=1), d + dt.timedelta(days=2), ['wxcodes'], (3, 4)))):
+                    t = dt.datetime.strptime(r['valid'], '%Y-%m-%d %H:%M')
+                    rows.append((t3.FT_icao(r['station']), f'{t:%Y-%m-%dT%H:%M:00Z}', r.get('wxcodes') or ''))
+            sio = io.StringIO(); w = csv.writer(sio); w.writerow(['station_id', 'observation_time', 'wx_string']); w.writerows(rows)
+            open(wfn, 'wb').write(gzip.compress(sio.getvalue().encode()))
+        c = np.zeros((25, 4))
+        for k in keys:
+            fn = f'{rd}/{os.path.basename(k)}'
+            if not os.path.exists(fn):
+                open(fn, 'wb').write(FT.http('https://data.weatherwatcher.net/' + k))
+            z = np.load(fn)
+            if 'pat' not in z.files or list(z['ids']) != ids:
+                continue
+            t0 = dt.datetime.strptime(str(z['issued'])[:19], '%Y-%m-%dT%H:%M:%S')
+            pm = list(z['pminutes']); sel = [pm.index(m) for m in range(0, 121, 5) if m in pm]
+            if len(sel) != 25:
+                continue
+            at = z['pat'][sel]; y = truth_steps(d, t0, ids)[:25]
+            wet = at >= WET; dry = (at > 0) & ~wet; ok = np.isfinite(y)
+            c += np.column_stack([(wet & ok).sum(1), (wet & ok & (y == 1)).sum(1), (dry & ok).sum(1), (dry & ok & (y == 1)).sum(1)])
+        cnt[d] = c
+        print(d, len(keys), int(c[0, 0]), flush=True)
+    tot = np.sum(list(cnt.values()), 0); held = cnt.get(dt.date(2026, 12, 15))
+    res = {'steps': list(range(0, 121, 5)), 'days': [str(d) for d in days],
+           'wet_rate': [round(float(x), 4) for x in tot[:, 1] / np.maximum(tot[:, 0], 1)], 'wet_n': [int(x) for x in tot[:, 0]],
+           'dry_rate': [round(float(x), 4) for x in tot[:, 3] / np.maximum(tot[:, 2], 1)],
+           'wet_rate_ci': [boot_ratio({d: cnt[d][i, :2] for d in cnt}, lambda s: s[1] / max(s[0], 1)) for i in range(25)]}
+    if held is not None:
+        res['wet_rate_15th'] = [round(float(x), 4) for x in held[:, 1] / np.maximum(held[:, 0], 1)]
+    os.makedirs(RES, exist_ok=True)
+    json.dump(res, open(f'{RES}/t9_record.json', 'w'), indent=1)
+    return res
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     what = sys.argv[1]
@@ -379,6 +429,10 @@ if __name__ == '__main__':
         with cf.ThreadPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 3) as ex:
             for at, msg in ex.map(run_job, jobs):
                 print(at, msg, flush=True)
+    elif what == 'record':
+        d0, d1 = (dt.date.fromisoformat(x) for x in sys.argv[2:4])
+        r = record([d0 + dt.timedelta(days=k) for k in range((d1 - d0).days + 1)])
+        print(json.dumps({k: v for k, v in r.items() if k != 'wet_rate_ci'}))
     elif what == 'score':
         r = score()
         print(json.dumps({k: {x: v for x, v in r[k].items() if not x.startswith(('reliab', 'area'))} for k in r}, indent=0)[:6000])
