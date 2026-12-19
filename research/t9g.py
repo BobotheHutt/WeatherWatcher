@@ -44,13 +44,19 @@ SDIR = f'{t9.OUT}/search'
 T = np.arange(120, 331, 5)                       # frames
 TS = tuple(range(150, 301, 5))                 # frames scored (truth at every one)
 BLOCKS = (180, 210, 240, 270)                  # accuracy is pooled over the frames within 15 minutes of these
-WIN = (7, 21)
+FULL = os.environ.get('WW_FULL') == '1'         # stage 2: full resolution
+WIN = (13, 41) if FULL else (7, 21)
+SC = 1 if FULL else 2                           # grid cells per half-resolution cell
+STAGE2 = ('base', 'B w.125 0 s40', 'B e.10 0 s20', 'B e.05 0 s20', 'B mem 0 s20', 'B w.25 0 s20', 'B w.125 0 s20', 'C 15', 'C 30',
+          'A3 50', 'A3 30', 'A2 50', 'A3 50 Ew')    # fixed from stage 1 before any stage 2 run
 KNOTS = ((150, 1.0), (180, 0.75), (210, 0.75), (240, 0.5), (270, 0.25), (300, 0.0))
 WR = np.interp(T, [k[0] for k in KNOTS], [k[1] for k in KNOTS])
 
 
 # ---- inputs ----------------------------------------------------------------------------------------------------------
 def down(a):
+    if FULL:
+        return np.asarray(a, np.float32)
     H, W = a.shape[-2] // 2 * 2, a.shape[-1] // 2 * 2
     a = a[..., :H, :W]
     return a.reshape(a.shape[:-2] + (H // 2, 2, W // 2, 2)).mean(axis=(-3, -1))
@@ -68,7 +74,7 @@ def load(fn):
         cov = down((o[i] != 255).astype(np.float32)) == 1.0
         obs[i] = np.where(cov, (down((o[i] == 1).astype(np.float32)) >= 0.5).astype(np.uint8), 255)
     return dict(issued=dt.datetime.fromisoformat(str(z['issued'])), v=v, c=c, ok=ok, obs=obs,
-                sx=z['sx'] // 2, sy=z['sy'] // 2, sid=[str(x) for x in z['sid']])
+                sx=z['sx'] // SC, sy=z['sy'] // SC, sid=[str(x) for x in z['sid']])
 
 
 # ---- building blocks -------------------------------------------------------------------------------------------------
@@ -101,8 +107,8 @@ class Run:
                 from scipy.ndimage import gaussian_filter
                 a = np.clip(self.c[0] * 255, 0, 255).astype(np.uint8); b = np.clip(self.v[0] * 255, 0, 255).astype(np.uint8)
                 F = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(a, b, None)
-                F = np.stack([gaussian_filter(F[..., k], 8) for k in range(2)], -1)
-                n = np.hypot(F[..., 0], F[..., 1]); F *= np.minimum(1, 20 / np.maximum(n, 1e-6))[..., None]
+                F = np.stack([gaussian_filter(F[..., k], 8 * SC) for k in range(2)], -1)
+                n = np.hypot(F[..., 0], F[..., 1]); F *= np.minimum(1, 20 * SC / np.maximum(n, 1e-6))[..., None]
                 f = (WR if e == 'w' else np.sqrt(WR)).astype(np.float32)
                 H, W = self.ok.shape; gx, gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
                 out = np.empty_like(self.c)
@@ -163,7 +169,7 @@ def motion_anchor(P, K):
         Pa, Pb = P[fi(a)], P[fi(b)]
         F = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(
             np.clip(Pa * 255, 0, 255).astype(np.uint8), np.clip(Pb * 255, 0, 255).astype(np.uint8), None)
-        F = np.stack([gaussian_filter(F[..., k], 2) for k in range(2)], -1)
+        F = np.stack([gaussian_filter(F[..., k], 2 * SC) for k in range(2)], -1)
         for t in range(a + 5, b, 5):
             f = (t - a) / (b - a)
             m[fi(t)] = (1 - f) * warp(Pa, F, f) + f * warp(Pb, -F, 1 - f)
@@ -323,7 +329,7 @@ def truths(R, at):
 
 
 def stage1_job(fn):
-    at = os.path.basename(fn)[:-4]; out = f'{SDIR}/stage1/{at}.npz'
+    at = os.path.basename(fn)[:-4]; out = f"{SDIR}/{'stage2' if FULL else 'stage1'}/{at}.npz"
     if os.path.exists(out):
         return at, 'cached'
     try:
@@ -335,6 +341,8 @@ def stage1_job(fn):
             res[f'S|{k}'] = v
         last = 'start'
         for name, e, spec in candidates():
+            if FULL and name not in STAGE2:
+                continue
             if e != last:                              # keep only one version of the NBM's fields in memory
                 R.cache = {k: v for k, v in R.cache.items() if k[1] is None and k[0] == 'c'}; last = e
             m = build(R, e, spec)
@@ -354,9 +362,9 @@ TOL_ST = {180: 0.007, 210: 0.008, 240: 0.015, 270: 0.003}
 
 def report(stage):
     files = sorted(glob.glob(f'{SDIR}/{stage}/*.npz'))
-    agg = {}
+    agg, bydate = {}, {}
     for f in files:
-        z = np.load(f)
+        z = np.load(f); d = os.path.basename(f)[:8]
         for key in z.files:
             name, k = key.split('|')
             a = agg.setdefault(name, {})
@@ -364,6 +372,7 @@ def report(stage):
                 a.setdefault('jumps', []).append(z[key])
             else:
                 a[k] = a.get(k, 0) + z[key]
+                b = bydate.setdefault(name, {}).setdefault(d, {}); b[k] = b.get(k, 0) + z[key]
     csi = lambda c: c[..., 0] / np.maximum(c.sum(-1), 1)
     rows = {}
     for name, a in agg.items():
@@ -392,6 +401,26 @@ def report(stage):
         r['beats_switch'] = all(r['fss7'][L] > S['fss7'][L] and r['st'][L] > S['st'][L] for L in TOL_FSS)
         r['within_tol'] = all(short[L] <= TOL_FSS[L] for L in TOL_FSS) and all(shs[L] <= TOL_ST[L] for L in TOL_ST)
         r['passes'] = r['beats_switch'] and r['within_tol']
+    # 95% intervals over dates of the differences from P2 (base) and from the switch (S), per block
+    def blkv(b, L, k, j=0):
+        ks = [i for i, t in enumerate(TS) if abs(t - L) <= 15]
+        x = b[k][ks].sum(0)
+        return (1 - x[j, 0] / max(x[j, 1], 1e-9)) if k == 'fss' else x[0] / max(x.sum(), 1)
+    rng = np.random.default_rng(0); dates = sorted(bydate['base'])
+    draws = [rng.integers(0, len(dates), len(dates)) for _ in range(1000)]
+    for name, r in (rows.items() if FULL else []):
+        r['ci'] = {}
+        for ref in ('base', 'S'):
+            for k in ('fss', 'st'):
+                for L in TOL_FSS:
+                    out = []
+                    for dr in draws:
+                        sa, sb = {}, {}
+                        for i in dr:
+                            for kk in (k,):
+                                sa[kk] = sa.get(kk, 0) + bydate[name][dates[i]][kk]; sb[kk] = sb.get(kk, 0) + bydate[ref][dates[i]][kk]
+                        out.append(blkv(sa, L, k) - blkv(sb, L, k))
+                    r['ci'][f'{name}-{ref} {k} {L}'] = [round(float(x), 4) for x in np.percentile(out, [50, 2.5, 97.5])]
     os.makedirs(t9.RES, exist_ok=True)
     json.dump({'runs': len(files), 'rows': rows}, open(f'{t9.RES}/t9g_{stage}.json', 'w'), indent=1)
     order = sorted(rows, key=lambda n: (not rows[n]['passes'], rows[n]['max_jump'], rows[n]['flicker'], rows[n]['median_jump']))
@@ -409,9 +438,19 @@ if __name__ == '__main__':
     if cmd == 'stage1':
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 3
         os.makedirs(f'{SDIR}/stage1', exist_ok=True)
-        files = sorted(glob.glob(f'{FDIR}/dev/*.npz'))
+        files = sorted(f for f in glob.glob(f'{FDIR}/dev/*.npz') if not f.endswith('_o.npz'))
         with cf.ProcessPoolExecutor(n) as ex:
             for i, (at, s) in enumerate(ex.map(stage1_job, files)):
                 print(i + 1, len(files), at, s, flush=True)
     elif cmd == 'report1':
         report('stage1')
+    elif cmd == 'stage2':                              # WW_FULL=1
+        assert FULL
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+        os.makedirs(f'{SDIR}/stage2', exist_ok=True)
+        files = sorted(f for f in glob.glob(f'{FDIR}/dev/*.npz') if not f.endswith('_o.npz'))
+        with cf.ProcessPoolExecutor(n) as ex:
+            for i, (at, s) in enumerate(ex.map(stage1_job, files)):
+                print(i + 1, len(files), at, s, flush=True)
+    elif cmd == 'report2':
+        report('stage2')

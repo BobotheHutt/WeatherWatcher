@@ -12,6 +12,7 @@ Development dates go to $WW_DATA/t9/fields/dev/, held-out dates to $WW_DATA/t9/f
 
     python3 t9f.py run [N]              every issue time
     python3 t9f.py screen N AT ...      the listed development issue times only (the screening set)
+    python3 t9f.py dev N                 every development issue time (the screening set's are kept)
     python3 t9f.py truth PART            for every stored run of PART (dev or held): the MRMS flag at every frame from 150 to 300 minutes
                                          -> <run>_o.npz (o5: frames x grid, as o)
 """
@@ -117,6 +118,12 @@ if __name__ == '__main__':
         with cf.ThreadPoolExecutor(4) as ex:
             for i, (f, s) in enumerate(ex.map(truth_job, files)):
                 print(i + 1, len(files), os.path.basename(f), s, flush=True)
+    if sys.argv[1] == 'dev':
+        os.makedirs(f'{FDIR}/dev', exist_ok=True)
+        todo = [(f'{t:%Y%m%d%H%M}', 'dev') for d in t3.DEV for t in t3.issues(d)]
+        with cf.ProcessPoolExecutor(int(sys.argv[2])) as ex:
+            for i, (at, s) in enumerate(ex.map(run_job, todo)):
+                print(i + 1, len(todo), at, s, flush=True)
     if sys.argv[1] == 'screen':
         os.makedirs(f'{FDIR}/dev', exist_ok=True)
         with cf.ProcessPoolExecutor(int(sys.argv[2])) as ex:
