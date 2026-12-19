@@ -73,7 +73,11 @@ def load(fn):
     for i in range(o.shape[0]):
         cov = down((o[i] != 255).astype(np.float32)) == 1.0
         obs[i] = np.where(cov, (down((o[i] == 1).astype(np.float32)) >= 0.5).astype(np.uint8), 255)
-    return dict(issued=dt.datetime.fromisoformat(str(z['issued'])), v=v, c=c, ok=ok, obs=obs,
+    live = {}
+    if 'lz' in z.files:                              # the live map after 2 hours: dBZ, NaN where not covered
+        lz = z['lz'].astype(np.float32); lz = np.where(lz > 0, lz - 1, np.nan)
+        live = dict(lz=np.stack([down(np.nan_to_num(x, nan=-10.0)) for x in lz]).astype(np.float32), lmin=z['lmin'].astype(int))
+    return dict(**live, issued=dt.datetime.fromisoformat(str(z['issued'])), v=v, c=c, ok=ok, obs=obs,
                 sx=z['sx'] // SC, sy=z['sy'] // SC, sid=[str(x) for x in z['sid']])
 
 
@@ -233,6 +237,31 @@ def candidates():
     return out
 
 
+def live(R):
+    """the live map (main): at 120 minutes reflectivity of 10 dBZ or more or the learned estimate's states (as the page draws both), then
+    reflectivity of 10 dBZ or more, moved between the extrapolation at 120 minutes and the blend's whole hours along the optical flow between them (in-between
+    images as the page makes them, approximately); returned as a value drawn at 0.5"""
+    import cv2
+    from scipy.ndimage import gaussian_filter
+    Z, mins = R.lz, list(R.lmin); m = np.empty_like(R.v)
+    flows = []
+    for a, b in zip(Z, Z[1:]):
+        F = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(
+            np.clip((a + 10) * 2.5, 0, 255).astype(np.uint8), np.clip((b + 10) * 2.5, 0, 255).astype(np.uint8), None)
+        flows.append(np.stack([gaussian_filter(F[..., k], 2 * SC) for k in range(2)], -1))
+    for i, t in enumerate(T):
+        if t <= 120:                                 # the page at 120 minutes: reflectivity of 10 dBZ or more, or the estimate's states
+            m[i] = np.maximum(R.v[i], 0.5 + (Z[0] - 10.0) / 100.0) if t == 120 else R.v[i]; continue
+        k = max(j for j in range(len(mins)) if mins[j] <= t) if t < mins[-1] else len(mins) - 1
+        if k == len(mins) - 1:
+            z = Z[k]
+        else:
+            f = (t - mins[k]) / (mins[k + 1] - mins[k]); F = flows[k]
+            z = (1 - f) * warp(Z[k], F, f) + f * warp(Z[k + 1], -F, 1 - f)
+        m[i] = 0.5 + (z - 10.0) / 100.0
+    return m
+
+
 def build(R, e, spec):
     kind = spec[0]
     if kind == 'base':
@@ -339,6 +368,9 @@ def stage1_job(fn):
         S = np.where((T <= 180)[:, None, None], R.v, R.c)
         for k, v in measure(R, S, y, hours).items():
             res[f'S|{k}'] = v
+        if hasattr(R, 'lz'):
+            for k, v in measure(R, live(R), y, hours).items():
+                res[f'live|{k}'] = v
         last = 'start'
         for name, e, spec in candidates():
             if FULL and name not in STAGE2:

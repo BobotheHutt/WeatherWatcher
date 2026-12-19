@@ -8,6 +8,8 @@ scored from these files in seconds instead of by rerunning the pipeline:
     o      the MRMS precipitation flag on the regional grid at 120, 150, ..., 300 minutes: 0 none, 1 precipitating, 255 no coverage
     valid  covered by the radar and the NBM
     sx, sy, sid   the stations of config/stations.json on the grid
+    lz, lmin      the live map after 2 hours (as on main): the radar extrapolation at 120 minutes and the HRRR blend at whole hours,
+                  reflectivity codes, and their minutes (runs stored from 2026-12-19 21:00 UTC on)
 Development dates go to $WW_DATA/t9/fields/dev/, held-out dates to $WW_DATA/t9/fields/held/ (read only by the final check of one rule).
 
     python3 t9f.py run [N]              every issue time
@@ -63,7 +65,15 @@ def sample(out):
         f2 = fl[mi, mj]; inside = (M['mi'] >= 0) & (M['mi'] < fl.shape[0]) & (M['mj'] >= 0) & (M['mj'] < fl.shape[1])
         ok = inside & (f2 > -3)
         o[i] = np.where(ok, (f2 > 0).astype(np.uint8), 255)
-    return dict(issued=np.array(str(t0)), v=v, v0=frame(0).astype(np.uint8), c=c, o=o, valid=valid, sx=cx[sok].astype(np.int16), sy=cy[sok].astype(np.int16),
+    # the live map after 2 hours (pipeline/longrange.py as on main): the radar extrapolation at 120 minutes and the HRRR blend at whole
+    # hours, reflectivity codes (0 no coverage, otherwise 1 + dBZ), with their minutes after the issue
+    L = meta.get('long') or {}; lz, lmin = [], []
+    for f in L.get('frames', []):
+        if f['minutes'] == 120 or f.get('kind') == 'model':
+            img = np.asarray(Image.open(os.path.join(out, 'detail', L['base'].strip('/'), 'regional', f['name'] + '.png')))
+            lz.append(img[..., 0] if img.ndim == 3 else img); lmin.append(f['minutes'])
+    live = dict(lz=np.stack(lz).astype(np.uint8), lmin=np.array(lmin, np.int16)) if lz else {}
+    return dict(**live, issued=np.array(str(t0)), v=v, v0=frame(0).astype(np.uint8), c=c, o=o, valid=valid, sx=cx[sok].astype(np.int16), sy=cy[sok].astype(np.int16),
                 sid=np.array([s['id'] for s, k in zip(st, sok) if k]))
 
 
