@@ -16,14 +16,14 @@ one to the other changes the drawn area. What we know:
 | Mix, unmatched | 9% | better, but the area thins | 35b, 35c |
 | Mix matched to the larger-weight source (P1) | 36% at 4 h | slightly better than P2 to 4 h | 35c |
 | **Mix matched to weighted quantiles (P2)** | **9%** | **better than the switch at every lead** | 35c |
-| Range with "keep the last state" (H) | 15% | worse than P2 | 35d |
+| Range with "keep the last state" (H) | 14% | worse than P2 | 35d |
 
 Inside the radar part the map changes about 4 to 5% per frame, and that is the target: a visitor should not be able to see where the
 change happens. P2 is the candidate to beat.
 
 **Why H failed** (the lessons for this design):
 - a pixel kept showing precipitation only because it showed it a frame before, so the map drifted away from both forecasts;
-- the range narrowed to the NBM at the end, and the pixels it had held all changed together (the 15% jump);
+- the range narrowed to the NBM at the end, and the pixels it had held all changed together (the 14% jump);
 - nothing in the rule spread the changes evenly over the frames, which is the thing to minimize.
 
 ## 2. Rules every candidate must keep (hard constraints)

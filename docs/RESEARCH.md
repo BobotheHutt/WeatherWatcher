@@ -2565,6 +2565,29 @@ grid at 3.5 h: +0.039 [-0.012, +0.091]). P2 - P1: -0.007 [-0.015, -0.002] (FSS) 
   which has to be measured against the run-time target (section 31); and the ramp is the development ramp of section 35b, which this test
   confirmed and did not change.
 
+### 35d. A quick range rule: keep the last state inside a band of weights (2026-12-19)
+
+`research/t9e.py`, held out only (84 runs; all succeeded, one on a second try). Fixed before the run: at each frame the range at each
+pixel lies between P2 (section 35c) at weight w + d and at w - d, with d = min(0.25, w, 1 - w); a pixel is drawn wet where the whole range
+is 0.5 or more, dry where the whole range is below, and otherwise keeps its state of the frame before (H). Compared with P2 and S on the
+same runs. Results: `research/results/t9e.json.gz`. (P2 and S here are from new reruns of the same issue times; their scores differ from
+section 35c's by at most 0.002 in FSS.)
+
+| Lead | H FSS 33 km | P2 | S | H station CSI | P2 | S |
+|---|---|---|---|---|---|---|
+| 3 h | 0.613 | 0.630 | 0.605 | 0.332 | 0.341 | 0.327 |
+| 3.5 h | 0.583 | 0.597 | 0.560 | 0.328 | 0.331 | 0.304 |
+| 4 h | 0.579 | 0.618 | 0.560 | 0.314 | 0.336 | 0.294 |
+| 4.5 h | 0.594 | 0.594 | 0.556 | 0.319 | 0.324 | 0.293 |
+
+H - P2, FSS 33 km: -0.016 [-0.031, -0.005] at 3 h, -0.014 [-0.029, -0.004] at 3.5 h, -0.039 [-0.069, -0.022] at 4 h, +0.000 [-0.008,
++0.008] at 4.5 h. Largest change between frames after 120 minutes: H 14% (at 275 minutes), P2 9%, S 109%; median change per frame from
+125 to 330 minutes: H 4.1%, P2 5.5%, S 3.7%.
+
+**Findings.** H fails: it is less accurate than P2 from 3 to 4 hours and its largest change is larger. Keeping a state only because it was
+drawn a frame before lets the map drift away from both sources, and when the range narrows to the NBM near 5 hours the held pixels change
+together. The idea of a range is not tested by this one rule; `docs/TRANSITION.md` sets out the candidate design for the full search.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
