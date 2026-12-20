@@ -2806,6 +2806,41 @@ About 201,000 station hours against URMA and 167,000 to 182,000 against the META
 - Limits: May to November 2026; URMA's cloud analysis uses satellite data and the NBM is calibrated toward URMA, which may favor the NBM;
   the METAR check does not share that and gives the same answer.
 
+## 40. T6: rain, snow and ice after hour 10, the NBM against the NWS grid's weather (2026-12-20)
+
+Question (REDESIGN section 5, T6): past our type model (10 hours), is the NBM's type better than the NWS grid's weather on held-out dates?
+`research/t6.py`, `results/t6.json.gz`. Nothing fitted; each source read as the page reads it.
+
+**Data.** Issues at 03, 09, 15, 21 UTC on the 15th of every month, January 2025 to December 2026 (24 dates, 96 issues; NBM version 4 to
+April 2026, version 5 after), leads 15 to 165 hours every 6. NBM: the conditional type probabilities (PTYPE rain; freezing rain; snow; ice
+pellets) from the run 3 hours before the issue, as shares of rain, snow and ice. NWS: the newest NDFD weather file (days 1 to 3, else days
+4 to 7) before the issue, its weather string's entries counted as `worker/timeline.js` typesOf does (the strings decoded from the GRIB2
+local-use section). Truth: the routine METAR nearest the valid time with precipitation in its present weather (RA, DZ, TS rain; SN, SG
+snow; FZRA, FZDZ, PL ice). Both sources go through typeWord. Rows: precipitation reported and both sources name a type: 214,425 (55,227
+with snow, 740 with ice).
+
+| Held out | Snow CSI, NBM / NWS | NBM - NWS | Ice CSI, NBM / NWS | NBM - NWS | Word right, NBM / NWS | NBM - NWS |
+|---|---|---|---|---|---|---|
+| All | 0.829 / 0.818 | +0.011 [-0.009, +0.032] | 0.092 / 0.114 | -0.022 [-0.032, +0.007] | 0.907 / 0.918 | -0.011 [-0.020, -0.002] |
+| Days 1 to 3 | 0.859 / 0.848 | +0.011 [+0.002, +0.026] | 0.122 / 0.143 | -0.020 [-0.037, +0.002] | 0.922 / 0.925 | -0.003 [-0.008, +0.003] |
+| Days 4 to 7 | 0.803 / 0.793 | +0.011 [-0.019, +0.039] | 0.062 / 0.074 | -0.011 [-0.019, +0.013] | 0.897 / 0.913 | -0.017 [-0.031, -0.003] |
+| NBM version 5 (8 dates) | 0.708 / 0.716 | -0.009 [-0.055, +0.005] | 0.100 / 0.091 | +0.009 [-0.036, +0.032] | 0.954 / 0.955 | -0.001 [-0.004, +0.001] |
+
+Ice bias NBM 3.15 against NWS 1.98 (both over-call; ice POD 0.35 / 0.30, FAR 0.89 / 0.85). Snow bias 1.13 for both.
+
+**Coverage.** Of 282,314 station hours with precipitation reported, the NWS grid names no type in 67,670 (24%: its weather is empty where
+its chance is under about 15%), the NBM in 9,365 (3%). Where only the NBM names one (58,524), its word is right 91% of the time.
+
+**Findings.**
+- **T6 fails**: the NBM does not beat the NWS grid. Snow is about equal (better by 0.011 on days 1 to 3, interval above zero), ice is worse
+  (intervals reach zero), and the word is right less often overall (-0.011, interval below zero), mostly on days 4 to 7. On version 5
+  alone the two are equal. The fallback applies: the NWS grid's weather is the type source after hour 10.
+- **The fallback leaves a gap**: in a quarter of the hours with precipitation the NWS grid has no type, while the hour shows the NBM's chance
+  (section 2). Those hours would read "Precipitation" with no type. The NBM's type there is right 91% of the time. How that gap is filled is
+  the owner's decision (REDESIGN section 0).
+- Limits: METAR present weather (ice is rare: 740 rows; freezing drizzle and ice pellets under-reported by some sensors); version 5 has
+  only one partial winter month (December 2026).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
