@@ -46,7 +46,14 @@ run's estimate near the place) beats the NBM 1-hour chance in covered hours and 
 chance alone is worse than climatology there. **T9 done 2026-12-19 (RESEARCH 35, 35a; `research/t9.py`, `t9b.py`):** the verified rates by lead are measured (a wet step is
 not certain, "now" included: 65 to 69%); the radar carried to 3 hours beats the NBM and joins smoothly, while every chance map at 50% halves
 the drawn area at the handover. **Decision D (2026-12-19): the radar part runs to 3 hours.** The one-frame change at 3 hours is accepted by the owner
-as the one exception to 10.7. **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
+as the one exception to 10.7. **The change from the radar part to the NBM (2026-12-20, RESEARCH 35e, `docs/TRANSITION.md`):** in place of the one-frame switch at 3 hours,
+rule A3 50 (the matched mix P2 held to its value at 150, 200, 250 and 300 minutes, the changes spread evenly between) passed on held-out dates. Built
+on the working branch, not on main: `pipeline/transition.py` (the hourly workflow's job nbm1h writes the newest hourly NBM run's 1-hour chance on the
+regional grid to `nbm1h/`; every radar run writes A3 50's frames, 125 to 330 minutes, to `radar/v3/<issue>/transition/`, identical to the
+research code on stored runs; about 6 s more per run here). The page does not draw them until the map draws states (open point 2, step 6).
+Open: the mixes draw too little area by 4 hours (bias 0.54 to 0.60), and for rain in the first hour after 3 hours at stations the switch scored
+higher (0.332 against 0.321): look at both before the hour readout is built. Decision D's text is rewritten once the owner decides.
+**Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
 at hand.
 
 **The current step, exactly.** Step 1 has three parts, done in this order, each finished before the next:

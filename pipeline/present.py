@@ -383,13 +383,15 @@ def record_inputs(path, t0, F, v, feats, stations, model_name):
                         issued=np.array(t0.isoformat() + 'Z'), model=np.array(model_name or ''))
 
 
-def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None, cats=None, ptype=None):
+def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, beam, save_png, c_blur, record=None, cats=None, ptype=None, keep=None):
     """write the learned frames next to the long frames (radar/v3/<issue>/precip/{regional,national}/o0.png, f5.png ...); -> meta entry.
     record = (stations, root): also write the inputs at those stations to root/record/present/YYYYmmdd/<issue>.npz
     cats = {model frame name: (radar weight a, HRRR any-category share, snow share, icing share)} (longrange.build): frames at the radar layer's
     model hours, handed over from the last learned frame to the HRRR's categories with the radar layer's weights
     ptype = (valid times, snow, icing) of pipeline/ptype.py (RESEARCH.md section 23), or None: where it has a value, it replaces the HRRR's
-    categories at the model hours, and the HRRR's snow category where the "now" frame falls back to it"""
+    categories at the model hours, and the HRRR's snow category where the "now" frame falls back to it
+    keep = {minutes: None}: filled with the red-channel code image on the regional grid of the estimate at issue (0) and at those leads
+    (moved and blurred as the written frames, not written; pipeline/transition.py)"""
     import cv2
     t1 = time.time()
     F, cov, info = features(t0, list_day, stations, beam)
@@ -484,6 +486,20 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
                          (a * il + (1 - a) * icc).astype(np.float32), cov0)
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/precip/'
     mx, my, H, W = maps
+    if keep is not None:                                            # the estimate's codes for the change to the NBM (pipeline/transition.py)
+        cc0 = cv2.remap(cov0, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        for L in list(keep):
+            if L == 0:
+                a, c = v0, cov.astype(np.uint8)
+            elif L in tmaps:
+                px, py = tmaps[L]
+                a = cv2.remap(v0, px, py, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+                a, c = (cv2.GaussianBlur(a, (0, 0), c_blur * L) if c_blur * L > 0.3 else a), cov0
+            else:
+                keep.pop(L); continue
+            img = encode(cv2.remap(a.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE))
+            img[(cc0 if L else cv2.remap(c, mx, my, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0)) == 0] = 0
+            keep[L] = img
     for nm, (a, sn, ice, c) in names.items():                         # red = the code, green = the snow share, blue = the icing call (above)
         aa = cv2.remap(a.astype(np.float32), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         ss = cv2.remap(sn, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)

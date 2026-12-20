@@ -207,7 +207,7 @@ def type_hours(t0):
         print('precipitation type unavailable:', repr(e)[:160]); return None
 
 
-def learned_precip(long_dir, t0, tmaps, cov0, maps, cats=None):
+def learned_precip(long_dir, t0, tmaps, cov0, maps, cats=None, keep=None):
     """precipitation now from the learned estimate (pipeline/present.py), written where precip_outputs writes; None without a model"""
     import pickle, present, longrange
     src = PRESENT_MODEL
@@ -219,7 +219,7 @@ def learned_precip(long_dir, t0, tmaps, cov0, maps, cats=None):
         rec = (json.load(open(st)), long_dir)
     leads = tuple(L for L in LEADS + longrange.EXT_LEADS if L in tmaps)          # to 2 hours, as the radar forecast
     out = present.build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, model['stations'], model['beam'], save_png, C_BLUR, rec,
-                        cats=cats, ptype=type_hours(t0))
+                        cats=cats, ptype=type_hours(t0), keep=keep)
     if out:
         out['past'] = learned_past(t0)
     return out
@@ -503,7 +503,7 @@ def main():
     prev = frames[-10][0].astype(np.float32)
     long_dir = sys.argv[sys.argv.index('--long') + 1] if '--long' in sys.argv else None
     if long_dir:
-        import longrange
+        import longrange, transition
     fc, flow, tmaps = forecast(prev, cur, LEADS + (longrange.EXT_LEADS if long_dir else ()))
     cov0 = frames[0][1]
     maps = mercator_maps()
@@ -547,10 +547,14 @@ def main():
         except Exception as e:
             print('long range failed:', repr(e))
     t_long = time.time() - t_long
-    precip_meta = None
+    precip_meta, trans_meta, t_trans, keep = None, None, 0.0, None
     if long_dir:
+        keep = {L: None for L in (0,) + transition.VLEADS}
+        # the trajectories carried on to 5 hours, for the learned estimate that feeds the change to the NBM only (pipeline/transition.py);
+        # every other output keeps tmaps (to 2 hours)
+        tall = {**trace_maps(flow, tuple(L for L in transition.VLEADS if L not in tmaps)), **tmaps}
         try:                                                        # the learned estimate (pipeline/present.py) when its model loads
-            precip_meta = learned_precip(long_dir, t0, tmaps, cov0, maps, cats)
+            precip_meta = learned_precip(long_dir, t0, tall, cov0, maps, cats, keep)
         except Exception as e:
             print('learned precipitation failed:', repr(e)[:200])
         if precip_meta is None:
@@ -558,6 +562,14 @@ def main():
                 precip_meta = precip_outputs(long_dir, t0, flags, tmaps, cov0, maps)
             except Exception as e:
                 print('precipitation flag frames failed:', repr(e)[:160])
+        else:
+            t_trans = time.time()
+            try:                                                    # the change to the NBM, 2.5 to 5 hours (not drawn by the page yet)
+                trans_meta = transition.build(long_dir, t0, keep, save_png)
+            except Exception as e:
+                print('transition failed:', repr(e)[:200])
+            t_trans = time.time() - t_trans
+        keep = tall = None
     listing.sort(key=lambda f: f['minutes'])
     nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
     fine_meta, t_fine = None, time.time()
@@ -582,8 +594,9 @@ def main():
         **({'fine': fine_meta} if fine_meta else {}),
         **({'long': long_meta} if long_meta else {}),
         **({'precip': precip_meta} if precip_meta else {}),
+        **({'transition': trans_meta} if trans_meta else {}),
         **({'uses': dict(USES)} if USES else {}),
-        'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'total': round(time.time() - t_start, 1)},
+        'seconds': {'download_decode': round(t_dl, 1), 'long': round(t_long, 1), 'fine': round(t_fine, 1), 'transition': round(t_trans, 1), 'total': round(time.time() - t_start, 1)},
     }
     png_wait()                                                      # every image is written before meta.json and soon.build reads them
     json.dump(meta, open(f'{out_dir}/meta.json', 'w'), separators=(',', ':'))
