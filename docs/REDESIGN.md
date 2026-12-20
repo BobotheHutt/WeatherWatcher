@@ -56,7 +56,8 @@ higher (0.332 against 0.321): look at both before the hour readout is built. Dec
 **T3 refit done 2026-12-20 (RESEARCH 36, `research/t3b.py`):** with the blend drawn to 5 hours, a dry hour's chance in H+2 to H+5 is fitted
 from the NBM chance and the drawn values near the place; it beats the NBM and the recalibrated NBM chance in every hour on held-out dates,
 and stays under 50% (consistent with the dry map). A wet drawn step verifies 53% at 3 hours rising to 65% at 5 hours (held out). The
-2-hour crossing hour is gone. **Next: T10**, using these rates.
+2-hour crossing hour is gone.
+**T10 done 2026-12-20 (RESEARCH 37, `research/t10.py`):** the rest-of-today chance fitted from the NBM day chance and the radar hours beats the NBM day chance alone (6% overall, 14% when wet now); the fallback "larger of the two" does not. Rule 2's "the rest of today is 100% while precipitation falls now" scores worse than the NBM alone (78% verified): raised with the owner, rule unchanged until decided. **Next: T4 to T8.**
 **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
 at hand.
 

@@ -2685,6 +2685,53 @@ is 0.01 to 0.10.
 - Limits as section 34: May to November 2026, radar-covered hours only, archived station reports.
 - What it takes live: the 28 coefficients (`results/t3b.json.gz`, `coef`) and the drawn frames already written by the radar run.
 
+## 37. T10: the rest-of-today chance with the radar hours (2026-12-20)
+
+Question (REDESIGN section 5, T10; section 3 rule 4): the page's chance for the rest of today is RESEARCH 25's NBM day chance, never below
+the day's highest hourly chance. Does a chance that adds the radar hours (to 5 hours, drawn as A3 50) beat it on held-out dates?
+`research/t10.py`, `results/t10.json.gz`.
+
+**Data.** The issue times of sections 34 to 36 (stored runs; no reruns). Window: from the issue to 06 UTC (RESEARCH 25's day). Baseline at
+each issue: the NBM run the live timeline holds then (the 00, 06, 12 and 18 UTC runs, published 3 hours after they start; 105 runs fetched,
+1-, 6- and 12-hour chances at the stations), through `popPeriod` of `worker/timeline.js` and the highest hourly chance. Issues whose window
+rounds to no NBM period (04:35, window under 2 hours) are left out (21 runs). Truth: 0.01 in or more in any hour of the window.
+Radar hours: the rest of the issue's hour, and H+1 to H+5 inside the window and within 330 minutes; an hour drawn wet counts at the share
+of wet-drawn hours measured wet on development dates (H+1 45%, H+2 42%, H+3 41%, H+4 45%, H+5 51%), a dry one at its fitted chance
+(sections 34 and 36). R = 1 - the product of (1 - p) over the radar hours.
+
+Candidates (fitted on development dates, 334,665 rows; scored on 167,083 held-out rows, base rate 15.9%), each kept at or above the highest
+hour in the window:
+- fit: logistic regression on logit(baseline), logit(R), wet now, wet in the rest of the issue's hour, the share of the window the radar
+  hours cover, and that share times logit(baseline);
+- max: the larger of the baseline and R (rule 4's fallback);
+- now100: fit, but 100% when the step at 0 minutes is drawn wet (rule 2's "now counts as certain").
+
+| Held out, Brier | All | Wet now (8,141 rows, 78% verified) | Radar covers half or more | Under half |
+|---|---|---|---|---|
+| Baseline (NBM day chance) | 0.07265 | 0.19436 | 0.06287 | 0.07814 |
+| Fit | 0.06822 | 0.16790 | 0.05474 | 0.07578 |
+| Max | 0.07256 | 0.17050 | 0.06346 | 0.07766 |
+| Now100 | 0.07074 | 0.21975 | 0.05793 | 0.07793 |
+
+Fit - baseline: -0.00442 [-0.00602, -0.00280] overall; -0.0264 [-0.0370, -0.0206] when wet now; -0.0081 [-0.0110, -0.0052] when the radar
+covers half or more of the window; -0.0024 [-0.0035, -0.0012] under half. Max - baseline: -0.00007 [-0.00113, +0.00098]. Now100 - baseline:
+-0.00191 [-0.00392, +0.00028].
+
+Reliability (band: rows, mean stated, observed): baseline 80-89% 4,092: 84.9%, 76.1%; 90-100% 5,091: 95.5%, 84.1%. Fit 40-49% 7,056: 44.7%,
+47.4%; 80-89% 3,644: 85.1%, 80.6%; 90-100% 5,676: 95.4%, 86.0%; 0-9% 106,581: 2.7%, 1.1% (the floor at the highest hour lifts the lowest band).
+
+**Findings.**
+- **T10 passes**: the fit beats the NBM day chance by 6% overall, with the interval excluding zero, and most where the radar matters
+  (14% when wet now, 13% when the radar hours cover half the window or more).
+- **Rule 4's fallback, the larger of the two, does not beat the baseline** (interval includes zero): the radar hours add value only when
+  combined by a fit.
+- **"Now counts as certain" fails on this data**: when the step at 0 minutes is drawn wet, 78% of those rests of the day measured 0.01 in or
+  more (the drawn "now" is the learned estimate, 65 to 69% verified at the step, section 35). Setting the day to 100% then scores worse than
+  the NBM day chance alone (0.220 against 0.194). This contradicts rule 2's sentence "while precipitation is falling now, the rest of today
+  is 100%"; raised with the owner (not changed here).
+- What it takes live: the 7 coefficients (`results/t10.json.gz`, `coef`), the wet-hour rates, and the hourly chances of sections 34 and 36.
+- Limits: May to November 2026; radar-covered stations; the window is RESEARCH 25's UTC day, not each place's local day.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
