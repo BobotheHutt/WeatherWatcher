@@ -356,26 +356,48 @@ export async function typePart(lat, lon, latest, ctx) {
     return [m.valid.map((s, L) => ({ t: Date.parse(s.replace('Z', ':00Z')), snow: at(0, L), ice: at(1, L) })), 2 * 3600];
   }, ctx);
 }
-// the store at the place (pipeline/store.py; docs/REDESIGN.md step 3): one tile of store/<version>/grid.bin by byte range (its header holds the
-// tile offsets), the place's cell of the NBM grid. -> {version, nws, first, end, hours: [{t, temp, ...}], hilo, windows}; null outside the grid
+// a place's fractional row and column on a store area's grid: Lambert conformal (the contiguous US), polar stereographic (Alaska) or Mercator
+// (Hawaii, Puerto Rico), spherical as the NBM's grids (checked against pyproj)
+export function gridIJ(g, lat, lon) {
+  if (g.proj === 'lcc') return lccIJ(g, lat, lon);
+  const r = Math.PI / 180, d = ((((lon - g.lon_0 + 180) % 360) + 360) % 360) - 180;
+  let x, y;
+  if (g.proj === 'stere') { const rho = g.radius_m * (1 + Math.sin(g.lat_ts * r)) * Math.tan(Math.PI / 4 - lat * r / 2); x = rho * Math.sin(d * r); y = -rho * Math.cos(d * r); }
+  else { const k = g.radius_m * Math.cos(g.lat_ts * r); x = k * d * r; y = k * Math.log(Math.tan(Math.PI / 4 + lat * r / 2)); }
+  return [(y - g.y1) / g.dy_m, (x - g.x1) / g.dx_m];
+}
+// the store at the place (pipeline/store.py; docs/REDESIGN.md step 3): the version's areas (the contiguous US, Alaska, Hawaii, Puerto Rico) in
+// order; in the first whose grid holds the place with a value, one tile of <area>/grid.bin by byte range (its header holds the tile offsets).
+// -> {version, nws, first, end, hours: [{t, temp, ...}], hilo, windows}; null where no area has the place
 export async function storePart(lat, lon, latest, ctx) {
   if (!latest) return null;
-  const m = await cached(`st/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
-  let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
-  if (j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) return null;
+  const root = await cached(`st/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
+  const areas = root.domains || [{ name: 'conus', path: latest.path, grid: root.grid }];       // a version written before the areas: one
+  for (const A of areas) {
+    let [j, i] = gridIJ(A.grid, lat, lon); j = Math.round(j); i = Math.round(i);
+    if (j < 0 || i < 0 || j >= A.grid.ny || i >= A.grid.nx) continue;
+    const v = await storeCell(A.path, j, i, ctx);
+    if (v) return v;
+  }
+  return null;
+}
+async function storeCell(path, j, i, ctx) {
+  const m = await cached(`st/${path}/meta`, async () => [await (await fetch(`${DATA}/${path}/meta.json`)).json(), 86400], ctx);
   const T = m.tile, nt = m.tiles_x * m.tiles_y, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T);
-  return cached(`st/${latest.path}/${j},${i}`, async () => {
-    const head = await cached(`st/${latest.path}/head`, async () => {
-      const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=0-${4 * (nt + 1) - 1}` } });
+  return cached(`st/${path}/${j},${i}`, async () => {
+    const head = await cached(`st/${path}/head`, async () => {
+      const r = await fetch(`${DATA}/${path}/grid.bin`, { headers: { Range: `bytes=0-${4 * (nt + 1) - 1}` } });
       if (r.status !== 206 && r.status !== 200) throw new Error('store ' + r.status);
       return [Array.from(new Uint32Array((await r.arrayBuffer()).slice(0, 4 * (nt + 1)))), 86400];
     }, ctx);
     if (head[k + 1] === head[k]) return [null, 86400];                  // outside the NWS grid
-    const r = await fetch(`${DATA}/${latest.path}/grid.bin`, { headers: { Range: `bytes=${head[k]}-${head[k + 1] - 1}` } });
+    const r = await fetch(`${DATA}/${path}/grid.bin`, { headers: { Range: `bytes=${head[k]}-${head[k + 1] - 1}` } });
     if (r.status !== 206 && r.status !== 200) throw new Error('store tile ' + r.status);
     const buf = await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
     const a = new Int16Array(buf), u = new Uint16Array(buf), c = (j % T) * T + (i % T), ns = m.hours.length;
     const val = (f, s) => { const F = m.fields[f], p = (f * ns + s) * T * T + c, x = F.uint16 ? u[p] : a[p]; return x === F.missing ? null : x / F.scale; };
+    let any = false; for (let q = 0; q < ns && !any; q++) any = val(0, q) != null;
+    if (!any) return [null, 86400];                                       // a cell of the tile without the NWS grid (sea)
     const steps = m.hours.map(Date.parse), first = Date.parse(m.temp_first), end = Date.parse(m.hour_end), f0 = Date.parse(m.hour_first);
     const P12 = m.pop12.map(([s, e]) => [Date.parse(s), Date.parse(e)]), F = Object.fromEntries(m.fields.map((x, q) => [x.name, q]));
     const hours = [];
@@ -390,7 +412,7 @@ export async function storePart(lat, lon, latest, ctx) {
     const hilo = m.hilo.map((x) => { const v = a[p]; p += T * T; return { kind: x.kind, a: Date.parse(x.start), b: Date.parse(x.end), v: v === -32768 ? null : v / 100 }; });
     const windows = [];
     for (const [s, e] of m.windows) { const v = a[p]; p += T * T; if (v !== -32768) windows.push({ a: Date.parse(s), b: Date.parse(e), v }); }
-    return [{ version: m.version, nws: m.sources && m.sources.nws_files ? m.sources.nws_files.temp[0] : null, first, end, hours, hilo, windows }, 6 * 3600];
+    return [{ version: m.version, area: m.domain || 'conus', nws: m.sources && m.sources.nws_files ? m.sources.nws_files.temp[0] : null, first, end, hours, hilo, windows }, 6 * 3600];
   }, ctx);
 }
 // ---- /v1/soon?lat=&lon=[&m=] ----------------------------------------------------------------------------------------------
@@ -473,8 +495,8 @@ export function forecast(url, ctx) {
 export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null) {
   M = M || await manifest(null, ctx);
   const P = M.parts, fc = await fcPart(la, lo, ctx);
-  // the store (docs/REDESIGN.md step 3) where it has the place and is under 6 hours old; else, until Alaska, Hawaii and Puerto Rico are in it
-  // and should the store stop, the parts as before
+  // the store (docs/REDESIGN.md step 3; the contiguous US, Alaska, Hawaii and Puerto Rico) where it has the place and is under 6 hours old;
+  // should the store stop, or for a place it lacks, the parts as before
   const fresh = P.store && Date.now() - Date.parse(P.store.issue) < 6 * H1;
   const [store, obs] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null)]);
