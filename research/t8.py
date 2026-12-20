@@ -241,6 +241,10 @@ def score():
     nf = np.isfinite(R['nws_fog']) & np.isfinite(R['fg']) & ~np.isfinite(R['nbm_fog'])
     out['fog_rows_without_nbm_vis'] = int(nf.sum())
     print('fog rows where the NBM has no visibility (past about 78 hours):', int(nf.sum()))
+    # the NWS grid's fog words alone where the NBM has none (decides whether days 4 to 7 show fog)
+    m = met(cont(R['nws_fog'][nf] > 0.5, R['fg'][nf] > 0.5))
+    m['events'] = int((R['fg'][nf] > 0.5).sum()); out['fog_nws_without_nbm_vis'] = m
+    print('  NWS fog there:', {k: round(float(v), 3) for k, v in m.items()})
     os.makedirs(RES, exist_ok=True)
     json.dump(out, open(os.path.join(RES, 't8.json'), 'w'), indent=1, default=float)
 

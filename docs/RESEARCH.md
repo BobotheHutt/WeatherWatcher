@@ -2871,6 +2871,44 @@ NBM / NWS: 1.06 / 1.18 on day 1, about 0.93 to 1.0 after. POD, FAR and bias per 
   NBM gives no precipitation. The owner decides (REDESIGN section 0).
 - Limits: 14 winter dates; NOHRSC's analysis is itself an estimate from reports and radar.
 
+## 42. T8: thunder and fog, the NBM against the NWS grid's weather, days 1 to 7 (2026-12-20)
+
+Question (REDESIGN T8): do the NBM's thunder and fog beat the NWS grid's (NDFD) weather words? The page shows the thunder and fog
+words, not a forecast visibility, so visibility enters only through fog. Fallback if the NBM fails: the NWS grid for those words.
+Script `research/t8.py`, results `research/results/t8.json.gz`.
+
+Method. Issues at 03, 09, 15 and 21 UTC on the 15th of each month (held out), January 2025 to December 2026 (92 issues, none
+missing), valid hours 3 to 165 hours ahead every 6 hours, every METAR station in CONUS. The NBM run is the one 3 hours before the
+issue (its delay); the NWS grid is the newest weather grid before the issue. Thunder: the NBM's thunderstorm chance over its
+shortest window (1 hour to hour 36, 3 hours to about hour 78, then 6 or 12 hours) at 30% or more, against an NWS weather entry for
+thunder with coverage 30% or more (slight chance and isolated 20, chance and scattered 40, likely and numerous 60, definite,
+widespread and occasional 80); truth is any routine or special report with TS in the same window. Fog: the NBM's chance of
+visibility under 1 mile at a threshold chosen on development dates (the 8th, leads to 78 hours; the largest CSI was at 15%, CSI
+0.117), against NWS weather naming fog, freezing fog or ice fog; truth is FG (not MIFG) in the routine report nearest the hour.
+Scores CSI, POD, FAR, bias and, for thunder, the Brier score of the chances; differences with a bootstrap over dates (95%).
+
+Results (held out):
+
+| Subset | Quantity | Events | CSI NBM / NWS | Difference | POD | FAR | Bias | Brier NBM / NWS |
+|---|---|---|---|---|---|---|---|---|
+| All | thunder | 163,905 | 0.157 / 0.116 | +0.041 [+0.013, +0.060] | 0.253 / 0.305 | 0.707 / 0.842 | 0.86 / 1.94 | 0.0250 / 0.0306, -0.0056 [-0.0078, -0.0034] |
+| Days 1 to 3 | thunder | 48,540 | 0.120 / 0.120 | -0.000 [-0.036, +0.023] | 0.164 / 0.434 | 0.689 / 0.857 | 0.53 / 3.04 | 0.0163 / 0.0224, -0.0061 [-0.0090, -0.0036] |
+| Days 4 to 7 | thunder | 115,365 | 0.169 / 0.113 | +0.056 [+0.026, +0.079] | 0.291 / 0.251 | 0.712 / 0.829 | 1.01 / 1.47 | 0.0322 / 0.0374, -0.0051 [-0.0073, -0.0030] |
+| NBM v5 | thunder | 71,241 | 0.172 / 0.119 | +0.053 [+0.023, +0.079] | 0.272 / 0.292 | 0.681 / 0.832 | 0.85 / 1.74 | 0.0320 / 0.0393, -0.0073 [-0.0105, -0.0036] |
+| All (to about 78 h) | fog | 25,253 | 0.129 / 0.077 | +0.052 [+0.042, +0.061] | 0.284 / 0.192 | 0.808 / 0.885 | 1.48 / 1.67 | |
+| Days 1 to 3 | fog | 23,631 | 0.132 / 0.079 | +0.052 [+0.042, +0.062] | 0.295 / 0.203 | 0.807 / 0.885 | 1.53 / 1.76 | |
+| Hours 73 to 78 | fog | 1,622 | 0.078 / 0.023 | +0.055 [+0.038, +0.075] | 0.130 / 0.032 | 0.839 / 0.929 | 0.81 / 0.45 | |
+| NBM v5 | fog | 6,326 | 0.097 / 0.047 | +0.050 [+0.044, +0.058] | 0.195 / 0.124 | 0.838 / 0.930 | 1.20 / 1.78 | |
+
+The NBM's visibility ends at about hour 78, so it has no fog past there (2,894,003 held-out station hours). The NWS grid's fog
+words alone in those hours: CSI 0.021, POD 0.026, FAR 0.906, bias 0.28 (24,879 fog reports).
+
+Reading. Thunder: the NBM passes the ship rule over days 1 to 7, on days 4 to 7 and on NBM v5; on days 1 to 3 the CSI is equal but
+the NBM's Brier score is better with an interval that excludes zero, and the NWS grid names thunder three times as often as it is
+reported (bias 3.04) where the NBM names it about half as often (0.53). Fog: the NBM passes wherever it has visibility, by about
+0.05 in CSI, in every subset. Past about hour 78 there is no NBM fog; the NWS grid's fog words there find 3% of the fog reports,
+and 9 in 10 of them are wrong. Both sources' fog skill is low everywhere (CSI 0.13 at best); fog at a point is hard to forecast.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
