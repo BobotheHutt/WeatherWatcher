@@ -2765,6 +2765,47 @@ Mix - nbm at H+5: -0.0040 [-0.0098, -0.0019]; at every other hour above zero. De
 - The mix wins only at H+5, where it is almost the NBM.
 - Limits: May to November 2026; hourly METAR amounts (gauges can under-catch in wind); stations with radar coverage.
 
+## 39. T5: cloud cover now and to 2 hours, the satellite against the NBM (2026-12-20)
+
+Question (REDESIGN section 5, T5; section 2's cloud cover column): is the satellite's cloud picture, converted to cover, and its
+extrapolation better than the NBM's cloud cover now, at 1 hour and at 2 hours? `research/t5.py`, `results/t5.json.gz`.
+
+**Data.** Issues every 2 hours (00 to 22 UTC) on the 8th and 22nd (development) and the 15th (held out), May to November 2026: 249 of 252
+(three had no GOES-East scan near the time: one held out, two development). Per issue: the map's cloud image as `pipeline/satellite.py`
+builds it (GOES-East CONUS and GOES-West PACUS) on the 975 px national grid from the scans nearest the issue and 20 minutes before, and
+`pipeline/satfcst.py`'s extrapolation (the live setting) at 60 and 120 minutes; at each of the 2,426 stations the mean opacity in a disc of
+radius 0, 1, 3 or 6 pixels (about 0 to 44 km). The NBM total cloud cover from the hourly run started 1 hour before the issue (forecast hours
+1 to 3). Truth: URMA total cloud cover at the valid time, and the METAR sky cover (highest layer: clear 0, few 19, scattered 44, broken
+75, overcast 100; ceilometers see only to 12,000 ft).
+
+**Conversion (development only).** An isotonic fit of URMA cover on the mean opacity at the issue time, the radius chosen by 2-fold (by
+date) development error: 20.8, 19.6, 18.5, 17.9 points for radii 0, 1, 3, 6; radius 6 (the widest tried) kept. The fitted curve is flat:
+an opacity of 0.5 is 40% cover, full opacity only 71%.
+
+| Held out | MAE (points), satellite | NBM | satellite - NBM | Bias satellite / NBM | Same NWS sky class, satellite / NBM | Difference |
+|---|---|---|---|---|---|---|
+| URMA, now | 16.6 | 15.0 | +1.6 [+0.7, +2.5] | -1.6 / 0.0 | 0.499 / 0.509 | -0.010 [-0.028, +0.005] |
+| URMA, 1 hour | 17.3 | 15.5 | +1.8 [+0.9, +2.8] | -1.2 / 0.0 | 0.483 / 0.500 | -0.018 [-0.036, -0.002] |
+| URMA, 2 hours | 18.5 | 15.9 | +2.6 [+1.8, +3.4] | -0.6 / +0.1 | 0.457 / 0.488 | -0.031 [-0.045, -0.018] |
+| METAR, now | 26.5 | 23.1 | +3.5 [+2.2, +4.8] | +1.4 / +3.1 | 0.348 / 0.422 | -0.074 [-0.112, -0.040] |
+| METAR, 1 hour | 27.1 | 23.5 | +3.5 [+2.3, +5.0] | +2.2 / +3.5 | 0.340 / 0.413 | -0.073 [-0.114, -0.037] |
+| METAR, 2 hours | 27.9 | 23.8 | +4.1 [+2.9, +5.5] | +2.7 / +3.5 | 0.330 / 0.405 | -0.075 [-0.114, -0.043] |
+
+About 201,000 station hours against URMA and 167,000 to 182,000 against the METAR. Intervals over the 7 held-out dates (2,000 resamples).
+
+**Findings.**
+- **T5 fails** at every lead and against both truths: the NBM's cover has the smaller error, intervals above zero. The fallback applies to
+  the forecast: the NBM fills cloud cover from 5 minutes on.
+- **The satellite also loses "now"**: the converted picture at the issue time has a larger error than the NBM's 1-hour forecast (1.6
+  points against URMA, 3.5 against the METAR). The fallback's other half ("the satellite stays the observation now") is not supported by
+  this test; that is the owner's decision (REDESIGN section 0).
+- The reason is in the conversion: the cloud probability says whether a pixel is cloudy, not how much of the sky is covered, and near a
+  place it separates scattered, broken and overcast poorly (the curve reaches only 71% at full opacity). The widest disc was best; a wider
+  one was not tried.
+- The map's cloud images are not affected: they draw where clouds are, which RESEARCH 12 tested.
+- Limits: May to November 2026; URMA's cloud analysis uses satellite data and the NBM is calibrated toward URMA, which may favor the NBM;
+  the METAR check does not share that and gives the same answer.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

@@ -58,7 +58,8 @@ from the NBM chance and the drawn values near the place; it beats the NBM and th
 and stays under 50% (consistent with the dry map). A wet drawn step verifies 53% at 3 hours rising to 65% at 5 hours (held out). The
 2-hour crossing hour is gone.
 **T10 done 2026-12-20 (RESEARCH 37, `research/t10.py`):** the rest-of-today chance fitted from the NBM day chance and the radar hours beats the NBM day chance alone (6% overall, 14% when wet now); the fallback "larger of the two" does not. Rule 2's "the rest of today is 100% while precipitation falls now" scores worse than the NBM alone (78% verified): decided by the owner 2026-12-20: the day uses the fit (rules 2 and 4 rewritten).
-**T4 done 2026-12-20 (RESEARCH 38, `research/t4.py`): fails.** The carried radar rate gives about twice the measured amount; the NBM amount has the smaller error at every hour, so rule 5's fallback applies (the NBM hour spread over the wet steps, at least 0.01 in). A radar amount scaled on development dates is an untested option for the owner. **Next: T5 to T8.**
+**T4 done 2026-12-20 (RESEARCH 38, `research/t4.py`): fails.** The carried radar rate gives about twice the measured amount; the NBM amount has the smaller error at every hour, so rule 5's fallback applies (the NBM hour spread over the wet steps, at least 0.01 in). A radar amount scaled on development dates is an untested option for the owner.
+**T5 done 2026-12-20 (RESEARCH 39, `research/t5.py`): fails.** The NBM cloud cover beats the satellite converted to cover at 0, 1 and 2 hours, against URMA and the METAR alike, so the NBM fills cloud cover from 5 minutes on. The satellite also scored worse "now", so the fallback's "the satellite stays the observation now" is not supported: the owner decides whether "now" uses the NBM's cover. **Next: T6 to T8.**
 **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
 at hand.
 
