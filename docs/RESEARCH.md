@@ -2841,6 +2841,36 @@ its chance is under about 15%), the NBM in 9,365 (3%). Where only the NBM names 
 - Limits: METAR present weather (ice is rare: 740 rows; freezing drizzle and ice pellets under-reported by some sensors); version 5 has
   only one partial winter month (December 2026).
 
+## 41. T7: NBM snowfall against the NWS grid's (NDFD) snowfall, days 1 to 3 (2026-12-20)
+
+Question (REDESIGN section 5, T7): the snow maps (next 24, 48, 72 hours) and the timeline's snow amounts take NDFD snowfall today. Is the
+NBM's snowfall more accurate on held-out dates? `research/t7.py`, `results/t7.json.gz`. Nothing fitted.
+
+**Data.** Issues at 00 and 12 UTC on the 15th of the winter months (January to April, October to December) of 2025 and 2026: 28 issues,
+14 dates. NBM: the run 3 hours before the issue, its 6-hour snowfall (ASNOW) summed by day. NWS: the newest NDFD snowfall file (days 1 to
+3) before the issue, its 6-hour periods summed the same way (a day only where all four periods are in the file). Truth: NOHRSC's 24-hour
+analyses ending 24, 48 and 72 hours after the issue, and its 72-hour analysis, on its 4 km grid (forecasts by nearest grid point). Scores on
+cells where all three exist; MAE over cells where any of them is at least 0.1 in.
+
+| Held out | MAE (in), NBM / NWS | NBM - NWS | CSI 1 in, NBM / NWS | CSI 4 in | CSI 8 in | FSS 1 in | FSS 4 in |
+|---|---|---|---|---|---|---|---|
+| Day 1 | 0.869 / 0.885 | -0.016 [-0.077, +0.057] | 0.526 / 0.542 | 0.424 / 0.406 | 0.344 / 0.336 | 0.786 / 0.802 | 0.712 / 0.696 |
+| Day 2 | 0.837 / 0.890 | -0.053 [-0.115, +0.001] | 0.500 / 0.498 | 0.408 / 0.416 | 0.312 / 0.295 | 0.765 / 0.759 | 0.706 / 0.722 |
+| Day 3 | 0.804 / 0.966 | -0.162 [-0.226, -0.093] | 0.501 / 0.481 | 0.333 / 0.327 | 0.257 / 0.258 | 0.758 / 0.740 | 0.623 / 0.622 |
+| 72 hours | 1.165 / 1.257 | -0.092 [-0.181, +0.003] | 0.603 / 0.589 | 0.489 / 0.490 | 0.434 / 0.448 | 0.832 / 0.819 | 0.764 / 0.767 |
+
+Every CSI and FSS difference has an interval that includes zero (the widest: day 1 at 1 in, -0.016 [-0.072, +0.033]). Ratio of totals
+NBM / NWS: 1.06 / 1.18 on day 1, about 0.93 to 1.0 after. POD, FAR and bias per threshold in the results file.
+
+**Findings.**
+- **The two are about equal.** The NBM has the smaller average error on day 3 (interval below zero) and about equal elsewhere; detection
+  (CSI, FSS) is equal at every threshold and day. By the ship rule the NBM does not beat the NWS grid, so the fallback would apply: the snow
+  maps and the timeline take NDFD snowfall.
+- **The fallback conflicts with other rules**: NDFD snowfall ends at about day 3 (there is no day 4 to 7 file), so days 4 to 7 must use the
+  NBM's snowfall anyway; and section 2 takes the amount of precipitation and its chance from the NBM, so NDFD snow could fall in an hour the
+  NBM gives no precipitation. The owner decides (REDESIGN section 0).
+- Limits: 14 winter dates; NOHRSC's analysis is itself an estimate from reports and radar.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
