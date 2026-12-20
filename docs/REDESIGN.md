@@ -203,9 +203,11 @@ Rules:
    the place shows it (the same learned estimate and threshold). The headline, the strip, the "Now" column, the precipitation tile and
    Coming up read these steps.
 2. **An hour inside the radar part is shown by its states.** If any of its steps at the place is wet, the hour shows the state ("Rain",
-   with its type, intensity and minutes) and no chance. The step at "now" is an observation and counts as certain: while precipitation is falling now, the rest of today is 100%. A forecast
+   with its type, intensity and minutes) and no chance. The step at "now" shows its state ("Rain now"), but it does not set the day to 100%:
+   when it is drawn wet, 78% of those rests of the day measured 0.01 in or more (RESEARCH 37), and 100% scored worse than the NBM day chance
+   alone; "wet now" is an input of the day's fitted chance (rule 4; decided by the owner 2026-12-20). A forecast
    step's chance for the day (rule 4) and for the checks is how often a forecast wet
-   step at that lead turns out wet at the place (T9), not 100%: a marginal step at 100 minutes is less certain than one now. If all its
+   step at that lead turns out wet at the place (T9; to 5 hours, RESEARCH 36), not 100%: a marginal step at 100 minutes is less certain than one now. If all its
    steps are dry, the hour shows the calibrated chance of precipitation starting in it (T3), which covers new precipitation the radar cannot
    see. The hour that crosses the 3-hour edge combines its covered steps and the rest by a rule fitted and tested in T3 (not by assuming
    the two parts independent).
@@ -224,9 +226,10 @@ Rules:
    the grid at 150 minutes, and it joins the 2-hour steps without a jump; a fade into the 50% area or a 50% area built from the carried
    radar did not (RESEARCH 35, 35a). After 180 minutes the map draws the 50% area (rule 3); a calibrated chance reaches 50% over about half
    the area where precipitation falls, so the drawn area changes in one frame at 3 hours: the one exception to 10.7, accepted by the owner (section 8, decision D).
-4. **Days and nights are chances**, computed from the hours (10.3), with each wet radar hour counted at its verified chance (rule 2) and "now" as certain. Combining radar hours with the NBM windows is a
-   new day chance, tested on held-out dates against RESEARCH 25's NBM-only day chance (T10) before it ships; if it fails, the day chance
-   is the larger of the NBM day chance and the radar hours' combined chance, which keeps every hour below its day.
+4. **Days and nights are chances**, computed from the hours (10.3), with each wet radar hour counted at its measured rate and each dry one at its fitted chance (rule 2). The rest of today is the fit of
+   RESEARCH 37 (T10, passed 2026-12-20): the NBM day chance, the radar hours combined, wet now, wet in the rest of the current hour and the
+   share of the day the radar hours cover; never below an hour inside it. (The fallback, the larger of the NBM day chance and the radar
+   hours' combined chance, did not beat the NBM day chance and is not used.)
 5. **Amounts follow states and chances.** A wet radar step carries its amount (from the radar rate, T4), at least 0.01 in for a wet hour,
    so "Rain" never shows 0.00 in. An hour after the radar part carries the NBM amount. Every hour's amount of 0.01 in or more is shown, and
    a day's amount is the sum of its hours (10.4), so no day shows an amount its hours do not. An amount shows at any chance: the expected amount, as the NWS publishes it, so a 12% hour
@@ -333,7 +336,9 @@ Each step is finished and tested before the next one starts; nothing is left hal
 
 ## Audit of revision 3 (2026-12-18), and where each finding is handled
 
-1. "Rain now" next to a day chance under 100%: rule 2 (the step at "now" is certain) and rule 4.
+1. "Rain now" next to a day chance under 100%: first handled by counting "now" as certain (rule 2); replaced 2026-12-20 by the owner's
+   decision after RESEARCH 37 (100% verified 78% and scored worse): "now" is a state of the moment, the day chance is the chance of 0.01 in
+   or more in the rest of the day, two quantities, each with one value.
 2. In-between map frames moved along the motion could draw rain where neither hour reaches 50%: rule 3 (blend in place, then draw).
 3. Carrying the radar part from 2 to 3 hours is new forecasting: rule 3a and T9 (against the NBM; else the handover ends at 2 hours).
 4. The day chance with radar hours is an untested combination: rule 4 and T10.
