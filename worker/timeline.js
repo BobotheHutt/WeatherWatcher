@@ -320,8 +320,10 @@ export function build(src, now = Date.now()) {
     // the chance of thunder is never above the chance of precipitation (docs/AUDIT2.md A2)
     for (const h of hours) if (h.thunder > h.pop) h.thunder = h.pop;
   }
-  // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const S = src.store ? statedFromStore(src, C) : stated(src, C), notes = [];
+  // the inputs of the shared steps below, as they are now (the check of the store compares them: worker/storecheck.mjs)
+  if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
+  // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
   reach(hours, [...S.hi.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: true })), ...S.lo.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: false }))], notes);
   for (const h of hours) {

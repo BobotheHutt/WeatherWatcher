@@ -113,3 +113,10 @@ jobs:
           for p in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/pop/ | awk '/PRE/ {print $2}' | tr -d /); do
             if [ "$p" \< "$OLD" ]; then aws s3 rm --endpoint-url "$R2" --recursive "s3://ww-data/pop/$p/" --only-show-errors; fi
           done
+
+  # The store (pipeline/store.py, store.yml), composed again with the new days 1 to 3 and NBM chances; also when either failed.
+  store:
+    needs: [days13, pop]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/store.yml
+    secrets: inherit

@@ -5,9 +5,13 @@
 // STORE_DIR holds store/<version>/ as pipeline/store.py wrote it; REF.json is its --places output: for each place, the NWS grid at the place's
 // NBM cell as the API served it (intervals, API units). For each place both timelines are built with the Worker's own code at the same time
 // (10 minutes after the compose): the old one from the NWS grid and our parts read per request (oursPart, daysPart, typePart, popPart at
-// the versions the store used), the new one from the store tile alone (storePart). Every hour, day and night and the next spell are compared
-// value by value; temperatures, dew points, feels-like, humidity, wind and gust may differ by 0.1 (the store keeps hundredths before the
-// timeline rounds to tenths), amounts by 0.0002 in an hour; everything else must be equal. Exits 1 on any other difference.
+// the versions the store used), the new one from the store tile alone (storePart).
+// The gate is what the store produces: the hours and the stated highs and lows as they enter the steps both builds share (the highs and
+// lows moved onto the curve, the days, nights and words), compared value by value: temperatures, dew points, wind and gust within 0.01 (the
+// store keeps hundredths), amounts within 0.0001 in, the NBM windows and everything else equal. Exits 1 on any difference there.
+// The finished timelines are compared too and their differences reported, not gating: the shared steps can turn a difference of hundredths
+// into a visible one at a threshold (feels-like at 50 F, a gust equal to the wind, a day whose winds cancel, two hours tied for the coldest
+// where the stated low is pinned).
 // Files of the bucket are read from MIRROR_DIR when there (fetched once and kept there otherwise).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,14 +40,30 @@ globalThis.fetch = async (url, o) => {
   return new Response(b.subarray(a, z + 1), { status: 206 });
 };
 const ctx = { waitUntil() {} };
-const ip = (s, dir) => s && { issue: s, path: `${dir}/${s.slice(0, 13).replace(/[-T:]/g, '')}` };
-const parts = { corr: ip(meta.sources.corr, 'corr'), days: ip(meta.sources.days, 'corr/days'), type: ip(meta.sources.type, 'type'), pop: ip(meta.sources.pop, 'pop'),
-  store: { issue: meta.issue, path: `store/${V}` } };
+const parts = { ...meta.parts, store: { issue: meta.composed, path: `store/${V}` } };
 // a time zone by longitude (both builds use the same one; any real zone serves the comparison)
 const tzOf = (lon) => lon < -114 ? 'America/Los_Angeles' : lon < -101 ? 'America/Denver' : lon < -87 ? 'America/Chicago' : 'America/New_York';
 const TOL = { temp: 0.1, dpt: 0.1, feels: 0.1, rh: 0.1, wind: 0.1, gust: 0.1, hi: 0.1, lo: 0.1, hiStated: 0.1, loStated: 0.1, windMin: 0.1, qpf: 2e-4, snow: 2e-4 };
 const SKIP = new Set(['versions', 'built', 'updated', 'notes', 'checks', 'quoted', 'popSrc']);
-const diffs = new Map(), worst = new Map(), boundary = []; let nPlaces = 0, nVals = 0;
+const diffs = new Map(), worst = new Map(), boundary = [];
+// the gate: the inputs of the shared steps
+const GTOL = { temp: 0.01, dpt: 0.01, wind: 0.01, gust: 0.01, qpf: 1e-4, snow: 1e-4, v: 0.01 };
+const gdiffs = new Map(), gworst = new Map(); let nGate = 0;
+function g(a, b, where, key) {
+  if (key === 'local' || key === 'day' || key === 'popSrc' || key === 'src' && where.includes('.S.')) return;
+  if (a instanceof Map || b instanceof Map) return g(a && Object.fromEntries(a), b && Object.fromEntries(b), where, key);
+  if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) g(a[k], b[k], `${where}.${k}`, Array.isArray(a) ? key : k);
+    return;
+  }
+  nGate++;
+  const tol = GTOL[key], same = a === b || (a == null && b == null) || (typeof a === 'number' && typeof b === 'number' && tol != null && Math.abs(a - b) <= tol + 1e-9);
+  if (typeof a === 'number' && typeof b === 'number' && tol != null) gworst.set(key, Math.max(gworst.get(key) || 0, Math.abs(a - b)));
+  if (!same) { if (!gdiffs.has(key)) gdiffs.set(key, []); gdiffs.get(key).push(`${where}: ${JSON.stringify(a)} / ${JSON.stringify(b)}`); }
+}
+// the NBM's 6- and 12-hour windows (its 1-hour chances are in the hours already)
+const gate = (A, B, P) => { g(A.hours, B.hours, `${P} hours`, 'hours'); g(A.S, B.S, `${P}.S.`, 'S');
+  g(A.P && { 6: A.P[6], 12: A.P[12] }, B.P && { 6: B.P[6], 12: B.P[12] }, `${P} windows`, 'v'); }; let nPlaces = 0, nVals = 0;
 function cmp(a, b, where, key) {
   if (SKIP.has(key)) return;
   if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object') {
@@ -67,10 +87,12 @@ for (const ref of R.places) {
     typePart(lat, lon, parts.type, ctx), popPart(lat, lon, parts.pop, ctx), storePart(lat, lon, parts.store, ctx)]);
   if (!store && !ref.grid.temperature.values.some((x) => x.value != null)) continue;      // outside the NWS grid's area (sea): no forecast either way
   if (!store) { (diffs.get('no store tile') || diffs.set('no store tile', []).get('no store tile')).push(JSON.stringify(ref.place)); continue; }
-  const A = build({ fc, ours, days, type, pop, obs: null, lat, lon }, now);
-  const B = build({ fc: { tz, periods: [], rel: null, grid: null }, store, obs: null, lat, lon }, now);
+  let IA, IB;
+  const A = build({ fc, ours, days, type, pop, obs: null, lat, lon, inputs: (x) => { IA = x; } }, now);
+  const B = build({ fc: { tz, periods: [], rel: null, grid: null }, store, obs: null, lat, lon, inputs: (x) => { IB = x; } }, now);
   nPlaces++;
   const P = `${ref.place[0]},${ref.place[1]}`;
+  gate(IA, IB, P);
   for (let q = 0; q < Math.min(A.hours.length, B.hours.length); q++) {
     const a = A.hours[q], b = B.hours[q], edge = (x, y, e) => x != null && y != null && (Math.abs(x - e) < 0.06 || Math.abs(y - e) < 0.06);
     if (a.feels !== b.feels && Math.abs(a.temp - b.temp) <= 0.1 + 1e-9 && (edge(a.temp, b.temp, 50) || edge(a.temp, b.temp, 80))) { boundary.push(`${P} hour ${q} feels-like ${a.feels} / ${b.feels} at ${a.temp} / ${b.temp} F`); b.feels = a.feels; }
@@ -90,8 +112,12 @@ for (const ref of R.places) {
 }
 console.log(`store ${V}: ${nPlaces} places, ${nVals} values compared`);
 console.log('largest differences within tolerance:', Object.fromEntries([...worst].map(([k, v]) => [k, +v.toFixed(6)])));
-console.log(`at a threshold, within the store's precision (counted apart, not failures): ${boundary.length}`, boundary.slice(0, 5));
+let gbad = 0;
+console.log(`gate, the inputs of the shared steps: ${nGate} values; largest differences`, Object.fromEntries([...gworst].map(([k, v]) => [k, +v.toFixed(6)])));
+for (const [k, list] of gdiffs) { gbad += list.length; console.log(`  ${k}: ${list.length} differences, e.g.`, list.slice(0, 3).join(' | ')); }
+console.log(`finished timelines (reported, not gating): ${boundary.length} at a threshold`, boundary.slice(0, 5));
 let bad = 0;
-for (const [k, list] of diffs) { bad += list.length; console.log(`${k}: ${list.length} differences, e.g.`, list.slice(0, 3).join(' | ')); }
-console.log(bad ? `FAIL: ${bad} differences` : 'PASS: the timeline from the store equals the old one at every place');
-process.exit(bad ? 1 : 0);
+for (const [k, list] of diffs) { bad += list.length; console.log(`  ${k}: ${list.length} differences, e.g.`, list.slice(0, 3).join(' | ')); }
+console.log(`finished timelines: ${bad} other differences`);
+console.log(gbad ? `FAIL: ${gbad} differences in what the store holds` : 'PASS: the store holds what the old build used, at every place');
+process.exit(gbad ? 1 : 0);

@@ -16,7 +16,7 @@ place's local time and on the report.
 
     python3 pipeline/store.py OUT_DIR [--at YYYYmmddHHMM] [--places places.json REF.json]
 
-Writes OUT_DIR/store/YYYYmmddHH/ (the version is the compose hour):
+Writes OUT_DIR/store/YYYYmmddHHMM/ (the version is the compose time; the hours start 2 hours before its hour) and OUT_DIR/store/latest.json:
     grid.bin   a header of uint32 tile offsets (tiles + 1, from the start of the file), then the tiles of 16 x 16 NBM points in row-major
                order, each zlib-compressed int16 little-endian, shape (planes, 16, 16); an empty tile (outside the NWS grid) has length 0
     meta.json  the version, its sources, the hours, the planes, the intervals of the NWS 12-hour chance and of the highs and lows, the NBM
@@ -277,7 +277,7 @@ def blend(S, hours, sl, nb):
     if S['days'] is not None:
         Dt, D = S['days']['t'], S['days']['planes']           # D: (3, leads, cells) th, dh, wind mph (NaN missing)
         A_ = (slice(None),) + sl
-        th = interp3(Dt, D[0][A_], hours); dh = interp3(Dt, D[1][A_], hours); dw = interp3(Dt, D[2][A_], hours)
+        th = interp3(Dt, val10(D[0][A_]), hours); dh = interp3(Dt, val10(D[1][A_]), hours); dw = interp3(Dt, val10(D[2][A_], True), hours)
         ok = np.isfinite(th) & np.isfinite(temp)
         nt = temp / 2 + th
         nd = np.where(np.isfinite(dh) & np.isfinite(dpt), dpt / 2 + dh, dpt)
@@ -290,7 +290,8 @@ def blend(S, hours, sl, nb):
         O = np.full((3, nh, temp.shape[1]), np.nan)
         for L, h in enumerate(S['ours']['t']):
             if h in hours:
-                O[:, hours.index(h)] = S['ours']['planes'][:, L][(slice(None),) + sl].reshape(3, -1)
+                x = S['ours']['planes'][:, L][(slice(None),) + sl].reshape(3, -1)
+                O[:, hours.index(h)] = np.stack([val10(x[0]), val10(x[1]), val10(x[2], True)])
         ok = np.isfinite(O[0]) & np.isfinite(temp)
         dT = np.where(ok, O[0] - temp, np.nan); dD = np.where(ok, np.where(np.isfinite(O[1]) & np.isfinite(dpt), O[1] - dpt, 0.0), np.nan)
         temp = np.where(ok, O[0], temp); dpt = np.where(ok & np.isfinite(O[1]), O[1], dpt); wind = np.where(ok & np.isfinite(O[2]), O[2], wind)
@@ -299,7 +300,7 @@ def blend(S, hours, sl, nb):
         fade_before(temp, ok, dT); fade_before(dpt, ok, dD)
     # the gust moves with our wind; a gust not above the wind is none
     sc = np.isfinite(gust) & np.isfinite(wind) & (w0 > 0) & (wind != w0)
-    gust = np.where(sc, gust * wind / np.where(w0 > 0, w0, 1), gust)
+    gust = np.where(sc, gust * (wind / np.where(w0 > 0, w0, 1)), gust)
     gust = np.where(np.isfinite(gust) & np.isfinite(wind) & (gust <= wind), np.nan, gust)
     # our type: the plane valid at the end of the hour
     tcode = np.zeros(temp.shape, np.int8)
@@ -327,7 +328,7 @@ def blend(S, hours, sl, nb):
                 ok1 = np.zeros(pop.shape[1], bool)
             if v6 is not None:
                 q = np.clip(v6 / 100.0, 0.005, 0.995)
-                c6 = np.floor(100 / (1 + np.exp(-(POP_FIT_H6[0] * np.log(q / (1 - q)) + POP_FIT_H6[1]))) + 0.5)
+                c6 = np.floor(100 * (1 / (1 + np.exp(-(POP_FIT_H6[0] * np.log(q / (1 - q)) + POP_FIT_H6[1])))) + 0.5)
                 ok6 = ~ok1 & (v6 != 255)
                 pop[k] = np.where(ok6, c6, pop[k]); psrc[k] = np.where(ok6, 2, psrc[k])
     # thunder: the NBM's shortest window holding the hour, capped at the hour's chance
@@ -350,11 +351,17 @@ def blend(S, hours, sl, nb):
                 mid = s + (e - s) / 2
                 for q, p in enumerate(S['days']['hilo']):
                     if p['kind'] == kind and p['s'] <= mid < p['e']:
-                        o = S['days']['hl'][q][sl].reshape(-1)
+                        o = val10(S['days']['hl'][q][sl].reshape(-1))
                         x = np.where(np.isfinite(o) & np.isfinite(x), x / 2 + o, x)
                         break
             hl.append(x)
     return out, hl
+
+
+def val10(x, wind=False):
+    """stored tenths (int16, -32768 missing) -> values as the Worker reads them: x / 10, wind then times KT_MPH"""
+    v = np.where(x == -32768, np.nan, x / 10)
+    return v * KT_MPH if wind else v
 
 
 def nb_cells(nb):
@@ -371,7 +378,7 @@ def interp3(ts, planes, hours):
         if ts[b] == h:
             out[k] = P[b]
         else:
-            a = max(0, b - 1); out[k] = P[a] + (P[b] - P[a]) * (h - ts[a]) / (ts[b] - ts[a])
+            a = max(0, b - 1); out[k] = P[a] + (P[b] - P[a]) * ((h - ts[a]) * 3600000) / ((ts[b] - ts[a]) * 3600000)   # in ms, as the Worker
     return out
 
 
@@ -430,15 +437,13 @@ def main():
     corrx, corrm = part(M, 'corr', 3, T); daysx, daysm = part(M, 'days', 9, T); typex, typem = part(M, 'type', 3, T)
     S['ours'] = None
     if corrm:
-        cp = tiled(corrx['path'], corrm, np.int16, 36, (ny, nx), corrm['tile']).astype(np.float32)
-        cp[cp == -32768] = np.nan; cp /= 10; cp = cp.reshape(3, 12, ny, nx); cp[2] *= KT_MPH
+        cp = tiled(corrx['path'], corrm, np.int16, 36, (ny, nx), corrm['tile']).reshape(3, 12, ny, nx)
         S['ours'] = {'t': [ep(dt.datetime.strptime(corrm['issue'], '%Y-%m-%dT%H:%MZ')) + L for L in corrm['leads_h']], 'planes': cp}
     S['days'] = None
     if daysm:
         nl = len(daysm['leads_h']); npl = 3 * nl + len(daysm['hilo'])
-        dp = tiled(daysx['path'], daysm, np.int16, npl, (ny, nx), daysm['tile']).astype(np.float32)
-        dp[dp == -32768] = np.nan; dp /= 10
-        D = dp[:3 * nl].reshape(3, nl, ny, nx); D[2] *= KT_MPH
+        dp = tiled(daysx['path'], daysm, np.int16, npl, (ny, nx), daysm['tile'])
+        D = dp[:3 * nl].reshape(3, nl, ny, nx)
         i0 = ep(dt.datetime.strptime(daysm['issue'], '%Y-%m-%dT%H:%MZ'))
         S['days'] = {'t': [i0 + L for L in daysm['leads_h']], 'planes': D, 'hl': dp[3 * nl:],
                      'hilo': [{'kind': q['kind'], 's': ep(dt.datetime.strptime(q['start'], '%Y-%m-%dT%H:%MZ')),
@@ -487,8 +492,9 @@ def main():
     ty, tx = -(-ny // TILE), -(-nx // TILE)
     win6_12 = [q for q, (s, e) in enumerate(wins) if e - s in (6, 12)]
     nplanes = len(FIELDS) * len(steps) + len(hl_iv) + len(win6_12)
-    os.makedirs(os.path.join(a.out, 'store', f'{V:%Y%m%d%H}'), exist_ok=True)
-    fn = os.path.join(a.out, 'store', f'{V:%Y%m%d%H}', 'grid.bin')
+    VID = f'{T:%Y%m%d%H%M}'
+    os.makedirs(os.path.join(a.out, 'store', VID), exist_ok=True)
+    fn = os.path.join(a.out, 'store', VID, 'grid.bin')
     offs = np.zeros(ty * tx + 1, np.uint32); pos = 4 * (ty * tx + 1)
     refs = {}
     places = json.load(open(a.places[0])) if a.places else []
@@ -515,7 +521,7 @@ def main():
         fh.seek(0); fh.write(offs.tobytes())
     if bad_const:
         log(f'{bad_const} hour planes after the hourly part differ from their block: nothing written'); os.remove(fn); return 1
-    meta = {'version': f'{V:%Y%m%d%H}', 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'),
+    meta = {'version': VID, 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'),
             'parts': {'corr': corrx, 'days': daysx, 'type': typex, 'pop': popx},
             'sources': {'nws_files': files, 'corr': corrx and corrx['issue'], 'days': daysx and daysx['issue'], 'type': typex and typex['issue'],
                         'pop': popx['issue'], 'nbm_run': popm['nbm_run']},
@@ -527,10 +533,11 @@ def main():
             'windows': [[iso(wins[q][0]), iso(wins[q][1])] for q in win6_12],
             'wx_table': table, 'grid': g, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'planes': nplanes,
             'layout': 'per tile: the fields in order, each one plane per hour of hours; then one plane per hilo entry (deg F x 100); then one per window (percent)'}
-    json.dump(meta, open(os.path.join(a.out, 'store', f'{V:%Y%m%d%H}', 'meta.json'), 'w'), separators=(',', ':'))
+    json.dump(meta, open(os.path.join(a.out, 'store', VID, 'meta.json'), 'w'), separators=(',', ':'))
+    json.dump({'issue': T.strftime('%Y-%m-%dT%H:%MZ'), 'path': f'store/{VID}'}, open(os.path.join(a.out, 'store', 'latest.json'), 'w'))
     if a.places:
         json.dump({'meta': {k: meta[k] for k in ('version', 'composed')}, 'places': [refs.get(q) for q in range(len(places))]}, open(a.places[1], 'w'))
-    log('written', f'store/{V:%Y%m%d%H}', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
+    log('written', f'store/{VID}', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
     return 0
 
 

@@ -453,9 +453,9 @@ export async function popPart(lat, lon, latest, ctx) {
     return [out, 6 * 3600];
   }, ctx);
 }
-// The forecast of one place as one timeline (docs/SYSTEM.md, Part 10; worker/timeline.js), built here from the NWS grid, our next 12 hours, our
-// days 1 to 3, our type, the NBM chances (each at the version of the manifest the page names, m; the newest when left out) and the station
-// report, and streamed as NDJSON lines {k, v} or {k, err}: "tl" (the timeline) and "alerts" (the active alerts,
+// The forecast of one place as one timeline (docs/SYSTEM.md, Part 10; worker/timeline.js), built here from the store (every source blended
+// once per version, pipeline/store.py) or, where the store has no tile, from the NWS grid, our next 12 hours, our days 1 to 3, our type and
+// the NBM chances (each at the version of the manifest the page names, m; the newest when left out), and the station report, and streamed as NDJSON lines {k, v} or {k, err}: "tl" (the timeline) and "alerts" (the active alerts,
 // quoted as issued). A timeline whose checks fail is not sent while an earlier good one of the place is cached (kept 6 hours); it is logged.
 export function forecast(url, ctx) {
   const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
@@ -473,10 +473,18 @@ export function forecast(url, ctx) {
 export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null) {
   M = M || await manifest(null, ctx);
   const P = M.parts, fc = await fcPart(la, lo, ctx);
-  const [ours, days, obs, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
-    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null), typePart(+la, +lo, P.type, ctx).catch(() => null),
-    popPart(la, lo, P.pop, ctx).catch(() => null)]);
-  const src = { fc, ours, days, obs, type, pop, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  // the store (docs/REDESIGN.md step 3) where it has the place and is under 6 hours old; else, until Alaska, Hawaii and Puerto Rico are in it
+  // and should the store stop, the parts as before
+  const fresh = P.store && Date.now() - Date.parse(P.store.issue) < 6 * H1;
+  const [store, obs] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
+    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null)]);
+  let src;
+  if (store) src = { fc, store, obs, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  else {
+    const [ours, days, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
+      typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
+    src = { fc, ours, days, obs, type, pop, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  }
   const v = buildTimeline(src, now);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
   if (!v.checks.length) {

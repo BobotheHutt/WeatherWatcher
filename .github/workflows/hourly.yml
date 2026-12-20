@@ -155,3 +155,11 @@ jobs:
           for p in $(aws s3 ls --endpoint-url "$R2" s3://ww-data/nbm1h/ | awk '/PRE/ {print $2}' | tr -d /); do
             if [ "$p" \< "$OLD" ]; then aws s3 rm --endpoint-url "$R2" --recursive "s3://ww-data/nbm1h/$p/" --only-show-errors; fi
           done
+
+  # The store (pipeline/store.py, store.yml), composed again with this hour's correction and type; also when either failed (the previous
+  # issue is used while it is fresh enough).
+  store:
+    needs: [hourly, ptype]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/store.yml
+    secrets: inherit
