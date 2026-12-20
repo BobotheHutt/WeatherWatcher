@@ -53,6 +53,10 @@ regional grid to `nbm1h/`; every radar run writes A3 50's frames, 125 to 330 min
 research code on stored runs; about 6 s more per run here). The page does not draw them until the map draws states (open point 2, step 6).
 Open: the mixes draw too little area by 4 hours (bias 0.54 to 0.60), and for rain in the first hour after 3 hours at stations the switch scored
 higher (0.332 against 0.321): look at both before the hour readout is built. Decision D's text is rewritten once the owner decides.
+**T3 refit done 2026-12-20 (RESEARCH 36, `research/t3b.py`):** with the blend drawn to 5 hours, a dry hour's chance in H+2 to H+5 is fitted
+from the NBM chance and the drawn values near the place; it beats the NBM and the recalibrated NBM chance in every hour on held-out dates,
+and stays under 50% (consistent with the dry map). A wet drawn step verifies 53% at 3 hours rising to 65% at 5 hours (held out). The
+2-hour crossing hour is gone. **Next: T10**, using these rates.
 **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
 at hand.
 

@@ -2633,6 +2633,58 @@ P2 0.320 / 0.327, S 0.332 / 0.331.
   drawn pixel, which differs from the states the redesign draws. Its largest change is at 165 minutes, toward the first HRRR hour.
 - Run time at issue is not measured: the radar part to 5 hours and the NBM fields are not in the pipeline.
 
+## 36. T3 refit: the chance in a dry hour of the drawn radar part, to 5 hours (2026-12-20)
+
+Question (REDESIGN section 5, T3, refit before step 5): since the radar run draws A3 50 from 125 to 330 minutes (section 35e,
+`pipeline/transition.py`), an hour at a place up to 330 minutes after the issue shows "Rain" if any drawn step at the place is wet (value 0.5
+or more), and otherwise a chance (section 3 rule 2, with the consistency rule; this assumes the map draws the blend to 5 hours, which replaces
+rule 3a's 3-hour radar part in decision D's rewrite). The crossing hour at the 2-hour edge (section 34) no longer exists: every step to 330
+minutes is drawn. Does a fitted chance beat the NBM 1-hour chance in the dry hours H+2 to H+5? And how often does a wet drawn step turn out
+wet, by lead? `research/t3b.py`, `results/t3b.json.gz`. No new runs: the stored T9 fields and station samples (sections 35, 35e) and the
+hourly amounts of section 34; A3 50 is computed with the live code.
+
+**Rows.** Each station and each hour H+2 to H+5 after an issue at H:mm whose steps all lie within 330 minutes (H+5 only for issues at :35 and
+:50), drawn dry at every step and covered. Inputs: the logit of the NBM 1-hour chance; the largest drawn value over the hour's steps at the
+station and within 2, 6 and 12 pixels; the largest within 12 pixels from H+1 to the hour's end. Truth: 0.01 in or more measured in the hour.
+Logistic regression with separate coefficients per hour, fitted on the development dates (1,269,620 rows); "recalibrated" is the NBM chance's
+logit alone per hour. Scored once on the held-out dates (635,997 rows); 95% intervals by resampling the 7 dates.
+
+| Brier score, held out | H+2 | H+3 | H+4 | H+5 |
+|---|---|---|---|---|
+| Rows | 179,210 | 181,452 | 182,700 | 92,635 |
+| Base rate | 1.50% | 1.83% | 1.96% | 2.00% |
+| NBM 1-hour chance | 0.01438 | 0.01642 | 0.01730 | 0.01769 |
+| Climatology | 0.01474 | 0.01801 | 0.01923 | 0.01964 |
+| NBM recalibrated | 0.01304 | 0.01551 | 0.01665 | 0.01707 |
+| Fit | 0.01274 | 0.01526 | 0.01645 | 0.01699 |
+| Fit - NBM | -0.00164 [-0.00207, -0.00115] | -0.00116 [-0.00150, -0.00081] | -0.00084 [-0.00110, -0.00057] | -0.00070 [-0.00091, -0.00045] |
+| Fit - recalibrated | -0.00030 [-0.00045, -0.00018] | -0.00024 [-0.00038, -0.00015] | -0.00019 [-0.00032, -0.00009] | -0.00008 [-0.00017, -0.00001] |
+
+Reliability, H+3 (band: rows, mean stated, observed): fit 0-9% 173,419: 0.9%, 0.9%; 10-19% 4,562: 14.1%, 15.7%; 20-29% 1,871: 24.4%, 26.4%;
+30-39% 922: 34.4%, 32.5%; 40-49% 419: 44.6%, 45.1%. NBM 10-19% 10,351: 13.7%, 7.3%; 30-39% 1,993: 34.0%, 22.3%; 50-59% 506: 54.0%, 42.5%.
+The other hours are alike (`results/t3b.json.gz`). At 50% the fit almost never fires in a dry hour (bias 0.001 to 0.08); the NBM's CSI there
+is 0.01 to 0.10.
+
+**Verified rate of a wet drawn step** (station reports within 10 minutes; wet steps, share reported wet; share reported wet where drawn dry):
+
+| Lead | 125 | 150 | 180 | 210 | 240 | 270 | 300 |
+|---|---|---|---|---|---|---|---|
+| Development | 52% (12,291) | 49% | 50% | 52% | 56% | 58% | 58% (6,428) |
+| Held out | 55% (6,387) | 53% | 53% | 57% | 61% | 65% | 65% (3,354) |
+| Drawn dry, held out | 2.3% | 2.4% | 2.7% | 2.8% | 2.8% | 3.0% | 3.2% |
+
+**Findings.**
+- **The refit passes in every hour**: better than the NBM chance (11% lower Brier score at H+2, 4% at H+5) and than the recalibrated NBM
+  chance, with intervals excluding zero (at H+5 the radar's added value is small: -0.00008 [-0.00017, -0.00001]). It replaces section 34's
+  crossing-hour fit; section 34's covered-hour fit (H+1) stands, since the drawn steps before 150 minutes are unchanged.
+- **Consistent with the map**: a dry hour's chance is under 50% (all but a handful of rows), so the map is dry at the place exactly when the
+  hour shows a chance, and wet exactly when it shows "Rain".
+- **A wet drawn step's verified rate rises after 3 hours** (53% at 3 hours to 65% at 5 hours, held out): the blend draws a smaller area
+  as the NBM's weight grows (bias 0.54 to 0.60, section 35e), so what it draws is drawn more surely. These rates replace "about half at 3
+  hours" for rule 2 and the day chance (rule 4, T10) from 125 to 300 minutes; from 300 minutes the drawn value is the NBM chance itself.
+- Limits as section 34: May to November 2026, radar-covered hours only, archived station reports.
+- What it takes live: the 28 coefficients (`results/t3b.json.gz`, `coef`) and the drawn frames already written by the radar run.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
