@@ -2588,6 +2588,51 @@ H - P2, FSS 33 km: -0.016 [-0.031, -0.005] at 3 h, -0.014 [-0.029, -0.004] at 3.
 drawn a frame before lets the map drift away from both sources, and when the range narrows to the NBM near 5 hours the held pixels change
 together. The idea of a range is not tested by this one rule; `docs/TRANSITION.md` sets out the candidate design for the full search.
 
+### 35e. The transition search: 300 rules on development dates, one rule held out (2026-12-20)
+
+`research/t9f.py` (fields), `research/t9g.py` (search), design in `docs/TRANSITION.md`. Accuracy is a pass mark (better than S at 3, 3.5,
+4 and 4.5 hours, and within the tolerance of P2 in `docs/TRANSITION.md` section 3); smoothness ranks the rules that pass: largest change
+between frames, then flicker, then median change. Accuracy is pooled over the frames within 15 minutes of each lead, with MRMS truth at
+every frame from 150 to 300 minutes; FSS on 7 km and 21 km windows (full resolution), station CSI from archived reports. Changes are the
+share of drawn area that changes from one frame to the next, pooled over runs; "p95 run" is the 95th percentile over runs of each run's
+largest change; flicker is the share of pixels that change at least once and change two or more times within 60 minutes.
+
+**Stage 1** (20 rainy development runs, half resolution, 301 rules): 189 pass. Results: `research/results/t9g_stage1.json.gz`. The list
+for stage 2 (13 rules) was fixed from these before any stage 2 run.
+
+**Stage 2** (all 168 development runs, full resolution; every run succeeded). Results: `research/results/t9g_stage2.json.gz`. 10 of 15
+pass. A3 50 ranks first: largest change 6.9% (P2 9.8%, S 114%), p95 run 26.8% (P2 31.4%), flicker 10.7% (P2 16.5%), median change 4.9%
+(P2 6.1%). C 15 has the lowest p95 run (22.8%). A3 50 was fixed as the one rule for the held-out check (commit 2fe9919).
+
+**Held-out check** (84 runs on the 15th, May to November 2026; every run succeeded). Results: `research/results/t9g_held.json.gz`.
+
+| | Largest change | p95 run | Flicker | Median change | FSS 7 km 3 / 3.5 / 4 / 4.5 h | Station CSI 3 / 3.5 / 4 / 4.5 h |
+|---|---|---|---|---|---|---|
+| A3 50 | 6.5% (245 min) | 31.6% | 11.6% | 5.0% | 0.621 / 0.611 / 0.615 / 0.593 | 0.336 / 0.338 / 0.335 / 0.321 |
+| P2 | 9.2% (235 min) | 33.6% | 17.6% | 5.8% | 0.625 / 0.606 / 0.615 / 0.594 | 0.338 / 0.335 / 0.335 / 0.323 |
+| S | 109% (185 min) | 189% | 24.2% | 3.7% | 0.596 / 0.563 / 0.562 / 0.559 | 0.321 / 0.304 / 0.298 / 0.297 |
+| Live map | 39% (165 min) | 162% | 38.5% | 6.0% | 0.375 / 0.348 / 0.344 / 0.338 | 0.197 / 0.176 / 0.177 / 0.167 |
+
+A3 50 - S, 95% intervals over dates: FSS 7 km +0.025 [+0.009, +0.040], +0.048 [+0.010, +0.092], +0.054 [+0.036, +0.078], +0.033
+[+0.025, +0.046]; station CSI +0.015 [+0.007, +0.021], +0.034 [+0.020, +0.046], +0.038 [+0.024, +0.053], +0.024 [+0.016, +0.034].
+A3 50 - P2: FSS 7 km -0.005 [-0.008, -0.002], +0.006 [-0.002, +0.012], -0.000 [-0.005, +0.004], -0.001 [-0.004, +0.001]; station CSI
+-0.003 [-0.004, -0.002], +0.003 [+0.001, +0.005], +0.001 [-0.002, +0.003], -0.002 [-0.006, +0.000]. All shortfalls are inside the
+tolerance. Bias at 3 / 3.5 / 4 / 4.5 h: A3 50 0.67 / 0.63 / 0.58 / 0.54, P2 0.67 / 0.65 / 0.60 / 0.56, S 0.65 / 0.54 / 0.53 / 0.53,
+live map 2.83 / 3.04 / 3.05 / 3.07. Station CSI for rain in the hours H+3 to H+4 and H+4 to H+5 (the hour readout): A3 50 0.321 / 0.330,
+P2 0.320 / 0.327, S 0.332 / 0.331.
+
+**Findings.**
+- A3 50 passes on held-out data: better than S at every lead with intervals that exclude zero, within the tolerance of P2, and smoother
+  than P2 (largest change 6.5% against 9.2%, flicker 11.6% against 17.6%). The difference in p95 run is small (31.6% against 33.6%).
+- Most of the reduction in the largest change from S comes from P2 itself; A3 50 adds a smaller further reduction.
+- Both mixes draw too little area by 4 hours (bias 0.54 to 0.60), and so does S. This is a separate open problem.
+- For rain in the first hour of the transition, S scores higher at stations (0.332 against 0.321) on held-out dates as on development
+  dates (0.298 against 0.290). The hour readout is computed from the same frames, so this needs its own look before the readout is built.
+- The live map (reflectivity of 10 dBZ or more; after 2 hours the HRRR blend at whole hours moved along the flow) draws about three times
+  the observed area on held-out dates (twice on development dates) and scores far below every rule; much of this is its definition of a
+  drawn pixel, which differs from the states the redesign draws. Its largest change is at 165 minutes, toward the first HRRR hour.
+- Run time at issue is not measured: the radar part to 5 hours and the NBM fields are not in the pipeline.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
