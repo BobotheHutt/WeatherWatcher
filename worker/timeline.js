@@ -198,8 +198,12 @@ function hoursFrom(src, now) {
     if (h.gust != null && h.wind != null && w0[i] > 0 && h.wind !== w0[i]) h.gust *= h.wind / w0[i];
     if (h.gust != null && h.wind != null && h.gust <= h.wind) h.gust = null;
   });
-  // a station report less than 90 minutes old (the Worker chooses the station: near, at a similar elevation) is "now": the current hour
-  // takes its values, and its difference from the forecast fades out over the next hours (10.7)
+  return withObs(out, src, now);
+}
+
+// a station report less than 90 minutes old (the Worker chooses the station: near, at a similar elevation) is "now": the current hour
+// takes its values, and its difference from the forecast fades out over the next hours (10.7)
+function withObs(out, src, now) {
   const o = src.obs && src.obs.obs;
   if (o && now - o.t <= OBS_MAX && o.temp != null) {
     const i = out.findIndex((h) => h.t <= now && now < h.t + H1);
@@ -211,6 +215,34 @@ function hoursFrom(src, now) {
     }
   }
   return out;
+}
+
+// The hours from the store (pipeline/store.py; docs/REDESIGN.md step 3): the sources are already blended there, by the rules of hoursFrom,
+// ourType, ourPop and the thunder cap above, once per version for every cell of the NBM grid; here the hours from the current hour's one
+// before, then the station report.
+const TCODE = [null, { rain: 1, snow: 0, ice: 0 }, { rain: 0, snow: 1, ice: 0 }, { rain: 0, snow: 0, ice: 1 }];
+const PSRC = [null, 'nbm-1h', 'nbm-6h'], VSRC = ['nws', 'days', 'ours'];
+function hoursFromStore(src, now) {
+  const st = src.store, start = Math.max(Math.floor(now / H1) * H1 - H1, st.first), out = [];
+  for (const x of st.hours) {
+    if (x.t < start || x.t >= st.end) continue;
+    const h = { t: x.t, temp: x.temp, dpt: x.dpt, sky: x.sky, wdir: x.wdir, wind: x.wind, gust: x.gust, pop: x.pop ?? 0,
+      popBlock: x.psrc === 1 ? null : x.psrc === 2 ? [Math.floor(x.t / (6 * H1)) * 6 * H1, Math.floor(x.t / (6 * H1)) * 6 * H1 + 6 * H1] : x.popBlock,
+      thunder: x.thunder ?? 0, types: x.tcode ? { ...TCODE[x.tcode] } : typesOf(x.wx), fog: fogOf(x.wx), qpf: x.qpf ?? 0, snow: x.snow ?? 0,
+      src: VSRC[x.src] };
+    if (x.psrc) h.popSrc = PSRC[x.psrc];
+    if (x.tcode) h.typeSrc = 'ours';
+    out.push(h);
+  }
+  return withObs(out, src, now);
+}
+// the stated highs and lows from the store: each the NWS period's value, or ours (half the NWS value plus the correction) where our period
+// holds its middle, as stated() does
+function statedFromStore(src, C) {
+  const mid = (iv) => iv.a + (iv.b - iv.a) / 2;
+  const pick = (kind, night) => src.store.hilo.filter((x) => x.kind === kind && x.v != null && x.b - x.a >= 6 * H1)
+    .map((x) => ({ a: x.a, b: x.b, v: x.v, src: 'store', k: C.day(night ? mid(x) - 12 * H1 : mid(x)) }));
+  return { hi: pick('max', false), lo: pick('min', true) };
 }
 
 // ---- days and nights (10.3) ---------------------------------------------------------------------------------------------------------
@@ -272,7 +304,7 @@ function summarize(hrs, day, period) {
 
 export function build(src, now = Date.now()) {
   const tz = src.fc.tz, C = clock(tz);
-  const hours = hoursFrom(src, now);
+  const hours = src.store ? hoursFromStore(src, now) : hoursFrom(src, now);
   for (const h of hours) h.local = C.hour(h.t);
   // sunrise and sunset of each local day (at local noon), and whether the middle of each hour is in daylight
   const sunOf = new Map(), lat = src.lat, lon = src.lon;
@@ -281,12 +313,15 @@ export function build(src, now = Date.now()) {
     const sn = sunOf.get(C.day(h.t)) || (lat == null ? null : sunTimes(h.t, lat, lon)), m = h.t + H1 / 2;
     h.day = !sn ? h.local >= 6 && h.local < 18 : sn.polar ? sn.polar === 'day' : m > sn.rise && m < sn.set;
   }
-  ourType(hours, src.type);
-  const P = nbmWindows(src.pop); ourPop(hours, P);
-  // the chance of thunder is never above the chance of precipitation (docs/AUDIT2.md A2)
-  for (const h of hours) if (h.thunder > h.pop) h.thunder = h.pop;
+  // with the store, our type, the NBM chance and the thunder cap are already in the hours
+  const P = nbmWindows(src.store ? src.store.windows : src.pop);
+  if (!src.store) {
+    ourType(hours, src.type); ourPop(hours, P);
+    // the chance of thunder is never above the chance of precipitation (docs/AUDIT2.md A2)
+    for (const h of hours) if (h.thunder > h.pop) h.thunder = h.pop;
+  }
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
-  const S = stated(src, C), notes = [];
+  const S = src.store ? statedFromStore(src, C) : stated(src, C), notes = [];
   const h0 = Math.floor(now / H1) * H1;
   reach(hours, [...S.hi.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: true })), ...S.lo.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: false }))], notes);
   for (const h of hours) {
@@ -359,7 +394,7 @@ export function build(src, now = Date.now()) {
     obs: fresh ? { t: o.t, temp: o.temp, station: o.station } : null,
     // quoted, never used to build our numbers or words (10.8): the NWS forecast text and the hazards in the grid
     quoted: { periods: (src.fc.periods || []).map((p) => ({ a: Date.parse(p.startTime), b: Date.parse(p.endTime), name: p.name, day: p.isDaytime, text: p.detailedForecast })),
-      hazards: intervals(src.fc.grid.hazards).filter((x) => x.b > now) } };
+      hazards: intervals(src.fc.grid && src.fc.grid.hazards).filter((x) => x.b > now) } };
   out.checks = check(out);
   return out;
 }
@@ -420,6 +455,8 @@ export function popPeriod(P, hrs, lead) {
 }
 
 export function versions(src) {
+  if (src.store) return { store: src.store.version, nws: src.store.nws || null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null,
+    manifest: src.manifest ? src.manifest.id : null, issues: src.manifest ? src.manifest.issues : null };
   return { nws: src.fc.grid.updateTime || null, ours: src.ours && src.ours.length ? src.ours[0].t : null,
     type: src.type && src.type.length ? src.type[0].t : null, pop: src.pop && src.pop.length ? src.pop[0].a : null,
     days: src.days && src.days.h && src.days.h.length ? src.days.h[0].t : null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null,

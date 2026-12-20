@@ -1,0 +1,637 @@
+"""The store (docs/REDESIGN.md section 1, step 3): one value per quantity, place and hour, from the hour before now to day 7, on the NBM's
+2.5 km CONUS grid (open point 1, decided by the owner 2026-12-20), composed from the sources the page uses today and blended here, once per
+version, by the rules the Worker applied per request until now (worker/timeline.js hoursFrom, ourType, ourPop):
+
+    the NWS grid (NDFD files, noaa-ndfd-pds: the day 1 to 3 and day 4 to 7 CONUS files, the newest at compose time, earlier hours from an
+        older day 1 to 3 file), each element held over its interval; 6-hour amounts spread evenly over their hours;
+    our days 1 to 3 (corr/days/): half the NWS value plus ours for temperature and dew point, our wind; the difference fades out over 6 hours;
+    our next 12 hours (corr/): temperature, dew point and wind; the difference fades out over 3 hours, and the hour before leans halfway;
+    the NWS gust moves with our wind by the same factor; a gust not above the wind is none;
+    our type (type/) for the hours it covers, from the plane valid at the end of the hour: icing at 0.5, else snow at 0.5, else rain;
+    the NBM's chance (pop/): its 1-hour chance, else its 6-hour chance turned into one hour (POP_FIT), else the NWS 12-hour chance;
+    the NBM's thunderstorm chance over its shortest window (T8, RESEARCH 42; the NDFD files carry no thunder), capped at the hour's chance.
+
+The station report ("now"), the highs and lows moved onto the curve (reach), the days, nights and words stay in the Worker: they depend on the
+place's local time and on the report.
+
+    python3 pipeline/store.py OUT_DIR [--at YYYYmmddHHMM] [--places places.json REF.json]
+
+Writes OUT_DIR/store/YYYYmmddHH/ (the version is the compose hour):
+    grid.bin   a header of uint32 tile offsets (tiles + 1, from the start of the file), then the tiles of 16 x 16 NBM points in row-major
+               order, each zlib-compressed int16 little-endian, shape (planes, 16, 16); an empty tile (outside the NWS grid) has length 0
+    meta.json  the version, its sources, the hours, the planes, the intervals of the NWS 12-hour chance and of the highs and lows, the NBM
+               6- and 12-hour windows, the weather table, the grid
+With --places, REF.json holds for each place the same inputs as the Worker read them per request (the NWS grid as intervals in the API's
+units, at the NBM cell's NWS point), for the check that the timeline built from the store equals the one built the old way
+(worker/storecheck.mjs).
+"""
+import os, sys, re, json, time, zlib, argparse, tempfile, urllib.parse, datetime as dt
+import concurrent.futures as cf
+import numpy as np, pygrib, pyproj
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import corrlib as C
+
+DATA = 'https://data.weatherwatcher.net'
+NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com'
+TILE = 16
+H = 3600
+KT_MPH, KMH_MPH = 1.150779, 1 / 1.609344
+FADE_OURS, FADE_DAYS = 3, 6
+POP_FIT_H6 = (0.8574, -1.7989)
+HOURLY_TO = 84                      # hours after the version stored one by one; after that one plane per 6-hour block (checked constant)
+ELEM = {'temp': 'YEUZ9', 'td': 'YFUZ9', 'sky': 'YAUZ9', 'wdir': 'YBUZ9', 'wspd': 'YCUZ9', 'wgust': 'YWUZ9', 'pop12': 'YDUZ9', 'qpf': 'YIUZ9',
+        'snow': 'YSUZ9', 'wx': 'YJUZ9', 'maxt': 'YGUZ9', 'mint': 'YHUZ9'}
+SPAN = {'pop12', 'qpf', 'snow', 'maxt', 'mint'}
+# the NWS planes are kept as int16, value = stored / scale + offset (the check's reference reads the same values)
+ENC = {'temp': (100, 273.15), 'td': (100, 273.15), 'maxt': (100, 273.15), 'mint': (100, 273.15), 'sky': (1, 0), 'wdir': (1, 0),
+       'wspd': (100, 0), 'wgust': (100, 0), 'pop12': (1, 0), 'qpf': (100, 0), 'snow': (10000, 0)}
+
+
+def enc(el, v):
+    sc, off = ENC[el]
+    return np.where(np.isfinite(v), np.clip(np.round((v - off) * sc), -32767, 32767), -32768).astype(np.int16)
+
+
+def dec(el, a):
+    if el == 'wx':
+        return a.astype(np.int32)
+    sc, off = ENC[el]
+    return np.where(a == -32768, np.nan, a / sc + off)        # elements with a start and an end; the others hold from their time to the next one
+# the stored hourly fields, in plane order: name, scale (value = stored / scale), missing
+FIELDS = [('temp', 100, -32768), ('dpt', 100, -32768), ('wind', 100, -32768), ('gust', 100, -32768), ('wdir', 1, -32768), ('sky', 1, -32768),
+          ('pop', 1, -32768), ('thunder', 1, -32768), ('flags', 1, -32768), ('wx', 1, -1), ('qpf', 10000, -1), ('snow', 10000, -1)]
+COV = {'SChc': 'slight_chance', 'Chc': 'chance', 'Lkly': 'likely', 'Def': 'definite', 'Iso': 'isolated', 'Sct': 'scattered', 'Num': 'numerous',
+       'Wide': 'widespread', 'Ocnl': 'occasional', 'Patchy': 'patchy', 'Areas': 'areas', 'Pds': 'periods', 'Frq': 'frequent', 'Brf': 'brief',
+       'Inter': 'intermittent'}
+WX = {'R': 'rain', 'RW': 'rain_showers', 'L': 'drizzle', 'ZL': 'freezing_drizzle', 'ZR': 'freezing_rain', 'S': 'snow', 'SW': 'snow_showers',
+      'IP': 'ice_pellets', 'T': 'thunderstorms', 'F': 'fog', 'ZF': 'freezing_fog', 'IF': 'ice_fog', 'BS': 'blowing_snow', 'H': 'haze', 'K': 'smoke',
+      'BD': 'blowing_dust', 'BN': 'blowing_sand', 'FR': 'frost', 'ZY': 'freezing_spray', 'WP': 'water_spouts', 'VA': 'volcanic_ash'}
+TMP = os.environ.get('WW_TMP', tempfile.gettempdir())
+
+
+def log(*a):
+    print(f'[{dt.datetime.now(dt.timezone.utc):%H:%M:%S}]', *a, flush=True)
+
+
+def ep(t):          # datetime (naive UTC) -> epoch hours
+    return int(round((t - dt.datetime(1970, 1, 1)).total_seconds() / H))
+
+
+def iso(h):
+    return (dt.datetime(1970, 1, 1) + dt.timedelta(hours=int(h))).strftime('%Y-%m-%dT%H:00Z')
+
+
+# ---- the NWS grid (NDFD files) ------------------------------------------------------------------------------------------------------
+def ndfd_keys(prefix, day):
+    """[(kind '8' or '7', name time, key)] of the CONUS files of one element and day"""
+    var = next(k for k, v in ELEM.items() if v == prefix)
+    out, tok = [], ''
+    while True:
+        x = C.http(f'{NDFD}/?list-type=2&prefix=wmo/{var}/{day:%Y/%m/%d}/&max-keys=1000{tok}').decode()
+        for k in re.findall(r'<Key>([^<]*)</Key>', x):
+            m = re.search(prefix + r'([78])_KWBN_(\d{12})$', k)
+            if m:
+                out.append((m.group(1), dt.datetime.strptime(m.group(2), '%Y%m%d%H%M'), k))
+        t = re.search(r'<NextContinuationToken>([^<]*)<', x)
+        if not t:
+            return out
+        tok = '&continuation-token=' + urllib.parse.quote(t.group(1))
+
+
+def wx_raw(b):
+    """the raw GRIB2 messages of a file (the weather strings are in each message's section 2)"""
+    out, i = [], 0
+    while True:
+        i = b.find(b'GRIB', i)
+        if i < 0:
+            return out
+        n = int.from_bytes(b[i + 8:i + 16], 'big'); out.append(b[i:i + n]); i += n
+
+
+def wx_table(msg):
+    """the weather strings of one NDFD weather message (section 2, local use: count at 8..12, bits per character at 18, data from 20)"""
+    i = 16
+    while i < len(msg) - 4:
+        n, s = int.from_bytes(msg[i:i + 4], 'big'), msg[i + 4]
+        if s == 2:
+            s2 = msg[i:i + n]; nb = s2[18]; data = s2[20:]
+            if nb == 8:
+                txt = data.decode('ascii', 'replace')
+            else:
+                bits = ''.join(f'{x:08b}' for x in data); txt = ''.join(chr(int(bits[k:k + nb], 2)) for k in range(0, len(bits) - nb + 1, nb))
+            return txt.split('\x00')
+        i += n
+    return []
+
+
+def entries(s):
+    """one NDFD weather string as the API's list of {coverage, weather}"""
+    out = []
+    for e in s.split('^'):
+        p = e.split(':')
+        if len(p) > 1 and p[1] and p[1] != '<NoWx>':
+            out.append({'coverage': COV.get(p[0], p[0] or None), 'weather': WX.get(p[1], p[1])})
+    return out
+
+
+def ndfd(T):
+    """the NWS grid at compose time T: {element: [(start h, end h or None, plane float64 or int table codes)]}, the weather table, the files.
+    The newest day 1 to 3 file, then the day 4 to 7 file for later times, then an older day 1 to 3 file (at least 2 hours before the newest)
+    for times before the newest one's first; the values the API would serve for those earlier hours come from the forecast then in force."""
+    out, files, table, tidx = {}, {}, [[]], {'[]': 0}
+    for el, prefix in ELEM.items():
+        ks = [k for d in (T.date() - dt.timedelta(days=1), T.date()) for k in ndfd_keys(prefix, d) if k[1] <= T]
+        k8 = sorted([k for k in ks if k[0] == '8'], key=lambda k: k[1]); k7 = sorted([k for k in ks if k[0] == '7'], key=lambda k: k[1])
+        pick = ([k8[-1]] if k8 else []) + ([k7[-1]] if k7 else [])
+        old = [k for k in k8 if k[1] <= (k8[-1][1] - dt.timedelta(hours=2))] if k8 else []
+        if old:
+            pick.append(old[-1])
+        got, lim = {}, {}
+        for fi, (kind, when, key) in enumerate(pick):
+            b = C.http(f'{NDFD}/{key}', timeout=600)
+            p = os.path.join(TMP, f'store_{el}.grb'); open(p, 'wb').write(b)
+            raws = wx_raw(b) if el == 'wx' else None
+            for n, m in enumerate(pygrib.open(p)):
+                if m.values.size != NDFD_SHAPE[0] * NDFD_SHAPE[1]:
+                    continue
+                if m.validDate.minute or m.validDate.second:
+                    continue                          # a partial period ending at the issue time (seen: amounts ending at 21:30)
+                if el in SPAN:
+                    e = ep(m.validDate); s = e - int(m['lengthOfTimeRange'])
+                    assert int(m['indicatorOfUnitForTimeRange']) == 1, 'time range not in hours'
+                else:
+                    s, e = ep(m.validDate), None
+                # the newest day 1 to 3 file first; the day 4 to 7 file only after its end; the older day 1 to 3 file only before its start
+                if s in got:
+                    continue
+                if fi > 0 and lim and ((kind == '7' and s < lim['end']) or (kind == '8' and (e if e is not None else s + 1) > lim['start'])):
+                    continue
+                if el == 'wx':
+                    tab = wx_table(raws[n]); codes = np.full(len(tab) + 1, 0, np.int32)
+                    for q, st in enumerate(tab):
+                        e_ = entries(st); key_ = json.dumps(e_, sort_keys=True)
+                        if key_ not in tidx:
+                            tidx[key_] = len(table); table.append(e_)
+                        codes[q] = tidx[key_]
+                    ix = np.ma.filled(np.ma.asarray(m.values), -1).astype(np.int64)
+                    v = np.where((ix >= 0) & (ix < len(tab)), codes[np.clip(ix, 0, len(tab))], -1).astype(np.int16)
+                else:
+                    v = enc(el, np.ma.filled(np.ma.masked_greater(np.ma.asarray(m.values, np.float64), 9000), np.nan))
+                got[s] = (e, v.reshape(NDFD_SHAPE))
+            os.remove(p)
+            if fi == 0 and got:
+                lim = {'start': min(got), 'end': max((v[0] if v[0] is not None else t + 1) for t, v in got.items())}
+            files.setdefault(el, []).append(f'{key.split("/")[-1]}')
+        ss = sorted(got)
+        if el in SPAN:      # a period overlapped by one that starts later is dropped (the files lead with a period ending at the issue time)
+            ss = [x for x in ss if not any(x < y < got[x][0] for y in ss)]
+            out[el] = [(s, got[s][0], got[s][1], el) for s in ss]
+        else:   # each value holds until the next time; the last for as long as the step before it
+            out[el] = [(s, (ss[i + 1] if i + 1 < len(ss) else s + (s - ss[i - 1] if i else 1)), got[s][1], el) for i, s in enumerate(ss)]
+        log('NWS grid', el, len(ss), 'times', files[el])
+    return out, table, files
+
+
+# ---- our parts and the NBM, from the bucket -----------------------------------------------------------------------------------------
+def tiled(path, meta, dtype, nplanes, shape, tile):
+    b = C.http(f'{DATA}/{path}/grid.bin', timeout=600)
+    o, (ny, nx) = meta['offsets'], shape
+    out = np.empty((nplanes, ny, nx), dtype)
+    k = 0
+    for a in range(meta.get('tiles_y', -(-ny // tile))):
+        for c in range(meta['tiles_x']):
+            t = np.frombuffer(zlib.decompress(b[o[k]:o[k + 1]]), dtype).reshape(nplanes, tile, tile)
+            blk = out[:, a * tile:(a + 1) * tile, c * tile:(c + 1) * tile]
+            blk[...] = t[:, :blk.shape[1], :blk.shape[2]]; k += 1
+    return out
+
+
+def part(P, name, maxage, T):
+    x = P.get(name)
+    if not x:
+        return None, None
+    if (T - dt.datetime.strptime(x['issue'], '%Y-%m-%dT%H:%MZ')).total_seconds() > maxage * H:
+        log(name, 'is older than', maxage, 'hours: not used'); return None, None
+    return x, json.loads(C.http(f'{DATA}/{x["path"]}/meta.json'))
+
+
+def nbm_thunder(run, shape):
+    """{(start h, end h): plane %} the NBM's thunderstorm chances of one run, every window it has"""
+    def one(fh):
+        url = f'{C.NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{fh:03d}.co.grib2'
+        try:
+            lines = C.http(url + '.idx').decode().splitlines()
+        except Exception:
+            return {}
+        got = {}
+        for j, l in enumerate(lines):
+            m = re.search(r':TSTM:surface:(\d+)-(\d+) hour acc fcst:probability forecast', l)
+            if m and int(m.group(2)) == fh:
+                a = int(l.split(':')[1]); b = int(lines[j + 1].split(':')[1]) - 1 if j + 1 < len(lines) else ''
+                g = pygrib.fromstring(C.http(url, (a, b)))
+                v = np.ma.filled(np.ma.asarray(g.values, np.float32), np.nan)
+                got[(ep(run) + int(m.group(1)), ep(run) + fh)] = np.where(np.isfinite(v), np.clip(np.rint(v), 0, 100), 255).astype(np.uint8)
+        return got
+    out = {}
+    with cf.ThreadPoolExecutor(8) as ex:
+        for g in ex.map(one, range(1, 265)):
+            out.update(g)
+    return out
+
+
+# ---- the blend, for one band of rows (vectorized over the cells, along the hours) ---------------------------------------------------
+def held(ivs, hours, sl, kind='f'):
+    """(hours, cells) the value of the interval holding each hour; NaN (or -1 for codes) where none"""
+    out = np.full((len(hours),) + ivs[0][2][sl].shape, np.nan if kind == 'f' else -1, np.float64 if kind == 'f' else np.int32)
+    for s, e, v, el in ivs:
+        x = None
+        for k, h in enumerate(hours):
+            if s <= h < e:
+                x = dec(el, v[sl]) if x is None else x
+                out[k] = x
+    return out
+
+
+def blend(S, hours, sl, nb):
+    """the stored fields of the cells of one band. S holds the inputs on the NBM grid; sl selects the band (rows) of the NBM grid, nb the
+    same rows on the NWS grid placed on the NBM grid. Returns {field: (hours, cells) float64 (NaN missing)} and the hi/lo values."""
+    G = S['ndfd']; nh = len(hours)
+    f = lambda el, kind='f': held(G[el], hours, nb, kind).reshape(nh, -1) if G[el] else np.full((nh, nb_cells(nb)), np.nan)
+    sky, wdir = f('sky'), f('wdir')
+    wind, gust = f('wspd') * 3.6 * KMH_MPH, f('wgust') * 3.6 * KMH_MPH
+    temp = (f('temp') - 273.15) * 1.8 + 32; dpt = (f('td') - 273.15) * 1.8 + 32
+    pop = np.nan_to_num(f('pop12'), nan=0.0)
+    wx = held(G['wx'], hours, nb, 'i').reshape(nh, -1)
+    def spread(el, scale):      # the block amount spread evenly over its hours, in inches; 0 where none
+        o = np.zeros((nh, wx.shape[1]))
+        for s, e, v, el_ in G[el]:
+            x = np.nan_to_num(dec(el_, v[nb]).reshape(-1), nan=0.0) * scale / 25.4 / (e - s)
+            for k, h in enumerate(hours):
+                if s <= h < e:
+                    o[k] = x
+        return o
+    qpf, snow = spread('qpf', 1.0), spread('snow', 1000.0)
+    src = np.zeros(temp.shape, np.int8)
+    w0 = wind.copy()
+    # days 1 to 3 (linear between their steps), the difference fading out over 6 hours after the last
+    if S['days'] is not None:
+        Dt, D = S['days']['t'], S['days']['planes']           # D: (3, leads, cells) th, dh, wind mph (NaN missing)
+        A_ = (slice(None),) + sl
+        th = interp3(Dt, D[0][A_], hours); dh = interp3(Dt, D[1][A_], hours); dw = interp3(Dt, D[2][A_], hours)
+        ok = np.isfinite(th) & np.isfinite(temp)
+        nt = temp / 2 + th
+        nd = np.where(np.isfinite(dh) & np.isfinite(dpt), dpt / 2 + dh, dpt)
+        dT = np.where(ok, nt - temp, np.nan); dD = np.where(ok, np.where(np.isfinite(nd) & np.isfinite(dpt), nd - dpt, 0.0), np.nan)
+        temp = np.where(ok, nt, temp); dpt = np.where(ok, nd, dpt); wind = np.where(ok & np.isfinite(dw), dw, wind)
+        src[ok] = 1
+        fade_after(temp, ok, dT, FADE_DAYS); fade_after(dpt, ok, dD, FADE_DAYS)
+    # our next 12 hours (exact hours), the difference fading out over 3 hours after the last, and the hour before the first leaning halfway
+    if S['ours'] is not None:
+        O = np.full((3, nh, temp.shape[1]), np.nan)
+        for L, h in enumerate(S['ours']['t']):
+            if h in hours:
+                O[:, hours.index(h)] = S['ours']['planes'][:, L][(slice(None),) + sl].reshape(3, -1)
+        ok = np.isfinite(O[0]) & np.isfinite(temp)
+        dT = np.where(ok, O[0] - temp, np.nan); dD = np.where(ok, np.where(np.isfinite(O[1]) & np.isfinite(dpt), O[1] - dpt, 0.0), np.nan)
+        temp = np.where(ok, O[0], temp); dpt = np.where(ok & np.isfinite(O[1]), O[1], dpt); wind = np.where(ok & np.isfinite(O[2]), O[2], wind)
+        src[ok] = 2
+        fade_after(temp, ok, dT, FADE_OURS); fade_after(dpt, ok, dD, FADE_OURS)
+        fade_before(temp, ok, dT); fade_before(dpt, ok, dD)
+    # the gust moves with our wind; a gust not above the wind is none
+    sc = np.isfinite(gust) & np.isfinite(wind) & (w0 > 0) & (wind != w0)
+    gust = np.where(sc, gust * wind / np.where(w0 > 0, w0, 1), gust)
+    gust = np.where(np.isfinite(gust) & np.isfinite(wind) & (gust <= wind), np.nan, gust)
+    # our type: the plane valid at the end of the hour
+    tcode = np.zeros(temp.shape, np.int8)
+    if S['type'] is not None:
+        for L, v in enumerate(S['type']['t']):
+            h = v - 1
+            if h in hours:
+                k = hours.index(h)
+                sn, ic = S['type']['snow'][L][sl].reshape(-1), S['type']['ice'][L][sl].reshape(-1)
+                ok = np.isfinite(sn) & np.isfinite(ic)
+                tcode[k] = np.where(ok, np.where(ic >= 0.5, 3, np.where(sn >= 0.5, 2, 1)), 0)
+    # the chance: the NBM's 1-hour chance, else its 6-hour chance turned into one hour, else the NWS 12-hour chance
+    psrc = np.zeros(temp.shape, np.int8)
+    if S['pop'] is not None:
+        W = S['pop']
+        for k, h in enumerate(hours):
+            p1 = W['h1'].get(h)
+            v1 = W['planes'][p1][sl].reshape(-1) if p1 is not None else None
+            a6 = h // 6 * 6; p6 = W['h6'].get(a6)
+            v6 = W['planes'][p6][sl].reshape(-1) if p6 is not None else None
+            if v1 is not None:
+                ok1 = v1 != 255
+                pop[k] = np.where(ok1, v1, pop[k]); psrc[k] = np.where(ok1, 1, psrc[k])
+            else:
+                ok1 = np.zeros(pop.shape[1], bool)
+            if v6 is not None:
+                q = np.clip(v6 / 100.0, 0.005, 0.995)
+                c6 = np.floor(100 / (1 + np.exp(-(POP_FIT_H6[0] * np.log(q / (1 - q)) + POP_FIT_H6[1]))) + 0.5)
+                ok6 = ~ok1 & (v6 != 255)
+                pop[k] = np.where(ok6, c6, pop[k]); psrc[k] = np.where(ok6, 2, psrc[k])
+    # thunder: the NBM's shortest window holding the hour, capped at the hour's chance
+    thunder = np.zeros(temp.shape)
+    for k, h in enumerate(hours):
+        w = S['thunder_win'].get(h)
+        if w is not None:
+            x = S['thunder'][w][sl].reshape(-1).astype(np.float64)
+            thunder[k] = np.where(x == 255, 0.0, x)
+    thunder = np.minimum(thunder, pop)
+    flags = psrc + 4 * src + 16 * tcode
+    out = {'temp': temp, 'dpt': dpt, 'wind': wind, 'gust': gust, 'wdir': wdir, 'sky': sky, 'pop': pop, 'thunder': thunder,
+           'flags': flags.astype(np.float64), 'wx': np.where(wx >= 0, wx, np.nan).astype(np.float64), 'qpf': qpf, 'snow': snow}
+    # the stated highs and lows: ours (half the NWS value plus the correction) where our period holds the middle of the NWS one, else the NWS
+    hl = []
+    for el, kind in (('maxt', 'max'), ('mint', 'min')):
+        for s, e, v, el_ in G[el]:
+            x = (dec(el_, v[nb]).reshape(-1) - 273.15) * 1.8 + 32
+            if e - s >= 6 and S['days'] is not None:
+                mid = s + (e - s) / 2
+                for q, p in enumerate(S['days']['hilo']):
+                    if p['kind'] == kind and p['s'] <= mid < p['e']:
+                        o = S['days']['hl'][q][sl].reshape(-1)
+                        x = np.where(np.isfinite(o) & np.isfinite(x), x / 2 + o, x)
+                        break
+            hl.append(x)
+    return out, hl
+
+
+def nb_cells(nb):
+    return int(np.prod([s.stop - s.start for s in nb]))
+
+
+def interp3(ts, planes, hours):
+    """the 3-hourly series at each hour, linear between steps (as at3 in worker/timeline.js); NaN outside or where a step is missing"""
+    P = planes.reshape(len(ts), -1); out = np.full((len(hours), P.shape[1]), np.nan)
+    for k, h in enumerate(hours):
+        if h < ts[0] or h > ts[-1]:
+            continue
+        b = next(i for i, t in enumerate(ts) if t >= h)
+        if ts[b] == h:
+            out[k] = P[b]
+        else:
+            a = max(0, b - 1); out[k] = P[a] + (P[b] - P[a]) * (h - ts[a]) / (ts[b] - ts[a])
+    return out
+
+
+def fade_after(x, ok, d, n):
+    """after each cell's last hour with ok, add its difference at that hour times 1 - k / (n + 1) to the next n hours (where x is a value)"""
+    nh = x.shape[0]
+    has = ok.any(0); last = nh - 1 - np.argmax(ok[::-1], 0)
+    dl = d[last, np.arange(x.shape[1])]
+    for k in range(1, n + 1):
+        i = last + k; m = has & (i < nh)
+        cols = np.nonzero(m)[0]
+        if not len(cols):
+            continue
+        r = i[cols]; v = x[r, cols]
+        x[r, cols] = np.where(np.isfinite(v), v + dl[cols] * (1 - k / (n + 1)), v)
+
+
+def fade_before(x, ok, d):
+    first = np.argmax(ok, 0); m = ok.any(0) & (first > 0)
+    cols = np.nonzero(m)[0]
+    if len(cols):
+        r = first[cols] - 1; v = x[r, cols]
+        x[r, cols] = np.where(np.isfinite(v), v + d[first[cols], cols] * 0.5, v)
+
+
+# ---- main -----------------------------------------------------------------------------------------------------------------------------
+NDFD_SHAPE = None
+
+
+def main():
+    global NDFD_SHAPE
+    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--places', nargs=2)
+    a = ap.parse_args()
+    t0 = time.time()
+    T = dt.datetime.strptime(a.at, '%Y%m%d%H%M') if a.at else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
+    V = T.replace(minute=0)
+    M = json.loads(C.http(f'{DATA}/manifest/latest.json'))['parts']
+    popx, popm = part(M, 'pop', 12, T)
+    if popm is None:
+        log('no NBM chance part: nothing written'); return 1
+    g = popm['grid']; ny, nx = g['ny'], g['nx']
+    lcc = pyproj.Proj(proj='lcc', lat_1=g['latin1'], lat_2=g['latin2'], lat_0=g['lad'], lon_0=g['lov'], a=g['radius_m'], b=g['radius_m'])
+    x1, y1 = lcc(g['lon1'] - 360 if g['lon1'] > 180 else g['lon1'], g['lat1'])
+    # the NWS grid: same projection and spacing; its first point fixes its offset on the NBM grid
+    k8 = sorted([k for d in (T.date() - dt.timedelta(days=1), T.date()) for k in ndfd_keys(ELEM['temp'], d) if k[0] == '8' and k[1] <= T], key=lambda k: k[1])
+    p = os.path.join(TMP, 'store_g.grb'); open(p, 'wb').write(C.http(f'{NDFD}/{k8[-1][2]}', timeout=600))
+    m0 = pygrib.open(p).message(1); NDFD_SHAPE = m0.values.shape
+    xn, yn = lcc(m0['longitudeOfFirstGridPointInDegrees'] - 360, m0['latitudeOfFirstGridPointInDegrees'])
+    oj, oi = (yn - y1) / g['dy_m'], (xn - x1) / g['dx_m']
+    assert abs(oj - round(oj)) < 0.01 and abs(oi - round(oi)) < 0.01 and abs(m0['DxInMetres'] - g['dx_m']) < 0.01, (oj, oi)
+    oj, oi = int(round(oj)), int(round(oi)); os.remove(p)
+    log('NWS grid', NDFD_SHAPE, 'at row', oj, 'column', oi, 'of the NBM grid', (ny, nx))
+    nd, table, files = ndfd(T)
+    # our parts
+    S = {'ndfd': nd}
+    corrx, corrm = part(M, 'corr', 3, T); daysx, daysm = part(M, 'days', 9, T); typex, typem = part(M, 'type', 3, T)
+    S['ours'] = None
+    if corrm:
+        cp = tiled(corrx['path'], corrm, np.int16, 36, (ny, nx), corrm['tile']).astype(np.float32)
+        cp[cp == -32768] = np.nan; cp /= 10; cp = cp.reshape(3, 12, ny, nx); cp[2] *= KT_MPH
+        S['ours'] = {'t': [ep(dt.datetime.strptime(corrm['issue'], '%Y-%m-%dT%H:%MZ')) + L for L in corrm['leads_h']], 'planes': cp}
+    S['days'] = None
+    if daysm:
+        nl = len(daysm['leads_h']); npl = 3 * nl + len(daysm['hilo'])
+        dp = tiled(daysx['path'], daysm, np.int16, npl, (ny, nx), daysm['tile']).astype(np.float32)
+        dp[dp == -32768] = np.nan; dp /= 10
+        D = dp[:3 * nl].reshape(3, nl, ny, nx); D[2] *= KT_MPH
+        i0 = ep(dt.datetime.strptime(daysm['issue'], '%Y-%m-%dT%H:%MZ'))
+        S['days'] = {'t': [i0 + L for L in daysm['leads_h']], 'planes': D, 'hl': dp[3 * nl:],
+                     'hilo': [{'kind': q['kind'], 's': ep(dt.datetime.strptime(q['start'], '%Y-%m-%dT%H:%MZ')),
+                               'e': ep(dt.datetime.strptime(q['end'], '%Y-%m-%dT%H:%MZ'))} for q in daysm['hilo']]}
+    # cell centers of the NBM grid, for our type (its own 0.04 degree grid, nearest cell, as the Worker's lookup)
+    jj, ii = np.mgrid[0:ny, 0:nx]
+    lon, lat = lcc(x1 + ii * g['dx_m'], y1 + jj * g['dy_m'], inverse=True)
+    S['type'] = None
+    if typem:
+        tg = typem['grid']; nh_t = len(typem['valid'])
+        tb = C.http(f'{DATA}/{typex["path"]}/grid.bin', timeout=600)
+        tt = np.full((2, nh_t, tg['ny'], tg['nx']), 255, np.uint8); o = typem['offsets']; k = 0; TT = typem['tile']
+        for r in range(-(-tg['ny'] // TT)):
+            for c in range(typem['tiles_x']):
+                t = np.frombuffer(zlib.decompress(tb[o[k]:o[k + 1]]), np.uint8).reshape(2, nh_t, TT, TT)
+                blk = tt[:, :, r * TT:(r + 1) * TT, c * TT:(c + 1) * TT]; blk[...] = t[:, :, :blk.shape[2], :blk.shape[3]]; k += 1
+        tj = np.floor((tg['lat0'] - lat) / tg['step'] + 0.5).astype(int); ti = np.floor((lon - tg['lon0']) / tg['step'] + 0.5).astype(int)
+        inside = (tj >= 0) & (ti >= 0) & (tj < tg['ny']) & (ti < tg['nx'])
+        sn = np.full((nh_t, ny, nx), np.nan, np.float32); ic = np.full((nh_t, ny, nx), np.nan, np.float32)
+        for L in range(nh_t):
+            v = tt[:, L][:, np.clip(tj, 0, tg['ny'] - 1), np.clip(ti, 0, tg['nx'] - 1)].astype(np.float32)
+            v[v == 255] = np.nan; v /= 250
+            sn[L] = np.where(inside, v[0], np.nan); ic[L] = np.where(inside, v[1], np.nan)
+        S['type'] = {'t': [ep(dt.datetime.strptime(s, '%Y-%m-%dT%H:%MZ')) for s in typem['valid']], 'snow': sn, 'ice': ic}
+    # the NBM chances and thunder
+    wins = [(ep(dt.datetime.strptime(s, '%Y-%m-%dT%H:%MZ')), ep(dt.datetime.strptime(e, '%Y-%m-%dT%H:%MZ'))) for s, e in popm['windows']]
+    pp = tiled(popx['path'], popm, np.uint8, len(wins), (ny, nx), popm['tile'])
+    S['pop'] = {'planes': pp, 'h1': {s: q for q, (s, e) in enumerate(wins) if e - s == 1}, 'h6': {s: q for q, (s, e) in enumerate(wins) if e - s == 6}}
+    run = dt.datetime.strptime(popm['nbm_run'], '%Y-%m-%dT%H:%MZ')
+    th = nbm_thunder(run, (ny, nx)); S['thunder'] = th
+    log('NBM thunder windows', len(th), 'run', run)
+    # hours: from 2 hours before the version to the end of the NWS temperature
+    end = max(e for s, e, v, el in nd['temp'])
+    hours = list(range(ep(V) - 2, end))
+    S['thunder_win'] = {}
+    for h in hours:
+        c = [w for w in th if w[0] <= h < w[1]]
+        if c:
+            S['thunder_win'][h] = min(c, key=lambda w: (w[1] - w[0], w[0]))
+    # the stored steps: every hour to HOURLY_TO hours after the version (rounded up to a 6-hour boundary), then the first hour of each 6-hour block
+    cut = -(-(ep(V) + HOURLY_TO) // 6) * 6
+    steps = [h for h in hours if h < cut or h % 6 == 0]
+    sidx = [hours.index(h) for h in steps]
+    hl_iv = [(el, s, e) for el in ('maxt', 'mint') for s, e, v, el_ in nd[el]]
+    # place the NWS grid on the NBM grid: NBM rows/columns -> NWS rows/columns by the offset
+    ty, tx = -(-ny // TILE), -(-nx // TILE)
+    win6_12 = [q for q, (s, e) in enumerate(wins) if e - s in (6, 12)]
+    nplanes = len(FIELDS) * len(steps) + len(hl_iv) + len(win6_12)
+    os.makedirs(os.path.join(a.out, 'store', f'{V:%Y%m%d%H}'), exist_ok=True)
+    fn = os.path.join(a.out, 'store', f'{V:%Y%m%d%H}', 'grid.bin')
+    offs = np.zeros(ty * tx + 1, np.uint32); pos = 4 * (ty * tx + 1)
+    refs = {}
+    places = json.load(open(a.places[0])) if a.places else []
+    pc = {}
+    for q, (pla, plo) in enumerate(places):
+        j, i = lcc_ij(g, pla, plo)
+        if 0 <= j < ny and 0 <= i < nx:
+            pc.setdefault((j // TILE), []).append((q, j, i))
+    global W
+    W = dict(S=S, hours=hours, cut=cut, sidx=sidx, steps=steps, oj=oj, oi=oi, ny=ny, nx=nx, tx=tx, nplanes=nplanes, win6_12=win6_12, pc=pc,
+             nd=nd, table=table, places=places, lat=lat, lon=lon, g=g)
+    import multiprocessing as mp
+    offs[0] = pos; bad_const = 0
+    with open(fn, 'wb') as fh, mp.get_context('fork').Pool(int(os.environ.get('WW_PROCS', '4'))) as pool:
+        fh.write(b'\0' * pos)
+        for r, (blobs, rf, bc) in enumerate(pool.imap(band_tiles, range(ty))):
+            bad_const += bc; refs.update(rf)
+            for c, b in enumerate(blobs):
+                if b:
+                    fh.write(b); pos += len(b)
+                offs[r * tx + c + 1] = pos
+            if r % 10 == 0:
+                log('band', r, 'of', ty, round(pos / 1e6), 'MB')
+        fh.seek(0); fh.write(offs.tobytes())
+    if bad_const:
+        log(f'{bad_const} hour planes after the hourly part differ from their block: nothing written'); os.remove(fn); return 1
+    meta = {'version': f'{V:%Y%m%d%H}', 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'),
+            'parts': {'corr': corrx, 'days': daysx, 'type': typex, 'pop': popx},
+            'sources': {'nws_files': files, 'corr': corrx and corrx['issue'], 'days': daysx and daysx['issue'], 'type': typex and typex['issue'],
+                        'pop': popx['issue'], 'nbm_run': popm['nbm_run']},
+            'hours': [iso(h) for h in steps], 'hour_first': iso(hours[0]), 'hour_end': iso(hours[-1] + 1), 'hourly_to': iso(cut),
+            'fields': [{'name': n, 'scale': s, 'missing': (65535 if m == -1 else m), 'uint16': m == -1} for n, s, m in FIELDS],
+            'flags': 'pop source (0 NWS, 1 NBM 1-hour, 2 NBM 6-hour) + 4 x value source (0 NWS, 1 days 1 to 3, 2 next 12 hours) + 16 x our type (0 none, 1 rain, 2 snow, 3 ice)',
+            'pop12': [[iso(s), iso(e)] for s, e, v, el in nd['pop12']], 'temp_first': iso(min(s for s, e, v, el in nd['temp'])),
+            'hilo': [{'kind': 'max' if el == 'maxt' else 'min', 'start': iso(s), 'end': iso(e)} for el, s, e in hl_iv],
+            'windows': [[iso(wins[q][0]), iso(wins[q][1])] for q in win6_12],
+            'wx_table': table, 'grid': g, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'planes': nplanes,
+            'layout': 'per tile: the fields in order, each one plane per hour of hours; then one plane per hilo entry (deg F x 100); then one per window (percent)'}
+    json.dump(meta, open(os.path.join(a.out, 'store', f'{V:%Y%m%d%H}', 'meta.json'), 'w'), separators=(',', ':'))
+    if a.places:
+        json.dump({'meta': {k: meta[k] for k in ('version', 'composed')}, 'places': [refs.get(q) for q in range(len(places))]}, open(a.places[1], 'w'))
+    log('written', f'store/{V:%Y%m%d%H}', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
+    return 0
+
+
+W = None
+
+
+def band_tiles(r):
+    """the compressed tiles of one band of tile rows (b'' for an empty tile), the reference of the places in it, and the count of hour planes
+    after the hourly part that differ from their 6-hour block"""
+    S, hours, cut, sidx, steps = W['S'], W['hours'], W['cut'], W['sidx'], W['steps']
+    oj, oi, ny, nx, tx, nplanes, win6_12 = W['oj'], W['oi'], W['ny'], W['nx'], W['tx'], W['nplanes'], W['win6_12']
+    j0, j1 = r * TILE, min(ny, (r + 1) * TILE)
+    a0, a1 = j0 - oj, j1 - oj                    # the NWS rows of this band; NBM row j is NWS row j - oj, NBM column i NWS column i - oi
+    blobs, refs, bad = [b''] * tx, {}, 0
+    if a1 <= 0 or a0 >= NDFD_SHAPE[0]:
+        return blobs, refs, bad
+    c0, c1 = max(0, oi), min(nx, NDFD_SHAPE[1] + oi)
+    r0, r1 = max(a0, 0), min(a1, NDFD_SHAPE[0])
+    nb = (slice(r0, r1), slice(c0 - oi, c1 - oi)); sl = (slice(r0 + oj, r1 + oj), slice(c0, c1))
+    vals, hl = blend(S, hours, sl, nb)
+    rows, cols = r1 - r0, c1 - c0
+    for k_, h in enumerate(hours):
+        if h >= cut and h % 6:
+            base = hours.index(h - h % 6)
+            for fld in ('temp', 'dpt', 'wind', 'gust', 'wdir', 'pop', 'thunder', 'sky', 'wx', 'qpf', 'snow', 'flags'):
+                A, B = vals[fld][k_], vals[fld][base]
+                if not np.array_equal(np.isnan(A), np.isnan(B)) or not np.allclose(A[np.isfinite(A)], B[np.isfinite(B)], atol=1e-6):
+                    bad += 1
+    for q, j, i in W['pc'].get(r, []):
+        if sl[0].start <= j < sl[0].stop and c0 <= i < c1:
+            refs[q] = ref_place(S, hours, W['nd'], W['table'], j, i, oj, oi, W['places'][q], W['lat'][j, i], W['lon'][j, i], W['g'])
+    R0 = sl[0].start
+    for c in range(tx):
+        i0_, i1_ = c * TILE, min(nx, (c + 1) * TILE)
+        if i1_ <= c0 or i0_ >= c1:
+            continue
+        t = np.full((nplanes, TILE, TILE), -32768, np.int16)
+        cs, ce = max(i0_, c0), min(i1_, c1)
+        rs, re_ = R0 - j0, R0 - j0 + rows
+        sel = np.arange(cs - c0, ce - c0)
+        any_, p_ = False, 0
+        for name, scale, miss in FIELDS:
+            v = vals[name].reshape(len(hours), rows, cols)[sidx][:, :, sel]
+            st = np.where(np.isfinite(v), np.round(v * scale), miss)
+            if miss == -1:          # stored as uint16, missing 65535
+                st = np.where(np.isfinite(v), np.clip(st, 0, 65534), 65535).astype(np.uint16).view(np.int16)
+            else:
+                st = np.clip(st, -32768, 32767).astype(np.int16)
+            t[p_:p_ + len(steps), rs:re_, cs - i0_:ce - i0_] = st
+            if name == 'temp':
+                any_ = bool(np.isfinite(v).any())
+            p_ += len(steps)
+        for x in hl:
+            v = x.reshape(rows, cols)[:, sel]
+            t[p_, rs:re_, cs - i0_:ce - i0_] = np.where(np.isfinite(v), np.clip(np.round(v * 100), -32767, 32767), -32768).astype(np.int16); p_ += 1
+        for q in win6_12:
+            v = S['pop']['planes'][q][R0:R0 + rows, c0:c1][:, sel].astype(np.int16)
+            t[p_, rs:re_, cs - i0_:ce - i0_] = np.where(v == 255, -32768, v); p_ += 1
+        if any_:
+            blobs[c] = zlib.compress(t.tobytes(), 6)
+    return blobs, refs, bad
+
+
+def lcc_ij(g, lat, lon):
+    """as lccIJ in worker/index.js, rounded"""
+    r = np.pi / 180; p1, p2, p0, l0 = g['latin1'] * r, g['latin2'] * r, g['lad'] * r, g['lov'] * r
+    n = np.sin(p1)
+    Fc = np.cos(p1) * np.tan(np.pi / 4 + p1 / 2) ** n / n; rho = lambda p: g['radius_m'] * Fc / np.tan(np.pi / 4 + p / 2) ** n
+    def xy(la, lo):
+        d = (((lo * r - l0 + np.pi) % (2 * np.pi)) + 2 * np.pi) % (2 * np.pi) - np.pi
+        return rho(la * r) * np.sin(n * d), rho(p0) - rho(la * r) * np.cos(n * d)
+    x1, y1 = xy(g['lat1'], g['lon1']); x, y = xy(lat, lon)
+    return int(np.floor((y - y1) / g['dy_m'] + 0.5)), int(np.floor((x - x1) / g['dx_m'] + 0.5))
+
+
+def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g):
+    """the NWS grid at one NBM cell as the API served it (intervals, API units), for the check against the old build"""
+    J, I = j - oj, i - oi
+    def iv(el, conv, code=False):
+        out = []
+        for s, e, v, el_ in nd[el]:
+            x = dec(el_, v[J:J + 1, I:I + 1])[0, 0]
+            if code:
+                out.append({'validTime': f'{iso(s)[:-1]}:00+00:00/PT{e - s}H', 'value': table[int(x)] if x >= 0 else None})
+            else:
+                out.append({'validTime': f'{iso(s)[:-1]}:00+00:00/PT{e - s}H', 'value': None if not np.isfinite(x) else conv(float(x))})
+        return {'values': out}
+    grid = {'temperature': iv('temp', lambda k: k - 273.15), 'dewpoint': iv('td', lambda k: k - 273.15), 'skyCover': iv('sky', lambda x: x),
+            'windDirection': iv('wdir', lambda x: x), 'windSpeed': iv('wspd', lambda x: x * 3.6), 'windGust': iv('wgust', lambda x: x * 3.6),
+            'probabilityOfPrecipitation': iv('pop12', lambda x: x), 'quantitativePrecipitation': iv('qpf', lambda x: x),
+            'snowfallAmount': iv('snow', lambda x: x * 1000), 'weather': iv('wx', None, True),
+            'maxTemperature': iv('maxt', lambda k: k - 273.15), 'minTemperature': iv('mint', lambda k: k - 273.15)}
+    th = []
+    for h in hours:
+        w = S['thunder_win'].get(h)
+        if w is not None:
+            x = int(S['thunder'][w][j, i])
+            th.append({'validTime': f'{iso(h)[:-1]}:00+00:00/PT1H', 'value': None if x == 255 else float(x)})
+    grid['probabilityOfThunder'] = {'values': th}
+    return {'place': place, 'cell': [j, i], 'lat': float(clat), 'lon': float(clon), 'grid': grid}
+
+
+if __name__ == '__main__':
+    sys.exit(main())
