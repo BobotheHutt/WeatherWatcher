@@ -59,7 +59,7 @@ and stays under 50% (consistent with the dry map). A wet drawn step verifies 53%
 2-hour crossing hour is gone.
 **T10 done 2026-12-20 (RESEARCH 37, `research/t10.py`):** the rest-of-today chance fitted from the NBM day chance and the radar hours beats the NBM day chance alone (6% overall, 14% when wet now); the fallback "larger of the two" does not. Rule 2's "the rest of today is 100% while precipitation falls now" scores worse than the NBM alone (78% verified): decided by the owner 2026-12-20: the day uses the fit (rules 2 and 4 rewritten).
 **T4 done 2026-12-20 (RESEARCH 38, `research/t4.py`): fails.** The carried radar rate gives about twice the measured amount; the NBM amount has the smaller error at every hour, so rule 5's fallback applies (the NBM hour spread over the wet steps, at least 0.01 in). A radar amount scaled on development dates is an untested option for the owner.
-**T5 done 2026-12-20 (RESEARCH 39, `research/t5.py`): fails.** The NBM cloud cover beats the satellite converted to cover at 0, 1 and 2 hours, against URMA and the METAR alike, so the NBM fills cloud cover from 5 minutes on. The satellite also scored worse "now", so the fallback's "the satellite stays the observation now" is not supported: the owner decides whether "now" uses the NBM's cover. **Next: T6 to T8.**
+**T5 done 2026-12-20 (RESEARCH 39, `research/t5.py`): fails.** The NBM cloud cover beats the satellite converted to cover at 0, 1 and 2 hours, against URMA and the METAR alike, so the NBM fills cloud cover from 5 minutes on. The satellite also scored worse "now", so the fallback's "the satellite stays the observation now" is not supported: decided by the owner 2026-12-20: "now" uses the NBM's cover too (section 2's table). Open for the owner: the map's latest satellite image is an observation of where clouds are and can disagree with the NBM's cover at the place (cloud overhead in the image, "Clear" in the words); step 6 must say how the cloud layer and the cover relate before it is built. **Next: T6 to T8.**
 **Next: T10, then T4 to T8, and T3 refitted for the 3-hour edge**; read the RESEARCH sections listed below for the test
 at hand.
 
@@ -172,8 +172,8 @@ Lower 48:
 
 | Time | Precipitation | Temperature, dew point, wind | Cloud cover | Rain, snow, ice |
 |---|---|---|---|---|
-| Now | radar and the learned estimate | station report, else the field | satellite | ours (RESEARCH 30) |
-| 5 minutes to 3 hours | the radar forecast's 5-minute steps (section 3; to 3 hours by decision D) | our hourly correction | T5 decides: satellite forecast or NBM | ours |
+| Now | radar and the learned estimate | station report, else the field | NBM (T5) | ours (RESEARCH 30) |
+| 5 minutes to 3 hours | the radar forecast's 5-minute steps (section 3; to 3 hours by decision D) | our hourly correction | NBM (T5) | ours |
 | 3 to 10 hours | NBM chance and amount | our hourly correction to 12 hours | NBM | ours |
 | 10 hours to day 3 | NBM | our day 1 to 3 forecast | NBM | NBM (T6) |
 | Days 4 to 7 | NBM | NBM | NBM | NBM |
@@ -258,7 +258,7 @@ display.
 | T2 | NBM against the NWS grid for amount, cloud cover, wind and temperature, days 1 to 7, and the daily highs and lows of days 4 to 7, held out. **Done 2026-12-18 (RESEARCH 33):** days 4 to 7 the NBM is better for temperature, dew point, wind, cloud cover and the highs and lows (decision A: the NBM); days 1 to 3 as RESEARCH 13a; the amount does not fail (MAE better, equal at 0.10 in and above; the NWS grid has no amount past about 66 h) | Decided 2026-12-18: chance and amount stay together on the NBM (the NBM chance passed RESEARCH 25; the NWS amount cannot be paired with it). A failed amount is reported, not mixed |
 | T3 | Calibrated chance of precipitation starting in a dry radar hour, against the NBM 1-hour chance (scored with the record of published radar forecasts). With the radar part to 3 hours (decision D) the fit is refitted and retested for the hours to 3 hours and the 3-hour edge before step 5 ships (the T9 runs hold the steps to 180 minutes). **Done 2026-12-19 (RESEARCH 34):** passes in covered hours (25% lower Brier score) and in the crossing hour at every covered share (12%), on the live pipeline rerun at past times (the live record is one week long); the radar picture adds 3% over a recalibrated NBM chance | The NBM 1-hour chance for dry radar hours; rule 2 for wet hours is unchanged |
 | T4 | Amount from the radar rate in wet radar steps, against the NBM amount (gauges) | The NBM amount spread over the hour's wet steps, at least 0.01 in for a wet hour |
-| T5 | Cloud cover now and to 2 hours: the satellite's cloud probability converted to cover (the conversion fitted on development dates), and its forecast, against the NBM | The NBM from now on; the satellite stays the observation "now" |
+| T5 | Cloud cover now and to 2 hours: the satellite's cloud probability converted to cover (the conversion fitted on development dates), and its forecast, against the NBM | The NBM from now on; the satellite stays the observation "now". **Done 2026-12-20 (RESEARCH 39): fails, also "now"; decided by the owner 2026-12-20: the NBM's cover from now on, "now" included** |
 | T6 | NBM rain, snow and ice after hour 10 against the NWS grid's weather | The NWS grid's weather as the type source after hour 10, for map and timeline alike |
 | T7 | NBM snowfall against NDFD snowfall (the snow maps' source today), held out | The snow maps and the timeline both take NDFD snowfall |
 | T8 | NBM thunder, visibility and fog against the NWS grid | The NWS grid for those quantities, for every display |
@@ -332,7 +332,7 @@ Each step is finished and tested before the next one starts; nothing is left hal
 5. The station's reported weather against the radar's state: section 1.
 6. A day amount from hidden hour amounts: rule 5 (every amount of 0.01 in or more is shown; the day is their sum).
 7. "Rain" with 0.00 in: rule 5 and T4 (at least 0.01 in for a wet hour).
-8. The satellite's cloud probability is not cloud cover: T5.
+8. The satellite's cloud probability is not cloud cover: T5 (failed; the NBM's cover from now on, "now" included).
 9. The crossing hour assumed independence: rule 2 (fitted and tested in T3).
 10. Actions minutes and dispatches: T1.
 
