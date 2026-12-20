@@ -2732,6 +2732,39 @@ Reliability (band: rows, mean stated, observed): baseline 80-89% 4,092: 84.9%, 7
 - What it takes live: the 7 coefficients (`results/t10.json.gz`, `coef`), the wet-hour rates, and the hourly chances of sections 34 and 36.
 - Limits: May to November 2026; radar-covered stations; the window is RESEARCH 25's UTC day, not each place's local day.
 
+## 38. T4: the amount in a wet drawn hour, the radar's rate against the NBM amount (2026-12-20)
+
+Question (REDESIGN section 5, T4; section 3 rule 5): an hour the map draws wet at a place (to 5 hours) shows an amount. Is the radar's rate
+carried along the radar forecast better than the NBM 1-hour amount (the fallback)? `research/t4.py`, `results/t4.json.gz`.
+
+**Data.** The issues of sections 34 to 37. Per issue: MRMS PrecipRate nearest the issue scan (4 x 4 mean onto the working grid), carried
+along the radar forecast's trajectories with its blur and probability matching (the motion rebuilt from the issue scan and the one 10 minutes
+earlier, as `pipeline/nowcast.py`); the NBM 1-hour amount from the run the timeline holds then (105 runs); the hour drawn wet at the station
+(stored steps, A3 50); truth: the hour's measured amount. Candidates, each at least 0.01 in: nbm (the NBM hour), radar (the carried rate over
+the hour's wet steps), mix (per wet step, A3 50's weight on the radar step and the rest on the NBM hour / 12). Fixed before any score; no
+fitting. Held out: 41,537 wet-drawn hours with a measurement (mean measured 0.041 in); development 81,349.
+
+| Held out | MAE (in), nbm | radar | mix | radar - nbm | Ratio of totals nbm / radar / mix | CSI at 0.10 in, nbm / radar | CSI at 0.25 in, nbm / radar |
+|---|---|---|---|---|---|---|---|
+| All | 0.0487 | 0.0829 | 0.0734 | +0.0342 [+0.0219, +0.0551] | 1.13 / 2.21 / 2.01 | 0.215 / 0.230 | 0.064 / 0.114 |
+| H+1 | 0.0497 | 0.0683 | 0.0683 | +0.0186 [+0.0111, +0.0313] | 0.98 / 1.94 / 1.94 | 0.219 / 0.329 | 0.085 / 0.215 |
+| H+2 | 0.0451 | 0.0818 | 0.0809 | +0.0365 [+0.0223, +0.0599] | 1.14 / 2.48 / 2.45 | 0.207 / 0.241 | 0.047 / 0.119 |
+| H+3 | 0.0437 | 0.0919 | 0.0793 | +0.0483 [+0.0308, +0.0788] | 1.20 / 2.72 / 2.36 | 0.221 / 0.191 | 0.074 / 0.070 |
+| H+4 | 0.0532 | 0.0988 | 0.0696 | +0.0451 [+0.0284, +0.0775] | 1.23 / 2.28 / 1.66 | 0.208 / 0.169 | 0.037 / 0.054 |
+| H+5 | 0.0617 | 0.0773 | 0.0578 | +0.0156 [+0.0085, +0.0272] | 1.23 / 1.19 / 1.11 | 0.224 / 0.141 | 0.079 / 0.058 |
+
+Mix - nbm at H+5: -0.0040 [-0.0098, -0.0019]; at every other hour above zero. Development dates agree in sign at every hour.
+
+**Findings.**
+- **T4 fails**: the carried radar rate's amount has a larger error than the NBM amount at every hour, intervals above zero. Rule 5's fallback
+  applies: a wet hour carries the NBM hour's amount spread over its wet steps, at least 0.01 in.
+- **The reason is the size, not the place**: the radar amounts total about twice what the gauges measured (ratio 1.9 to 2.7), while in the
+  first two hours they find the heavier hours better than the NBM (CSI at 0.25 in 0.215 against 0.085 at H+1). A radar amount scaled down
+  by a factor fitted on the development dates might beat the NBM there; that is a new candidate, not tested here, and since the held-out
+  scores above have been seen, it would need its own held-out check, which the owner decides.
+- The mix wins only at H+5, where it is almost the NBM.
+- Limits: May to November 2026; hourly METAR amounts (gauges can under-catch in wind); stations with radar coverage.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
