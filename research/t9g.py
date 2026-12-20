@@ -357,8 +357,12 @@ def truths(R, at):
     return y, hours
 
 
+HELD_RULE = 'A3 50'                                    # chosen by stage 2 on development dates (b1fe28b), fixed before any held-out run
+HELD = os.environ.get('WW_HELD') == '1'
+
+
 def stage1_job(fn):
-    at = os.path.basename(fn)[:-4]; out = f"{SDIR}/{'stage2' if FULL else 'stage1'}/{at}.npz"
+    at = os.path.basename(fn)[:-4]; out = f"{SDIR}/{'held' if HELD else 'stage2' if FULL else 'stage1'}/{at}.npz"
     if os.path.exists(out):
         return at, 'cached'
     try:
@@ -373,6 +377,8 @@ def stage1_job(fn):
                 res[f'live|{k}'] = v
         last = 'start'
         for name, e, spec in candidates():
+            if HELD and name not in ('base', HELD_RULE):
+                continue
             if FULL and name not in STAGE2:
                 continue
             if e != last:                              # keep only one version of the NBM's fields in memory
@@ -486,3 +492,13 @@ if __name__ == '__main__':
                 print(i + 1, len(files), at, s, flush=True)
     elif cmd == 'report2':
         report('stage2')
+    elif cmd == 'held':                                # WW_FULL=1 WW_HELD=1: the final check of HELD_RULE
+        assert FULL and HELD
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+        os.makedirs(f'{SDIR}/held', exist_ok=True)
+        files = sorted(f for f in glob.glob(f'{FDIR}/held/*.npz') if not f.endswith('_o.npz') and 'tmp' not in f)
+        with cf.ProcessPoolExecutor(n) as ex:
+            for i, (at, s) in enumerate(ex.map(stage1_job, files)):
+                print(i + 1, len(files), at, s, flush=True)
+    elif cmd == 'reportheld':
+        report('held')

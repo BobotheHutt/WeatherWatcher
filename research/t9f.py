@@ -134,6 +134,12 @@ if __name__ == '__main__':
         with cf.ProcessPoolExecutor(int(sys.argv[2])) as ex:
             for i, (at, s) in enumerate(ex.map(run_job, todo)):
                 print(i + 1, len(todo), at, s, flush=True)
+    if sys.argv[1] == 'held':                         # the final check only (one rule, fixed beforehand)
+        os.makedirs(f'{FDIR}/held', exist_ok=True)
+        todo = [(f'{t:%Y%m%d%H%M}', 'held') for d in t3.HELD for t in t3.issues(d)]
+        with cf.ProcessPoolExecutor(int(sys.argv[2])) as ex:
+            for i, (at, s) in enumerate(ex.map(run_job, todo)):
+                print(i + 1, len(todo), at, s, flush=True)
     if sys.argv[1] == 'screen':
         os.makedirs(f'{FDIR}/dev', exist_ok=True)
         with cf.ProcessPoolExecutor(int(sys.argv[2])) as ex:
