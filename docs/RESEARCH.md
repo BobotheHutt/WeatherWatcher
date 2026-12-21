@@ -2938,6 +2938,40 @@ Findings:
 - The metric was chosen after T6: T6 named CSI and the word; the Brier score is the right score for the shares the store now keeps (as for
   thunder in section 42), but this is a second look at the same held-out rows. The owner decides (REDESIGN section 0).
 
+## 44. What the learned precipitation estimate learned: position, and a short formula (2026-12-21)
+
+Question (REDESIGN section 0, the analyses before step 5): the learned precipitation estimate (section 20) takes the cell's longitude and
+latitude, the only input through which it can learn something per place. Does it need them, and can a short formula replace the trees?
+`research/noposition.py`, `results/noposition.json.gz`, on the research table of the weekly retraining (`models/present/base.npz`: the 47
+dates, hour-old neighbor reports; stations silent on every development date left out). Every candidate is fitted on the 36 development
+dates with its threshold chosen out of fold there, and scored on the 11 held-out dates (547,366 station-hours). Candidates: the live
+model's inputs and settings; the same without position; one tree three levels deep without position; a logistic equation on 5 inputs
+(and a missing-report indicator) chosen by forward selection on the development dates (in order: share of reports within 100 km with
+precipitation, reflectivity at the cell, HRRR 2 m temperature, distance to the nearest report, HRRR snow category).
+
+| Held out, CSI | Live | Without position | minus live | Tree, 3 levels | minus live | Formula, 5 inputs | minus live | MRMS flag |
+|---|---|---|---|---|---|---|---|---|
+| All | 0.589 | 0.585 | -0.004 [-0.007, -0.002] | 0.533 | -0.056 [-0.071, -0.044] | 0.533 | -0.056 [-0.069, -0.048] | 0.491 |
+| West (longitude below -105) | 0.508 | 0.502 | -0.007 [-0.012, -0.002] | 0.437 | -0.071 [-0.083, -0.051] | 0.431 | -0.077 [-0.096, -0.063] | 0.391 |
+| East | 0.605 | 0.602 | -0.003 [-0.007, -0.002] | 0.552 | -0.053 [-0.071, -0.041] | 0.552 | -0.053 [-0.066, -0.046] | 0.511 |
+| Winter dates | 0.586 | 0.582 | -0.004 [-0.009, -0.002] | 0.532 | -0.054 [-0.074, -0.042] | 0.532 | -0.054 [-0.072, -0.046] | 0.463 |
+| Summer dates | 0.594 | 0.591 | -0.003 [-0.008, -0.000] | 0.535 | -0.060 [-0.077, -0.040] | 0.535 | -0.059 [-0.077, -0.048] | 0.541 |
+
+All held-out rows: live POD 0.748, FAR 0.264, bias 1.02; without position 0.750, 0.273, 1.03; tree 0.767, 0.363, 1.20; formula 0.719,
+0.326, 1.07. The three-level tree: rain where the highest nearby rate is over 0.1 mm/h and either the rate at the cell is over 0.25 or
+over 42% of the reports within 100 km have precipitation; where the nearby rate is 0.1 or less, only where over 54% of the reports within
+100 km have snow. Station points only; no neighborhood score (FSS) here, since the truth is station reports.
+
+Findings:
+- **Position is worth little, but not nothing**: without longitude and latitude the CSI is 0.004 lower (0.007 in the West), with intervals
+  below zero in every subset. The trees learn almost all of their skill from the physical inputs; what they learn per place is a small
+  correction, largest in the West, where radar coverage is poorest.
+- **A short formula cannot replace the trees**: a 3-level tree or a 5-input equation loses about 0.056 CSI (0.07 in the West), more than
+  half of the trees' gain over the MRMS flag (0.098). Both still beat the flag by about 0.04. The skill is in interactions among the radar,
+  the reports and the HRRR that a few rules do not capture.
+- Not tested here: the type and icing calls, which also take position (their research tables are not in R2), and partial dependence of the
+  trees (what each input does), which is the next way to read them.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
