@@ -3093,6 +3093,33 @@ issue and reporting the hour; truth: 0.01 in or more measured in the hour (the w
   state; the chance is what the day and the checks use. Live, the NBM chance is the store's hour (the NBM hourly run the store reads),
   where the test used the run of section 37; and the test's hour is the issue's clock hour as a whole, the timeline's too.
 
+## 48. The amount of a dry radar hour: the NBM's, or scaled to the chance (2026-12-21)
+
+Question (REDESIGN section 3 rule 5, step 5b): an hour of the radar part drawn dry shows its fitted chance (RESEARCH 34, 36, 47), usually
+below the NBM's, while its amount was the NBM's expected amount. Is the amount better scaled to the shown chance? `research/scale.py`,
+`results/scale.json.gz`; stored files only (the T10 run files, the NBM 1-hour amounts of section 38 and chances of section 37 from the run
+the timeline holds, the measured hourly amounts).
+
+**Rows.** Each station covered at the issue and each hour from the issue's hour to H+5 drawn dry with a fitted chance; 888,246 held-out
+rows (0.83% measured 0.01 in or more). Candidates fixed before scoring, nothing fitted:
+- nbm: the NBM hour's amount;
+- scaled: the NBM amount times (our chance / NBM chance), the NBM amount where the NBM chance is under 1%;
+- down: scaled, but never above the NBM amount.
+
+**Result (held-out dates; mean absolute error in inches, 95% intervals by resampling dates):**
+
+| Amount | Hour MAE | Sum over the dry radar hours, MAE | Bias (total / measured) | Shown 0.01 in, none fell | Fell, not shown |
+|---|---|---|---|---|---|
+| nbm | 0.00300 | 0.01350 | 2.20 | 58,012 | 2,666 |
+| scaled | 0.00174 | 0.00785 | 0.90 | 30,111 | 3,509 |
+| down | 0.00172 | 0.00776 | 0.87 | 30,111 | 3,509 |
+
+- scaled minus nbm: hour −0.00126 [−0.00174, −0.00076], sum −0.00565 [−0.00779, −0.00337]; down minus nbm: hour −0.00128
+  [−0.00177, −0.00077], sum −0.00574 [−0.00789, −0.00343]. Both pass the ship rule; they differ by 0.00002 in the hour.
+- Better at every hour from the issue's hour (0.00069 against 0.00230) to H+5 (0.00242 against 0.00338).
+- In dry radar hours the NBM amount is 2.2 times what falls; scaled is 0.90. Amounts of 0.01 in shown where none fell are halved (58,012
+  to 30,111); hours that measured 0.01 in or more and show none rise from 2,666 to 3,509.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
