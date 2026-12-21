@@ -1249,9 +1249,9 @@ async function getMeta1() {
   if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
   stageCycle(meta); return false;
 }
-// The map's frames (step 5c). Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the change to the NBM (125 to 330
-// minutes: our states, typed and leveled by the store hour as at the place; not moved between frames), then the model hours (step 6).
-// Radar: the radar to 2 hours and the model hours, without our estimate (meta._raw).
+// The map's frames (step 5c). Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the change to the NBM (from 125
+// minutes to the end of the fifth whole hour: our states, drawn where wet in the kind and level of the store hour at each point, as at the
+// place; not moved between frames), then the model hours (step 6). Radar: the radar to 2 hours and the model hours, without our estimate.
 function prepMeta(meta) {
   let F = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
   const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > F[F.length - 1].minutes) : [];
@@ -1259,8 +1259,11 @@ function prepMeta(meta) {
   meta._raw = F.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
   // the states end with the fifth whole hour after the issue, as at the place (worker/timeline.js radarPart)
   const t0 = Date.parse(meta.issued), lim = (Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3 - t0) / 60000;
-  const X = meta.transition, tr = X && X.typed && Array.isArray(X.refl)
-    ? X.refl.map((n) => ({ name: n, minutes: +n.slice(1), kind: 'trans' })).filter((f) => f.minutes < lim) : [];
+  const X = meta.transition, SM = meta.storemap, hrs = SM ? new Set(SM.hours.map(Date.parse)) : null;
+  const hourOf = (m) => Math.floor((t0 + m * 60e3) / 3600e3) * 3600e3;
+  const tr = X && Array.isArray(X.frames) && SM ? X.frames.map((n) => ({ name: n, minutes: +n.slice(1), kind: 'trans' }))
+    .filter((f) => f.minutes < lim).map((f) => ({ ...f, hour: hourOf(f.minutes) })) : [];
+  if (tr.some((f) => !hrs.has(f.hour))) tr.length = 0;          // the store's map must hold every hour drawn
   meta._trans = new Set(tr.map((f) => f.name));
   meta._tlast = tr.length ? tr[tr.length - 1].minutes : null;
   meta._frames = tr.length ? meta._raw.filter((f) => f.minutes < tr[0].minutes || f.minutes > meta._tlast).concat(tr).sort((a, b) => a.minutes - b.minutes) : meta._raw;
@@ -1296,7 +1299,7 @@ function stageReady(meta, fineFrames, T) {
   if (S.layer !== 'precip' || !map) return true;
   const F = framesOf(meta); T = Math.max(F[0].minutes, Math.min(F[F.length - 1].minutes, T));
   const q = coarseQuad(T, F); if (!q) return true;
-  let ok = q.frames.map((f) => coarseTex(S.level, f, meta)).every(Boolean) && (!meta.long || !q.flow || !!coarseFlow(q.flow, meta));
+  let ok = q.frames.map((f) => coarseTex(S.level, f, meta)).every(Boolean) && (!meta.long || !q.flow || !!coarseFlow(q.flow, meta)) && (!!q.flow || !!storePair(q.frames, meta));
   const i = F.indexOf(q.frames[3]); for (const f of F.slice(i + 1, i + 3)) coarseTex(S.level, f, meta);
   if (meta.fine && fineFrames.length && map.getZoom() >= DETAIL_MIN && T <= fineFrames[fineFrames.length - 1].t + 0.01) {
     const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T, fineFrames);
@@ -1474,7 +1477,9 @@ const OVERLAY = {
   renderCoarse(gl, matrix, z, op, clip) {
     const q = coarseQuad(S.T); if (!q) return;
     const texs = q.frames.map((f) => coarseTex(S.level, f));
-    let w = q.w.map((x, i) => (texs[i] ? x : 0)); const sw = w[0] + w[1] + w[2] + w[3]; if (sw < 0.3) return;
+    // a frame of the change counts where its quad is not moved (the edge frame of a moving quad is left out) and its store hours are here
+    const sp = q.flow ? { none: true } : storePair(q.frames), isT = q.frames.map((f) => f.kind === 'trans' && !q.flow && !!sp && !sp.none);
+    let w = q.w.map((x, i) => (texs[i] && (q.frames[i].kind !== 'trans' || isT[i]) ? x : 0)); const sw = w[0] + w[1] + w[2] + w[3]; if (sw < 0.3) return;
     w = w.map((x) => x / sw);
     if (!this.cprog) this.cprog = coarseProgram(gl);
     const P = this.cprog, U = (n) => gl.getUniformLocation(P, n);
@@ -1504,7 +1509,15 @@ const OVERLAY = {
     gl.uniform2f(U('u_sc'), 1 / (C[2] - C[0]), 1 / (C[3] - C[1]));
     gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_close'), Math.min(1, Math.max(0, (z - 10) / 4)));
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
-    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
+    // unit 4: the motion, or (a quad of the change, never moved) the store's kind and level
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || (sp && sp.tex) || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4); gl.uniform1i(U('u_k'), 4);
+    gl.uniform4f(U('u_tr'), ...isT.map((x) => (x ? 1 : 0)));
+    if (sp && sp.tex) {
+      const wt = isT.reduce((s0, x, i) => s0 + (x ? w[i] : 0), 0), wb = sp.hB !== sp.hA ? isT.reduce((s0, x, i) => s0 + (x && q.frames[i].hour === sp.hB ? w[i] : 0), 0) : 0;
+      const SM = S.meta.storemap, b = S.meta.bounds, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)), [l1, l2] = lccUniforms(SM.grid);
+      gl.uniform1f(U('u_kb'), wt > 0 ? wb / wt : 0); gl.uniform4f(U('u_mb'), b.west, b.east, my(b.north), my(b.south));
+      gl.uniform4f(U('u_l1'), ...l1); gl.uniform4f(U('u_l2'), ...l2); gl.uniform2f(U('u_ln'), SM.grid.nx, SM.grid.ny);
+    }
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
     bindPrecip(gl, U, S.level, this.flut);
     gl.drawArrays(gl.TRIANGLES, 0, nv);
@@ -1933,6 +1946,47 @@ function coarseQuad(T, F = S.frames) {      // the frames around T (as finePair)
   const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
   // the change to the NBM is not moved: no motion from its first frame to the model hours
   return { frames: [at(i - 1), A, B, at(i + 2)], w, flow: B.kind === 'model' ? (A.kind === 'trans' ? null : B.flow) : B.kind === 'trans' ? null : 'fc' };
+}
+// ---- the store's kind and level per hour on its own grid (pipeline/store.py reg_code; meta.storemap), for the change to the NBM: the map
+// draws each point in the kind and level of the store cell the Worker reads there (worker/index.js lccIJ, rounded), as at the place --------
+const SMT = { data: new Map(), loading: {}, tex: new Map() };
+function storeHour(h, M = S.meta) {        // the hour's values (one byte per cell, row 0 the grid's first row), or null while loading
+  const SM = M.storemap, i = SM.hours.map(Date.parse).indexOf(h), k = SM.base + SM.names[i];
+  if (SMT.data.has(k)) return SMT.data.get(k);
+  if (!SMT.loading[k]) SMT.loading[k] = fetch(`${DATA}/${k}.png`).then((r) => { if (!r.ok) throw new Error('store map ' + r.status); return r.blob(); })
+    .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+      const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0);
+      const d = x.getImageData(0, 0, bmp.width, bmp.height).data, a = new Uint8Array(d.length / 4); bmp.close();
+      for (let p = 0, q = 0; q < a.length; p += 4, q++) a[q] = d[p];
+      SMT.data.set(k, a); while (SMT.data.size > 8) SMT.data.delete(SMT.data.keys().next().value);
+      if (map) map.triggerRepaint();
+    }).catch(() => {}).finally(() => { delete SMT.loading[k]; });
+  return null;
+}
+// the store texture for the frames of a quad: the first and the last hour among its frames of the change (luminance and alpha), or null
+// while they load; {none: true} when the quad has none
+function storePair(frames, M = S.meta) {
+  const tf = frames.filter((f) => f.kind === 'trans'); if (!tf.length || !M.storemap) return { none: true };
+  const hA = tf[0].hour, hB = tf[tf.length - 1].hour, gl = OVERLAY.gl, key = M.storemap.base + hA + '|' + hB;
+  if (SMT.tex.has(key)) return SMT.tex.get(key);
+  const a = storeHour(hA, M), b = storeHour(hB, M); if (!a || !b || !gl) return null;
+  const g = M.storemap.grid, n = g.nx * g.ny, ab = new Uint8Array(2 * n);
+  for (let q = 0; q < n; q++) { ab[2 * q] = a[q]; ab[2 * q + 1] = b[q]; }
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, g.nx, g.ny, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, ab); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+  const v = { tex: t, hA, hB }; SMT.tex.set(key, v);
+  while (SMT.tex.size > 3) { const [k0, v0] = SMT.tex.entries().next().value; gl.deleteTexture(v0.tex); SMT.tex.delete(k0); }
+  return v;
+}
+// the Lambert projection of the store grid for the shader (as lccIJ): (n, radius x F, central longitude, rho at the reference latitude),
+// (x and y of the first point, dx, dy)
+function lccUniforms(g) {
+  const r = Math.PI / 180, p1 = g.latin1 * r, p2 = g.latin2 * r, p0 = g.lad * r, l0 = g.lov * r;
+  const n = Math.abs(p1 - p2) < 1e-9 ? Math.sin(p1) : Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(Math.tan(Math.PI / 4 + p2 / 2) / Math.tan(Math.PI / 4 + p1 / 2));
+  const RF = g.radius_m * Math.cos(p1) * Math.pow(Math.tan(Math.PI / 4 + p1 / 2), n) / n, rho = (p) => RF / Math.pow(Math.tan(Math.PI / 4 + p / 2), n);
+  const d = (((g.lon1 * r - l0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  return [[n, RF, l0, rho(p0)], [rho(g.lat1 * r) * Math.sin(n * d), rho(p0) - rho(g.lat1 * r) * Math.cos(n * d), g.dx_m, g.dy_m]];
 }
 // ---- clouds from the GOES satellites (pipeline/satellite.py): one image per 5-minute scan, in the R2 bucket; the top half is the cloud
 // opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). Then the cloud forecast (pipeline/satfcst.py):
@@ -2441,21 +2495,39 @@ function coarseProgram(gl) {
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
     uniform sampler2D u_s0; uniform sampler2D u_s1; uniform sampler2D u_s2; uniform sampler2D u_s3; uniform sampler2D u_f; uniform sampler2D u_lut;
     uniform vec4 u_w; uniform vec4 u_o; uniform vec2 u_sc; uniform float u_hf; uniform float u_op; uniform float u_close;
+    uniform vec4 u_tr; uniform sampler2D u_k; uniform float u_kb; uniform vec4 u_mb; uniform vec4 u_l1; uniform vec4 u_l2; uniform vec2 u_ln;
     ${PRECIP_GLSL}
+    // the store cell at the point (as lccIJ, rounded) and its kind and level in the lut's colors: r the first hour, a the second
+    vec4 storeColor(float v) {
+      if (v > 254.5) return vec4(0.0);
+      float k = floor((v + 0.5) / 4.0), lv = v - 4.0 * k, z = k > 0.5 && k < 1.5 ? 5.0 + 10.0 * lv : 15.0 + 10.0 * lv;
+      return texture2D(u_lut, vec2(z / 100.0, (k < 0.5 ? 0.5 : k < 1.5 ? 1.5 : 3.5) / 4.0));
+    }
+    vec4 storeAt(vec2 t) {
+      float lon = radians(mix(u_mb.x, u_mb.y, t.x)), lat = 2.0 * atan(exp(mix(u_mb.z, u_mb.w, t.y))) - 1.5707963;
+      float d = mod(lon - u_l1.z + 3.1415927, 6.2831853) - 3.1415927, rho = u_l1.y / pow(tan(0.7853982 + 0.5 * lat), u_l1.x);
+      vec2 ij = floor(vec2((rho * sin(u_l1.x * d) - u_l2.x) / u_l2.z, (u_l1.w - rho * cos(u_l1.x * d) - u_l2.y) / u_l2.w) + 0.5);
+      if (ij.x < 0.0 || ij.y < 0.0 || ij.x >= u_ln.x || ij.y >= u_ln.y) return vec4(0.0);
+      vec4 s = texture2D(u_k, (ij + 0.5) / u_ln);
+      return mix(storeColor(s.r * 255.0), storeColor(s.a * 255.0), u_kb);
+    }
     void main() {
       vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
       vec4 t0 = texture2D(u_s0, v_t + u_o.x * v), t1 = texture2D(u_s1, v_t + u_o.y * v), t2 = texture2D(u_s2, v_t + u_o.z * v), t3 = texture2D(u_s3, v_t + u_o.w * v);
       vec4 c4 = vec4(t0.r, t1.r, t2.r, t3.r);
       vec4 cv = step(vec4(0.5 / 255.0), c4);
       float cov = dot(u_w, cv);
-      float dbz = dot(u_w, c4) * 255.0 / max(cov, 0.001) - 1.0;
-      float sn = smoothstep(0.4, 0.6, dot(u_w * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(cov, 0.001));    // share of snow (alpha)
-      float hl = smoothstep(0.15, 0.35, dot(u_w * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(cov, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
+      // the radar's frames (1 + dBZ) and the change's (codes, drawn from the store: u_tr marks them, sw is their weight)
+      vec4 wr = u_w * (1.0 - u_tr); float sw = dot(u_w, u_tr), covr = dot(wr, cv);
+      float dbz = dot(wr, c4) * 255.0 / max(covr, 0.001) - 1.0;
+      float sn = smoothstep(0.4, 0.6, dot(wr * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(covr, 0.001));    // share of snow (alpha)
+      float hl = smoothstep(0.15, 0.35, dot(wr * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(covr, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
       float x = clamp(dbz / 100.0, 0.0, 1.0);
       float ic = iceAt(v_t);
       vec3 o = oursAt(v_t); sn = mix(sn, smoothstep(0.4, 0.6, o.x), o.z);       // the type is ours where our frames cover the point
       vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
       c = lightPrecip(c, dbz, v_t, ic);
+      if (sw > 0.0) c = mix(c, storeAt(v_t), sw);
       c.a *= 1.0 - o.z * (1.0 - o.y);      // rule 1: where our frames cover the point, only our wet state is drawn (the radar layer has none)
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
@@ -2631,7 +2703,7 @@ function canAdvance(T) {
   const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
   if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
     const q = coarseQuad(T); if (!q) return true;
-    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !q.flow || !!coarseFlow(q.flow)) && precipReady(T, S.level);
+    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !q.flow || !!coarseFlow(q.flow)) && (!!q.flow || !!storePair(q.frames)) && precipReady(T, S.level);
     const i = S.frames.indexOf(q.frames[3]); for (const f of S.frames.slice(i + 1, i + 3)) coarseTex(S.level, f);
     if (FN.frames.length && T > FN.frames[FN.frames.length - 1].t) prepStart();
     return held(ok, T);

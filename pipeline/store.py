@@ -721,17 +721,9 @@ def compose(dom, T, V, VID, M, places, out):
         j, i = ij_of(g, proj, pla, plo)
         if 0 <= j < ny and 0 <= i < nx:
             pc.setdefault((j // TILE), []).append((q, j, i))
-    # the map's grid (step 5c): each pixel of the radar's regional grid takes the store cell the Worker would read at its center
-    reg = None
-    if dom == 'conus':
-        import transition
-        rla, rlo = transition.regional_latlon()
-        rj, ri = lcc_ij(g, rla, rlo)
-        inside = (rj >= 0) & (ri >= 0) & (rj < ny) & (ri < nx)
-        px = np.flatnonzero(inside.ravel()); pj_, pi_ = rj.ravel()[px], ri.ravel()[px]
-        rh = [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + REG_HOURS]
-        band = pj_ // TILE
-        reg = {'shape': rla.shape, 'hours': rh, 'px': {int(b): (px[band == b], pj_[band == b], pi_[band == b]) for b in np.unique(band)}}
+    # the map's kind and level per hour on the store's own grid (step 5c): the radar part's 125 to 330 minutes on the map, drawn at each point
+    # from the cell the Worker reads there (the contiguous US: the radar's area)
+    reg = {'hours': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + REG_HOURS]} if dom == 'conus' else None
     W = dict(S=S, hours=hours, cut=cut, sidx=sidx, steps=steps, oj=oj, oi=oi, ny=ny, nx=nx, tx=tx, nplanes=nplanes, wins=wins, pc=pc,
              nd=nd, table=table, places=places, lat=lat, lon=lon, g=g, dom=dom, reg=reg)
     import multiprocessing as mp
@@ -739,11 +731,11 @@ def compose(dom, T, V, VID, M, places, out):
     with open(fn, 'wb') as fh, mp.get_context('fork').Pool(int(os.environ.get('WW_PROCS', '4'))) as pool:
         fh.write(b'\0' * pos)
         cnt = np.zeros(6, np.int64)
-        rgrid = np.full((len(reg['hours']),) + reg['shape'], 255, np.uint8).reshape(len(reg['hours']), -1) if reg else None
+        rgrid = np.full((len(reg['hours']), ny, nx), 255, np.uint8) if reg else None
         for r, (blobs, rf, bc, cn, rv) in enumerate(pool.imap(band_tiles, range(ty))):
             bad_steps += bc; refs.update(rf); cnt += cn
             if rv is not None:
-                rgrid[:, rv[0]] = rv[1]
+                j0_, i0_, v_ = rv; rgrid[:, j0_:j0_ + v_.shape[1], i0_:i0_ + v_.shape[2]] = v_
             for c, b_ in enumerate(blobs):
                 if b_:
                     fh.write(b_); pos += len(b_)
@@ -777,12 +769,15 @@ def compose(dom, T, V, VID, M, places, out):
     json.dump(meta, open(os.path.join(out, 'store', VID, dom, 'meta.json'), 'w'), separators=(',', ':'))
     regional = None
     if reg:
-        open(os.path.join(out, 'store', VID, 'regional.bin'), 'wb').write(zlib.compress(rgrid.tobytes(), 6))
-        regional = {'path': f'store/{VID}/regional.bin', 'hours': [iso(hours[k]) for k in reg['hours']], 'height': int(reg['shape'][0]),
-                    'width': int(reg['shape'][1]), 'encoding': REG_ENC}
-        log(dom, 'regional type and level:', len(reg['hours']), 'hours,', int((rgrid[0] != 255).sum()), 'pixels with a store cell')
+        from PIL import Image
+        os.makedirs(os.path.join(out, 'store', VID, 'map'), exist_ok=True)
+        names = [f'{(dt.datetime(1970, 1, 1) + dt.timedelta(hours=hours[k])):%Y%m%d%H}' for k in reg['hours']]
+        for q, nm in enumerate(names):          # row 0 is the grid's row 0 (its first point, the southwest corner)
+            Image.fromarray(rgrid[q], 'L').save(os.path.join(out, 'store', VID, 'map', nm + '.png'), optimize=True)
+        regional = {'base': f'store/{VID}/map/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'encoding': REG_ENC}
+        log(dom, 'map kind and level:', len(names), 'hours,', int((rgrid[0] != 255).sum()), 'cells')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
-    return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'regional': regional} if regional else {})}, refs, parts, pos
+    return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
 
 
 def main():
@@ -805,9 +800,9 @@ def main():
             if q not in refs or (refs[q]['expect'] is None and r['expect'] is not None):
                 refs[q] = {**r, 'domain': dom}
     # the root: the areas in the order a place is looked up (the contiguous US first)
-    rg = next((d.pop('regional') for d in doms if 'regional' in d), None)
+    rg = next((d.pop('map') for d in doms if 'map' in d), None)
     root = {'version': VID, 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'), 'parts': parts, 'domains': doms,
-            **({'regional': rg} if rg else {})}
+            **({'map': rg} if rg else {})}
     json.dump(root, open(os.path.join(a.out, 'store', VID, 'meta.json'), 'w'), separators=(',', ':'))
     json.dump({'issue': T.strftime('%Y-%m-%dT%H:%MZ'), 'path': f'store/{VID}'}, open(os.path.join(a.out, 'store', 'latest.json'), 'w'))
     if a.places:
@@ -881,13 +876,10 @@ def band_tiles(r):
         if any_:
             blobs[c] = zlib.compress(t.tobytes(), 6)
     rv = None
-    if W['reg'] and r in W['reg']['px']:
-        px, pj_, pi_ = W['reg']['px'][r]
-        k = (pj_ >= R0) & (pj_ < R0 + rows) & (pi_ >= c0) & (pi_ < c1)
-        if k.any():
-            rh = W['reg']['hours']; jr, ic = pj_[k] - R0, pi_[k] - c0
-            q = lambda n: vals[n].reshape(len(hours), rows, cols)[rh][:, jr, ic]
-            rv = (px[k], reg_code(q('qpf'), q('snow'), q('tsnow'), q('tice')))
+    if W['reg']:
+        rh = W['reg']['hours']; q = lambda n: vals[n].reshape(len(hours), rows, cols)[rh]
+        cov = np.isfinite(vals['temp'].reshape(len(hours), rows, cols)[sidx]).any(0)  # the cells the Worker reads (any stored temperature)
+        rv = (R0, c0, np.where(cov, reg_code(q('qpf'), q('snow'), q('tsnow'), q('tice')), 255).astype(np.uint8))
     return blobs, refs, bad, cnt, rv
 
 
@@ -904,8 +896,8 @@ def lcc_ij(g, lat, lon):
     return (int(j), int(i)) if np.ndim(j) == 0 else (j.astype(np.int64), i.astype(np.int64))
 
 
-REG_HOURS = 9                 # the map's hours after the version (the radar runs up to two hours after it reach 330 minutes ahead)
-REG_ENC = '4 x kind (0 rain, 1 snow, 2 ice) + level (1 light, 2 moderate, 3 heavy); 255 no store cell'
+REG_HOURS = 9                 # the map's hours after the version (radar runs up to about three hours after it reach 330 minutes ahead)
+REG_ENC = 'PNG per hour on the store grid, row 0 the first point: 4 x kind (0 rain, 1 snow, 2 ice) + level (1 light, 2 moderate, 3 heavy); 255 no value'
 
 
 def reg_code(qpf, snow, tsnow, tice):

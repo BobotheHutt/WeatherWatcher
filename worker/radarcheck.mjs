@@ -1,5 +1,5 @@
 // The gate of the radar part at the places (docs/REDESIGN.md step 5d): what the timeline says at each place against the radar run's own
-// frames, and (step 5c) the map's frames of the change to the NBM against the timeline's steps.
+// frames, and (step 5c) each wet step of the change to the NBM against the map's kind and level at the place.
 //
 //     node worker/radarcheck.mjs LONG_DIR PIXELS.json [STORE_PATH] [MIRROR_DIR]
 //
@@ -38,7 +38,7 @@ const ctx = { waitUntil() {} }, H1 = 3600e3;
 const tzOf = (lon) => lon < -150 ? 'Pacific/Honolulu' : lon < -129 ? 'America/Anchorage' : lon < -114 ? 'America/Los_Angeles' : lon < -101 ? 'America/Denver'
   : lon < -87 ? 'America/Chicago' : lon > -68 && lon < -64 ? 'America/Puerto_Rico' : 'America/New_York';
 const bad = new Map(), note = (k, s) => { if (!bad.has(k)) bad.set(k, []); bad.get(k).push(s); };
-let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMap = 0, nMapWet = 0;
+let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMapWet = 0;
 const stat = { today: [], src: {} };
 for (const r of REF.places) {
   const P = `${r.lat},${r.lon}`;
@@ -55,25 +55,23 @@ for (const r of REF.places) {
   if (B.checks.length) note('timeline checks', `${P}: ${B.checks.join('; ')}`);
   for (const h of B.hours) { if (h.popSrc && h.popSrc.startsWith('radar')) stat.src[h.popSrc] = (stat.src[h.popSrc] || 0) + 1; if (h.wet) nWetH++; }
   nWetS += B.radar.steps.filter((s) => s.wet).length;
-  // step 5c: the map's frames of the change to the NBM at the place's pixel against the timeline: drawn exactly where the step is wet, in
-  // the step's kind, at the level of its hour's amount (the place's rules: site/app.js rateLevel and snowRateLevel)
-  if (r.map) for (const s of B.radar.steps.filter((x) => x.src === 'transition')) {
-    const mp = r.map[s.minutes]; if (!mp) continue;
-    nMap++;
-    const [mk, rf] = mp, drawn = rf > 1;
-    if (drawn !== !!s.wet) { note('map wet', `${P} ${s.minutes} min: map ${drawn ? 'wet' : 'dry'}, place ${s.wet ? 'wet' : 'dry'}`); continue; }
-    if (!drawn) continue;
+  // step 5c: each wet step of the change to the NBM against what the map draws at the place (the store hour at the place's cell, by the
+  // rules of pipeline/store.py reg_code, checked against the images by worker/regionalcheck.mjs): the step's kind and its hour's level
+  for (const s of B.radar.steps.filter((x) => x.src === 'transition' && x.wet)) {
+    const t = Math.floor(s.t / H1) * H1, raw = st.hours.find((x) => x.t === t), h = B.hours.find((x) => x.t === t);
+    if (!raw || !h) { note('map hour', `${P} ${s.minutes} min: no store hour`); continue; }
     nMapWet++;
+    const typed = raw.tsnow != null && raw.tice != null, mk = typed && raw.tice >= 0.5 ? 2 : typed && raw.tsnow + raw.tice >= 0.5 ? 1 : 0;
+    const q = Math.max(raw.qpf ?? 0, 0.01), sn = Math.max(raw.snow ?? 0, 0.1), ml = mk === 1 ? (sn < 0.5 ? 1 : sn <= 1 ? 2 : 3) : (q < 0.10 ? 1 : q <= 0.30 ? 2 : 3);
     const ty = s.type || { rain: 1, snow: 0, ice: 0 }, k = ty.ice >= 0.5 ? 2 : ty.snow + ty.ice >= 0.5 ? 1 : 0;
     if (k !== mk) { note('map kind', `${P} ${s.minutes} min: map ${mk}, place ${k}`); continue; }
-    const h = B.hours.find((x) => x.t === Math.floor(s.t / H1) * H1), z = rf - 1;
     const lv = k === 1 ? (h.snow < 0.5 ? 1 : h.snow <= 1 ? 2 : 3) : (h.qpf < 0.10 ? 1 : h.qpf <= 0.30 ? 2 : 3);
-    if ((k === 1 ? (z - 5) / 10 : (z - 15) / 10) !== lv) note('map level', `${P} ${s.minutes} min: map ${z} dBZ, place level ${lv} (${h.qpf} in, ${h.snow} in snow)`);
+    if (lv !== ml) note('map level', `${P} ${s.minutes} min: map level ${ml}, place level ${lv} (${h.qpf} in, ${h.snow} in snow)`);
   }
   const A = build({ fc: { tz: tzOf(r.lon), periods: [], rel: null, grid: null }, store: st, obs: null, lat: r.lat, lon: r.lon }, now);
   const d = B.days[0], d0 = A.days[0]; if (d && d0) stat.today.push([d.popSrc, d.pop, d0.pop, !!(B.radar.steps.find((s) => s.minutes === 0) || {}).wet]);
 }
-console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps; ${nMap} map pixels of the change to the NBM (${nMapWet} wet)`);
+console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps; ${nMapWet} wet steps of the change compared with the map`);
 console.log('hour chances by source', stat.src, '; today by source', stat.today.reduce((o, [s]) => (o[s] = (o[s] || 0) + 1, o), {}));
 { // what the radar part changes in today's chance (reported, not gating)
   const T = stat.today.filter((x) => x[0] === 'radar-day'), m = (a) => a.length ? +(a.reduce((q, v) => q + v, 0) / a.length).toFixed(1) : null;

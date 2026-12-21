@@ -509,7 +509,7 @@ export function radarPart(hours, R, now) {
     if (wet) {
       h.wet = true; h.wetSteps = wetS.length; h.wetFrom = wetS[0].t; h.wetTo = wetS[wetS.length - 1].t + 5 * 60e3;
       // the type: each wet step's own (the learned type, to 120 minutes) or else the hour's; the hour's type is their mean. A step of the
-      // change to the NBM keeps the hour's store type as its own (the map's frames carry the same, pipeline/transition.py typed_frame)
+      // change to the NBM takes the hour's store type as its own (the map draws the store's type at each point from the 125 to 330 minutes)
       const ty = { rain: 0, snow: 0, ice: 0 };
       for (const s of wetS) { const x = stepType(s) || h.types || { rain: 1, snow: 0, ice: 0 }; if (s.src === 'transition') s.ty = x; for (const q in ty) ty[q] += x[q] / wetS.length; }
       h.types = ty; h.typeSrc = 'radar';

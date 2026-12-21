@@ -100,6 +100,13 @@ async function manifestMeta(url, ctx) {
   const S = M.parts.sat, N = M.parts.snow;
   if (S && S.frames && S.frames.length && Date.parse(R.issue) - Date.parse(S.frames[S.frames.length - 1].time) <= 75 * 60e3) out.sat = S;
   if (N && N.products && Object.keys(N.products).length) out.snowmap = N;
+  // step 5c: the store's kind and level per hour on its own grid, for the map's 125 to 330 minutes; from the store the timeline reads (the
+  // manifest's, while under 6 hours old, as timelinePart)
+  const ST = M.parts.store;
+  if (ST && Date.now() - Date.parse(ST.issue) < 6 * H1) {
+    const root = await cached(`st/${ST.path}/meta`, async () => [await (await fetch(`${DATA}/${ST.path}/meta.json`)).json(), 86400], ctx).catch(() => null);
+    if (root && root.map) out.storemap = { issue: ST.issue, ...root.map };
+  }
   const pinned = asked && asked === M.id;
   return reply(JSON.stringify(out), 'application/json', pinned ? 'public, max-age=86400, immutable' : 'public, max-age=10');
 }
@@ -466,17 +473,15 @@ export async function soonPart(lat, lon, radar, ctx) {
     if (!L.steps || !L.hours) return [{ issue: want, series }, 3 * 3600];
     // step 5: every step to L.steps.last (the radar and precipitation frames, then the change to the NBM, which carries pat and pnear
     // only) and each hour's fitted chance (pipeline/soon.py). Codes: 0 no coverage, else 1 + round(20 x value); 255 no value
-    // the change's steps carry L.tvars: pat and pnear, and with typed frames (step 5c) psnow and pice, the map's kind at the place's pixel
-    const S = L.steps, n1 = S.precip_last / S.every + 1, n2 = (S.last - S.precip_last) / S.every, nv = (L.tvars || []).length || 2;
-    const o2 = n1 * 6 * T * T, o3 = o2 + n2 * nv * T * T, tv = (f, v) => a[o2 + ((f - n1) * nv + v) * T * T + yx];
+    const S = L.steps, n1 = S.precip_last / S.every + 1, n2 = (S.last - S.precip_last) / S.every, o2 = n1 * 6 * T * T, o3 = o2 + n2 * 2 * T * T;
     const steps = [];
     for (let f = 0; f < n1 + n2; f++) {
       const m = f * S.every, radar = m <= S.radar_last;
-      const red = f < n1 ? at(f, 2) : tv(f, 0), rn = f < n1 ? at(f, 3) : tv(f, 1);
-      const typed = f < n1 ? red !== 255 && rn && L.typed : nv >= 4 && red > 0;
+      const red = f < n1 ? at(f, 2) : a[o2 + (f - n1) * 2 * T * T + yx], rn = f < n1 ? at(f, 3) : a[o2 + ((f - n1) * 2 + 1) * T * T + yx];
+      const typed = f < n1 && red !== 255 && rn && L.typed;
       steps.push({ minutes: m, kind: m === 0 ? 'obs' : 'fcst', src: radar ? 'radar' : f < n1 ? 'precip' : 'transition',
         dbz: radar && at(f, 0) ? at(f, 0) - 1 : null, dbzNear: radar ? at(f, 1) : null, code: red === 255 ? null : red, near: rn === 255 ? null : rn,
-        psnow: typed ? (f < n1 ? at(f, 4) : tv(f, 2)) / 255 : null, pice: typed && (f >= n1 || L.iced) ? (f < n1 ? at(f, 5) : tv(f, 3)) / 255 : null });
+        psnow: typed ? at(f, 4) / 255 : null, pice: typed && L.iced ? at(f, 5) / 255 : null });
     }
     const hours = L.hours.map((h, k) => ({ t: Date.parse(h.start), fit: h.fit, chance: h.fit && a[o3 + k * T * T + yx] !== 255 ? a[o3 + k * T * T + yx] : null }));
     return [{ issue: want, series, steps, hours }, 3 * 3600];
@@ -529,16 +534,12 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   const P = M.parts, fc = await fcPart(la, lo, ctx);
   // the store (docs/REDESIGN.md step 3; the contiguous US, Alaska, Hawaii and Puerto Rico) where it has the place and is under 6 hours old;
   // should the store stop, or for a place it lacks, the parts as before
-  // (step 5c) the store version the radar run used for the map's 125 to 330 minutes, while that run is the one drawn (under 30 minutes old,
-  // as soonPart), so the place and the map read one store; the manifest's store otherwise
-  const R = P.radar, pin = R && R.uses && R.uses.store && R.uses.store.path && Date.now() - Date.parse(R.issue) <= 30 * 60e3 ? R.uses.store : null;
-  const ST = pin || P.store;
-  const fresh = ST && Date.now() - Date.parse(ST.issue) < 6 * H1;
-  const [store, obs, radar] = await Promise.all([fresh ? storePart(+la, +lo, ST, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
+  const fresh = P.store && Date.now() - Date.parse(P.store.issue) < 6 * H1;
+  const [store, obs, radar] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null),
     soonPart(+la, +lo, P.radar, ctx).catch((e) => { console.error('radar part', la, lo, String(e)); return null; })]);
   let src;
-  if (store) src = { fc, store, obs, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: { ...issues(M), ...(pin ? { store: pin.issue } : {}) } } };
+  if (store) src = { fc, store, obs, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   else {
     const [ours, days, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);

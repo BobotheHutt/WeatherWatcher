@@ -26,9 +26,7 @@ with no wet step at the place.
 
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
                                 compressed uint8: the steps to 120 minutes, shape (steps, 6, TILE, TILE) in the order above, the
-                                steps of the change, shape (steps, len(tvars), TILE, TILE) (pat and pnear; with typed frames, step 5c,
-                                also psnow and pice: 255 where the map draws the store hour as snow or ice), then the hours, shape
-                                (5, TILE, TILE)
+                                steps of the change, shape (steps, 2, TILE, TILE) (pat and pnear), then the hours, shape (5, TILE, TILE)
     radar/soon/latest.json      the file's description, the radar entry's "soon" in the manifest (pipeline/manifest.py): issue, file, tile,
                                 tiles_x, width, height, bounds (Web Mercator), steps {every, last, radar_last, precip_last} (every 5 minutes
                                 from 0 to last; from the radar and precipitation frames to radar_last, the precipitation frames alone to
@@ -171,7 +169,6 @@ def build(out_dir, long_dir, meta, nbm=None):
     radar = {f['minutes']: f for f in meta['frames'] if 0 <= f['minutes'] <= 90}
     pm = meta.get('precip') or {}; pnames = set(pm.get('frames') or [])
     tm = meta.get('transition') or {}; tnames = set(tm.get('frames') or [])
-    ttyped = bool(tm.get('typed')); tv = slice(2, 6) if ttyped else slice(2, 4)
     steps = []
     for m in range(0, END + 1, 5):
         nm = 'o0' if m == 0 else f'f{m}'
@@ -190,11 +187,8 @@ def build(out_dir, long_dir, meta, nbm=None):
         s = steps[k]
         if s['src'] == 'transition':
             from scipy.ndimage import maximum_filter
-            im = Image.open(os.path.join(long_dir, tm['base'], 'regional', s['name'] + '.png'))
-            red = np.asarray(im)[..., 0] if im.mode == 'RGB' else np.asarray(im.convert('L'))       # typed frames (step 5c): the code is red
+            red = _read(os.path.join(long_dir, tm['base'], 'regional', s['name'] + '.png'), 'L')
             vals[k, 2] = red; vals[k, 3] = maximum_filter(red, 2 * R + 1, mode='constant', cval=0); have[k] = True
-            if ttyped:                                 # the store hour's kind the map draws (green snow, blue ice)
-                a = np.asarray(im); vals[k, 4] = a[..., 1]; vals[k, 5] = a[..., 2]
             return
         reg = _read(os.path.join(out_dir, 'regional', s['name'] + '.png'), 'L') if s['src'] == 'radar' else np.zeros((H, W), np.uint8)
         prc = None
@@ -229,7 +223,7 @@ def build(out_dir, long_dir, meta, nbm=None):
         t[:, :, :blk.shape[2], :blk.shape[3]] = blk
         hb = hours[:, a * TILE:(a + 1) * TILE, c * TILE:(c + 1) * TILE]
         u[:, :hb.shape[1], :hb.shape[2]] = hb
-        raw = t[:n1].tobytes() + t[n1:, tv].tobytes() + u.tobytes()       # the change's steps: pat and pnear (and the map's type)
+        raw = t[:n1].tobytes() + t[n1:, 2:4].tobytes() + u.tobytes()      # the change's steps carry pat and pnear only
         return zlib.compress(raw, 6)
 
     with cf.ThreadPoolExecutor(4) as ex:
@@ -245,7 +239,7 @@ def build(out_dir, long_dir, meta, nbm=None):
     iso = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
     fit = {0: 'RESEARCH 34 (t3)'}
     latest = {'issue': meta['issued'], 'file': rel, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'width': W, 'height': H,
-              'bounds': meta['bounds'], 'vars': list(VARS), 'tvars': list(VARS[tv]),
+              'bounds': meta['bounds'], 'vars': list(VARS), 'tvars': list(VARS[2:4]),
               'typed': bool((pm.get('info') or {}).get('type')), 'iced': bool((pm.get('info') or {}).get('ice')),
               'steps': {'every': 5, 'last': steps[-1]['minutes'], 'radar_last': max(s['minutes'] for s in steps if s['src'] == 'radar'),
                         'precip_last': max(s['minutes'] for s in steps if s['src'] != 'transition')},

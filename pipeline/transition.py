@@ -143,44 +143,6 @@ def encode(v):
     return (1 + c).astype(np.uint8)
 
 
-STORE_REG = {}                                          # the store's map file per store version (pipeline/store.py reg_code)
-
-
-def store_regional(t0):
-    """the store's kind and level per hour on the regional grid (step 5c): (manifest entry of the store, {hour start: plane}), from the
-    store the manifest names now; None when there is none or it is over 6 hours old"""
-    import nowcast as N
-    try:
-        P = json.loads(N.http(N.MANIFEST, tries=2))['parts'].get('store')
-        if not P or (t0 - dt.datetime.strptime(P['issue'], '%Y-%m-%dT%H:%MZ')).total_seconds() > 6 * 3600:
-            log('no store under 6 hours old'); return None
-        if P['path'] not in STORE_REG:
-            rg = json.loads(N.http(f"{N.MANIFEST.rsplit('/manifest/', 1)[0]}/{P['path']}/meta.json", tries=2)).get('regional')
-            if not rg:
-                log('the store has no map file'); return None
-            a = np.frombuffer(zlib.decompress(N.http(f"{N.MANIFEST.rsplit('/manifest/', 1)[0]}/{rg['path']}", tries=2)), np.uint8).reshape(len(rg['hours']), rg['height'], rg['width'])
-            STORE_REG.clear(); STORE_REG[P['path']] = (P, {dt.datetime.strptime(h, '%Y-%m-%dT%H:%MZ'): a[k] for k, h in enumerate(rg['hours'])})
-        return STORE_REG[P['path']]
-    except Exception as e:
-        log('no store map file:', repr(e)[:160]); return None
-
-
-def typed_frame(code, kl):
-    """the transition frame with the store's kind and level (step 5c): red the code; green 255 for snow, blue 255 for ice (as the learned
-    frames' type channels); and the reflectivity image the map's radar layer draws: 1 + the level's dBZ where the code is wet, 1 where it is
-    dry and covered, 0 where not covered (rain and ice 25, 35, 45 dBZ; snow 15, 25, 35; the colors of the levels on the map's scale).
-    Pixels outside the store's grid are not covered."""
-    kind, lv = kl // 4, kl % 4
-    known = kl != 255
-    code = np.where(known, code, 0).astype(np.uint8)        # outside the store's grid there is no kind or level: not covered
-    rgb = np.zeros(code.shape + (3,), np.uint8); rgb[..., 0] = code
-    rgb[..., 1] = np.where(kind == 1, 255, 0); rgb[..., 2] = np.where(kind == 2, 255, 0)
-    rgb[code == 0, 1:] = 0
-    z = np.where(kind == 1, 5 + 10 * lv, 15 + 10 * lv)
-    ref = np.where(code >= 11, 1 + z, np.where(code > 0, 1, 0)).astype(np.uint8)
-    return rgb, ref
-
-
 def fi(t):
     return int((t - 120) // 5)
 
@@ -232,39 +194,6 @@ def a3(P, ok):
     return m
 
 
-def write_frames(long_dir, base, t0, imgs, save_png, sr=False):
-    """writes the frames of the change (imgs: {minutes: code image}) at regional and national size; with the store's map file (sr: as
-    store_regional, read here when left out) each frame carries the store hour's kind and a reflectivity image. -> (names, sr or None)"""
-    if sr is False:
-        sr = store_regional(t0)
-    hr = lambda t: (t0 + dt.timedelta(minutes=int(t))).replace(minute=0, second=0, microsecond=0)
-    # every hour of the frames must be in the store's file, else the frames carry no type and no reflectivity image
-    if sr and not all(hr(t) in sr[1] for t in imgs):
-        log('the store map file does not cover the frames'); sr = None
-    if sr:
-        import nowcast as N
-        N.USES['store'] = {'issue': sr[0]['issue'], 'path': sr[0]['path']}      # the Worker reads the same store version at the places
-    names = []
-    for t, img in sorted(imgs.items()):
-        H, W = img.shape
-        if sr:
-            rgb, ref = typed_frame(img, sr[1][hr(t)])
-            save_png(os.path.join(long_dir, base, 'regional', f'f{t}.png'), rgb)
-            save_png(os.path.join(long_dir, base, 'regional', f't{t}.png'), ref)
-            # national: in each 4 x 4 block the pixel of the largest code (the first such), with its type and reflectivity
-            blk = lambda x: x[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4, *x.shape[2:]).swapaxes(1, 2).reshape(H // 4, W // 4, 16, *x.shape[2:])
-            fr, rr = blk(rgb), blk(ref)
-            am = fr[..., 0].argmax(-1)
-            save_png(os.path.join(long_dir, base, 'national', f'f{t}.png'), np.ascontiguousarray(np.take_along_axis(fr, am[..., None, None], 2)[:, :, 0]))
-            save_png(os.path.join(long_dir, base, 'national', f't{t}.png'), np.ascontiguousarray(np.take_along_axis(rr, am[..., None], 2)[..., 0]))
-        else:
-            save_png(os.path.join(long_dir, base, 'regional', f'f{t}.png'), img)
-            b = img[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
-            save_png(os.path.join(long_dir, base, 'national', f'f{t}.png'), b.max(axis=(1, 3)).astype(np.uint8))
-        names.append(f'f{t}')
-    return names, sr
-
-
 def build(long_dir, t0, codes, save_png):
     """codes: {minutes: red-channel code image of the learned estimate on the regional grid} for 0 and VLEADS (present.build keep=).
     Writes the frames and returns the meta entry, or None"""
@@ -288,19 +217,20 @@ def build(long_dir, t0, codes, save_png):
     c = np.nan_to_num(c)
     m = a3(p2(v, c, idx), ok)
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/transition/'
-    imgs = {}
+    H, W = ok.shape
+    names = []
     for i, t in enumerate(T):
-        if t > 120:
-            img = encode(m[i]); img[~ok] = 0; imgs[int(t)] = img
-    names, sr = write_frames(long_dir, base, t0, imgs, save_png)
+        if t == 120:
+            continue
+        img = encode(m[i]); img[~ok] = 0
+        save_png(os.path.join(long_dir, base, 'regional', f'f{t}.png'), img)
+        blk = img[:H // 4 * 4, :W // 4 * 4].reshape(H // 4, 4, W // 4, 4)
+        save_png(os.path.join(long_dir, base, 'national', f'f{t}.png'), blk.max(axis=(1, 3)).astype(np.uint8))
+        names.append(f'f{t}')
     sec = round(time.time() - t1, 1)
-    log(f"{len(names)} frames, NBM run {got[0]['run']}, store {sr[0]['issue'] if sr else None}, {sec} s")
+    log(f"{len(names)} frames, NBM run {got[0]['run']}, {sec} s")
     return {'base': base, 'frames': names, 'rule': 'A3 50 (docs/RESEARCH.md 35e)', 'nbm_run': got[0]['run'], 'seconds': sec,
-            'encoding': '0 = no coverage; otherwise 1 + round(20 x value); drawn where the value is 0.5 or more',
-            **({'store': sr[0]['issue'], 'typed': True, 'refl': [f't{t}' for t in T if t > 120],
-                'type_encoding': 'green 255 snow, blue 255 ice (the store hour\'s kind, pipeline/store.py reg_code)',
-                'refl_encoding': '1 + dBZ of the store hour\'s level where the code is 11 or more (rain and ice 25, 35, 45; snow 15, 25, 35); 1 dry; 0 no coverage'}
-               if sr else {})}
+            'encoding': '0 = no coverage; otherwise 1 + round(20 x value); drawn where the value is 0.5 or more'}
 
 
 if __name__ == '__main__':
