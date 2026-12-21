@@ -182,10 +182,16 @@ def ndfd(T, D, shape, remap=None):
                 if m.values.shape != tuple(shape):
                     continue                          # another grid of the area (Alaska's 6 km files)
                 if m.validDate.minute or m.validDate.second:
-                    continue                          # a partial period ending at the issue time (seen: amounts ending at 21:30)
+                    continue                          # a partial period starting at the issue time (seen: amounts from 01:30 to 06:00)
                 if el in SPAN:
-                    e = ep(m.validDate); s = e - int(m['lengthOfTimeRange'])
+                    # a period's message is valid at its start (pygrib's validDate); its end is in the end-of-interval keys
                     assert int(m['indicatorOfUnitForTimeRange']) == 1, 'time range not in hours'
+                    end = dt.datetime(m['yearOfEndOfOverallTimeInterval'], m['monthOfEndOfOverallTimeInterval'], m['dayOfEndOfOverallTimeInterval'],
+                                      m['hourOfEndOfOverallTimeInterval'], m['minuteOfEndOfOverallTimeInterval'])
+                    s, e = ep(m.validDate), ep(end)
+                    if end.minute or e - s != int(m['lengthOfTimeRange']):
+                        log('NWS grid', el, 'period', m.validDate, 'to', end, 'is not its', m['lengthOfTimeRange'], 'hours: a partial first period, not used')
+                        continue
                 else:
                     s, e = ep(m.validDate), None
                 # the newest day 1 to 3 file first; the day 4 to 7 file only after its end; the older day 1 to 3 file only before its start
@@ -214,7 +220,7 @@ def ndfd(T, D, shape, remap=None):
                 lim = {'start': min(got), 'end': max((v[0] if v[0] is not None else t + 1) for t, v in got.items())}
             files.setdefault(el, []).append(f'{key.split("/")[-1]}')
         ss = sorted(got)
-        if el in SPAN:      # a period overlapped by one that starts later is dropped (the files lead with a period ending at the issue time)
+        if el in SPAN:      # a period overlapped by one that starts later is dropped
             ss = [x for x in ss if not any(x < y < got[x][0] for y in ss)]
             out[el] = [(s, got[s][0], got[s][1], el) for s in ss]
         else:   # each value holds until the next time; the last for as long as the step before it
