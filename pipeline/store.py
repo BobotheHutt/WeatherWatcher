@@ -723,7 +723,9 @@ def compose(dom, T, V, VID, M, places, out):
             pc.setdefault((j // TILE), []).append((q, j, i))
     # the map's hours on the store's own grid (steps 5c and 6): kind, level and chance, and the cloud cover, drawn at each point from the
     # cell the Worker reads there (the contiguous US: the radar's area); from the hour before the version to REG_HOURS after it
-    reg = {'hours': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + REG_HOURS]} if dom == 'conus' else None
+    reg = {'hours': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + REG_HOURS],
+           'snow': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + SNOW_HOURS],
+           'near': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + NEAR_HOURS]} if dom == 'conus' else None
     W = dict(S=S, hours=hours, cut=cut, sidx=sidx, steps=steps, oj=oj, oi=oi, ny=ny, nx=nx, tx=tx, nplanes=nplanes, wins=wins, pc=pc,
              nd=nd, table=table, places=places, lat=lat, lon=lon, g=g, dom=dom, reg=reg)
     import multiprocessing as mp
@@ -733,10 +735,14 @@ def compose(dom, T, V, VID, M, places, out):
         cnt = np.zeros(6, np.int64)
         rgrid = np.full((len(reg['hours']), ny, nx), 255, np.uint8) if reg else None
         cgrid = np.full((len(reg['hours']), ny, nx), 255, np.uint8) if reg else None
+        # the snow maps' inputs (pipeline/snowmap.py): each hour's snowfall, and for the first hours the chance and the share of snow, as stored
+        sgrid = np.full((len(reg['snow']), ny, nx), 65535, np.uint16) if reg else None
+        ngrid = np.full((len(reg['near']), 2, ny, nx), -32768, np.int16) if reg else None
         for r, (blobs, rf, bc, cn, rv) in enumerate(pool.imap(band_tiles, range(ty))):
             bad_steps += bc; refs.update(rf); cnt += cn
             if rv is not None:
-                j0_, i0_, v_, c_ = rv; rgrid[:, j0_:j0_ + v_.shape[1], i0_:i0_ + v_.shape[2]] = v_; cgrid[:, j0_:j0_ + c_.shape[1], i0_:i0_ + c_.shape[2]] = c_
+                j0_, i0_, v_, c_, s_, n_ = rv; rgrid[:, j0_:j0_ + v_.shape[1], i0_:i0_ + v_.shape[2]] = v_; cgrid[:, j0_:j0_ + c_.shape[1], i0_:i0_ + c_.shape[2]] = c_
+                sgrid[:, j0_:j0_ + s_.shape[1], i0_:i0_ + s_.shape[2]] = s_; ngrid[:, :, j0_:j0_ + n_.shape[2], i0_:i0_ + n_.shape[3]] = n_
             for c, b_ in enumerate(blobs):
                 if b_:
                     fh.write(b_); pos += len(b_)
@@ -778,12 +784,15 @@ def compose(dom, T, V, VID, M, places, out):
             for q, nm in enumerate(names):          # row 0 is the grid's row 0 (its first point, the southwest corner)
                 f_ = os.path.join(out, 'store', VID, sub, nm + '.png')
                 Image.fromarray(G[q], 'L').save(f_, optimize=True); nb[sub] += os.path.getsize(f_)
+        nb['snow'], snowe = snow_file(sgrid, ngrid, [hours[k] for k in reg['snow']], [hours[k] for k in reg['near']],
+                                      os.path.join(out, 'store', VID, 'snow.bin'), f'store/{VID}/snow.bin')
+        del sgrid, ngrid
         nb['flow'], fnames = hour_flows(rgrid, names, os.path.join(out, 'store', VID, 'flow'))
         regional = {'base': f'store/{VID}/map/', 'cover': f'store/{VID}/cover/', 'flow': f'store/{VID}/flow/', 'hours': [iso(hours[k]) for k in reg['hours']],
                     'names': names, 'grid': g, 'encoding': REG_ENC, 'cover_encoding': COVER_ENC, 'flow_encoding': FLOW_ENC,
-                    'flow_names': fnames}
+                    'flow_names': fnames, 'snow': snowe}
         log(dom, 'map:', len(names), 'hours,', int((rgrid[0] != 255).sum()), 'cells,', round(nb['map'] / 1e6, 1), 'MB of kind, level and chance,',
-            round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(nb['flow'] / 1e6, 1), 'MB of motion')
+            round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(nb['flow'] / 1e6, 1), 'MB of motion,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
     return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
 
@@ -889,6 +898,13 @@ def band_tiles(r):
         cov = np.isfinite(vals['temp'].reshape(len(hours), rows, cols)[sidx]).any(0)  # the cells the Worker reads (any stored temperature)
         rv = (R0, c0, np.where(cov, reg_code(q('qpf'), q('snow'), q('tsnow'), q('tice'), q('pop')), 255).astype(np.uint8),
               np.where(cov & np.isfinite(q('sky')), np.clip(np.round(np.nan_to_num(q('sky'))), 0, 100), 255).astype(np.uint8))
+        # snowfall and the near hours' chance and share of snow, with the stored planes' own rounding (FIELDS), so the sums are the Worker's
+        qs = lambda n, ks: vals[n].reshape(len(hours), rows, cols)[ks]
+        sn = qs('snow', W['reg']['snow'])
+        snow = np.where(cov & np.isfinite(sn), np.clip(np.round(np.nan_to_num(sn) * 10000), 0, 65534), 65535).astype(np.uint16)
+        near = np.stack([np.where(cov & np.isfinite(qs(n, W['reg']['near'])), np.clip(np.round(np.nan_to_num(qs(n, W['reg']['near'])) * sc), -32767, 32767), -32768)
+                         for n, sc in (('pop', 1), ('tsnow', 1000))], 1).astype(np.int16)
+        rv = rv + (snow, near)
     return blobs, refs, bad, cnt, rv
 
 
@@ -938,6 +954,25 @@ def hour_flows(rgrid, names, d):
         Image.fromarray(np.dstack([enc(fl[..., 0]), enc(fl[..., 1]), np.zeros(fl.shape[:2], np.uint8)]), 'RGB').save(f_, optimize=True)
         size += os.path.getsize(f_); done.append(names[q])
     return size, done
+
+
+SNOW_HOURS = 78               # the snow maps' hours after the version: the next 72 hours from a radar issue up to 6 hours after it
+NEAR_HOURS = 12               # the hours after the version where the radar part can change an hour (the issue's hour and the 5 after it)
+
+
+def snow_file(sgrid, ngrid, shours, nhours, path, rel):
+    """the snow maps' inputs as one file of zlib blocks: each hour's snowfall (uint16, inches x 10000, 65535 none), then for the near
+    hours the chance (percent) and the share of snow (x 1000) as int16 (-32768 none); row 0 the grid's first row. -> (bytes, entry)"""
+    blocks, offs = [], [0]
+    for a in list(sgrid) + list(ngrid):
+        b = zlib.compress(np.ascontiguousarray(a).tobytes(), 6); blocks.append(b); offs.append(offs[-1] + len(b))
+    with open(path, 'wb') as f:
+        for b in blocks:
+            f.write(b)
+    h = lambda x: (dt.datetime(1970, 1, 1) + dt.timedelta(hours=x)).strftime('%Y-%m-%dT%H:%MZ')
+    return offs[-1], {'file': rel, 'offsets': offs, 'hours': [h(x) for x in shours], 'near': [h(x) for x in nhours],
+                      'encoding': 'zlib blocks: per hour the snowfall (uint16, in x 10000, 65535 none); then per near hour the chance (percent) and '
+                                  'the share of snow (x 1000), int16 (-32768 none); row 0 the first point of the grid'}
 
 
 def reg_code(qpf, snow, tsnow, tice, pop):

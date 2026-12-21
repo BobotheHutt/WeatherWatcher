@@ -8,16 +8,17 @@ Sources (official NOAA data; computed here: the sums of periods, and the snow on
                     the HRRR (RESEARCH 28; see estimate()); the analysis alone when there is no 6-hour analysis after it yet
     past N hours    NOHRSC National Snowfall Analysis version 2, 0.04 degrees: its own 24-, 48- or 72-hour analysis (ending 00 and 12 UTC)
                     when that is the newest, else the sum of its newest 4, 8 or 12 six-hour analyses (ending every 6 hours; RESEARCH 26)
-    next N hours    the NWS National Digital Forecast Database snowfall (ds.snow.bin), 6-hour amounts, 2.5 km; the sum of the 4, 8 or 12
-                    periods from the first one that ends after the issue time (so the first period can have begun up to 6 hours before);
-                    the longest ("next72") holds 9 to 12 periods, as many as the file has (it ends at 00 UTC of its third day until extended)
+    next N hours    the store's hourly snowfall (the NBM's; pipeline/store.py snow.bin, 2.5 km) summed over the N hours from the radar
+                    issue's hour, with the issue's hour and the 5 after it changed by the radar part (docs/REDESIGN.md rules 1 to 5) at
+                    each cell as worker/timeline.js radarPart changes them at a place, so the map and the places' hours sum alike (step 6;
+                    the radar read at the cell's center, the place at its own point). Made again for each radar issue or store version
 
 Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px wide, r: 2925 px, the cloud images' Mercator grid):
     snow/<product>-<YYYYmmddHH>-<n|r>.png   (past N hours: <product>v<ddHHMM>-..., the time NOHRSC wrote the file, which it reissues
                                             under the same name with more snow reports; each reissue is read again) gray: the amount in code k: k / 10 in up to 10 in (k 100), then 10 + (k - 100) / 2 in up
                                             to 60 in (k 200), then 60 + 2 (k - 200) in (k 254: 168 in); 0 = none or outside the data
     products: depth (depthv<ddHHMM>-<end>: carried forward to <end>, v: when NOHRSC last wrote its 6-hour analyses), past24, past48, past72, next24, next48, next72; the time is the source's (valid time for depth and past, issue
-    hour for next). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}, "resorts": file}.
+    hour for next, with v<ddHHMM>: the newer of the radar issue and the store version). meta.json gets "snowmap": {"base", "bounds", "products": {name: {"file", "start", "end", ...}}, "resorts": file}.
     snow/resorts-<YYYYmmddHHMM>.json        the ski areas with each product's lowest and highest amount over the area (at the sources'
                                             own resolution, sampled every 500 m inside the area's outline, or within 1.5 km of a point):
                                             {"v": 1, "areas": [{"n", "st", "c": [lon, lat], "el": [base, summit] m, "lifts", "web",
@@ -25,7 +26,7 @@ Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px
     snow/skiareas.json                      the list of ski areas, rebuilt weekly from OpenSkiMap (OpenStreetMap data): the operating
                                             downhill areas with at least one lift in the 48 states
 """
-import os, io, re, sys, gzip, json, tarfile, argparse, datetime as dt, urllib.request
+import os, io, re, sys, gzip, json, zlib, tarfile, tempfile, argparse, datetime as dt, urllib.request
 import numpy as np, cv2
 from PIL import Image
 from pyproj import Transformer
@@ -36,7 +37,6 @@ import satellite as SAT
 NOHRSC = 'https://www.nohrsc.noaa.gov/snowfall_v2/data'
 NSIDC = 'https://noaadata.apps.nsidc.org/NOAA/G02158/masked'
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
-NDFD = 'https://tgftp.nws.noaa.gov/SL.us008001/ST.opnl/DF.gr2/DC.ndfd/AR.conus/VP.001-003/ds.snow.bin'
 SKI = 'https://tiles.openskimap.org/geojson/ski_areas.geojson'
 SIZES = SAT.SIZES
 M_IN = 39.3701
@@ -202,52 +202,128 @@ def past(files, grid):
     return from_latlon(tot * M_IN, *geo, grid)
 
 
-def ndfd_issue():
-    h = http(NDFD, head=True)
-    return dt.datetime.strptime(h['Last-Modified'], '%a, %d %b %Y %H:%M:%S GMT')
+# ---- the next 24 to 72 hours: the store's hourly snowfall (the NBM's) with the radar part, as the Worker's timeline (docs/REDESIGN.md step 6)
+RADAR_FIT = {'wetHour': [0.4526, 0.4163, 0.4092, 0.4521, 0.5087], 'h0': (-2.3121, 0.6533, 2.7148)}     # worker/timeline.js RADAR_FIT
+H_MS = 3600
 
 
-def period(m):
-    """the length of a forecast period (GRIB2 unit of the time range: 0 minutes, 1 hours); the steps can be in minutes ("90m")"""
-    n, u = m['lengthOfTimeRange'], m['indicatorOfUnitForTimeRange']
-    return dt.timedelta(minutes=n) if u == 0 else dt.timedelta(hours=n) if u == 1 else dt.timedelta(days=n)
+def soon_arrays(raw, L):
+    """soon.bin (pipeline/soon.py) as arrays: the steps to precip_last (n1, 6, H, W), the change's steps (n2, 2, H, W), the hours (5, H, W)"""
+    T, tx, ty, H, W = L['tile'], L['tiles_x'], L['tiles_y'], L['height'], L['width']
+    S = L['steps']; n1 = S['precip_last'] // S['every'] + 1; n2 = (S['last'] - S['precip_last']) // S['every']
+    offs = np.frombuffer(raw[:4 * (tx * ty + 1)], '<u4')
+    A = np.zeros((n1, 6, ty * T, tx * T), np.uint8); B = np.zeros((n2, 2, ty * T, tx * T), np.uint8); C = np.full((5, ty * T, tx * T), 255, np.uint8)
+    for k in range(tx * ty):
+        a, c = divmod(k, tx); b = np.frombuffer(zlib.decompress(raw[offs[k]:offs[k + 1]]), np.uint8)
+        x, y = n1 * 6 * T * T, n2 * 2 * T * T
+        A[:, :, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[:x].reshape(n1, 6, T, T)
+        B[:, :, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[x:x + y].reshape(n2, 2, T, T)
+        C[:, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[x + y:].reshape(5, T, T)
+    return A[:, :, :H, :W], B[:, :, :H, :W], C[:, :H, :W], n1, n2
 
 
-def nxt(grid):
-    """{24: ..., 48: ..., 72: ...} each (start, end, {size: array}), and the issue time from the file"""
-    import pygrib
-    raw = http(NDFD)
-    p = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 'ndfd_snow.bin'); open(p, 'wb').write(raw)
-    per, issued, proj, first = [], None, None, None
-    for m in pygrib.open(p):
-        end = dt.datetime.strptime(f'{m.validityDate}{m.validityTime:04d}', '%Y%m%d%H%M')
-        per.append((end - period(m), end, m.values.filled(np.nan) if np.ma.isMaskedArray(m.values) else m.values))
-        issued = m.analDate
-        if proj is None:
-            proj = m.projparams; first = (m.latitudeOfFirstGridPointInDegrees, m.longitudeOfFirstGridPointInDegrees)
-            dx, dy = m['DxInMetres'], m['DyInMetres']
-    per.sort(key=lambda x: x[1])
-    per = [x for x in per if x[1] > issued]
-    tr = Transformer.from_crs('EPSG:4326', proj_string(proj), always_xy=True)
-    X0, Y0 = tr.transform(first[1], first[0])
-    maps = {}
-    for s, (lon, lat) in grid.lv.items():
-        X, Y = tr.transform(lon, lat)
-        maps[s] = (((X - X0) / dx).astype(np.float32), ((Y - Y0) / dy).astype(np.float32))
-    out = {}
-    # the longest map ("72") holds what the file has, up to 12 periods: the file ends at a fixed time (00 UTC of its third day) until the NWS
-    # extends it, so for part of each day only 9 to 11 periods remain after the issue; the map's start and end say which hours it covers
-    for hours in (24, 48, 72):
-        n = hours // 6 if hours < 72 else min(12, len(per))
-        if n < (hours // 6 if hours < 72 else 9) or len(per) < n or any(b[0] != a[1] for a, b in zip(per[:n], per[1:n])):
+def store_lcc(g):
+    """the store grid's Lambert projection (pyproj) and its first point"""
+    p = (f"+proj=lcc +lat_1={g['latin1']} +lat_2={g['latin2']} +lat_0={g['lad']} +lon_0={g['lov']} +R={g['radius_m']} +units=m +no_defs")
+    tr = Transformer.from_crs('EPSG:4326', p, always_xy=True)
+    return tr, tr.transform(g['lon1'], g['lat1'])
+
+
+def next_store(data, grid, now):
+    """{24: ..., 48: ..., 72: ...} each (start, end, {size: array}, sampler), the time that names the files (the newer of the radar issue
+    and the store version), the issue and the store-grid totals (for the check). Each map is the sum over the hours from the radar issue's
+    hour, of the store's snowfall, with the issue's hour and the 5 after it changed by the radar part at each cell exactly as
+    worker/timeline.js radarPart changes them at a place (the radar read at the cell's center)"""
+    M = json.loads(http(f'{data}/manifest/latest.json?t={int(now.timestamp())}'))
+    L = (M['parts'].get('radar') or {}).get('soon'); st = M['parts'].get('store')
+    if not L or not L.get('steps') or not st:
+        raise RuntimeError('no radar part or store in the manifest')
+    t0 = dt.datetime.strptime(L['issue'][:19], '%Y-%m-%dT%H:%M:%S')
+    SM = json.loads(http(f"{data}/{st['path']}/meta.json"))['map']; E = SM['snow']; g = SM['grid']
+    tag = max(t0, dt.datetime.strptime(st['path'].rsplit('/', 1)[1], '%Y%m%d%H%M'))
+    return t0, tag, (L, SM, E, g)
+
+
+def next_compute(data, grid, t0, ctx):
+    L, SM, E, g = ctx
+    ny, nx = g['ny'], g['nx']
+    hrs = [dt.datetime.strptime(h, '%Y-%m-%dT%H:%MZ') for h in E['hours']]; nh = [dt.datetime.strptime(h, '%Y-%m-%dT%H:%MZ') for h in E['near']]
+    raw = http(f"{data}/{E['file']}"); o = E['offsets']
+    block = lambda q, dtp: np.frombuffer(zlib.decompress(raw[o[q]:o[q + 1]]), dtp)
+    H0 = t0.replace(minute=0, second=0, microsecond=0)
+    # the store grid's cell centers and the radar cell the Worker would read there (worker/index.js soonPart)
+    tr, (x1, y1) = store_lcc(g)
+    X, Y = np.meshgrid(x1 + np.arange(nx) * g['dx_m'], y1 + np.arange(ny) * g['dy_m'])
+    lon, lat = tr.transform(X, Y, direction='INVERSE')
+    b = L['bounds']; my = lambda la: np.log(np.tan(np.pi / 4 + np.radians(la) / 2))
+    cx = np.floor((lon - b['west']) / (b['east'] - b['west']) * L['width']).astype(np.int64)
+    cy = np.floor((my(b['north']) - my(lat)) / (my(b['north']) - my(b['south'])) * L['height']).astype(np.int64)
+    inr = (cx >= 0) & (cy >= 0) & (cx < L['width']) & (cy < L['height'])
+    cx, cy = np.clip(cx, 0, L['width'] - 1), np.clip(cy, 0, L['height'] - 1)
+    A, B, C, n1, n2 = soon_arrays(http(f"{data}/{L['file']}"), L)
+    S = L['steps']; mins = [f * S['every'] for f in range(n1 + n2)]
+    code = lambda f: (A[f, 2] if f < n1 else B[f - n1, 0])[cy, cx]
+    snow = {}                                   # hour -> snowfall at every cell (inches; NaN outside the store)
+    def hour_snow(h):
+        if h not in snow:
+            v = block(hrs.index(h), np.uint16).reshape(ny, nx); snow[h] = np.where(v == 65535, np.nan, v / 10000.0)
+        return snow[h]
+    t0s = t0.timestamp(); h1 = H0 + dt.timedelta(hours=1)
+    changed = {}
+    sig = lambda z: 1 / (1 + np.exp(-z)); lg = lambda p: (lambda q: np.log(q / (1 - q)))(np.clip(p, 0.005, 0.995))
+    for k in range(-1, 5):
+        a = H0 if k < 0 else h1 + dt.timedelta(hours=k)
+        if a not in hrs or a not in nh:
             continue
-        tot = np.sum([np.nan_to_num(x[2]) for x in per[:n]], axis=0).astype(np.float32)
-        tot[~np.isfinite(per[0][2])] = np.nan
-        f = tot * M_IN
-        def smp(la, lo, f=f):
-            X, Y = tr.transform(lo, la); return points(f, (X - X0) / dx, (Y - Y0) / dy)
-        out[hours] = (per[0][0], per[n - 1][1], {s: remap(f, *maps[s]) for s in grid.lv}, smp)
-    return out, issued
+        fs = [f for f, m in enumerate(mins) if max(a.timestamp(), t0s) <= t0s + 60 * m < a.timestamp() + H_MS and t0s + 60 * m < (h1 + dt.timedelta(hours=5)).timestamp()]
+        if not fs:
+            continue
+        nb2 = block(len(hrs) + nh.index(a), np.int16).reshape(2, ny, nx).astype(np.float64); nb2[nb2 == -32768] = np.nan
+        pop, ts = nb2[0], nb2[1] / 1000
+        sn0 = np.nan_to_num(hour_snow(a))
+        cd = np.stack([code(f) for f in fs]); cov_s = (cd != 255) & (cd > 0); wet_s = cov_s & (cd >= 11)
+        wet = wet_s.any(0); cov = cov_s.all(0); nw = wet_s.sum(0)
+        if k < 0:
+            i_, nb_, w_ = RADAR_FIT['h0']
+            p = np.where(cov & np.isfinite(pop), sig(i_ + nb_ * lg(pop / 100) + w_ * wet), np.nan)
+        else:
+            ch = C[k][cy, cx].astype(np.float64) if (L['hours'][k] or {}).get('fit') else np.full((ny, nx), 255.0)
+            p = np.where(wet, RADAR_FIT['wetHour'][k], np.where(ch != 255, ch / 100, np.nan))
+        # the wet hour's share of snow: the mean over its wet steps of the step's own type (the learned type, to 120 minutes, where the step
+        # has one) or else the hour's store type (a missing type is rain), summed in the Worker's order
+        ty = np.zeros((ny, nx))
+        for q, f in enumerate(fs):
+            x = np.nan_to_num(ts)
+            if f < n1 and L.get('typed'):
+                red, rn = A[f, 2][cy, cx], A[f, 3][cy, cx]
+                has = (red != 255) & (rn != 0)
+                ps = A[f, 4][cy, cx] / 255; pi = A[f, 5][cy, cx] / 255 if L.get('iced') else np.zeros((ny, nx))
+                x = np.where(has, np.where(L.get('iced') & (pi >= 0.5), 0.0, (ps >= 0.5) * 1.0), x)
+            ty = ty + np.where(wet_s[q], x / np.maximum(nw, 1), 0.0)
+        v = np.where(wet & (ty >= 0.5), np.maximum(sn0, 0.1), sn0)
+        dry = ~wet & np.isfinite(p) & (pop >= 1)
+        v = np.where(dry, sn0 * p / np.where(dry, pop / 100, 1), v)
+        changed[a] = np.where(inr, v, sn0)
+    out, totals = {}, {}
+    for n in (24, 48, 72):
+        hs = [H0 + dt.timedelta(hours=q) for q in range(n)]
+        if not all(h in hrs for h in hs):
+            continue
+        tot = np.zeros((ny, nx))
+        for h in hs:
+            tot += changed[h] if h in changed else np.nan_to_num(hour_snow(h))
+        tot[~np.isfinite(hour_snow(H0))] = np.nan
+        totals[n] = tot
+        f = tot.astype(np.float32)
+        maps = {}
+        for s_, (lo, la) in grid.lv.items():
+            Xs, Ys = tr.transform(lo, la)
+            maps[s_] = remap(f, ((Xs - x1) / g['dx_m']).astype(np.float32), ((Ys - y1) / g['dy_m']).astype(np.float32))
+        def smp(la_, lo_, f=f):
+            Xp, Yp = tr.transform(lo_, la_); return points(f, (np.asarray(Xp) - x1) / g['dx_m'], (np.asarray(Yp) - y1) / g['dy_m'])
+        out[n] = (H0, H0 + dt.timedelta(hours=n), maps, smp)
+    totals['rc'] = np.where(inr, cy * L['width'] + cx, -1)
+    return out, totals
 
 
 # ---- snow on the ground carried forward (RESEARCH 28) ------------------------------------------------------------------------------
@@ -400,6 +476,8 @@ def main():
     ap.add_argument('out'); ap.add_argument('--meta', help='meta.json to add "snowmap" to')
     ap.add_argument('--data', default='https://data.weatherwatcher.net', help='where snow/index.json of the last run is read')
     ap.add_argument('--now', help='YYYYmmddHHMM (UTC), for tests')
+    ap.add_argument('--gate', help='stations.json: write the forecast maps only when worker/snowcheck.mjs passes at these stations')
+    ap.add_argument('--check', help='a directory: the next hours\' totals on the store grid, for worker/radarcheck.mjs')
     a = ap.parse_args()
     now = dt.datetime.strptime(a.now, '%Y%m%d%H%M') if a.now else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     try:                                          # the products stored by earlier runs
@@ -492,15 +570,34 @@ def main():
                 write(f'past{h}', t, arrs, {'start': iso(t - dt.timedelta(hours=h)), 'end': iso(t), 'revised': iso(rev), 'source': src}, smp, rev)
     except Exception as e:
         print('snowfall analysis failed:', repr(e)[:200]); keep('past24', 'past48', 'past72')
-    # the next 24 to 72 hours: read again only when the file changes (named by the hour of its last change)
+    # the next 24 to 72 hours: made again for each radar issue or store version (named by the newer of the two)
     try:
-        tag = ndfd_issue().replace(minute=0, second=0)
-        # the products the last read of this file made (the longest from 9 to 12 six-hour periods, as many as the file holds after its issue)
-        if not all([same(f'next{h}', tag) for h in (24, 48, 72) if h == 24 or f'next{h}' in old]):
+        t0, tag, ctx = next_store(a.data, grid, now)
+        if not all([same(f'next{h}', t0.replace(minute=0, second=0), tag) for h in (24, 48, 72)]):
             grid = grid or Grid()
-            res, issued = nxt(grid)
+            res, totals = next_compute(a.data, grid, t0, ctx)
+            chk = a.check or (a.gate and tempfile.mkdtemp())
+            if chk:                     # the totals on the store grid and the radar cell read at each cell's center, for the check
+                os.makedirs(chk, exist_ok=True)
+                for h, v in totals.items():
+                    if h == 'rc':
+                        continue
+                    v.astype('<f4').tofile(os.path.join(chk, f'next{h}.f32'))
+                totals['rc'].astype('<i4').tofile(os.path.join(chk, 'rc.i32'))
+                json.dump({'radar': iso(t0), 'soon': ctx[0], 'store': ctx[1]['base'].rsplit('/', 2)[0], 'grid': ctx[3],
+                           'ny': ctx[3]['ny'], 'nx': ctx[3]['nx'], 'hours': [h for h in totals if h != 'rc']},
+                          open(os.path.join(chk, 'meta.json'), 'w'))
+            if a.gate:                  # the gate (worker/snowcheck.mjs): the maps are written only when they are the places' sums
+                import subprocess
+                r = subprocess.run(['node', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'worker', 'snowcheck.mjs'),
+                                    chk, a.gate] + ([os.environ['WW_LOCAL_DATA']] if os.environ.get('WW_LOCAL_DATA') else []),     # tests: local files
+                                   capture_output=True, text=True, timeout=900)
+                print(r.stdout.strip()[-2000:], r.stderr.strip()[-500:])
+                if r.returncode:
+                    raise RuntimeError('the snow check failed: the forecast maps are not written')
             for h, (s0, s1, arrs, smp) in res.items():
-                write(f'next{h}', tag, arrs, {'start': iso(s0), 'end': iso(s1), 'issued': iso(issued)}, smp)
+                write(f'next{h}', s0, arrs, {'start': iso(s0), 'end': iso(s1), 'radar': iso(t0), 'store': ctx[1]['base'].split('/')[1],
+                                            'source': 'nbm-store'}, smp, tag)
     except Exception as e:
         print('snowfall forecast failed:', repr(e)[:200]); keep('next24', 'next48', 'next72')
     west, east, south, north = SAT.bounds()

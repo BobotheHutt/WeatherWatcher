@@ -18,7 +18,8 @@ name: Nowcast
 #   radar      the radar, its upload, its manifest entry ("radar"), then the station record
 #   satellite  the cloud images from the GOES satellites (pipeline/satellite.py) to sat/v2/ (kept three hours); then its manifest entry
 #              ("sat"). The cloud forecast is the store's cloud cover since step 6. A failure leaves the radar as it is
-#   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue; snow/index.json and the entry ("snow") last
+#   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue (the forecast ones for each radar issue or
+#              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 on:
   schedule:
@@ -237,7 +238,9 @@ jobs:
         run: |
           set -e
           echo '{}' > "$RUNNER_TEMP/meta_snow.json"
-          python pipeline/snowmap.py "$RUNNER_TEMP/snowmap" --meta "$RUNNER_TEMP/meta_snow.json"
+          # the forecast maps are written only when they are the stations' hourly snowfall summed (worker/snowcheck.mjs, run by snowmap.py)
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          python pipeline/snowmap.py "$RUNNER_TEMP/snowmap" --meta "$RUNNER_TEMP/meta_snow.json" --gate "$RUNNER_TEMP/stations.json"
           d="$RUNNER_TEMP/snowmap/snow"
           if ls "$d"/*.png > /dev/null 2>&1; then
             aws s3 cp --endpoint-url "$R2" "$d" s3://ww-data/snow --recursive --exclude '*' --include '*.png' --only-show-errors \

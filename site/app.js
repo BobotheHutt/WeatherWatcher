@@ -2194,7 +2194,8 @@ function cloudProgram(gl) {
   gl.linkProgram(P); return P;
 }
 // ---- snow maps (pipeline/snowmap.py): snow on the ground (SNODAS), snowfall in the past 24 to 72 hours (NOHRSC National Snowfall
-// Analysis) and the NWS forecast snowfall for the next 24 to 72 hours; one gray image each, the amount in a code (snowDec) -----------
+// Analysis) and the forecast snowfall for the next 24 to 72 hours (the store's National Blend of Models snowfall with the radar part,
+// pipeline/snowmap.py); one gray image each, the amount in a code (snowDec) -----------
 const SNOW_BINS = [0.1, 1, 2, 3, 4, 6, 8, 12, 18, 24, 36, 48, 72, 96];          // inches: the NWS and NOHRSC snowfall scale
 const SNOW_CM = ['0.3', '2.5', '5', '8', '10', '15', '20', '30', '46', '61', '91', '122', '183', '244'];
 const SNOW_COLS = ['#bdd7e7', '#6baed6', '#3182bd', '#08519c', '#082694', '#ffff96', '#ffc400', '#ff8700', '#db1400', '#9e0000', '#690000', '#ccccff', '#9f8cd8', '#7c52a5'];
@@ -2400,7 +2401,7 @@ function skiCard() {
     + `<div class="sk-hero"${w && w[1] >= 0.1 ? ` style="--sc:${skiCol(w[1])}"` : ''}><span>${lab}</span><b>${big}</b><em>From the lowest to the highest part of the area</em></div>`
     + tile('depth', 'On the ground', ' sk-wide')
     + `<div class="sk-g"><h4>Past</h4>${['24', '48', '72'].map((h) => tile('past' + h, h + ' h')).join('')}<h4>Forecast</h4>${['24', '48', '72'].map((h) => tile('next' + h, snowHours('next' + h) + ' h')).join('')}</div>`
-    + `<p>Natural snow from the NOAA analyses and the NWS forecast; snowmaking is not included.</p>`
+    + `<p>Natural snow from the NOAA analyses and the National Blend of Models forecast; snowmaking is not included.</p>`
     + `<div class="sk-act"><button type="button" class="btn" id="skiFc">Forecast for this resort</button>${web}</div>`;
   card.hidden = false;
   card.querySelector('.sk-x').onclick = skiClose;
@@ -2436,8 +2437,9 @@ function alTimeChanged() {
   const t = alTime(), key = AL.list.map((a, i) => (alIn(a, t) ? i : '')).join() + '|' + alFillOp();
   if (key !== AL.key) alSet();
 }
-// the fills are light on the Precipitation and Radar layers, so the precipitation drawn over them stands out; the outlines are kept
-function alFillOp() { const d = S.theme === 'dark'; return S.layer === 'precip' ? (d ? 0.1 : 0.08) : d ? 0.26 : 0.22; }
+// the fills are light on the Precipitation, Radar and Snow layers, so what is drawn over them stands out; the outlines are kept (on the
+// Clouds layer the slate shade over the map already tones them down)
+function alFillOp() { const d = S.theme === 'dark'; return S.layer !== 'clouds' ? (d ? 0.1 : 0.08) : d ? 0.26 : 0.22; }
 // for each zone the alert drawn there is the most serious one in effect (warning, then watch, then advisory, then statement)
 function alSet() {
   const by = {}, top = { z: {}, f: {}, c: {} }, t = alTime();
