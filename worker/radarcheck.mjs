@@ -1,5 +1,5 @@
 // The gate of the radar part at the places (docs/REDESIGN.md step 5d): what the timeline says at each place against the radar run's own
-// frames.
+// frames, and (step 5c) the map's frames of the change to the NBM against the timeline's steps.
 //
 //     node worker/radarcheck.mjs LONG_DIR PIXELS.json [STORE_PATH] [MIRROR_DIR]
 //
@@ -38,7 +38,7 @@ const ctx = { waitUntil() {} }, H1 = 3600e3;
 const tzOf = (lon) => lon < -150 ? 'Pacific/Honolulu' : lon < -129 ? 'America/Anchorage' : lon < -114 ? 'America/Los_Angeles' : lon < -101 ? 'America/Denver'
   : lon < -87 ? 'America/Chicago' : lon > -68 && lon < -64 ? 'America/Puerto_Rico' : 'America/New_York';
 const bad = new Map(), note = (k, s) => { if (!bad.has(k)) bad.set(k, []); bad.get(k).push(s); };
-let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0;
+let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMap = 0, nMapWet = 0;
 const stat = { today: [], src: {} };
 for (const r of REF.places) {
   const P = `${r.lat},${r.lon}`;
@@ -55,10 +55,25 @@ for (const r of REF.places) {
   if (B.checks.length) note('timeline checks', `${P}: ${B.checks.join('; ')}`);
   for (const h of B.hours) { if (h.popSrc && h.popSrc.startsWith('radar')) stat.src[h.popSrc] = (stat.src[h.popSrc] || 0) + 1; if (h.wet) nWetH++; }
   nWetS += B.radar.steps.filter((s) => s.wet).length;
+  // step 5c: the map's frames of the change to the NBM at the place's pixel against the timeline: drawn exactly where the step is wet, in
+  // the step's kind, at the level of its hour's amount (the place's rules: site/app.js rateLevel and snowRateLevel)
+  if (r.map) for (const s of B.radar.steps.filter((x) => x.src === 'transition')) {
+    const mp = r.map[s.minutes]; if (!mp) continue;
+    nMap++;
+    const [mk, rf] = mp, drawn = rf > 1;
+    if (drawn !== !!s.wet) { note('map wet', `${P} ${s.minutes} min: map ${drawn ? 'wet' : 'dry'}, place ${s.wet ? 'wet' : 'dry'}`); continue; }
+    if (!drawn) continue;
+    nMapWet++;
+    const ty = s.type || { rain: 1, snow: 0, ice: 0 }, k = ty.ice >= 0.5 ? 2 : ty.snow + ty.ice >= 0.5 ? 1 : 0;
+    if (k !== mk) { note('map kind', `${P} ${s.minutes} min: map ${mk}, place ${k}`); continue; }
+    const h = B.hours.find((x) => x.t === Math.floor(s.t / H1) * H1), z = rf - 1;
+    const lv = k === 1 ? (h.snow < 0.5 ? 1 : h.snow <= 1 ? 2 : 3) : (h.qpf < 0.10 ? 1 : h.qpf <= 0.30 ? 2 : 3);
+    if ((k === 1 ? (z - 5) / 10 : (z - 15) / 10) !== lv) note('map level', `${P} ${s.minutes} min: map ${z} dBZ, place level ${lv} (${h.qpf} in, ${h.snow} in snow)`);
+  }
   const A = build({ fc: { tz: tzOf(r.lon), periods: [], rel: null, grid: null }, store: st, obs: null, lat: r.lat, lon: r.lon }, now);
   const d = B.days[0], d0 = A.days[0]; if (d && d0) stat.today.push([d.popSrc, d.pop, d0.pop, !!(B.radar.steps.find((s) => s.minutes === 0) || {}).wet]);
 }
-console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps`);
+console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps; ${nMap} map pixels of the change to the NBM (${nMapWet} wet)`);
 console.log('hour chances by source', stat.src, '; today by source', stat.today.reduce((o, [s]) => (o[s] = (o[s] || 0) + 1, o), {}));
 { // what the radar part changes in today's chance (reported, not gating)
   const T = stat.today.filter((x) => x[0] === 'radar-day'), m = (a) => a.length ? +(a.reduce((q, v) => q + v, 0) / a.length).toFixed(1) : null;
@@ -68,6 +83,6 @@ console.log('hour chances by source', stat.src, '; today by source', stat.today.
     `mean absolute change ${m(T.map((x) => Math.abs(x[1] - x[2])))} points`);
 }
 let nbad = 0;
-for (const [k, list] of bad) { nbad += list.length; console.log(`  ${k}: ${list.length}, e.g.`, list.slice(0, 3).join(' | ')); }
+for (const [k, list] of bad) { nbad += list.length; console.log(`  ${k}: ${list.length}, e.g.`, list.slice(0, process.env.ALL ? 1e9 : 3).join(' | ')); }
 console.log(nbad ? `FAIL: ${nbad} differences` : 'PASS: the steps are the frames, the hours the reference, and the timelines pass their checks');
 process.exit(nbad ? 1 : 0);

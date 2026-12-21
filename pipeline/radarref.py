@@ -6,7 +6,8 @@
 For each place of STATIONS.json inside the regional grid: its cell (as the Worker finds it), the code of every step read from the published
 frames (precip/ to 120 minutes, transition/ after), and each hour's chance computed again from those codes with the research code's own
 design and predict functions (research/t3.py for H+1, research/t3b.py for H+2 to H+5) and the NBM 1-hour chance file in NBM_DIR
-(meta.json and chance.bin of pipeline/transition.py), apart from pipeline/soon.py's vectorized version.
+(meta.json and chance.bin of pipeline/transition.py), apart from pipeline/soon.py's vectorized version. With a typed change to the NBM
+(step 5c), also the map's kind and reflectivity at the place's pixel for each of its steps.
 """
 import os, sys, json, zlib, gzip, math, datetime as dt
 import numpy as np
@@ -25,12 +26,17 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
     meta = json.load(open(os.path.join(out_dir, 'meta.json')))
     t0 = dt.datetime.strptime(L['issue'][:19], '%Y-%m-%dT%H:%M:%S')
     S = L['steps']; mins = list(range(0, S['last'] + 1, S['every']))
-    img = {}
+    img, typ, refl = {}, {}, {}
+    X = meta.get('transition') or {}
     for m in mins:
         nm = 'o0' if m == 0 else f'f{m}'
-        d = meta['precip']['base'] if m <= S['precip_last'] else meta['transition']['base']
+        d = meta['precip']['base'] if m <= S['precip_last'] else X['base']
         a = np.asarray(Image.open(os.path.join(long_dir, d, 'regional', nm + '.png')))
         img[m] = a[..., 0] if a.ndim == 3 else a
+        # step 5c: the map's type (green snow, blue ice) and reflectivity image of the change to the NBM
+        if m > S['precip_last'] and X.get('typed'):
+            typ[m] = np.where(a[..., 2] >= 128, 2, np.where(a[..., 1] >= 128, 1, 0))
+            refl[m] = np.asarray(Image.open(os.path.join(long_dir, d, 'regional', f't{m}.png')))
     nm_ = json.load(open(os.path.join(nbm_dir, 'meta.json')))
     planes = np.frombuffer(zlib.decompress(open(os.path.join(nbm_dir, 'chance.bin'), 'rb').read()), np.uint8).reshape(nm_['shape'])
     ends = {dt.datetime.fromisoformat(e.rstrip('Z')): i for i, e in enumerate(nm_['hour_ends'])}
@@ -64,7 +70,8 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
             else:
                 pr = t3.predict(w3b, t3b.design(np.array([[0, k, p / 100, *f, up]])))[0]
             hours.append(int(min(100, max(0, round(pr * 100)))))
-        places.append({'id': s.get('id'), 'lat': lat, 'lon': lon, 'cx': cx, 'cy': cy, 'codes': codes, 'hours': hours})
+        mp = {str(m): [int(typ[m][cy, cx]), int(refl[m][cy, cx])] for m in typ}       # minutes -> [kind 0 rain 1 snow 2 ice, 1 + dBZ]
+        places.append({'id': s.get('id'), 'lat': lat, 'lon': lon, 'cx': cx, 'cy': cy, 'codes': codes, 'hours': hours, **({'map': mp} if mp else {})})
     json.dump({'issue': L['issue'], 'places': places}, open(out, 'w'))
     print(f'radar reference: {len(places)} places, {len(mins)} steps, {len(L["hours"])} hours')
 

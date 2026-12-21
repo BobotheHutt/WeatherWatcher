@@ -1209,6 +1209,7 @@ function frameUrl(level, name, M = S.meta) {
   if (level.startsWith('p:')) return `${DATA}/${M.precip.base}${level.slice(2)}/${name}.png`;   // flag frames (precipitation at a place)
   const L = M && M.long;
   if (L && M._long && M._long.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
+  if (M._trans && M._trans.has(name)) return `${DATA}/${M.transition.base}${level}/${name}.png`;
   return `${DATA}/${M.base}now/${level}/${name}.png`;
 }
 function blobFor(level, name, M = S.meta) {
@@ -1248,17 +1249,28 @@ async function getMeta1() {
   if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
   stageCycle(meta); return false;
 }
-function prepMeta(meta) {     // the frames to 90 minutes (the Today chart reads these), then the radar forecast to 2 hours and the model hours (map only)
+// The map's frames (step 5c). Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the change to the NBM (125 to 330
+// minutes: our states, typed and leveled by the store hour as at the place; not moved between frames), then the model hours (step 6).
+// Radar: the radar to 2 hours and the model hours, without our estimate (meta._raw).
+function prepMeta(meta) {
   let F = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
   const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > F[F.length - 1].minutes) : [];
   meta._long = new Set(L.map((f) => f.name));
-  meta._frames = F.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
+  meta._raw = F.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
+  // the states end with the fifth whole hour after the issue, as at the place (worker/timeline.js radarPart)
+  const t0 = Date.parse(meta.issued), lim = (Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3 - t0) / 60000;
+  const X = meta.transition, tr = X && X.typed && Array.isArray(X.refl)
+    ? X.refl.map((n) => ({ name: n, minutes: +n.slice(1), kind: 'trans' })).filter((f) => f.minutes < lim) : [];
+  meta._trans = new Set(tr.map((f) => f.name));
+  meta._tlast = tr.length ? tr[tr.length - 1].minutes : null;
+  meta._frames = tr.length ? meta._raw.filter((f) => f.minutes < tr[0].minutes || f.minutes > meta._tlast).concat(tr).sort((a, b) => a.minutes - b.minutes) : meta._raw;
 }
+const framesOf = (meta) => (S.raw ? meta._raw : meta._frames);
 function applyMeta(meta) {
   const old = S.meta, same = old && cycId(old) === cycId(meta);
   // the clock counts minutes from the newest scan: it moves back by the time between the cycles, so the loop goes on at the same moment
   if (old && !same && Number.isFinite(S.T)) S.T -= (Date.parse(meta.issued) - Date.parse(old.issued)) / 60000;
-  S.meta = meta; S.frames = meta._frames; S.longNames = meta._long;
+  S.meta = meta; S.frames = framesOf(meta); S.longNames = meta._long;
   if (same) return;
   const id = cycId(meta), gl = OVERLAY.gl;          // the images of the previous cycle
   for (const k in S.blobs) if (!k.startsWith(id + '/')) delete S.blobs[k];
@@ -1282,9 +1294,9 @@ async function stageCycle(meta) {
 // true when the new cycle can be drawn at T (in its minutes): the 4.4 km frames there and, at detail zoom, the 1 km tiles on screen
 function stageReady(meta, fineFrames, T) {
   if (S.layer !== 'precip' || !map) return true;
-  const F = meta._frames; T = Math.max(F[0].minutes, Math.min(F[F.length - 1].minutes, T));
+  const F = framesOf(meta); T = Math.max(F[0].minutes, Math.min(F[F.length - 1].minutes, T));
   const q = coarseQuad(T, F); if (!q) return true;
-  let ok = q.frames.map((f) => coarseTex(S.level, f, meta)).every(Boolean) && (!meta.long || !!coarseFlow(q.flow, meta));
+  let ok = q.frames.map((f) => coarseTex(S.level, f, meta)).every(Boolean) && (!meta.long || !q.flow || !!coarseFlow(q.flow, meta));
   const i = F.indexOf(q.frames[3]); for (const f of F.slice(i + 1, i + 3)) coarseTex(S.level, f, meta);
   if (meta.fine && fineFrames.length && map.getZoom() >= DETAIL_MIN && T <= fineFrames[fineFrames.length - 1].t + 0.01) {
     const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), p = finePair(T, fineFrames);
@@ -1812,10 +1824,12 @@ const PT = { tex: new Map(), loading: {}, blob: new Map(), list: null, listKey: 
 // f120, and m<minutes> at the model hours, handed over to the HRRR as the radar layer is); each with its minutes from this run and its base
 function precipFrames(M = S.meta) {
   const P = M && M.precip; if (!P || !Array.isArray(P.frames)) return [];
+  if (S.raw) return [];             // the radar layer: the radar's own drawing, without our estimate
   const key = (P.base || '') + '|' + M.issued; if (PT.listKey === key) return PT.list;
-  const t0 = Date.parse(M.issued), out = [];
+  const t0 = Date.parse(M.issued), out = [], X = M.transition, tl = M._tlast;
   for (const e of P.past || []) { const m = (Date.parse(e.time) - t0) / 60000; if (Number.isFinite(m) && m < 0 && m >= -65) out.push({ base: e.base, name: 'o0', m }); }
-  for (const n of P.frames) { const m = n === 'o0' ? 0 : +n.slice(1); if (Number.isFinite(m)) out.push({ base: P.base, name: n, m }); }
+  for (const n of P.frames) { const m = n === 'o0' ? 0 : +n.slice(1); if (Number.isFinite(m) && !(tl != null && m > 120 && m <= tl)) out.push({ base: P.base, name: n, m }); }
+  if (tl != null) for (const n of X.frames) if (+n.slice(1) <= tl) out.push({ base: X.base, name: n, m: +n.slice(1) });
   PT.list = out.sort((a, b) => a.m - b.m); PT.listKey = key;
   return PT.list;
 }
@@ -1901,7 +1915,7 @@ function fineProgram(gl) {
       vec3 o = oursAt(puv); sn = mix(sn, smoothstep(0.4, 0.6, o.x), o.z);       // the type is ours where our frames cover the point
       vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
       c = lightPrecip(c, dbz, puv, ic);
-      c.a *= mix(1.0, 0.35, o.z * (1.0 - o.y));      // echo that our estimate finds is not reaching the ground is drawn faint
+      c.a *= 1.0 - o.z * (1.0 - o.y);      // rule 1: where our frames cover the point, only our wet state is drawn (the radar layer has none)
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, m.a) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -1917,7 +1931,8 @@ function coarseQuad(T, F = S.frames) {      // the frames around T (as finePair)
   let i = 0; while (i < n - 2 && T > F[i + 1].minutes) i++;
   const A = F[i], B = F[i + 1] || A, d = B.minutes - A.minutes, a = Math.max(0, Math.min(1, d > 0 ? (T - A.minutes) / d : 0));
   const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
-  return { frames: [at(i - 1), A, B, at(i + 2)], w, flow: B.kind === 'model' ? B.flow : 'fc' };
+  // the change to the NBM is not moved: no motion from its first frame to the model hours
+  return { frames: [at(i - 1), A, B, at(i + 2)], w, flow: B.kind === 'model' ? (A.kind === 'trans' ? null : B.flow) : B.kind === 'trans' ? null : 'fc' };
 }
 // ---- clouds from the GOES satellites (pipeline/satellite.py): one image per 5-minute scan, in the R2 bucket; the top half is the cloud
 // opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). Then the cloud forecast (pipeline/satfcst.py):
@@ -2441,7 +2456,7 @@ function coarseProgram(gl) {
       vec3 o = oursAt(v_t); sn = mix(sn, smoothstep(0.4, 0.6, o.x), o.z);       // the type is ours where our frames cover the point
       vec4 c = mix(mix(mix(texture2D(u_lut, vec2(x, 0.5 / 4.0)), texture2D(u_lut, vec2(x, 1.5 / 4.0)), sn), texture2D(u_lut, vec2(x, 3.5 / 4.0)), ic), texture2D(u_lut, vec2(x, 2.5 / 4.0)), hl);
       c = lightPrecip(c, dbz, v_t, ic);
-      c.a *= mix(1.0, 0.35, o.z * (1.0 - o.y));      // echo that our estimate finds is not reaching the ground is drawn faint
+      c.a *= 1.0 - o.z * (1.0 - o.y);      // rule 1: where our frames cover the point, only our wet state is drawn (the radar layer has none)
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);
@@ -2616,7 +2631,7 @@ function canAdvance(T) {
   const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
   if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
     const q = coarseQuad(T); if (!q) return true;
-    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !!coarseFlow(q.flow)) && precipReady(T, S.level);
+    let ok = q.frames.every((f) => coarseTex(S.level, f)) && (!S.meta.long || !q.flow || !!coarseFlow(q.flow)) && precipReady(T, S.level);
     const i = S.frames.indexOf(q.frames[3]); for (const f of S.frames.slice(i + 1, i + 3)) coarseTex(S.level, f);
     if (FN.frames.length && T > FN.frames[FN.frames.length - 1].t) prepStart();
     return held(ok, T);
@@ -2661,8 +2676,10 @@ function setRange() {
 }
 function setLayer(l) {
   S.layer = ['clouds', 'snow'].includes(l) ? l : 'precip'; document.body.dataset.layer = S.layer;
-  document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
-  $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Precipitation';
+  const raw = l === 'radar';
+  if (raw !== !!S.raw) { S.raw = raw; PT.listKey = null; if (S.meta) S.frames = framesOf(S.meta); }
+  document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === (S.raw && S.layer === 'precip' ? 'radar' : S.layer)));
+  $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : S.raw ? 'Radar reflectivity' : 'Precipitation';
   skiVis();
   if (S.layer === 'snow') { if (S.playing) setPlaying(false); arrowsVis(); snowUI(); if (map) map.triggerRepaint(); return; }
   if (!S.meta || !S.frames.length) return;

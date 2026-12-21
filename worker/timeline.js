@@ -508,9 +508,10 @@ export function radarPart(hours, R, now) {
     }
     if (wet) {
       h.wet = true; h.wetSteps = wetS.length; h.wetFrom = wetS[0].t; h.wetTo = wetS[wetS.length - 1].t + 5 * 60e3;
-      // the type: each wet step's own (the learned type, to 120 minutes) or else the hour's; the hour's type is their mean
+      // the type: each wet step's own (the learned type, to 120 minutes) or else the hour's; the hour's type is their mean. A step of the
+      // change to the NBM keeps the hour's store type as its own (the map's frames carry the same, pipeline/transition.py typed_frame)
       const ty = { rain: 0, snow: 0, ice: 0 };
-      for (const s of wetS) { const x = stepType(s) || h.types || { rain: 1, snow: 0, ice: 0 }; for (const q in ty) ty[q] += x[q] / wetS.length; }
+      for (const s of wetS) { const x = stepType(s) || h.types || { rain: 1, snow: 0, ice: 0 }; if (s.src === 'transition') s.ty = x; for (const q in ty) ty[q] += x[q] / wetS.length; }
       h.types = ty; h.typeSrc = 'radar';
       // amounts (rule 5; T4 did not pass): the NBM amount of the hour, at least 0.01 in (0.1 in of snow for a snow hour), spread over its wet steps
       h.qpf = Math.max(h.qpf || 0, 0.01);
@@ -526,7 +527,7 @@ export function radarPart(hours, R, now) {
   const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
     covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
     psnow: s.psnow,
-    type: s.wet ? stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
+    type: s.wet ? s.ty || stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
   return { ...info, out };
 }
 // ---- precipitation now and in the next 90 minutes at the place (rule 1; these were the page's own reading of the radar until step 5) --------
