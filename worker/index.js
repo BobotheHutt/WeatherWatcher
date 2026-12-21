@@ -421,6 +421,8 @@ async function storeCell(path, j, i, ctx) {
       hours.push({ t, temp: g('temp'), dpt: g('dpt'), wind, gust, wdir: g('wdir'), sky: g('sky'), pop: g('pop'),
         thunder: g('thunder'), psrc: fl & 3, src: (fl >> 2) & 3, tcode: (fl >> 4) & 3, wx: wx == null ? null : m.wx_table[wx], qpf: g('qpf'), snow: g('snow'),
         popBlock: pb || null });
+      // step 4c: the type as shares of snow and ice, and fog (flag 64); a version written before has neither (the timeline reads its weather)
+      if (F.tsnow != null) { const h = hours[hours.length - 1]; h.tsnow = g('tsnow'); h.tice = g('tice'); h.fog = (fl >> 6) & 1; }
     }
     let p = m.fields.length * ns * T * T + c;
     const hilo = m.hilo.map((x) => { const v = a[p]; p += T * T; return { kind: x.kind, a: Date.parse(x.start), b: Date.parse(x.end), v: v === -32768 ? null : v / 100 }; });

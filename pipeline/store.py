@@ -10,9 +10,12 @@ each area (open point 1, decided by the owner 2026-12-20), composed once per ver
         out over 6 hours; the highs and lows of days 1 to 3 likewise;
     our next 12 hours (corr/): temperature, dew point and wind; the difference fades out over 3 hours, and the hour before leans halfway;
     the gust moves with our wind by the same factor; a gust not above the wind is none;
-    our type (type/) for the hours it covers, from the plane valid at the end of the hour: icing at 0.5, else snow at 0.5, else rain;
+    the type as shares of snow and ice, rain the rest (step 4c): our type (type/, the plane valid at the end of the hour: icing at 0.5, else
+        snow at 0.5, else rain) to its hour 7, handed over to the later type over its hours 7 to 10 (TYPE_BLEND); the later type is the NWS
+        grid's weather where it names one, else the NBM's type (held from its time); fog where the NBM's chance of visibility under 1 mile
+        is FOG_PCT or more (held from its time; none where the NBM has no such chance);
     the NWS grid (NDFD files, noaa-ndfd-pds): its temperature and dew point (the official half of days 1 to 3, and the cells the store
-        covers), its weather (the type after ours and the fog until step 4c) and its high and low periods.
+        covers), its weather (the later type, and the table the page reads) and its high and low periods.
 
 The station report ("now"), the highs and lows moved onto the curve (reach), the days, nights and words stay in the Worker: they depend on the
 place's local time and on the report.
@@ -69,7 +72,13 @@ def dec(el, a):
     return np.where(a == -32768, np.nan, a / sc + off)
 # the stored hourly fields, in plane order: name, scale (value = stored / scale), missing
 FIELDS = [('temp', 100, -32768), ('dpt', 100, -32768), ('wind', 100, -32768), ('gust', 100, -32768), ('wdir', 1, -32768), ('sky', 1, -32768),
-          ('pop', 1, -32768), ('thunder', 1, -32768), ('flags', 1, -32768), ('wx', 1, -1), ('qpf', 10000, -1), ('snow', 10000, -1)]
+          ('pop', 1, -32768), ('thunder', 1, -32768), ('flags', 1, -32768), ('wx', 1, -1), ('qpf', 10000, -1), ('snow', 10000, -1),
+          ('tsnow', 1000, -32768), ('tice', 1000, -32768)]
+# the type's shares from the NWS grid's weather, as worker/timeline.js typesOf counted them (each entry once; thunderstorms and hail as rain)
+KIND = {'rain': 'rain', 'rain_showers': 'rain', 'drizzle': 'rain', 'thunderstorms': 'rain', 'hail': 'rain', 'snow': 'snow', 'snow_showers': 'snow',
+        'freezing_rain': 'ice', 'freezing_drizzle': 'ice', 'sleet': 'ice', 'ice_pellets': 'ice'}
+FOG_PCT = 15                 # the NBM's chance of visibility under 1 mile that names fog (T8, chosen on development dates)
+TYPE_BLEND = {7: 0.75, 8: 0.5, 9: 0.25}     # our type's weight by its hour (0 to 9) in the handover to the later type (owner, 2026-12-21)
 COV = {'SChc': 'slight_chance', 'Chc': 'chance', 'Lkly': 'likely', 'Def': 'definite', 'Iso': 'isolated', 'Sct': 'scattered', 'Num': 'numerous',
        'Wide': 'widespread', 'Ocnl': 'occasional', 'Patchy': 'patchy', 'Areas': 'areas', 'Pds': 'periods', 'Frq': 'frequent', 'Brf': 'brief',
        'Inter': 'intermittent'}
@@ -317,6 +326,21 @@ def series(S, el, hours, sl):
     return out
 
 
+def held_nbm(S, el, hours, sl):
+    """(hours, cells) an NBM field at the latest of its times at or before each hour (NaN before its first and where it has none)"""
+    T, A_ = S['nbm']['inst'][el], S['nbm']['A']
+    out = np.full((len(hours), int(np.prod([x.stop - x.start for x in sl]))), np.nan)
+    cache = {}
+    for i, h in enumerate(hours):
+        q = max((q for q, (t, a, k) in enumerate(T) if t <= h), default=None)
+        if q is None or (q == len(T) - 1 and h > T[q][0] + 3):
+            continue
+        if q not in cache:
+            t, a, k = T[q]; cache[q] = N.dec(el, np.asarray(A_[a][k][sl])).reshape(-1)
+        out[i] = cache[q]
+    return out
+
+
 def window(S, el, s, e, sl):
     """an NBM window's plane (cells) in its stored units, or None"""
     x = S['nbm']['win'][el].get((s, e))
@@ -330,8 +354,9 @@ def blend(S, hours, sl, nb):
     """the stored fields of the cells of one band (step 4b, docs/REDESIGN.md section 2). sl selects the band (rows) of the NBM grid, nb the
     same rows on the NWS grid placed on the NBM grid. Returns {field: (hours, cells) float64 (NaN missing)} and the hi/lo values.
     The NBM fills temperature, dew point, wind, gust, direction, cloud cover, chance, amount, snowfall and thunder; our next 12 hours and our
-    days 1 to 3 (half the NWS value plus ours) replace its temperature, dew point and wind where they have them; the NWS grid's weather stays
-    the type after ours and the fog (step 4c); the cells are those the NWS grid covers."""
+    days 1 to 3 (half the NWS value plus ours) replace its temperature, dew point and wind where they have them; the type is ours, handed over
+    to the NWS grid's weather (else the NBM's type) over our hours 7 to 10 (step 4c); fog is the NBM's chance of visibility under 1 mile at
+    FOG_PCT or more; the cells are those the NWS grid covers."""
     G = S['ndfd']; nh = len(hours)
     f = lambda el, kind='f': held(G[el], hours, nb, kind).reshape(nh, -1) if G[el] else np.full((nh, nb_cells(nb)), np.nan)
     otemp = (f('temp') - 273.15) * 1.8 + 32; otd = (f('td') - 273.15) * 1.8 + 32       # the NWS grid (official): days 1 to 3 and the cells
@@ -394,6 +419,25 @@ def blend(S, hours, sl, nb):
                 sn, ic = S['type']['snow'][L][sl].reshape(-1), S['type']['ice'][L][sl].reshape(-1)
                 ok = np.isfinite(sn) & np.isfinite(ic)
                 tcode[k] = np.where(ok, np.where(ic >= 0.5, 3, np.where(sn >= 0.5, 2, 1)), 0)
+    # the type as shares of snow and ice (rain the rest): ours (one type) to its hour 7, then handed over to the later type by hour 10 (weights
+    # TYPE_BLEND); the later type is the NWS grid's weather where it names one, else the NBM's shares (T6); none where neither has one
+    WS = S['wxshare']
+    named = (wx >= 0) & WS['named'][np.clip(wx, 0, None)]
+    lsn = np.where(named, WS['snow'][np.clip(wx, 0, None)], held_nbm(S, 'snowshare', hours, sl) / 100)
+    lic = np.where(named, WS['ice'][np.clip(wx, 0, None)], held_nbm(S, 'iceshare', hours, sl) / 100)
+    lok = np.isfinite(lsn) & np.isfinite(lic)
+    osn = (tcode == 2).astype(np.float64); oic = (tcode == 3).astype(np.float64)
+    wo = np.zeros(nh)
+    if S['type'] is not None:
+        for L, v in enumerate(S['type']['t']):
+            if v - 1 in hours:
+                wo[hours.index(v - 1)] = TYPE_BLEND.get(L, 1.0) if L < 10 else 0.0
+    wo = wo[:, None] * (tcode > 0)
+    tsnow = np.where(tcode > 0, np.where(lok, wo * osn + (1 - wo) * lsn, osn), np.where(lok, lsn, np.nan))
+    tice = np.where(tcode > 0, np.where(lok, wo * oic + (1 - wo) * lic, oic), np.where(lok, lic, np.nan))
+    # fog: the NBM's chance of visibility under 1 mile at FOG_PCT or more; none where it has no such chance (past about 78 hours, and in areas
+    # without it)
+    fog = (held_nbm(S, 'vis1', hours, sl) >= FOG_PCT).astype(np.int8)
     # the chance: the NBM's 1-hour chance, else its 6-hour chance turned into one hour (POP_FIT); 0 where it has neither
     pop = np.zeros(temp.shape); psrc = np.zeros(temp.shape, np.int8)
     for k, h in enumerate(hours):
@@ -412,9 +456,10 @@ def blend(S, hours, sl, nb):
         if w is not None:
             thunder[k] = np.nan_to_num(window(S, 'tstm', w[0], w[1], sl), nan=0.0)
     thunder = np.minimum(thunder, pop)
-    flags = psrc + 4 * src + 16 * tcode
+    flags = psrc + 4 * src + 16 * tcode + 64 * fog
     out = {'temp': temp, 'dpt': dpt, 'wind': wind, 'gust': gust, 'wdir': wdir, 'sky': sky, 'pop': pop, 'thunder': thunder,
-           'flags': flags.astype(np.float64), 'wx': np.where(wx >= 0, wx, np.nan).astype(np.float64), 'qpf': qpf, 'snow': snow}
+           'flags': flags.astype(np.float64), 'wx': np.where(wx >= 0, wx, np.nan).astype(np.float64), 'qpf': qpf, 'snow': snow,
+           'tsnow': tsnow, 'tice': tice}
     for k_ in out:                       # the cells the NWS grid covers (its weather and, in the contiguous US, its half of days 1 to 3)
         out[k_] = np.where(cover[None, :], out[k_], np.nan)
     # the stated highs and lows, on the NWS grid's periods: ours (half the NWS value plus the correction) where our period holds the middle;
@@ -566,7 +611,7 @@ def compose(dom, T, V, VID, M, places, out):
             S_nbm['inst'].setdefault(q['el'], []).append((q['s'], q['a'], q['k']))
         else:
             S_nbm['win'].setdefault(q['el'], {})[(q['s'], q['e'])] = (q['a'], q['k'])
-    for el in N.SPEC:
+    for el in list(N.SPEC) + ['snowshare', 'iceshare']:
         S_nbm['inst'].setdefault(el, []); S_nbm['win'].setdefault(el, {})
         S_nbm['inst'][el].sort()
     if dom == 'conus':
@@ -602,6 +647,13 @@ def compose(dom, T, V, VID, M, places, out):
         log(dom, 'NWS grid', nshape, 'placed on the NBM grid', (ny, nx), 'by nearest point;', int((~out_).sum()), 'cells covered')
     nd, table, files = ndfd(T, D, nshape, remap, NWS_ELS)
     S = {'ndfd': nd, 'ours': None, 'days': None, 'type': None, 'nbm': S_nbm}
+    # each weather-table entry's type as shares (each named kind counted once per entry, as typesOf in worker/timeline.js); named where any
+    ws = np.zeros((2, len(table))); wn = np.zeros(len(table), bool)
+    for q, e_ in enumerate(table):
+        ks = [KIND[w['weather']] for w in e_ if w and w.get('weather') in KIND]
+        if ks:
+            wn[q] = True; ws[0, q] = ks.count('snow') / len(ks); ws[1, q] = ks.count('ice') / len(ks)
+    S['wxshare'] = {'snow': ws[0], 'ice': ws[1], 'named': wn}
     parts, corrx, daysx, typex = {}, None, None, None
     if dom == 'conus':
         corrx, corrm = part(M, 'corr', 3, T); daysx, daysm = part(M, 'days', 9, T); typex, typem = part(M, 'type', 3, T)
@@ -669,8 +721,9 @@ def compose(dom, T, V, VID, M, places, out):
     offs[0] = pos; bad_steps = 0
     with open(fn, 'wb') as fh, mp.get_context('fork').Pool(int(os.environ.get('WW_PROCS', '4'))) as pool:
         fh.write(b'\0' * pos)
-        for r, (blobs, rf, bc) in enumerate(pool.imap(band_tiles, range(ty))):
-            bad_steps += bc; refs.update(rf)
+        cnt = np.zeros(6, np.int64)
+        for r, (blobs, rf, bc, cn) in enumerate(pool.imap(band_tiles, range(ty))):
+            bad_steps += bc; refs.update(rf); cnt += cn
             for c, b_ in enumerate(blobs):
                 if b_:
                     fh.write(b_); pos += len(b_)
@@ -684,6 +737,8 @@ def compose(dom, T, V, VID, M, places, out):
             os.remove(os.path.join(TMP, f'nbm_{D["nbm"]}_{x}.npy'))
         except OSError:
             pass
+    log(dom, 'NBM snowfall in cell hours: %d; typed without snow %d, with no type %d; at chance 20 percent or more: %d; typed without snow %d,'
+        ' with no type %d' % tuple(cnt))
     if bad_steps:
         raise RuntimeError(f'{dom}: {bad_steps} hour planes after the hourly part differ from what the Worker draws from the steps')
     meta = {'version': VID, 'domain': dom, 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'),
@@ -692,7 +747,8 @@ def compose(dom, T, V, VID, M, places, out):
             'hours': [iso(h) for h in steps], 'hour_first': iso(hours[0]), 'hour_end': iso(hours[-1] + 1), 'hourly_to': iso(cut),
             'interp': INTERP,
             'fields': [{'name': n, 'scale': sc, 'missing': (65535 if mi == -1 else mi), 'uint16': mi == -1} for n, sc, mi in FIELDS],
-            'flags': 'pop source (0 none, 1 NBM 1-hour, 2 NBM 6-hour) + 4 x value source (0 NBM, 1 days 1 to 3, 2 next 12 hours) + 16 x our type (0 none, 1 rain, 2 snow, 3 ice)',
+            'flags': 'pop source (0 none, 1 NBM 1-hour, 2 NBM 6-hour) + 4 x value source (0 NBM, 1 days 1 to 3, 2 next 12 hours) + 16 x our type (0 none, 1 rain, 2 snow, 3 ice) + 64 x fog',
+            'types': 'tsnow and tice: the shares of snow and of ice (rain the rest); missing where no type',
             'pop12': [], 'temp_first': iso(hours[0]),
             'hilo': [{'kind': 'max' if el == 'maxt' else 'min', 'start': iso(s_), 'end': iso(e)} for el, s_, e in hl_iv],
             'windows': [[iso(s_), iso(e)] for s_, e in wins],
@@ -743,17 +799,23 @@ def band_tiles(r):
     j0, j1 = r * TILE, min(ny, (r + 1) * TILE)
     a0, a1 = j0 - oj, j1 - oj                    # the NWS rows of this band; NBM row j is NWS row j - oj, NBM column i NWS column i - oi
     blobs, refs, bad = [b''] * tx, {}, 0
+    cnt = np.zeros(6, np.int64)
     if a1 <= 0 or a0 >= NDFD_SHAPE[0]:
-        return blobs, refs, bad
+        return blobs, refs, bad, cnt
     c0, c1 = max(0, oi), min(nx, NDFD_SHAPE[1] + oi)
     r0, r1 = max(a0, 0), min(a1, NDFD_SHAPE[0])
     nb = (slice(r0, r1), slice(c0 - oi, c1 - oi)); sl = (slice(r0 + oj, r1 + oj), slice(c0, c1))
     vals, hl = blend(S, hours, sl, nb)
     rows, cols = r1 - r0, c1 - c0
+    # the NBM's snowfall in hours whose type has no snow (counted for the owner before 4c ships): hours with snowfall; of them typed without
+    # snow (rain or ice); of them with no type; the same three where the chance is 20 percent or more
+    sn_ = vals['snow'] > 0; ts_ = vals['tsnow']; p20 = vals['pop'] >= 20
+    nosn = np.isfinite(ts_) & (ts_ < 0.0005); notype = ~np.isfinite(ts_)
+    cnt[:] = [sn_.sum(), (sn_ & nosn).sum(), (sn_ & notype).sum(), (sn_ & p20).sum(), (sn_ & p20 & nosn).sum(), (sn_ & p20 & notype).sum()]
     for k_, h in enumerate(hours):
         if h >= cut and h % 3:
             base = hours.index(h - h % 3)
-            for fld in ('pop', 'thunder', 'wx', 'qpf', 'snow', 'flags'):
+            for fld in ('pop', 'thunder', 'wx', 'qpf', 'snow', 'flags', 'tsnow', 'tice'):
                 A, B = vals[fld][k_], vals[fld][base]
                 if not np.array_equal(np.isnan(A), np.isnan(B)) or not np.allclose(A[np.isfinite(A)], B[np.isfinite(B)], atol=1e-6):
                     bad += 1
@@ -790,7 +852,7 @@ def band_tiles(r):
             t[p_, rs:re_, cs - i0_:ce - i0_] = np.where(np.isfinite(v) & cov, np.rint(v), -32768).astype(np.int16); p_ += 1
         if any_:
             blobs[c] = zlib.compress(t.tobytes(), 6)
-    return blobs, refs, bad
+    return blobs, refs, bad, cnt
 
 
 def lcc_ij(g, lat, lon):
@@ -913,13 +975,40 @@ def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g, wins):
             gust[q] = gust[q] * (wind[q] / w0[q])
         if fin(gust[q]) and fin(wind[q]) and gust[q] <= wind[q]:
             gust[q] = nan
+    def latest(el, h):
+        T = S['nbm']['inst'][el]
+        b = [x for x in T if x[0] <= h]
+        if not b or (b[-1] is T[-1] and h > T[-1][0] + 3):
+            return nan
+        return nbv(b[-1][1], b[-1][2], el)
+    def wx_shares(e):
+        c = {'rain': 0, 'snow': 0, 'ice': 0}
+        for w in e or []:
+            k = KIND.get(w.get('weather')) if w else None
+            if k:
+                c[k] += 1
+        n = sum(c.values())
+        return None if not n else (c['snow'] / n, c['ice'] / n)
     out = []
     for q, h in enumerate(hours):
-        tc = 0
+        tc, wt = 0, 0.0
         if S['type'] is not None and h + 1 in S['type']['t']:
             L = S['type']['t'].index(h + 1); sn, ic = float(S['type']['snow'][L][j, i]), float(S['type']['ice'][L][j, i])
             if fin(sn) and fin(ic):
                 tc = 3 if ic >= 0.5 else 2 if sn >= 0.5 else 1
+                wt = 1.0 if L <= 6 else {7: 0.75, 8: 0.5, 9: 0.25}.get(L, 0.0)
+        wxc0 = nws('wx', h, True)
+        lt = wx_shares(table[wxc0]) if wxc0 is not None else None
+        if lt is None:
+            ls, li = latest('snowshare', h), latest('iceshare', h)
+            lt = (ls / 100, li / 100) if fin(ls) and fin(li) else None
+        if tc:
+            ot = (1.0 if tc == 2 else 0.0, 1.0 if tc == 3 else 0.0)
+            ty = ot if lt is None else (wt * ot[0] + (1 - wt) * lt[0], wt * ot[1] + (1 - wt) * lt[1])
+        else:
+            ty = lt
+        vz = latest('vis1', h)
+        fog = fin(vz) and vz >= FOG_PCT
         a6 = h // 6 * 6
         p1, p6 = win('pop', h, h + 1), win('pop', a6, a6 + 6)
         if p1 is not None:
@@ -942,7 +1031,8 @@ def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g, wins):
         wxc = nws('wx', h, True)
         out.append({'t': h, 'temp': temp[q], 'dpt': dpt[q], 'wind': wind[q], 'gust': gust[q], 'wdir': inst('wdir', h), 'sky': inst('sky', h),
                     'pop': pop, 'psrc': ps, 'src': src[q], 'tcode': tc, 'thunder': th, 'wx': table[wxc] if wxc is not None else None,
-                    'qpf': amt('qpf', 1.0), 'snow': amt('snow', 1000.0)})
+                    'qpf': amt('qpf', 1.0), 'snow': amt('snow', 1000.0), 'tsnow': ty[0] if ty else nan, 'tice': ty[1] if ty else nan,
+                    'fog': bool(fog)})
     # after the hourly part: what the Worker draws between the 3-hourly steps
     cut = W['cut']
     by = {x['t']: x for x in out}
@@ -962,7 +1052,7 @@ def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g, wins):
                 x[k] = va + f * (vb - va)
         if fin(x['gust']) and fin(x['wind']) and x['gust'] <= x['wind']:
             x['gust'] = nan
-        for k in ('pop', 'psrc', 'src', 'tcode', 'thunder', 'wx', 'qpf', 'snow'):
+        for k in ('pop', 'psrc', 'src', 'tcode', 'thunder', 'wx', 'qpf', 'snow', 'tsnow', 'tice', 'fog'):
             x[k] = a[k]
     clean = lambda v: None if isinstance(v, float) and v != v else v
     hl = []

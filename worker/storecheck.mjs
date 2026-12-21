@@ -43,7 +43,7 @@ const ctx = { waitUntil() {} };
 const H1 = 3600e3;
 const tzOf = (lon) => lon < -150 ? 'Pacific/Honolulu' : lon < -129 ? 'America/Anchorage' : lon < -114 ? 'America/Los_Angeles' : lon < -101 ? 'America/Denver'
   : lon < -87 ? 'America/Chicago' : lon > -68 && lon < -64 ? 'America/Puerto_Rico' : 'America/New_York';
-const TOL = { temp: 0.011, dpt: 0.011, wind: 0.011, gust: 0.011, sky: 0.5, wdir: 0.5, qpf: 1e-4, snow: 1e-4, pop: 0, thunder: 0, hilo: 0.011, windows: 0 };
+const TOL = { temp: 0.011, dpt: 0.011, wind: 0.011, gust: 0.011, sky: 0.5, wdir: 0.5, qpf: 1e-4, snow: 1e-4, tsnow: 6e-4, tice: 6e-4, pop: 0, thunder: 0, hilo: 0.011, windows: 0 };
 const bad = new Map(), worst = new Map(), threshold = [];
 const note = (k, s) => { if (!bad.has(k)) bad.set(k, []); bad.get(k).push(s); };
 let nPlaces = 0, nVals = 0;
@@ -67,7 +67,8 @@ for (const ref of R.places) {
   for (const h of st.hours) {
     const x = want.get(h.t);
     if (!x) { note('hours', `${P} ${new Date(h.t).toISOString()}: not in the reference`); continue; }
-    for (const k of ['temp', 'dpt', 'wind', 'gust', 'wdir', 'sky', 'pop', 'psrc', 'src', 'tcode', 'thunder', 'wx', 'qpf', 'snow']) {
+    for (const k of ['temp', 'dpt', 'wind', 'gust', 'wdir', 'sky', 'pop', 'psrc', 'src', 'tcode', 'thunder', 'wx', 'qpf', 'snow', 'tsnow', 'tice', 'fog']) {
+      if (k === 'fog' && !('fog' in h)) { note('fog', `${P}: the store has no type shares or fog`); break; }
       if (same(k, h[k], x[k])) continue;
       if (k === 'gust' && (h.gust == null) !== (x.gust == null) && Math.abs((h.gust ?? x.gust) - (h.wind ?? x.wind)) <= 0.02) {
         threshold.push(`${P} ${new Date(h.t).toISOString()} gust ${h.gust} / ${x.gust} at wind ${h.wind}`); continue;

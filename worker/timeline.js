@@ -115,6 +115,11 @@ function fogOf(wx) {
   const f = (wx || []).find((w) => w && w.weather === 'fog'); if (!f) return null;
   return /areas|widespread|definite|likely/.test(f.coverage || '') ? 'Fog' : 'Patchy Fog';
 }
+// the store's type (step 4c): the shares of snow and ice, rain the rest; none where the store has no type
+function sharesOf(s, i) {
+  if (s == null || i == null) return null;
+  return { rain: Math.max(0, 1 - s - i), snow: s, ice: i };
+}
 function typesOf(wx) {
   const o = { rain: 0, snow: 0, ice: 0 }; let n = 0;
   for (const w of wx || []) { const k = w && KIND[w.weather]; if (k) { o[k]++; n++; } }
@@ -228,7 +233,8 @@ function hoursFromStore(src, now) {
     if (x.t < start || x.t >= st.end) continue;
     const h = { t: x.t, temp: x.temp, dpt: x.dpt, sky: x.sky, wdir: x.wdir, wind: x.wind, gust: x.gust, pop: x.pop ?? 0,
       popBlock: x.psrc === 1 ? null : x.psrc === 2 ? [Math.floor(x.t / (6 * H1)) * 6 * H1, Math.floor(x.t / (6 * H1)) * 6 * H1 + 6 * H1] : x.popBlock,
-      thunder: x.thunder ?? 0, types: x.tcode ? { ...TCODE[x.tcode] } : typesOf(x.wx), fog: fogOf(x.wx), qpf: x.qpf ?? 0, snow: x.snow ?? 0,
+      thunder: x.thunder ?? 0, types: 'tsnow' in x ? sharesOf(x.tsnow, x.tice) : x.tcode ? { ...TCODE[x.tcode] } : typesOf(x.wx),
+      fog: 'fog' in x ? (x.fog ? 'Fog' : null) : fogOf(x.wx), qpf: x.qpf ?? 0, snow: x.snow ?? 0,
       src: x.src === 0 && st.base ? st.base : VSRC[x.src] };
     if (x.psrc) h.popSrc = PSRC[x.psrc];
     if (x.tcode) h.typeSrc = 'ours';
