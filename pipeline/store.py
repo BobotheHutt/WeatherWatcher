@@ -11,8 +11,8 @@ each area (open point 1, decided by the owner 2026-12-20), composed once per ver
     our next 12 hours (corr/): temperature, dew point and wind; the difference fades out over 3 hours, and the hour before leans halfway;
     the gust moves with our wind by the same factor; a gust not above the wind is none;
     the type as shares of snow and ice, rain the rest (step 4c): our type (type/, the plane valid at the end of the hour: icing at 0.5, else
-        snow at 0.5, else rain) to its hour 7, handed over to the later type over its hours 7 to 10 (TYPE_BLEND); the later type is the NWS
-        grid's weather where it names one, else the NBM's type (held from its time); fog where the NBM's chance of visibility under 1 mile
+        snow at 0.5, else rain) to its hour 7, handed over to the later type over its hours 7 to 10 (TYPE_BLEND); the later type is the NBM's
+        type shares (held from its time; LATER_TYPE), else the NWS grid's weather (Hawaii and Puerto Rico, where the NBM has no type); fog where the NBM's chance of visibility under 1 mile
         is FOG_PCT or more (held from its time; none where the NBM has no such chance);
     the NWS grid (NDFD files, noaa-ndfd-pds): its temperature and dew point (the official half of days 1 to 3, and the cells the store
         covers), its weather (the later type, and the table the page reads) and its high and low periods.
@@ -78,8 +78,8 @@ FIELDS = [('temp', 100, -32768), ('dpt', 100, -32768), ('wind', 100, -32768), ('
 KIND = {'rain': 'rain', 'rain_showers': 'rain', 'drizzle': 'rain', 'thunderstorms': 'rain', 'hail': 'rain', 'snow': 'snow', 'snow_showers': 'snow',
         'freezing_rain': 'ice', 'freezing_drizzle': 'ice', 'sleet': 'ice', 'ice_pellets': 'ice'}
 FOG_PCT = 15                 # the NBM's chance of visibility under 1 mile that names fog (T8, chosen on development dates)
-LATER_TYPE = 'nws'           # the type after ours: 'nws' (the NWS grid's weather where it names one, else the NBM's) or 'nbm' (the NBM's
-                             # type where it has one, else the NWS grid's weather; RESEARCH.md 43) - the owner decides
+LATER_TYPE = 'nbm'           # the type after ours: 'nbm' (the NBM's type shares where it has them, else the NWS grid's weather; RESEARCH.md
+                             # 43, decided by the owner 2026-12-21) or 'nws' (the NWS grid's weather where it names one, else the NBM's; T6)
 TYPE_BLEND = {7: 0.75, 8: 0.5, 9: 0.25}     # our type's weight by its hour (0 to 9) in the handover to the later type (owner, 2026-12-21)
 COV = {'SChc': 'slight_chance', 'Chc': 'chance', 'Lkly': 'likely', 'Def': 'definite', 'Iso': 'isolated', 'Sct': 'scattered', 'Num': 'numerous',
        'Wide': 'widespread', 'Ocnl': 'occasional', 'Patchy': 'patchy', 'Areas': 'areas', 'Pds': 'periods', 'Frq': 'frequent', 'Brf': 'brief',
@@ -357,7 +357,7 @@ def blend(S, hours, sl, nb):
     same rows on the NWS grid placed on the NBM grid. Returns {field: (hours, cells) float64 (NaN missing)} and the hi/lo values.
     The NBM fills temperature, dew point, wind, gust, direction, cloud cover, chance, amount, snowfall and thunder; our next 12 hours and our
     days 1 to 3 (half the NWS value plus ours) replace its temperature, dew point and wind where they have them; the type is ours, handed over
-    to the NWS grid's weather (else the NBM's type) over our hours 7 to 10 (step 4c); fog is the NBM's chance of visibility under 1 mile at
+    to the NBM's type shares (else the NWS grid's weather) over our hours 7 to 10 (step 4c); fog is the NBM's chance of visibility under 1 mile at
     FOG_PCT or more; the cells are those the NWS grid covers."""
     G = S['ndfd']; nh = len(hours)
     f = lambda el, kind='f': held(G[el], hours, nb, kind).reshape(nh, -1) if G[el] else np.full((nh, nb_cells(nb)), np.nan)
@@ -422,7 +422,7 @@ def blend(S, hours, sl, nb):
                 ok = np.isfinite(sn) & np.isfinite(ic)
                 tcode[k] = np.where(ok, np.where(ic >= 0.5, 3, np.where(sn >= 0.5, 2, 1)), 0)
     # the type as shares of snow and ice (rain the rest): ours (one type) to its hour 7, then handed over to the later type by hour 10 (weights
-    # TYPE_BLEND); the later type is the NWS grid's weather where it names one, else the NBM's shares (T6); none where neither has one
+    # TYPE_BLEND); the later type per LATER_TYPE (the NBM's shares, else the NWS grid's weather); none where neither has one
     WS = S['wxshare']
     named = (wx >= 0) & WS['named'][np.clip(wx, 0, None)]
     bsn, bic = held_nbm(S, 'snowshare', hours, sl) / 100, held_nbm(S, 'iceshare', hours, sl) / 100
