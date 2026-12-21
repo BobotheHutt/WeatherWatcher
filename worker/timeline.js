@@ -234,7 +234,7 @@ function hoursFromStore(src, now) {
     const h = { t: x.t, temp: x.temp, dpt: x.dpt, sky: x.sky, wdir: x.wdir, wind: x.wind, gust: x.gust, pop: x.pop ?? 0,
       popBlock: x.psrc === 1 ? null : x.psrc === 2 ? [Math.floor(x.t / (6 * H1)) * 6 * H1, Math.floor(x.t / (6 * H1)) * 6 * H1 + 6 * H1] : x.popBlock,
       thunder: x.thunder ?? 0, types: 'tsnow' in x ? sharesOf(x.tsnow, x.tice) : x.tcode ? { ...TCODE[x.tcode] } : typesOf(x.wx),
-      fog: 'fog' in x ? (x.fog ? 'Fog' : null) : fogOf(x.wx), qpf: x.qpf ?? 0, snow: x.snow ?? 0,
+      fog: 'fog' in x ? (x.fog ? 'Fog' : null) : fogOf(x.wx), ...('fogp' in x ? { fogChance: x.fogp } : {}), qpf: x.qpf ?? 0, snow: x.snow ?? 0,
       src: x.src === 0 && st.base ? st.base : VSRC[x.src] };
     if (x.psrc) h.popSrc = PSRC[x.psrc];
     if (x.tcode) h.typeSrc = 'ours';
