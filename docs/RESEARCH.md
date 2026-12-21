@@ -2972,6 +2972,50 @@ Findings:
 - Not tested here: the type and icing calls, which also take position (their research tables are not in R2), and partial dependence of the
   trees (what each input does), which is the next way to read them.
 
+## 45. Reading the learned precipitation estimate: what each input does (2026-12-21)
+
+Question: what did the trees of section 44 learn? `research/readtrees.py` (`results/readtrees.json.gz`) fits the live model's inputs and
+settings on the development dates and reads it on 150,000 held-out rows; `research/additive.py` (`results/additive.json.gz`) tests whether
+it is a sum of one curve per input. Nothing here changes the live model.
+
+**Importance** (held-out rows; the rise in log loss and the drop in CSI when one input is shuffled among the rows):
+
+| Input | Log loss rise | CSI drop |
+|---|---|---|
+| Strongest reflectivity within 2 cells (znear) | 0.0240 | 0.112 |
+| HRRR 2 m temperature | 0.0119 | 0.040 |
+| Distance to the nearest report with precipitation | 0.0118 | 0.037 |
+| Highest MRMS rate within 2 cells (ratemax) | 0.0114 | 0.058 |
+| Share of reports within 100 km with precipitation | 0.0065 | 0.026 |
+| Radar quality (RQI) | 0.0043 | 0.021 |
+| Reflectivity at the cell | 0.0039 | 0.017 |
+| Latitude, longitude | 0.0036, 0.0033 | 0.011, 0.011 |
+| Others (cloud cover, beam height, MRMS flag and snow share, HRRR rate and categories, ...) | 0.003 or less each | 0.009 or less |
+
+The HRRR's freezing rain and ice pellet categories do nothing; the MRMS flag adds little once the rate and reflectivity are in.
+
+**Responses** (partial dependence: the mean probability with one input set to each value, over the held-out rows where precipitation is
+possible, an echo of 5 dBZ or more within 2 cells or a report with precipitation within 100 km: 27% of the rows, 94% of the wet ones):
+- Reflectivity near the cell: 0.13 at none, 0.19 at 5 dBZ, rising to 0.27 at 35 dBZ and flat above.
+- MRMS rate nearby: a step, 0.17 at zero to 0.27 at 0.1 mm/h, then nearly flat (0.30 at 1 mm/h and above).
+- Reports: 0.19 with none of the reports within 100 km wet to 0.29 with all; 0.24 with the nearest wet report within 25 km, 0.16 at 300 km.
+- Temperature: 0.26 at -10 C falling to 0.15 at 30 C (light echoes in warm dry air often do not reach the ground).
+- Radar quality: 0.29 where it is poor, 0.21 where it is good (where the radar sees badly the model leans on the other inputs).
+- Position: 0.21 to 0.25 across the country, highest along the East Coast and in the far north and south.
+In pairs (reflectivity with temperature, with the reports; rate with distance) the effects add on each other with little sign of the
+response of one input changing with the other.
+
+**One curve per input** (boosted trees without position, each tree on one input; fitted and scored as section 44, held-out CSI):
+0.571 against the live model's 0.589, -0.018 [-0.028, -0.013] (West -0.028 [-0.037, -0.018], East -0.017 [-0.028, -0.011]).
+
+Findings:
+- **The model is mostly a sum of curves.** Of the 0.056 a 5-input straight-line formula loses (section 44), about two thirds is the shape of
+  the curves (steps and saturation, as the rate's step at 0.1 mm/h and reflectivity flat above 35 dBZ) and one third is interaction
+  (0.018, larger in the West). The curves are physical: echo strength and rate, how many and how near the wet reports are, and warm
+  dry air and poor radar coverage lowering the chance.
+- **A readable model would still lose skill**: the sum of curves is 0.018 CSI below the live model, an interval below zero, so by the ship
+  rule the live trees stay. The curves above are the way to explain the method (the About page names the inputs; it does not need more).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
