@@ -516,7 +516,8 @@ export function radarPart(hours, R, now) {
       for (const s of wetS) { s.qpf = h.qpf / wetS.length; s.snow = (h.snow || 0) / wetS.length; }
     }
     // a dry hour's amount follows its chance (RESEARCH 48): the NBM amount times our chance over the NBM's, where the NBM's is 1% or more
-    if (!wet && p != null && h.popNbm >= 1) h.qpf = (h.qpf || 0) * p / (h.popNbm / 100);
+    // snowfall by the same ratio, so the NBM's snow-to-liquid ratio is kept (decided by the owner 2026-12-21; no hourly snowfall to test on)
+    if (!wet && p != null && h.popNbm >= 1) { const r = p / (h.popNbm / 100); h.qpf = (h.qpf || 0) * r; h.snow = (h.snow || 0) * r; }
     if (p != null) { h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null; }
     if (h.thunder > h.pop) h.thunder = h.pop;
   }
