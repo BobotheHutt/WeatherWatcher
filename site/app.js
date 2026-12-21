@@ -1550,8 +1550,10 @@ const OVERLAY = {
     const SM = S.meta.storemap, b = S.meta.bounds, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)), [l1, l2] = lccUniforms(SM.grid);
     gl.uniform4f(U('u_mb'), b.west, b.east, my(b.north), my(b.south));
     gl.uniform4f(U('u_l1'), ...l1); gl.uniform4f(U('u_l2'), ...l2); gl.uniform2f(U('u_ln'), SM.grid.nx, SM.grid.ny);
-    gl.uniform1f(U('u_a'), B === A ? 0 : q.a); gl.uniform1f(U('u_op'), op);
+    const fl = B === A ? { none: true } : storeFlow(A.hour); if (!fl) return;
+    gl.uniform1f(U('u_a'), B === A ? 0 : q.a); gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_hf'), fl.none ? 0 : 1);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, st.tex); gl.uniform1i(U('u_k'), 4);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, fl.none ? st.tex : fl); gl.uniform1i(U('u_f'), 6);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
@@ -2008,10 +2010,10 @@ function fineProgram(gl) {
 const CT = { tex: new Map(), loading: {}, flow: new Map(), flowLoading: {}, cap: 48 };
 // the frames of a quad can be drawn: the radar images, the motion and the store's hours they need
 function quadReady(q, level, M = S.meta) {
-  if (q.frames[1].kind === 'hour') return !!storeTex(q.frames[1].hour, (q.frames[2].kind === 'hour' ? q.frames[2] : q.frames[1]).hour, M);
+  if (q.frames[1].kind === 'hour') return !!storeTex(q.frames[1].hour, (q.frames[2].kind === 'hour' ? q.frames[2] : q.frames[1]).hour, M) && !!storeFlow(q.frames[1].hour, M);
   return q.frames.every((f) => f.kind === 'hour' || coarseTex(level, f, M)) && (!M.long || !q.flow || !!coarseFlow(q.flow, M)) && (!!q.flow || !!storePair(q.frames, M));
 }
-function frameLoad(level, f, M = S.meta) { if (f.kind === 'hour') storeHour(f.hour, M); else coarseTex(level, f, M); }
+function frameLoad(level, f, M = S.meta) { if (f.kind === 'hour') { storeHour(f.hour, M); storeFlow(f.hour, M); } else coarseTex(level, f, M); }
 function coarseQuad(T, F = S.frames) {      // the frames around T (as finePair) and the motion that carries them: the radar forecast's, or the model hour's
   const n = F.length; if (!n) return null;
   const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
@@ -2023,7 +2025,7 @@ function coarseQuad(T, F = S.frames) {      // the frames around T (as finePair)
 }
 // ---- the store's kind and level per hour on its own grid (pipeline/store.py reg_code; meta.storemap), for the change to the NBM: the map
 // draws each point in the kind and level of the store cell the Worker reads there (worker/index.js lccIJ, rounded), as at the place --------
-const SMT = { data: new Map(), loading: {}, tex: new Map() };
+const SMT = { data: new Map(), loading: {}, tex: new Map(), flow: new Map(), flowLoading: {} };
 function storeHour(h, M = S.meta, sub = 'base') {        // the hour's values (one byte per cell, row 0 the grid's first row), or null while loading
   const SM = M.storemap, i = SM.hours.map(Date.parse).indexOf(h); if (i < 0 || !SM[sub]) return null;
   const k = SM[sub] + SM.names[i];
@@ -2036,6 +2038,26 @@ function storeHour(h, M = S.meta, sub = 'base') {        // the hour's values (o
       SMT.data.set(k, a); while (SMT.data.size > 10) SMT.data.delete(SMT.data.keys().next().value);
       if (map) map.triggerRepaint();
     }).catch(() => {}).finally(() => { delete SMT.loading[k]; });
+  return null;
+}
+// the motion of the chance from an hour to the next (pipeline/store.py hour_flows: cells per hour on a grid of half the size): a texture,
+// {none: true} where the store has none (the NBM's 6-hour chances: blended in place), or null while it loads
+function storeFlow(h, M = S.meta) {
+  const SM = M.storemap, i = SM.hours.map(Date.parse).indexOf(h), nm = SM.names[i], gl = OVERLAY.gl;
+  if (i < 0 || !SM.flow || !(SM.flow_names || []).includes(nm)) return { none: true };
+  const k = SM.flow + nm;
+  if (SMT.flow.has(k)) return SMT.flow.get(k);
+  if (!SMT.flowLoading[k] && gl) SMT.flowLoading[k] = fetch(`${DATA}/${k}.png`).then((r) => { if (!r.ok) throw new Error('store flow ' + r.status); return r.blob(); })
+    .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bmp); bmp.close();
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
+      SMT.flow.set(k, t);
+      while (SMT.flow.size > 6) { const [k0, t0] = SMT.flow.entries().next().value; gl.deleteTexture(t0); SMT.flow.delete(k0); }
+      if (map) map.triggerRepaint();
+    }).catch(() => {}).finally(() => { delete SMT.flowLoading[k]; });
   return null;
 }
 // the store texture for the frames of a quad: the first and the last hour among its frames of the change (luminance and alpha), or null
@@ -2134,8 +2156,8 @@ function satPreload() {        // the observed hour and the first hour of the fo
   if (!S.meta || !S.meta.sat) return; const lv = satLevel();
   SAT.frames.filter((f) => !f.cover).sort((a, b) => Math.abs(a.t - S.T) - Math.abs(b.t - S.T)).forEach((f) => satBlob(lv, f).catch(() => {}));
 }
-// the store's cloud cover (the share of the sky; pipeline/store.py, 0 to 100, 255 no value) at the cell the Worker reads at each point,
-// the two hours blended in place, over the same slate shade as the satellite images
+// the store's cloud cover (the share of the sky; pipeline/store.py, 0 to 100, 255 no value), read smoothly between the cells (bilinear;
+// at each cell center the cell's own value, which the Worker reads there), the two hours blended in place, over the same slate shade as the satellite images
 function coverProgram(gl) {
   const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
   gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
@@ -2144,11 +2166,8 @@ function coverProgram(gl) {
     uniform float u_a, u_ga, u_dim; uniform vec4 u_mb, u_l1, u_l2; uniform vec2 u_ln;
     ${STORE_GLSL}
     void main() {
-      vec2 ij = storeIJ(v_t); float c = 0.0;
-      if (ij.x >= 0.0) {
-        vec4 s = texture2D(u_k, (ij + 0.5) / u_ln); float ca = floor(s.r * 255.0 + 0.5), cb = floor(s.a * 255.0 + 0.5);
-        if (ca < 254.5 && cb < 254.5) c = mix(ca, cb, u_a) / 100.0;
-      }
+      vec2 p = storeXY(v_t), ca = storeLin(p, 0.0, 0.0), cb = storeLin(p, 1.0, 0.0); float c = 0.0;
+      if (ca.y > 0.5 && cb.y > 0.5) c = mix(ca.x, cb.x, u_a) / 100.0;
       float a = c * 0.85; vec3 col = vec3(0.88, 0.89, 0.91);
       gl_FragColor = u_ga * vec4(col * a + vec3(0.10, 0.13, 0.18) * u_dim * (1.0 - a), a + (1.0 - a) * u_dim);
     }`));
@@ -2394,7 +2413,7 @@ document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () =
 // counties they name, from vector tiles of the NWS zone shapefiles (pipeline/alertzones.py). The list comes from the Worker
 // (/v1/alerts, kept 1 minute) and is fetched again every 2 minutes while the page is shown. A tap lists the alerts at that spot.
 // Outlooks (hazardous weather, hydrologic) are not drawn: they cover large areas on most days and are not alerts in effect.
-const AL = { on: store.get('ww.alerts') !== '0', zones: null, zonesLoading: null, list: [], by: {}, at: 0, loading: false, bound: false, sel: null };
+const AL = { on: store.get('ww.alerts') !== '0', key: null, zones: null, zonesLoading: null, list: [], by: {}, at: 0, loading: false, bound: false, sel: null };
 const AL_KINDS = ['z', 'f', 'c'], AL_SEV = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
 const alRank = (a) => hzRank(sigOf(a.e)) * 10 + (AL_SEV[a.s] || 0);
 const alCol = (a) => hzColor(sigOf(a.e), a.e);
@@ -2406,10 +2425,21 @@ function alLoad(force) {
     .then((d) => { AL.list = (d.a || []).filter((a) => !/outlook/i.test(a.e) && Date.parse(a.end || 0) > Date.now()); AL.at = Date.now(); alSet(); })
     .catch(() => {}).finally(() => { AL.loading = false; });
 }
-// for each zone the alert drawn there is the most serious one (warning, then watch, then advisory, then statement)
+// the time the map shows (the slider's on the Precipitation, Radar and Clouds layers; now on the Snow layer) and the alerts in effect
+// then, from their onset to their end: only those are drawn
+function alTime() { return S.meta && S.layer !== 'snow' ? Date.parse(S.meta.issued) + S.T * 60000 : Date.now(); }
+const alIn = (a, t) => (!a.on || Date.parse(a.on) <= t) && (!a.end || Date.parse(a.end) > t);
+function alTimeChanged() {
+  const t = alTime(), key = AL.list.map((a, i) => (alIn(a, t) ? i : '')).join() + '|' + alFillOp();
+  if (key !== AL.key) alSet();
+}
+// the fills are light on the Precipitation and Radar layers, so the precipitation drawn over them stands out; the outlines are kept
+function alFillOp() { const d = S.theme === 'dark'; return S.layer === 'precip' ? (d ? 0.1 : 0.08) : d ? 0.26 : 0.22; }
+// for each zone the alert drawn there is the most serious one in effect (warning, then watch, then advisory, then statement)
 function alSet() {
-  const by = {}, top = { z: {}, f: {}, c: {} };
-  AL.list.forEach((a, i) => { for (const k of AL_KINDS) for (const id of a[k] || []) {
+  const by = {}, top = { z: {}, f: {}, c: {} }, t = alTime();
+  AL.key = AL.list.map((a, i) => (alIn(a, t) ? i : '')).join() + '|' + alFillOp();
+  AL.list.forEach((a, i) => { if (!alIn(a, t)) return; for (const k of AL_KINDS) for (const id of a[k] || []) {
     (by[k + id] = by[k + id] || []).push(i);
     const t = top[k][id]; if (t == null || alRank(a) > alRank(AL.list[t])) top[k][id] = i;
   } });
@@ -2421,17 +2451,18 @@ function alSet() {
     const filt = ids.length ? ['match', ['get', 'id'], ids, true, false] : ['==', ['get', 'id'], ''];
     for (const t of ['fill', 'line']) {
       const id = 'al-' + k + '-' + t;
-      map.setFilter(id, filt); map.setPaintProperty(id, t + '-color', col);
+      map.setFilter(id, filt); map.setPaintProperty(id, t + '-color', col); if (t === 'fill') map.setPaintProperty(id, 'fill-opacity', alFillOp());
       map.setLayoutProperty(id, 'visibility', AL.on && ids.length ? 'visible' : 'none');        // tiles of a kind load only while it is in use
     }
   }
-  map.getSource('al-poly').setData({ type: 'FeatureCollection', features: AL.list.map((a, i) => a.g ? { type: 'Feature', geometry: a.g, properties: { i, col: alCol(a), r: alRank(a) } } : null).filter(Boolean) });
+  if (map.getLayer('al-poly-fill')) map.setPaintProperty('al-poly-fill', 'fill-opacity', alFillOp());
+  map.getSource('al-poly').setData({ type: 'FeatureCollection', features: AL.list.map((a, i) => a.g && alIn(a, t) ? { type: 'Feature', geometry: a.g, properties: { i, col: alCol(a), r: alRank(a) } } : null).filter(Boolean) });
   for (const id of ['al-poly-fill', 'al-poly-line']) map.setLayoutProperty(id, 'visibility', AL.on ? 'visible' : 'none');
   if (AL.sel) alCard();
 }
 function alLayers() {
   if (!map || !map.getLayer('overlay')) return;
-  const d = S.theme === 'dark', fillOp = d ? 0.26 : 0.22, firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
+  const fillOp = alFillOp(), firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
   if (!map.getSource('al-poly')) {
     map.addSource('al-poly', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     // fills under the radar, outlines over it and under the place names
@@ -2586,11 +2617,30 @@ function coarseFlow(name, M = S.meta) {
 // the store cell at a point of the radar rectangle (as worker/index.js lccIJ, rounded; (-1, -1) outside the grid), and a map byte's kind
 // and level in the lut's colors (pipeline/store.py reg_code: 12 x chance class + 4 x kind + level; 255 no value)
 const STORE_GLSL = `
-    vec2 storeIJ(vec2 t) {
+    vec2 storeXY(vec2 t) {      // the point in grid cells, unrounded (cell centers at whole numbers)
       float lon = radians(mix(u_mb.x, u_mb.y, t.x)), lat = 2.0 * atan(exp(mix(u_mb.z, u_mb.w, t.y))) - 1.5707963;
       float d = mod(lon - u_l1.z + 3.1415927, 6.2831853) - 3.1415927, rho = u_l1.y / pow(tan(0.7853982 + 0.5 * lat), u_l1.x);
-      vec2 ij = floor(vec2((rho * sin(u_l1.x * d) - u_l2.x) / u_l2.z, (u_l1.w - rho * cos(u_l1.x * d) - u_l2.y) / u_l2.w) + 0.5);
+      return vec2((rho * sin(u_l1.x * d) - u_l2.x) / u_l2.z, (u_l1.w - rho * cos(u_l1.x * d) - u_l2.y) / u_l2.w);
+    }
+    vec2 storeIJ(vec2 t) {
+      vec2 ij = floor(storeXY(t) + 0.5);
       return ij.x < 0.0 || ij.y < 0.0 || ij.x >= u_ln.x || ij.y >= u_ln.y ? vec2(-1.0) : ij;
+    }
+    // a byte of one hour (ch 0 luminance, 1 alpha) at cell ij; 255 outside the grid
+    float storeByte(vec2 ij, float ch) {
+      if (ij.x < 0.0 || ij.y < 0.0 || ij.x >= u_ln.x || ij.y >= u_ln.y) return 255.0;
+      vec4 s = texture2D(u_k, (ij + 0.5) / u_ln); return floor((ch < 0.5 ? s.r : s.a) * 255.0 + 0.5);
+    }
+    // bilinear between the four cells around p, of the cells with a value: (value, share of the weight with a value). Chance mode (m 1)
+    // reads the chance class (byte / 12), cover mode (m 0) the byte; at a cell center it is that cell's own value
+    vec2 storeLin(vec2 p, float ch, float m) {
+      vec2 f = floor(p), w = p - f; float s = 0.0, sw = 0.0;
+      for (int k = 0; k < 4; k++) {
+        vec2 o = vec2(mod(float(k), 2.0), floor(float(k) / 2.0)), wt = mix(1.0 - w, w, o);
+        float b = storeByte(f + o, ch), ww = wt.x * wt.y;
+        if (b < 254.5) { s += ww * (m > 0.5 ? floor(b / 12.0) : b); sw += ww; }
+      }
+      return vec2(sw > 0.0 ? s / sw : 0.0, sw);
     }
     vec4 storeColor(float v) {
       v = floor(v + 0.5); if (v > 254.5) return vec4(0.0);
@@ -2598,24 +2648,37 @@ const STORE_GLSL = `
       float k = floor(v / 4.0), lv = v - 4.0 * k, z = k > 0.5 && k < 1.5 ? 5.0 + 10.0 * lv : 15.0 + 10.0 * lv;
       return texture2D(u_lut, vec2(z / 100.0, (k < 0.5 ? 0.5 : k < 1.5 ? 1.5 : 3.5) / 4.0));
     }`;
-// the store's hours after the states (rule 3): wet where the chance class, blended in place between the two hours, is 10 or more (50% or
-// more); exactly the hour's own class at its start. The color is the kind and level of the nearer hour.
+// the store's hours after the states (rule 3): each hour's chance class read smoothly between the cells (bilinear), the two hours moved
+// along the motion between them (pipeline/store.py hour_flows; none where the NBM has only its 6-hour chance) and blended; drawn where it
+// is above 9.5, halfway between the classes of 45% and 50%, so at each cell center exactly where that cell's chance is 50% or more. The
+// color is the kind and level of the nearer hour, read smoothly in the same way.
 function hourProgram(gl) {
   const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
   const P = gl.createProgram();
   gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
     + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
-    uniform sampler2D u_k; uniform sampler2D u_lut; uniform float u_a; uniform float u_op; uniform vec4 u_mb; uniform vec4 u_l1; uniform vec4 u_l2; uniform vec2 u_ln;
+    uniform sampler2D u_k; uniform sampler2D u_lut; uniform sampler2D u_f; uniform float u_a; uniform float u_op; uniform float u_hf;
+    uniform vec4 u_mb; uniform vec4 u_l1; uniform vec4 u_l2; uniform vec2 u_ln;
     ${STORE_GLSL}
+    vec4 colorLin(vec2 p, float ch) {      // the kind and level's color, bilinear between the four cells with a value
+      vec2 f = floor(p), w = p - f; vec4 c = vec4(0.0); float sw = 0.0;
+      for (int k = 0; k < 4; k++) {
+        vec2 o = vec2(mod(float(k), 2.0), floor(float(k) / 2.0)), wt = mix(1.0 - w, w, o);
+        float b = storeByte(f + o, ch), ww = wt.x * wt.y;
+        if (b < 254.5) { c += ww * storeColor(b); sw += ww; }
+      }
+      return sw > 0.0 ? c / sw : vec4(0.0);
+    }
     void main() {
-      vec2 ij = storeIJ(v_t); if (ij.x < 0.0) { gl_FragColor = vec4(0.0); return; }
-      vec4 s = texture2D(u_k, (ij + 0.5) / u_ln);
-      float va = floor(s.r * 255.0 + 0.5), vb = floor(s.a * 255.0 + 0.5), v = u_a < 0.5 ? va : vb;
-      if (v > 254.5) { gl_FragColor = vec4(0.0); return; }
-      float c = mix(floor(min(va, 251.0) / 12.0), floor(min(vb, 251.0) / 12.0), u_a);
-      if (c < 9.9995) { gl_FragColor = vec4(0.0); return; }
-      vec4 col = storeColor(v); float a = col.a * u_op;
+      vec2 p = storeXY(v_t);
+      vec2 d = u_hf * (texture2D(u_f, (p + 0.5) / u_ln).rg * 255.0 - 128.0) * 0.5;      // cells per hour, from the first hour to the second
+      vec2 pa = p - u_a * d, pb = p + (1.0 - u_a) * d;
+      vec2 ca = storeLin(pa, 0.0, 1.0), cb = storeLin(pb, 1.0, 1.0);
+      float sa = ca.y * (1.0 - u_a), sb = cb.y * u_a; if (sa + sb < 0.25) { gl_FragColor = vec4(0.0); return; }
+      float c = (ca.x * sa + cb.x * sb) / max(sa + sb, 1e-6);
+      float e = smoothstep(9.35, 9.65, c); if (e <= 0.0) { gl_FragColor = vec4(0.0); return; }
+      vec4 col = u_a < 0.5 ? colorLin(pa, 0.0) : colorLin(pb, 1.0); float a = col.a * e * u_op;
       gl_FragColor = vec4(col.rgb * a, a);
     }`));
   gl.linkProgram(P); if (!gl.getProgramParameter(P, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(P));
@@ -2787,6 +2850,7 @@ const tPos = (T) => (T <= RADAR_END ? T : T <= STATE_END ? RADAR_END + (T - RADA
 const posT = (p) => (p <= RADAR_END ? p : p <= P_STATE ? RADAR_END + (p - RADAR_END) / MODEL_K : STATE_END + (p - P_STATE) / HOUR_K);
 function updateLabels() {
   if (document.activeElement !== $('slider')) $('slider').value = tPos(S.T);
+  alTimeChanged();
   const T = S.T, m = Math.round(T), t = new Date(Date.parse(S.meta.issued) + T * 60000);
   // two lines in every state, so the box never changes size: the clock time, then what the frame is
   $('tlabel').textContent = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -2887,7 +2951,7 @@ function setLayer(l) {
   if (raw !== !!S.raw) { S.raw = raw; PT.listKey = null; if (S.meta) { S.frames = framesOf(S.meta); fineSetup(); } }
   document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === (S.raw && S.layer === 'precip' ? 'radar' : S.layer)));
   $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : S.raw ? 'Radar reflectivity' : 'Precipitation';
-  skiVis();
+  skiVis(); alTimeChanged();
   if (S.layer === 'snow') { if (S.playing) setPlaying(false); arrowsVis(); snowUI(); if (map) map.triggerRepaint(); return; }
   if (!S.meta || !S.frames.length) return;
   setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T));

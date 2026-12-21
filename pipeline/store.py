@@ -778,10 +778,12 @@ def compose(dom, T, V, VID, M, places, out):
             for q, nm in enumerate(names):          # row 0 is the grid's row 0 (its first point, the southwest corner)
                 f_ = os.path.join(out, 'store', VID, sub, nm + '.png')
                 Image.fromarray(G[q], 'L').save(f_, optimize=True); nb[sub] += os.path.getsize(f_)
-        regional = {'base': f'store/{VID}/map/', 'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names,
-                    'grid': g, 'encoding': REG_ENC, 'cover_encoding': COVER_ENC}
+        nb['flow'], fnames = hour_flows(rgrid, names, os.path.join(out, 'store', VID, 'flow'))
+        regional = {'base': f'store/{VID}/map/', 'cover': f'store/{VID}/cover/', 'flow': f'store/{VID}/flow/', 'hours': [iso(hours[k]) for k in reg['hours']],
+                    'names': names, 'grid': g, 'encoding': REG_ENC, 'cover_encoding': COVER_ENC, 'flow_encoding': FLOW_ENC,
+                    'flow_names': fnames}
         log(dom, 'map:', len(names), 'hours,', int((rgrid[0] != 255).sum()), 'cells,', round(nb['map'] / 1e6, 1), 'MB of kind, level and chance,',
-            round(nb['cover'] / 1e6, 1), 'MB of cloud cover')
+            round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(nb['flow'] / 1e6, 1), 'MB of motion')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
     return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
 
@@ -907,6 +909,35 @@ REG_HOURS = 54                # the map's hours after the version: a store up to
 REG_ENC = ('PNG per hour on the store grid, row 0 the first point: 12 x chance class (the chance of precipitation in percent // 5, 0 to 20) + '
            '4 x kind (0 rain, 1 snow, 2 ice) + level (1 light, 2 moderate, 3 heavy); 255 no value')
 COVER_ENC = 'PNG per hour on the store grid, row 0 the first point: the cloud cover in percent (0 to 100); 255 no value'
+
+
+FLOW_ENC = ('PNG per hour named in flow_names (none where the NBM has only its 6-hour chance) on every second point of the store grid (row 0 the first): the motion of the chance of precipitation '
+            'from that hour to the next, in grid cells per hour, red along i and green along j, 128 + 2 x cells')
+FLOW_SIG = 4.0                # smoothing of the motion (cells of the half-size grid), as the radar forecast's (pipeline/nowcast.py SIG_FLOW)
+
+
+def hour_flows(rgrid, names, d):
+    """the motion between consecutive hours of the map (the page moves the 50% area along it between hours, as it moved the HRRR hours):
+    DIS optical flow between the chance fields (12 x class, 0 where no value) on a grid of half the size, smoothed; written as PNGs"""
+    import cv2
+    from PIL import Image
+    os.makedirs(d, exist_ok=True)
+    ny, nx = rgrid.shape[1:]
+    half = lambda q: cv2.resize(np.where(rgrid[q] == 255, 0, (rgrid[q] // 12) * 12).astype(np.uint8), (nx // 2, ny // 2), interpolation=cv2.INTER_AREA)
+    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+    enc = lambda a_: np.clip(np.rint(128 + 2 * a_), 0, 255).astype(np.uint8)
+    same = [bool((rgrid[q] == rgrid[q + 1]).all()) for q in range(len(names) - 1)]
+    size, done = 0, []
+    for q in range(len(names) - 1):
+        # where the NBM has only its 6-hour chance the hours of a block are equal and the next block is 6 hours of travel away: no motion
+        # there (the page blends in place), so the drawn area is the block's for its whole 6 hours, as the timeline's hours are
+        if same[q] or (q + 1 < len(same) and same[q + 1]) or (q > 0 and same[q - 1]):
+            continue
+        fl = cv2.GaussianBlur(dis.calc(half(q), half(q + 1), None), (0, 0), FLOW_SIG) * 2      # cells of the full grid per hour
+        f_ = os.path.join(d, names[q] + '.png')
+        Image.fromarray(np.dstack([enc(fl[..., 0]), enc(fl[..., 1]), np.zeros(fl.shape[:2], np.uint8)]), 'RGB').save(f_, optimize=True)
+        size += os.path.getsize(f_); done.append(names[q])
+    return size, done
 
 
 def reg_code(qpf, snow, tsnow, tice, pop):
