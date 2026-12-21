@@ -31,9 +31,11 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
         d = meta['precip']['base'] if m <= S['precip_last'] else meta['transition']['base']
         a = np.asarray(Image.open(os.path.join(long_dir, d, 'regional', nm + '.png')))
         img[m] = a[..., 0] if a.ndim == 3 else a
-    nm_ = json.load(open(os.path.join(nbm_dir, 'meta.json')))
-    planes = np.frombuffer(zlib.decompress(open(os.path.join(nbm_dir, 'chance.bin'), 'rb').read()), np.uint8).reshape(nm_['shape'])
-    ends = {dt.datetime.fromisoformat(e.rstrip('Z')): i for i, e in enumerate(nm_['hour_ends'])}
+    planes, ends = None, {}
+    if any(h['fit'] for h in L['hours']):              # the NBM file is needed only for fitted hours
+        nm_ = json.load(open(os.path.join(nbm_dir, 'meta.json')))
+        planes = np.frombuffer(zlib.decompress(open(os.path.join(nbm_dir, 'chance.bin'), 'rb').read()), np.uint8).reshape(nm_['shape'])
+        ends = {dt.datetime.fromisoformat(e.rstrip('Z')): i for i, e in enumerate(nm_['hour_ends'])}
     w3 = np.array(json.load(gzip.open(os.path.join(ROOT, 'research', 'results', 't3.json.gz')))['coef'])
     w3b = np.array(json.load(gzip.open(os.path.join(ROOT, 'research', 'results', 't3b.json.gz')))['coef'])
     h1 = t0.replace(minute=0, second=0) + dt.timedelta(hours=1); a1 = (h1 - t0).total_seconds() / 60

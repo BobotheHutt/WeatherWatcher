@@ -4,6 +4,10 @@ The rule: nothing on the page contradicts anything else on the page. This audit 
 same quantity for the same place and time from different sources, so they can disagree. It was started after a page in Richland, WA said
 "Light rain for at least the next 90 minutes" while the 11 PM hour, entirely inside those 90 minutes, said 12%.
 
+**Status 2026-12-21.** Step 5 of `docs/REDESIGN.md` (built and checked on the working branch, not yet live) removes the causes of rows 1 to 7
+and 14: the radar part is in the timeline, the page reads only the timeline, and the map draws the same states, with the type and
+level of the store cell the timeline reads at each point. Row 11 (the map's model hours after the radar part) is step 6.
+
 ## The cause is the design
 
 The timeline (`worker/timeline.js`, SYSTEM.md Part 10) was meant to be the one source of every number, word and icon. It is not:

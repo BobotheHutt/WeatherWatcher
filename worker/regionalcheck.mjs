@@ -49,7 +49,7 @@ if (img.some((x) => x.w !== g.nx || x.h !== g.ny)) { console.log('FAIL: image si
 const T = M.hours.map(Date.parse);
 let seed = 12345; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const pts = [];
-if (placesPath) for (const s of JSON.parse(fs.readFileSync(placesPath, 'utf8'))) pts.push([+s.lat, +s.lon, 'place']);
+if (placesPath) for (const s of JSON.parse(fs.readFileSync(placesPath, 'utf8'))) pts.push(Array.isArray(s) ? [+s[0], +s[1], 'place'] : [+s.lat, +s.lon, 'place']);      // [lat, lon] or {lat, lon}
 for (let k = 0; k < +nS; k++) pts.push([24 + rnd() * 26, -125 + rnd() * 58, 'sample']);
 const ctx = { waitUntil() {} }, bad = [], kinds = [0, 0, 0], levels = [0, 0, 0, 0];
 let n = 0, nv = 0, none = 0, outside = 0;

@@ -62,6 +62,11 @@ jobs:
       - name: Check, place by place, what the Worker reads against the store's rules
         if: steps.done.outputs.skip != '1'
         run: node worker/storecheck.mjs "$RUNNER_TEMP/out" "$RUNNER_TEMP/ref.json" "$RUNNER_TEMP/mirror"
+      - name: Check the map's kind and level images against the store as the Worker reads it (docs/REDESIGN.md step 5c)
+        if: steps.done.outputs.skip != '1'
+        run: |
+          v=$(python -c "import json; print(json.load(open('$RUNNER_TEMP/out/store/latest.json'))['path'])")
+          node worker/regionalcheck.mjs "$RUNNER_TEMP/out" "$v" pipeline/storeplaces.json 3000
       - name: Upload (the pointer last), and delete versions older than 6 hours
         if: steps.done.outputs.skip != '1'
         run: |

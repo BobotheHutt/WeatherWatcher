@@ -65,7 +65,7 @@ jobs:
         env:
           WW_STATIONS: ${{ runner.temp }}/stations.json      # the learned precipitation step records its inputs at these stations
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
-      - name: Check the map against the places, upload the run to R2, then name it in the manifest
+      - name: Check the map and the radar part against the places, upload the run to R2, then name it in the manifest
         if: steps.have.outputs.detail != ''
         run: |
           set -e
@@ -82,6 +82,18 @@ jobs:
           [ -f "$RUNNER_TEMP/stations.json" ] || aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
           python pipeline/mapcheck.py "$o" "$d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/mapcheck.json"
           node pipeline/mapcheck.mjs "$RUNNER_TEMP/mapcheck.json" "$d/radar/soon/latest.json" "$d"
+          # the radar part to 330 minutes at every station (docs/REDESIGN.md step 5d): each step as the Worker reads it against the published
+          # frames, each hour's chance against the research code's own fit with the NBM file the run used (pipeline/radarref.py), and the
+          # timeline's own checks (worker/radarcheck.mjs). A difference stops the run here as above
+          nr=$(python -c "import json,sys; r=(json.load(open(sys.argv[1])).get('transition') or {}).get('nbm_run') or ''; print(r[:13].replace('-','').replace('T',''))" "$o/meta.json")
+          mkdir -p "$RUNNER_TEMP/nbm"
+          if [ -n "$nr" ]; then
+            aws s3 cp --endpoint-url "$R2" "s3://ww-data/nbm1h/$nr/meta.json" "$RUNNER_TEMP/nbm/meta.json" --only-show-errors &
+            aws s3 cp --endpoint-url "$R2" "s3://ww-data/nbm1h/$nr/chance.bin" "$RUNNER_TEMP/nbm/chance.bin" --only-show-errors &
+            wait
+          fi
+          python pipeline/radarref.py "$o" "$d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/nbm" "$RUNNER_TEMP/radarref.json"
+          node worker/radarcheck.mjs "$d" "$RUNNER_TEMP/radarref.json"
           imm="public, max-age=86400, immutable"
           if [ -d "$d/radar/v2" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
