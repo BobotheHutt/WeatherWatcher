@@ -329,6 +329,7 @@ export function build(src, now = Date.now()) {
   const S = src.store ? statedFromStore(src, C) : stated(src, C), notes = [];
   // the inputs of the shared steps below, as they are now (the check of the store compares them: worker/storecheck.mjs)
   if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
+  const R = radarPart(hours, src.radar, now);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
   reach(hours, [...S.hi.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: true })), ...S.lo.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: false }))], notes);
@@ -362,8 +363,9 @@ export function build(src, now = Date.now()) {
     const st = (day ? S.hi : S.lo).find((s) => s.k === x.k);
     // partial: the forecast ends inside it (the first day and night are what is left of them, and are not partial)
     const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
+    const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null);
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
-      summarize(x.hrs, day, popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null)));
+      summarize(x.hrs, day, day && x.k === todayK ? restOfToday(per, x.hrs, R) : per));
     // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;
@@ -377,10 +379,11 @@ export function build(src, now = Date.now()) {
   const cur = hours.find((h) => h.t <= now && now < h.t + H1) || fut[0];
   // the next precipitation in the next 48 hours: the first spell of hours with a chance of 50% or more, until the chance falls below 30%;
   // without one, the hour with the highest chance (the summary line of the page says these in words)
-  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.pop >= 50);
+  // an hour with a wet radar step is precipitation (REDESIGN section 3 rule 2), whatever its chance
+  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || h.pop >= 50);
   let next = null;
   if (i0 >= 0) {
-    const rest = n48.slice(i0), e = rest.findIndex((h) => h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
+    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
     next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
   } else {
     // no likely spell: the first of today, tonight, tomorrow and tomorrow night with a chance of 20% or more, with that period's own chance
@@ -393,7 +396,7 @@ export function build(src, now = Date.now()) {
   }
   const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t;
   const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: src.manifest ? Date.parse(src.manifest.time) : null, versions: versions(src),
-    hours, days: D, nights: N, next, notes,
+    hours, days: D, nights: N, next, notes, radar: R ? R.out : null,
     // now: the station report when it is less than 90 minutes old, else the forecast for the current hour
     now: cur ? { t: fresh ? o.t : cur.t, src: fresh ? 'station' : 'forecast', station: fresh ? o.station : null, temp: cur.temp, dpt: cur.dpt, rh: cur.rh,
       feels: cur.feels, wind: cur.wind, gust: cur.gust, wdir: cur.wdir, sky: cur.sky, day: cur.day, word: fresh && o.text ? o.text : cur.word,
@@ -462,6 +465,77 @@ export function popPeriod(P, hrs, lead) {
   return { v: Math.round(100 * sig(z)), src: 'nbm-day' };
 }
 
+// ---- the radar part (docs/REDESIGN.md section 3 rules 1, 2, 4 and 5; step 5b) ----------------------------------------------------------
+// R: the radar part at the place (worker/index.js soonPart: steps every 5 minutes from the issue to 330 minutes, each hour's fitted chance).
+// A step is wet where the drawn value at the place is 0.5 or more (code 11 or more), as the map draws it. An hour with a wet step is shown
+// by its state; its chance (used by the day, never shown for it) is how often such an hour measured 0.01 in or more. A dry hour has its
+// fitted chance. Tested: the current hour, research/h0.py (RESEARCH 47); H+1, RESEARCH 34; H+2 to H+5, RESEARCH 36; the wet hours' rates
+// and the rest of today, RESEARCH 37 (T10).
+export const RADAR_FIT = {
+  wetHour: [0.4526, 0.4163, 0.4092, 0.4521, 0.5087],                      // H+1 ... H+5 (research/results/t10.json.gz rate_wet_hour_dev)
+  h0: { i: -2.3121, nbm: 0.6533, wet: 2.7148 },                            // the issue's hour: logit of the NBM 1-hour chance, drawn wet
+  // the rest of today (t10.json.gz coef): intercept, logit(NBM day chance), logit(radar hours combined), now wet, rest of the issue's
+  // hour wet, share of the window the radar hours cover, that share times logit(NBM day chance)
+  day: [0.8391, 0.7997, 0.1919, 0.456, 0.4479, -2.5324, -0.2992],
+};
+const stepType = (s) => s.psnow == null ? null : s.pice != null && s.pice >= 0.5 ? { rain: 0, snow: 0, ice: 1 } : s.psnow >= 0.5 ? { rain: 0, snow: 1, ice: 0 } : { rain: 1, snow: 0, ice: 0 };
+export function radarPart(hours, R, now) {
+  if (!R || !R.steps || !R.steps.length) return null;
+  const t0 = Date.parse(R.issue), h1 = Math.floor(t0 / H1) * H1 + H1;
+  // the states end with H+5 (RESEARCH 36 fitted H+2 to H+5; a step after it, from 305 minutes, is the NBM chance itself, rule 3)
+  const steps = R.steps.map((s) => ({ ...s, t: t0 + s.minutes * 60e3, covered: s.code != null && s.code > 0, wet: s.code != null && s.code >= 11 }))
+    .filter((s) => s.t < h1 + 5 * H1);
+  const byT = new Map(hours.map((h) => [h.t, h]));
+  const now0 = steps[0], restH0 = steps.filter((s) => s.minutes > 0 && s.t < h1);
+  const info = { t0, h1, now: now0.covered && now0.wet, rest: restH0.some((s) => s.covered && s.wet), okst: now0.covered, hours: [] };
+  // the issue's hour (k = -1) and H+1 ... H+5 (k = 0 ... 4)
+  for (let k = -1; k < 5; k++) {
+    const a = k < 0 ? Math.floor(t0 / H1) * H1 : h1 + k * H1, h = byT.get(a);
+    const hs = steps.filter((s) => s.t >= Math.max(a, t0) && s.t < a + H1);
+    if (!h || !hs.length) continue;
+    const wetS = hs.filter((s) => s.covered && s.wet), wet = wetS.length > 0, cov = hs.every((s) => s.covered);
+    h.popNbm = h.pop;
+    let p = null, src = null;
+    if (k < 0) {
+      if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.pop / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
+    } else {
+      const fx = R.hours[k];
+      if (wet) { p = RADAR_FIT.wetHour[k]; src = 'radar-wet'; }
+      else if (fx && fx.chance != null) { p = fx.chance / 100; src = 'radar-fit'; }
+      info.hours.push({ k, wet, usable: !!(fx && fx.fit && fx.chance != null), p });
+    }
+    if (wet) {
+      h.wet = true; h.wetSteps = wetS.length; h.wetFrom = wetS[0].t; h.wetTo = wetS[wetS.length - 1].t + 5 * 60e3;
+      // the type: each wet step's own (the learned type, to 120 minutes) or else the hour's; the hour's type is their mean
+      const ty = { rain: 0, snow: 0, ice: 0 };
+      for (const s of wetS) { const x = stepType(s) || h.types || { rain: 1, snow: 0, ice: 0 }; for (const q in ty) ty[q] += x[q] / wetS.length; }
+      h.types = ty; h.typeSrc = 'radar';
+      // amounts (rule 5; T4 did not pass): the NBM amount of the hour, at least 0.01 in (0.1 in of snow for a snow hour), spread over its wet steps
+      h.qpf = Math.max(h.qpf || 0, 0.01);
+      if (ty.snow >= 0.5) h.snow = Math.max(h.snow || 0, 0.1);
+      for (const s of wetS) { s.qpf = h.qpf / wetS.length; s.snow = (h.snow || 0) / wetS.length; }
+    }
+    if (p != null) { h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null; }
+    if (h.thunder > h.pop) h.thunder = h.pop;
+  }
+  const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
+    covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz,
+    type: s.wet ? stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
+  return { ...info, out };
+}
+// the rest of today (rule 4, RESEARCH 37): the fit of the NBM day chance (per, before the radar) and the radar hours; null without either
+export function restOfToday(per, hrs, R) {
+  if (!R || !R.okst || !per) return per;
+  const end = hrs[hrs.length - 1].t + H1, nb = Math.max(...hrs.map((h) => h.popNbm ?? h.pop));
+  const base = Math.max(per.v, nb) / 100;
+  const inDay = R.hours.filter((x) => R.h1 + (x.k + 1) * H1 <= end);
+  const use = inDay.filter((x) => x.usable);
+  const comb = 1 - use.reduce((q, x) => q * (1 - (x.wet ? RADAR_FIT.wetHour[x.k] : x.p)), 1);
+  const nh = Math.round((end - Math.floor(R.t0 / H1) * H1) / H1), share = use.length / Math.max(nh, 1), f = RADAR_FIT.day, lb = lg(base);
+  const z = f[0] + f[1] * lb + f[2] * lg(comb) + f[3] * (R.now ? 1 : 0) + f[4] * (R.rest ? 1 : 0) + f[5] * share + f[6] * share * lb;
+  return { v: Math.round(100 * sig(z)), src: 'radar-day' };
+}
+
 export function versions(src) {
   if (src.store) return { store: src.store.version, nws: src.store.nws || null, obs: src.obs && src.obs.obs ? src.obs.obs.t : null,
     manifest: src.manifest ? src.manifest.id : null, issues: src.manifest ? src.manifest.issues : null };
@@ -483,6 +557,23 @@ export function checkSoon(soon) {
   if (soon.wet !== !!now.here) bad.push('soon: "falling now" is not the step at 0 minutes');
   const end = soon.wet ? (dry ? dry.minutes : null) : null;
   if (soon.end !== end) bad.push(`soon: ending at ${soon.end} minutes, the first dry step is at ${end}`);
+  return bad;
+}
+
+// the radar part against the hours (rule 2 and 5): an hour is wet exactly when one of its steps is, a wet hour carries at least 0.01 in
+// spread over its wet steps, and a dry hour's chance is not shown as a state
+export function checkRadar(T) {
+  if (!T.radar) return [];
+  const bad = [], byT = new Map(T.hours.map((h) => [h.t, h]));
+  const per = new Map();
+  for (const s of T.radar.steps) { const a = Math.floor(s.t / H1) * H1; if (!per.has(a)) per.set(a, []); per.get(a).push(s); }
+  for (const [a, ss] of per) {
+    const h = byT.get(a); if (!h) continue;
+    const w = ss.filter((s) => s.wet);
+    if (!!h.wet !== (w.length > 0) && ss.length === ss.filter((s) => s.t >= a).length) bad.push(`radar: hour ${new Date(a).toISOString()} wet ${!!h.wet}, wet steps ${w.length}`);
+    if (h.wet && !(h.qpf >= 0.01)) bad.push(`radar: wet hour ${new Date(a).toISOString()} with ${h.qpf} in`);
+    if (h.wet && w.length && Math.abs(w.reduce((q, s) => q + (s.qpf || 0), 0) - h.qpf) > 1e-9) bad.push(`radar: steps of ${new Date(a).toISOString()} do not add to the hour`);
+  }
   return bad;
 }
 
@@ -527,9 +618,9 @@ export function check(T) {
   // the next precipitation ("Coming up", the summary line): a spell starts at the first of the next 48 hours with a chance of 50% or more and
   // ends ("ending around") at the first hour after it with a chance below 30%, null when none is within the 48 hours; its word is that of its
   // own hours. A single period named instead carries that period's word.
-  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.pop >= 50), x = T.next;
+  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || h.pop >= 50), x = T.next;
   if (i0 >= 0) {
-    const rest = n48.slice(i0), e = rest.findIndex((h) => h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e);
+    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e);
     if (!x || x.single) bad.push('next: a likely spell is not named');
     else {
       if (x.a !== sp[0].t) bad.push('next: the spell does not start at the first likely hour');
@@ -541,7 +632,7 @@ export function check(T) {
     const p = (x.night ? T.nights : T.days).find((y) => y.k === x.k);
     if (!p || x.word !== typeWord(p.types, p.thunder >= 30) || x.pop !== p.pop) bad.push('next: the period named does not match its words');
   }
-  bad.push(...checkSoon(T.soon));
+  bad.push(...checkSoon(T.soon), ...checkRadar(T));
   for (const h of T.hours) {
     if (h.word !== headline(h, h.day) || h.ic !== iconOf(h, h.day)) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);

@@ -456,14 +456,28 @@ export async function soonPart(lat, lon, radar, ctx) {
     const r = await fetch(`${DATA}/${file}`, { headers: { Range: `bytes=${offs[k]}-${offs[k + 1] - 1}` } });
     if (r.status !== 206 && r.status !== 200) throw new Error('soon tile ' + r.status);
     const a = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-    const at = (f, v) => a[((f * 6 + v) * T + (cy % T)) * T + (cx % T)];
+    const yx = (cy % T) * T + (cx % T), at = (f, v) => a[(f * 6 + v) * T * T + yx];
     const series = L.frames.map((fr, f) => {
       const v = at(f, 0), red = at(f, 2), hasP = red !== 255, rn = at(f, 3);
       return { minutes: fr.minutes, kind: fr.kind, at: v ? v - 1 : -1, near: at(f, 1), covered: v !== 0,
         pat: hasP ? (red ? (red - 1) / 20 : -1) : null, pnear: hasP ? (rn ? (rn - 1) / 20 : -1) : null,
         psnow: hasP && rn && L.typed ? at(f, 4) / 255 : null, pice: hasP && rn && L.typed && L.iced ? at(f, 5) / 255 : null };
     });
-    return [{ issue: want, series }, 3 * 3600];
+    if (!L.steps || !L.hours) return [{ issue: want, series }, 3 * 3600];
+    // step 5: every step to L.steps.last (the radar and precipitation frames, then the change to the NBM, which carries pat and pnear
+    // only) and each hour's fitted chance (pipeline/soon.py). Codes: 0 no coverage, else 1 + round(20 x value); 255 no value
+    const S = L.steps, n1 = S.precip_last / S.every + 1, n2 = (S.last - S.precip_last) / S.every, o2 = n1 * 6 * T * T, o3 = o2 + n2 * 2 * T * T;
+    const steps = [];
+    for (let f = 0; f < n1 + n2; f++) {
+      const m = f * S.every, radar = m <= S.radar_last;
+      const red = f < n1 ? at(f, 2) : a[o2 + (f - n1) * 2 * T * T + yx], rn = f < n1 ? at(f, 3) : a[o2 + ((f - n1) * 2 + 1) * T * T + yx];
+      const typed = f < n1 && red !== 255 && rn && L.typed;
+      steps.push({ minutes: m, kind: m === 0 ? 'obs' : 'fcst', src: radar ? 'radar' : f < n1 ? 'precip' : 'transition',
+        dbz: radar && at(f, 0) ? at(f, 0) - 1 : null, code: red === 255 ? null : red, near: rn === 255 ? null : rn,
+        psnow: typed ? at(f, 4) / 255 : null, pice: typed && L.iced ? at(f, 5) / 255 : null });
+    }
+    const hours = L.hours.map((h, k) => ({ t: Date.parse(h.start), fit: h.fit, chance: h.fit && a[o3 + k * T * T + yx] !== 255 ? a[o3 + k * T * T + yx] : null }));
+    return [{ issue: want, series, steps, hours }, 3 * 3600];
   }, ctx);
 }
 function soon(url, ctx) {
@@ -514,14 +528,15 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   // the store (docs/REDESIGN.md step 3; the contiguous US, Alaska, Hawaii and Puerto Rico) where it has the place and is under 6 hours old;
   // should the store stop, or for a place it lacks, the parts as before
   const fresh = P.store && Date.now() - Date.parse(P.store.issue) < 6 * H1;
-  const [store, obs] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
-    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null)]);
+  const [store, obs, radar] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
+    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null),
+    soonPart(+la, +lo, P.radar, ctx).catch((e) => { console.error('radar part', la, lo, String(e)); return null; })]);
   let src;
-  if (store) src = { fc, store, obs, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  if (store) src = { fc, store, obs, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   else {
     const [ours, days, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
-    src = { fc, ours, days, obs, type, pop, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+    src = { fc, ours, days, obs, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
   const v = buildTimeline(src, now);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);

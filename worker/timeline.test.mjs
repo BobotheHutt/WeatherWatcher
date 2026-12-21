@@ -1,7 +1,7 @@
 // Run with: node worker/timeline.test.mjs [recorded.ndjson ...]
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -205,5 +205,23 @@ for (const f of process.argv.slice(2)) {
   const [, la, lo] = (f.match(/_(-?[\d.]+)_(-?[\d.]+)\.ndjson$/) || []).map(Number);
   const R = build({ ...src, lat: la, lon: lo }, fs.statSync(f).mtimeMs);
   console.log(f, R.checks.length ? R.checks : 'checks pass', R.notes.length ? R.notes : '');
+}
+// the radar part (REDESIGN section 3 rules 2 and 5): a wet step makes its hour wet, with the wet hour's rate, at least 0.01 in spread over its
+// wet steps and the steps' type; a dry hour takes its fitted chance; the issue's hour its fit on the NBM chance
+{
+  const t0 = Date.parse('2026-12-21T06:20:00Z'), h0 = Date.parse('2026-12-21T06:00:00Z');
+  const hours = [0, 1, 2, 3].map((k) => ({ t: h0 + k * H1, pop: 20, qpf: 0, snow: 0, thunder: 30, types: { rain: 1, snow: 0, ice: 0 } }));
+  const steps = Array.from({ length: 67 }, (_, i) => ({ minutes: 5 * i, kind: i ? 'fcst' : 'obs', src: 'precip', code: 1, near: 1, psnow: 0.9, pice: 0, dbz: null }));
+  steps[10].code = 12; steps[11].code = 15;                           // 50 and 55 minutes: 07:10 and 07:15, in H+1
+  const R = radarPart(hours, { issue: '2026-12-21T06:20:00Z', steps, hours: [{ fit: 't3', chance: 33 }, { fit: 't3b', chance: 7 }, { fit: 't3b', chance: null }, { fit: null, chance: null }, { fit: null, chance: null }] }, t0);
+  const [a, b, c, d] = hours;
+  assert.equal(a.wet, undefined); assert.equal(a.popSrc, 'radar-hour');
+  assert.equal(a.pop, Math.round(100 / (1 + Math.exp(-(RADAR_FIT.h0.i + RADAR_FIT.h0.nbm * Math.log(0.2 / 0.8))))));
+  assert.equal(b.wet, true); assert.equal(b.pop, Math.round(100 * RADAR_FIT.wetHour[0])); assert.equal(b.qpf, 0.01); assert.equal(b.snow, 0.1);
+  assert.deepEqual(b.types, { rain: 0, snow: 1, ice: 0 }); assert.equal(b.thunder, 30);
+  assert.deepEqual(R.out.steps.filter((s) => s.wet).map((s) => s.qpf), [0.005, 0.005]);
+  assert.equal(c.pop, 7); assert.equal(c.popSrc, 'radar-fit'); assert.equal(c.thunder, 7);
+  assert.equal(d.pop, 20);                                            // no chance for the hour: the NBM's stays
+  assert.equal(R.now, false); assert.equal(R.rest, false);
 }
 console.log('timeline tests pass');

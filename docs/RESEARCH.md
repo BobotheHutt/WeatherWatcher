@@ -3063,6 +3063,36 @@ Findings:
   echo's edge, not only on lead. That is a new component and needs its own held-out test on the timeline's terms before it ships; not
   covered here: 0 to 120 minutes (not stored on the grid; section 35a has the station view by lead).
 
+## 47. The current hour's chance with the radar part (2026-12-21)
+
+Question (REDESIGN step 5b, section 3 rule 2): the hour of the issue (the rest of it is drawn by the radar part) had no tested chance;
+T3 and T3b fit H+1 to H+5. What chance does the current hour carry, drawn wet (the step at 0 minutes or a later step of the hour wet) or
+drawn dry? `research/h0.py`, stored files only (the T10 run files of section 37, the T9 fields, the hourly amounts of section 34, the NBM
+files of section 37).
+
+**Data.** 252 issues of section 34 (every 2 hours on the 8th, 22nd and 15th of May to November 2026), stations covered by the radar at the
+issue and reporting the hour; truth: 0.01 in or more measured in the hour (the whole clock hour). 348,529 rows on development dates,
+174,407 held out (10,836 drawn wet).
+
+**Candidates, fitted on development dates only.**
+- the rate: the share measured wet among hours drawn wet (47.5%) and drawn dry (0.95%);
+- the fit: logistic regression on the logit of the NBM 1-hour chance of the hour and "drawn wet":
+  -2.3121 + 0.6533 logit(NBM) + 2.7148 wet.
+
+**Result (held-out dates, Brier score, 95% intervals by resampling dates):**
+
+| Chance | Brier |
+|---|---|
+| NBM 1-hour chance | 0.02570 |
+| rate | 0.02366 |
+| fit | 0.02174 |
+
+- fit minus NBM −0.0039 [−0.0051, −0.0028]; rate minus NBM −0.0020 [−0.0037, −0.0004]; fit minus rate −0.0019 [−0.0034, −0.0009].
+- Hours drawn wet (base rate 49.5%): NBM 0.2456, fit 0.2253. Hours drawn dry (0.87%): NBM 0.0111, fit 0.0083.
+- The fit passes the ship rule and is the current hour's chance in the timeline (`worker/timeline.js` RADAR_FIT.h0). A wet hour shows its
+  state; the chance is what the day and the checks use. Live, the NBM chance is the store's hour (the NBM hourly run the store reads),
+  where the test used the run of section 37; and the test's hour is the issue's clock hour as a whole, the timeline's too.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
