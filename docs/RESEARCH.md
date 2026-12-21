@@ -2909,6 +2909,35 @@ reported (bias 3.04) where the NBM names it about half as often (0.53). Fog: the
 0.05 in CSI, in every subset. Past about hour 78 there is no NBM fog; the NWS grid's fog words there find 3% of the fog reports,
 and 9 in 10 of them are wrong. Both sources' fog skill is low everywhere (CSI 0.13 at best); fog at a point is hard to forecast.
 
+## 43. T6 scored as shares: the type after hour 10 as probabilities (2026-12-21)
+
+Question (step 4c): the store keeps the type as shares of rain, snow and ice. T6 (section 40) scored the two sources only through their
+words, and chose the NWS grid's weather. Scored as shares, which source is better, and does an equal mix of the two beat the NWS grid?
+`research/t6gray.py`, `results/t6gray.json`, on T6's stored rows (held-out dates, nothing fitted; the mix weight fixed at one half before
+any score was seen). Brier: the three-class Brier score of the shares against the reported shares (lower is better).
+
+| Held out | Brier NWS / NBM / mix | NBM - NWS | mix - NWS | Word right NWS / NBM / mix | NBM - NWS | mix - NWS |
+|---|---|---|---|---|---|---|
+| All | 0.0804 / 0.0640 / 0.0654 | -0.0164 [-0.0255, -0.0088] | -0.0150 [-0.0215, -0.0091] | 0.918 / 0.907 / 0.910 | -0.011 [-0.020, -0.002] | -0.008 [-0.012, -0.005] |
+| Days 1 to 3 | 0.0768 / 0.0631 / 0.0635 | -0.0137 [-0.0209, -0.0077] | -0.0133 [-0.0181, -0.0087] | 0.925 / 0.922 / 0.919 | -0.003 [-0.008, +0.003] | -0.007 [-0.008, -0.004] |
+| Days 4 to 7 | 0.0831 / 0.0647 / 0.0668 | -0.0184 [-0.0293, -0.0092] | -0.0163 [-0.0246, -0.0087] | 0.913 / 0.896 / 0.904 | -0.017 [-0.031, -0.003] | -0.010 [-0.014, -0.005] |
+| NBM version 5 | 0.0393 / 0.0316 / 0.0323 | -0.0078 [-0.0172, -0.0008] | -0.0070 [-0.0146, -0.0009] | 0.955 / 0.954 / 0.953 | -0.001 [-0.004, +0.001] | -0.003 [-0.005, -0.001] |
+
+Snow and ice CSI of the mix equal the NWS grid's within their intervals. Where only the NBM names a type (58,524 rows) its Brier score is
+0.076 and its word is right 91% of the time.
+
+Consistency with the snowfall (a store built at 2026-12-21 03:16Z, the contiguous US): cell hours where the NBM has snowfall, a chance of
+20% or more and a type without snow: 14.1% with the NWS grid's weather after our type, 0.9% with the NBM's type (Alaska 4.2% and 0.01%).
+At the 386 check places, the hours left with the NBM's type are our type's (19) and the NBM's own (12).
+
+Findings:
+- **As shares the NBM is the better source**: its Brier score is lower than the NWS grid's in every subset with intervals below zero,
+  version 5 included. The NWS grid's words win only through the word (by 0.011 overall, mostly days 4 to 7), which is the 0 or 1 reading.
+- **The equal mix beats neither**: its Brier score is worse than the NBM's and its word worse than the NWS grid's.
+- The NBM's type is from the same run as the snowfall and the chance, so the type and the amount agree in all but about 1% of snowy hours.
+- The metric was chosen after T6: T6 named CSI and the word; the Brier score is the right score for the shares the store now keeps (as for
+  thunder in section 42), but this is a second look at the same held-out rows. The owner decides (REDESIGN section 0).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
