@@ -47,7 +47,8 @@ jobs:
       - name: Archive and station list
         if: steps.cfg.outputs.skip != '1'
         run: |
-          aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/ "$RUNNER_TEMP/archive/" --only-show-errors
+          # the hourly station tables only (archive/YYYY/mm/dd/HH.npz), not the daily scoring's files kept beside them
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/ "$RUNNER_TEMP/archive/" --only-show-errors --exclude "*" --include "2[0-9][0-9][0-9]/*"
           aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
           aws s3 cp --endpoint-url "$R2" --recursive s3://ww-data/models/current/ "$RUNNER_TEMP/current/" --only-show-errors
       - name: Train

@@ -33,7 +33,8 @@ NBOOT = 2000
 
 def load(archive, days):
     A = {}
-    for f in glob.glob(os.path.join(archive, '**', '*.npz'), recursive=True):
+    # only the hourly station tables (archive/YYYY/mm/dd/HH.npz): archive/ also holds the daily scoring's files (days/, wx/, maxmin/, p01/)
+    for f in glob.glob(os.path.join(archive, '[0-9][0-9][0-9][0-9]', '[0-9][0-9]', '[0-9][0-9]', '[0-9][0-9].npz')):
         z = np.load(f)
         A[dt.datetime.strptime(str(z['issue']), '%Y%m%d%H')] = {k: z[k] for k in z.files}
     if not A:
