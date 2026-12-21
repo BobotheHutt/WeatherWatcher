@@ -1,7 +1,10 @@
-"""The next 90 minutes at any place, for the Worker (docs/SYSTEM.md 10.11): the values the page read from the radar images itself.
+"""The radar part at any place, for the Worker (docs/SYSTEM.md 10.11; docs/REDESIGN.md section 3 rules 1 to 3a, step 5a): the values the map
+draws, every 5 minutes from now to 330 minutes, and the fitted chance of each dry hour.
 
-Built by the nowcast run from the images it has just written, so the values are those the map draws: for each cell of the 4.4 km grid and
-each frame from now (o0) to 90 minutes (f5 ... f90),
+Built by the nowcast run from the images it has just written, so the values are those the map draws. For each cell of the 4.4 km grid and
+each step (the "steps" of latest.json): now (o0) and 5 to 90 minutes from the radar frames and the precipitation frames, 95 to 120 minutes from
+the precipitation frames alone (at and near 0), 125 to 330 minutes from the change to the NBM (transition/, pipeline/transition.py; pat and
+pnear only, the rest 0):
     at      the frame's byte at the cell (0 = no radar coverage, else 1 + reflectivity in dBZ)
     near    the strongest reflectivity within 2 cells (dBZ, at least 0)
     pat     the precipitation frame's red byte at the cell (0 = no coverage, else 1 + round(20 x value)); 255 = no precipitation frame
@@ -10,18 +13,39 @@ each frame from now (o0) to 90 minutes (f5 ... f90),
     pice    the blue byte (freezing rain or ice pellets) at the same cell
 Within 2 cells is the 5 x 5 block around the cell, cut at the grid's edge, as the page read it (pointSeries, R = 2).
 
+
+For each hour H+1 to H+5 after the issue at H:mm whose steps all lie within 330 minutes, the chance of 0.01 in or more in the hour if it is
+drawn dry (REDESIGN rule 2), in percent (255: not given, where a step of the hour has no coverage or the NBM 1-hour chance is missing):
+    H+1         the covered-hour fit of RESEARCH 34 (research/t3.py, coefficients research/results/t3.json.gz)
+    H+2 to H+5  the fit of RESEARCH 36 (research/t3b.py, research/results/t3b.json.gz)
+with their inputs as tested: the logit of the NBM 1-hour chance of the hour (the file the change to the NBM used); the largest drawn value
+over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest within 12 cells over the steps from now (H+1) or from H+1
+(H+2 to H+5) to the hour's end. The drawn values are read from the frames as published (codes, steps of 0.05; on the held-out rows of
+RESEARCH 36 this changes the Brier score by 0.000005). The chance is computed at every covered cell; the Worker shows it only for an hour
+with no wet step at the place.
+
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
-                                compressed uint8, shape (frames, 6, TILE, TILE) in the order above
-    radar/soon/latest.json      the file's description, the radar entry's "soon" in the manifest (pipeline/manifest.py): issue, file, tile, tiles_x, width, height, bounds (Web Mercator), frames [{name, minutes, kind}],
-                                typed and iced (the green and blue bytes hold the learned type and the icing call)
+                                compressed uint8: the steps to 120 minutes, shape (steps, 6, TILE, TILE) in the order above, the
+                                steps of the change, shape (steps, 2, TILE, TILE) (pat and pnear), then the hours, shape (5, TILE, TILE)
+    radar/soon/latest.json      the file's description, the radar entry's "soon" in the manifest (pipeline/manifest.py): issue, file, tile,
+                                tiles_x, width, height, bounds (Web Mercator), steps {every, last, radar_last, precip_last} (every 5 minutes
+                                from 0 to last; from the radar and precipitation frames to radar_last, the precipitation frames alone to
+                                precip_last, the change after it), frames [{name, minutes, kind}] (the steps to 90 minutes, as before
+                                step 5), hours [{start, end, fit}] (fit null for an hour with no chance), nbm_run, typed and iced (the
+                                green and blue bytes hold the learned type and the icing call)
 """
-import os, io, json, zlib
+import os, json, zlib, gzip, datetime as dt
+import concurrent.futures as cf
 import numpy as np
 from PIL import Image
 
 TILE = 32
 R = 2
 VARS = ('at', 'near', 'pat', 'pnear', 'psnow', 'pice')
+END = 330                                              # the radar part's last step (transition.T)
+NHOURS = 5                                             # H+1 ... H+5
+RADII = (0, 2, 6, 12)                                  # research/t3.py RADII
+RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'research', 'results')
 
 
 def _read(path, mode):
@@ -65,39 +89,165 @@ def frame_values(reg, prc):
     return out
 
 
-def build(out_dir, long_dir, meta):
-    """write radar/v3/<issue>/soon.bin and radar/soon/latest.json under long_dir from the frames in out_dir/regional and the precipitation
-    frames (meta['precip']); -> seconds"""
+def code_value(cd):
+    """precipitation frame code -> drawn value (0 where no coverage)"""
+    cd = np.asarray(cd, np.float32)
+    return np.where(cd > 0, (cd - 1) / 20.0, 0.0)
+
+
+def logit(p):
+    p = np.clip(p, 0.005, 0.995)                       # research/t3.py logit
+    return np.log(p / (1 - p))
+
+
+def coefficients():
+    return {n: np.array(json.load(gzip.open(os.path.join(RES, f'{n}.json.gz')))['coef'], np.float64) for n in ('t3', 't3b')}
+
+
+def hour_plan(t0, minutes):
+    """the hours H+1 ... H+5 after the issue t0 (naive UTC) with their steps (minutes of `minutes`), as research/t3.py and t3b.py: an hour's
+    steps are those in [a, a + 60) minutes, a = the hour's start after the issue; an hour is fitted when a + 55 <= 330"""
+    h1 = t0.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+    a1 = (h1 - t0).total_seconds() / 60
+    out = []
+    for k in range(NHOURS):
+        hs = h1 + dt.timedelta(hours=k); a = (hs - t0).total_seconds() / 60
+        steps = [m for m in minutes if a <= m < a + 60]
+        fit = a + 55 <= END and bool(steps)
+        # the steps of "up": from now (H+1, research/t3.py) or from H+1 (H+2 to H+5, research/t3b.py) to the hour's end
+        up = [m for m in minutes if (0 if k == 0 else a1) <= m < a + 60]
+        out.append({'k': k, 'start': hs, 'end': hs + dt.timedelta(hours=1), 'steps': steps, 'up': up, 'fit': fit})
+    return out
+
+
+def hour_chances(t0, codes, nbm, W=None):
+    """codes: {minutes: (H, W) uint8 drawn code image} for every step; nbm: {hour end (naive UTC): (H, W) uint8 percent, 255 missing} ->
+    (hours (5, H, W) uint8 percent, 255 = not given; the plan)"""
+    from scipy.ndimage import maximum_filter
+    W = W or coefficients()
+    mins = sorted(codes)
+    plan = hour_plan(t0, mins)
+    shape = codes[mins[0]].shape
+    out = np.full((NHOURS,) + shape, 255, np.uint8)
+    for h in plan:
+        if not h['fit']:
+            continue
+        p = nbm.get(h['end'])
+        if p is None:
+            h['fit'] = False; continue
+        mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)
+        cov = np.all(np.stack([codes[m] > 0 for m in h['steps']]), 0) & (p != 255)
+        f = [code_value(maximum_filter(mx, 2 * r + 1) if r else mx) for r in RADII]
+        up = code_value(maximum_filter(np.max(np.stack([codes[m] for m in h['up']]), 0), 25))
+        up = np.maximum(up, f[3])
+        lp = logit(np.where(p == 255, 0, p) / 100.0)
+        base = [lp] + f + [up]
+        k = h['k']
+        if k == 0:                                     # research/t3.py design, covered hour (k = 0): intercept, base, zeros
+            w = W['t3']; z = w[0] + sum(w[1 + i] * b for i, b in enumerate(base))
+        else:                                          # research/t3b.py design: per hour k, an indicator and base; the first indicator dropped
+            w = W['t3b']; j = 1 + (k - 1) * 7 - 1      # column of hour k's indicator in the coefficients (intercept at 0)
+            z = w[0] + (w[j] if k > 1 else 0.0) + sum(w[j + 1 + i] * b for i, b in enumerate(base))
+        pc = 1 / (1 + np.exp(-z))
+        out[h['k']] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
+    return out, plan
+
+
+def nbm_planes(meta, planes):
+    """the file of pipeline/transition.py (meta, (hours, H, W) uint8) -> {hour end: plane}"""
+    return {dt.datetime.fromisoformat(e.rstrip('Z')): planes[i] for i, e in enumerate(meta['hour_ends'])}
+
+
+def build(out_dir, long_dir, meta, nbm=None):
+    """write radar/v3/<issue>/soon.bin and radar/soon/latest.json under long_dir from the frames in out_dir/regional, the precipitation
+    frames (meta['precip']) and the change to the NBM (meta['transition']); nbm: (meta, planes) of the NBM 1-hour chance file the change
+    used (pipeline/transition.py; read again when None) -> (seconds, bytes)"""
     import time
-    t0 = time.time()
-    frames = [f for f in meta['frames'] if 0 <= f['minutes'] <= 90]
+    t0s = time.time()
+    t0 = dt.datetime.strptime(meta['issued'][:19], '%Y-%m-%dT%H:%M:%S')
     lv = meta['levels']['regional']; H, W = lv['height'], lv['width']
+    radar = {f['minutes']: f for f in meta['frames'] if 0 <= f['minutes'] <= 90}
     pm = meta.get('precip') or {}; pnames = set(pm.get('frames') or [])
-    vals = np.zeros((len(frames), 6, H, W), np.uint8)
-    for k, f in enumerate(frames):
-        reg = _read(os.path.join(out_dir, 'regional', f['name'] + '.png'), 'L')
+    tm = meta.get('transition') or {}; tnames = set(tm.get('frames') or [])
+    steps = []
+    for m in range(0, END + 1, 5):
+        nm = 'o0' if m == 0 else f'f{m}'
+        if m in radar:
+            steps.append({'name': radar[m]['name'], 'minutes': m, 'kind': radar[m]['kind'], 'src': 'radar'})
+        elif m <= 120 and nm in pnames:
+            steps.append({'name': nm, 'minutes': m, 'kind': 'fcst', 'src': 'precip'})
+        elif m > 120 and nm in tnames:
+            steps.append({'name': nm, 'minutes': m, 'kind': 'fcst', 'src': 'transition'})
+        else:
+            break                                      # the steps stop at the first one missing
+    vals = np.zeros((len(steps), 6, H, W), np.uint8)
+    have = np.zeros(len(steps), bool)
+
+    def one(k):                                        # one step's values; threads (numpy, PIL and zlib release the lock)
+        s = steps[k]
+        if s['src'] == 'transition':
+            from scipy.ndimage import maximum_filter
+            red = _read(os.path.join(long_dir, tm['base'], 'regional', s['name'] + '.png'), 'L')
+            vals[k, 2] = red; vals[k, 3] = maximum_filter(red, 2 * R + 1, mode='constant', cval=0); have[k] = True
+            return
+        reg = _read(os.path.join(out_dir, 'regional', s['name'] + '.png'), 'L') if s['src'] == 'radar' else np.zeros((H, W), np.uint8)
         prc = None
-        if f['name'] in pnames:
-            p = os.path.join(long_dir, pm['base'], 'regional', f['name'] + '.png')
+        if s['name'] in pnames:
+            p = os.path.join(long_dir, pm['base'], 'regional', s['name'] + '.png')
             if os.path.exists(p):
                 prc = _read(p, 'RGB')
         vals[k] = frame_values(reg, prc)
+        if s['src'] == 'precip':
+            vals[k, 0] = 0; vals[k, 1] = 0             # no radar frame past 90 minutes
+        have[k] = prc is not None
+
+    with cf.ThreadPoolExecutor(4) as ex:
+        list(ex.map(one, range(len(steps))))
+    codes = {s['minutes']: vals[k, 2] for k, s in enumerate(steps) if have[k]}     # the drawn code at every step, for the hours' chances
+    t_steps = time.time() - t0s
+    n1 = sum(s['src'] != 'transition' for s in steps)
+    hours = np.full((NHOURS, H, W), 255, np.uint8); plan = hour_plan(t0, [])
+    if nbm is None and tm:
+        import transition
+        nbm = transition.LAST_NBM or transition.nbm_chance(t0)
+    if nbm is not None and tm.get('nbm_run') == nbm[0]['run'] and len(codes) == len(steps):
+        hours, plan = hour_chances(t0, codes, nbm_planes(*nbm))
+    else:
+        for h in plan:
+            h['fit'] = False
     ty, tx = -(-H // TILE), -(-W // TILE)
-    buf = io.BytesIO(); offs = [4 * (ty * tx + 1)]
-    for a in range(ty):
-        for c in range(tx):
-            t = np.zeros((len(frames), 6, TILE, TILE), np.uint8)
-            blk = vals[:, :, a * TILE:(a + 1) * TILE, c * TILE:(c + 1) * TILE]
-            t[:, :, :blk.shape[2], :blk.shape[3]] = blk
-            buf.write(zlib.compress(t.tobytes(), 6)); offs.append(offs[0] + buf.tell())
+    def tile(ac):
+        a, c = ac
+        t = np.zeros((len(steps), 6, TILE, TILE), np.uint8); u = np.full((NHOURS, TILE, TILE), 255, np.uint8)
+        blk = vals[:, :, a * TILE:(a + 1) * TILE, c * TILE:(c + 1) * TILE]
+        t[:, :, :blk.shape[2], :blk.shape[3]] = blk
+        hb = hours[:, a * TILE:(a + 1) * TILE, c * TILE:(c + 1) * TILE]
+        u[:, :hb.shape[1], :hb.shape[2]] = hb
+        raw = t[:n1].tobytes() + t[n1:, 2:4].tobytes() + u.tobytes()      # the change's steps carry pat and pnear only
+        return zlib.compress(raw, 6)
+
+    with cf.ThreadPoolExecutor(4) as ex:
+        blobs = list(ex.map(tile, [(a, c) for a in range(ty) for c in range(tx)]))
+    offs = np.cumsum([4 * (ty * tx + 1)] + [len(b) for b in blobs])
     issue = meta['issued'][:19].replace('-', '').replace(':', '').replace('T', '')
     rel = f'radar/v3/{issue}/soon.bin'
     os.makedirs(os.path.join(long_dir, os.path.dirname(rel)), exist_ok=True)
     with open(os.path.join(long_dir, rel), 'wb') as fo:
-        fo.write(np.array(offs, '<u4').tobytes()); fo.write(buf.getvalue())
+        fo.write(np.array(offs, '<u4').tobytes())
+        for b in blobs:
+            fo.write(b)
+    iso = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
+    fit = {0: 'RESEARCH 34 (t3)'}
     latest = {'issue': meta['issued'], 'file': rel, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'width': W, 'height': H,
-              'bounds': meta['bounds'], 'vars': list(VARS),
-              'typed': bool((pm.get('info') or {}).get('type')), 'iced': bool((pm.get('info') or {}).get('ice')), 'frames': [{k: f[k] for k in ('name', 'minutes', 'kind')} for f in frames]}
+              'bounds': meta['bounds'], 'vars': list(VARS), 'tvars': list(VARS[2:4]),
+              'typed': bool((pm.get('info') or {}).get('type')), 'iced': bool((pm.get('info') or {}).get('ice')),
+              'steps': {'every': 5, 'last': steps[-1]['minutes'], 'radar_last': max(s['minutes'] for s in steps if s['src'] == 'radar'),
+                        'precip_last': max(s['minutes'] for s in steps if s['src'] != 'transition')},
+              'frames': [{k: s[k] for k in ('name', 'minutes', 'kind')} for s in steps if s['minutes'] <= 90],
+              'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 36 (t3b)') if h['fit'] else None)}
+                        for h in plan],
+              'nbm_run': (nbm[0]['run'] if nbm is not None else None)}
     os.makedirs(os.path.join(long_dir, 'radar', 'soon'), exist_ok=True)
     json.dump(latest, open(os.path.join(long_dir, 'radar', 'soon', 'latest.json'), 'w'), separators=(',', ':'))
-    return round(time.time() - t0, 1), os.path.getsize(os.path.join(long_dir, rel))
+    print(f'soon: {len(steps)} steps in {t_steps:.1f} s, {sum(h["fit"] for h in plan)} hours with a fitted chance')
+    return round(time.time() - t0s, 1), os.path.getsize(os.path.join(long_dir, rel))

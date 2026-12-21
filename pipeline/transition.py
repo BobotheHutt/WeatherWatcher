@@ -37,6 +37,7 @@ T = np.arange(120, 331, 5)                             # frames of the change (1
 KNOTS = ((150, 1.0), (180, 0.75), (210, 0.75), (240, 0.5), (270, 0.25), (300, 0.0))
 WR = np.interp(T, [k[0] for k in KNOTS], [k[1] for k in KNOTS])        # float64, as tested (ties sort as in research/t9g.py)
 ANCHORS = (150, 200, 250, 300)                          # A3 50
+LAST_NBM = None                                         # the NBM file the last build used, for pipeline/soon.py's hour chances
 
 
 def log(*a):
@@ -197,9 +198,11 @@ def build(long_dir, t0, codes, save_png):
     """codes: {minutes: red-channel code image of the learned estimate on the regional grid} for 0 and VLEADS (present.build keep=).
     Writes the frames and returns the meta entry, or None"""
     t1 = time.time()
+    global LAST_NBM
     got = nbm_chance(t0)
     if got is None:
         return None
+    LAST_NBM = got
     cf_ = chance_frames(t0, *got)
     if cf_ is None:
         log(f"the NBM file ({got[0]['run']}) does not cover this issue's hours"); return None
