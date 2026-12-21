@@ -38,7 +38,7 @@ const ctx = { waitUntil() {} }, H1 = 3600e3;
 const tzOf = (lon) => lon < -150 ? 'Pacific/Honolulu' : lon < -129 ? 'America/Anchorage' : lon < -114 ? 'America/Los_Angeles' : lon < -101 ? 'America/Denver'
   : lon < -87 ? 'America/Chicago' : lon > -68 && lon < -64 ? 'America/Puerto_Rico' : 'America/New_York';
 const bad = new Map(), note = (k, s) => { if (!bad.has(k)) bad.set(k, []); bad.get(k).push(s); };
-let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMapWet = 0;
+let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMapWet = 0, nModel = 0, nModel50 = 0;
 const stat = { today: [], src: {} };
 for (const r of REF.places) {
   const P = `${r.lat},${r.lon}`;
@@ -68,10 +68,19 @@ for (const r of REF.places) {
     const lv = k === 1 ? (h.snow < 0.5 ? 1 : h.snow <= 1 ? 2 : 3) : (h.qpf < 0.10 ? 1 : h.qpf <= 0.30 ? 2 : 3);
     if (lv !== ml) note('map level', `${P} ${s.minutes} min: map level ${ml}, place level ${lv} (${h.qpf} in, ${h.snow} in snow)`);
   }
+  // step 6: the model hours after the radar part to 48 hours, as the map draws them from the store hour at the place's cell (rule 3: wet
+  // where the chance is 50% or more; the cloud cover): the timeline's hour must show the same chance class and cover
+  const hm = Math.floor(Date.parse(L.issue) / H1) * H1 + 6 * H1;
+  for (const h of B.hours.filter((x) => x.t >= hm && x.t <= hm + 42 * H1)) {
+    const raw = st.hours.find((x) => x.t === h.t); if (!raw) { note('model hour', `${P} ${new Date(h.t).toISOString()}: no store hour`); continue; }
+    nModel++; if ((raw.pop ?? 0) >= 50) nModel50++;
+    if ((h.pop >= 50) !== ((raw.pop ?? 0) >= 50)) note('model chance', `${P} ${new Date(h.t).toISOString()}: map ${raw.pop}%, place ${h.pop}%`);
+    if ((h.sky ?? null) !== (raw.sky ?? null)) note('model cover', `${P} ${new Date(h.t).toISOString()}: map ${raw.sky}%, place ${h.sky}%`);
+  }
   const A = build({ fc: { tz: tzOf(r.lon), periods: [], rel: null, grid: null }, store: st, obs: null, lat: r.lat, lon: r.lon }, now);
   const d = B.days[0], d0 = A.days[0]; if (d && d0) stat.today.push([d.popSrc, d.pop, d0.pop, !!(B.radar.steps.find((s) => s.minutes === 0) || {}).wet]);
 }
-console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps; ${nMapWet} wet steps of the change compared with the map`);
+console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps; ${nMapWet} wet steps of the change compared with the map; ${nModel} model hours (${nModel50} at 50% or more) compared with the map`);
 console.log('hour chances by source', stat.src, '; today by source', stat.today.reduce((o, [s]) => (o[s] = (o[s] || 0) + 1, o), {}));
 { // what the radar part changes in today's chance (reported, not gating)
   const T = stat.today.filter((x) => x[0] === 'radar-day'), m = (a) => a.length ? +(a.reduce((q, v) => q + v, 0) / a.length).toFixed(1) : null;

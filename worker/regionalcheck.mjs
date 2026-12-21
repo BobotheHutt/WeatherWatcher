@@ -1,8 +1,9 @@
-// The gate of the store's map images (docs/REDESIGN.md step 5c): store/<version>/map/<hour>.png (pipeline/store.py reg_code) against the
-// store as the Worker reads it (storePart) at sampled points and at the given places, with the place's rules: the kind as
-// worker/timeline.js hourKind (the type's shares; rain where there is none), the level of the hour's amount as site/app.js rateLevel
-// (at least 0.01 in) or, for snow, snowRateLevel (at least 0.1 in). The map reads each point's value at the cell lccIJ gives, rounded, as
-// the Worker does; the image holds 255 where the Worker has no store value.
+// The gate of the store's map images (docs/REDESIGN.md steps 5c and 6): store/<version>/map/<hour>.png and cover/<hour>.png (pipeline/store.py
+// reg_code) against the store as the Worker reads it (storePart) at sampled points and at the given places, with the place's rules: the
+// chance class (the hour's chance // 5: 10 or more exactly when the hour shows 50% or more, rule 3), the kind as worker/timeline.js hourKind
+// (the type's shares; rain where there is none), the level of the hour's amount as site/app.js rateLevel (at least 0.01 in) or, for snow,
+// snowRateLevel (at least 0.1 in), and the cloud cover. The map reads each point's value at the cell lccIJ gives, rounded, as the Worker
+// does; the images hold 255 where the Worker has no store value.
 //
 //     node worker/regionalcheck.mjs STORE_OUT VERSION_PATH [PLACES.json] [SAMPLES]
 //
@@ -45,21 +46,22 @@ function png(buf) {
 const root = JSON.parse(fs.readFileSync(path.join(out, vp, 'meta.json'), 'utf8')), M = root.map;
 if (!M) { console.log('FAIL: no map entry in', vp); process.exit(1); }
 const g = M.grid, img = M.names.map((n) => png(fs.readFileSync(path.join(out, M.base, n + '.png'))));
-if (img.some((x) => x.w !== g.nx || x.h !== g.ny)) { console.log('FAIL: image size'); process.exit(1); }
+const cimg = M.names.map((n) => png(fs.readFileSync(path.join(out, M.cover, n + '.png'))));
+if (img.concat(cimg).some((x) => x.w !== g.nx || x.h !== g.ny)) { console.log('FAIL: image size'); process.exit(1); }
 const T = M.hours.map(Date.parse);
 let seed = 12345; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const pts = [];
 if (placesPath) for (const s of JSON.parse(fs.readFileSync(placesPath, 'utf8'))) pts.push(Array.isArray(s) ? [+s[0], +s[1], 'place'] : [+s.lat, +s.lon, 'place']);      // [lat, lon] or {lat, lon}
 for (let k = 0; k < +nS; k++) pts.push([24 + rnd() * 26, -125 + rnd() * 58, 'sample']);
 const ctx = { waitUntil() {} }, bad = [], kinds = [0, 0, 0], levels = [0, 0, 0, 0];
-let n = 0, nv = 0, none = 0, outside = 0;
+let n = 0, nv = 0, none = 0, outside = 0, n50 = 0;
 for (const [la, lo, kind0] of pts) {
   let [j, i] = lccIJ(g, la, lo); j = Math.round(j); i = Math.round(i);
   if (j < 0 || i < 0 || j >= g.ny || i >= g.nx) { outside++; continue; }
   const st = await storePart(la, lo, { path: vp }, ctx), area = st && st.area;
   if (!st || area !== 'conus') {          // no store value of the contiguous US here: the image must hold 255 in every hour
     none++;
-    if (!st) for (let k = 0; k < T.length; k++) if (img[k].px[j * g.nx + i] !== 255) bad.push(`${la.toFixed(3)},${lo.toFixed(3)} ${M.hours[k]}: image ${img[k].px[j * g.nx + i]}, Worker none`);
+    if (!st) for (let k = 0; k < T.length; k++) for (const [nm, I] of [['map', img], ['cover', cimg]]) if (I[k].px[j * g.nx + i] !== 255) bad.push(`${la.toFixed(3)},${lo.toFixed(3)} ${M.hours[k]}: ${nm} ${I[k].px[j * g.nx + i]}, Worker none`);
     continue;
   }
   n++;
@@ -70,11 +72,14 @@ for (const [la, lo, kind0] of pts) {
     const kind = typed && h.tice >= 0.5 ? 2 : typed && h.tsnow + h.tice >= 0.5 ? 1 : 0;
     const q = Math.max(h.qpf ?? 0, 0.01), s = Math.max(h.snow ?? 0, 0.1);
     const lv = kind === 1 ? (s < 0.5 ? 1 : s <= 1 ? 2 : 3) : (q < 0.10 ? 1 : q <= 0.30 ? 2 : 3);
-    const v = img[k].px[j * g.nx + i]; kinds[kind]++; levels[lv]++;
-    if (v !== kind * 4 + lv) bad.push(`${kind0} ${la.toFixed(3)},${lo.toFixed(3)} ${M.hours[k]}: image ${v}, Worker ${kind * 4 + lv} (qpf ${h.qpf}, snow ${h.snow}, tsnow ${h.tsnow}, tice ${h.tice})`);
+    const pc = Math.floor(Math.min(100, Math.max(0, h.pop ?? 0)) / 5), want = 12 * pc + kind * 4 + lv;
+    const v = img[k].px[j * g.nx + i]; kinds[kind]++; levels[lv]++; if (pc >= 10) n50++;
+    if (v !== want) bad.push(`${kind0} ${la.toFixed(3)},${lo.toFixed(3)} ${M.hours[k]}: image ${v}, Worker ${want} (pop ${h.pop}, qpf ${h.qpf}, snow ${h.snow}, tsnow ${h.tsnow}, tice ${h.tice})`);
+    const cv = cimg[k].px[j * g.nx + i], cw = h.sky == null ? 255 : Math.round(h.sky);
+    if (cv !== cw) bad.push(`${kind0} ${la.toFixed(3)},${lo.toFixed(3)} ${M.hours[k]}: cover ${cv}, Worker ${h.sky}`);
   }
 }
 console.log(`store map ${vp}: ${n} points with a store value (${none} without, ${outside} outside the grid), ${nv} point hours;`,
-  `kinds rain/snow/ice ${kinds.join('/')}, levels 1/2/3 ${levels.slice(1).join('/')}`);
+  `${n50} at 50% or more; kinds rain/snow/ice ${kinds.join('/')}, levels 1/2/3 ${levels.slice(1).join('/')}`);
 console.log(bad.length ? `FAIL: ${bad.length} differences, e.g. ${bad.slice(0, 3).join(' | ')}` : 'PASS: the images are the store as the Worker reads it');
 process.exit(bad.length ? 1 : 0);

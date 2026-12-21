@@ -721,8 +721,8 @@ def compose(dom, T, V, VID, M, places, out):
         j, i = ij_of(g, proj, pla, plo)
         if 0 <= j < ny and 0 <= i < nx:
             pc.setdefault((j // TILE), []).append((q, j, i))
-    # the map's kind and level per hour on the store's own grid (step 5c): the radar part's 125 to 330 minutes on the map, drawn at each point
-    # from the cell the Worker reads there (the contiguous US: the radar's area)
+    # the map's hours on the store's own grid (steps 5c and 6): kind, level and chance, and the cloud cover, drawn at each point from the
+    # cell the Worker reads there (the contiguous US: the radar's area); from the hour before the version to REG_HOURS after it
     reg = {'hours': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + REG_HOURS]} if dom == 'conus' else None
     W = dict(S=S, hours=hours, cut=cut, sidx=sidx, steps=steps, oj=oj, oi=oi, ny=ny, nx=nx, tx=tx, nplanes=nplanes, wins=wins, pc=pc,
              nd=nd, table=table, places=places, lat=lat, lon=lon, g=g, dom=dom, reg=reg)
@@ -732,10 +732,11 @@ def compose(dom, T, V, VID, M, places, out):
         fh.write(b'\0' * pos)
         cnt = np.zeros(6, np.int64)
         rgrid = np.full((len(reg['hours']), ny, nx), 255, np.uint8) if reg else None
+        cgrid = np.full((len(reg['hours']), ny, nx), 255, np.uint8) if reg else None
         for r, (blobs, rf, bc, cn, rv) in enumerate(pool.imap(band_tiles, range(ty))):
             bad_steps += bc; refs.update(rf); cnt += cn
             if rv is not None:
-                j0_, i0_, v_ = rv; rgrid[:, j0_:j0_ + v_.shape[1], i0_:i0_ + v_.shape[2]] = v_
+                j0_, i0_, v_, c_ = rv; rgrid[:, j0_:j0_ + v_.shape[1], i0_:i0_ + v_.shape[2]] = v_; cgrid[:, j0_:j0_ + c_.shape[1], i0_:i0_ + c_.shape[2]] = c_
             for c, b_ in enumerate(blobs):
                 if b_:
                     fh.write(b_); pos += len(b_)
@@ -770,12 +771,17 @@ def compose(dom, T, V, VID, M, places, out):
     regional = None
     if reg:
         from PIL import Image
-        os.makedirs(os.path.join(out, 'store', VID, 'map'), exist_ok=True)
         names = [f'{(dt.datetime(1970, 1, 1) + dt.timedelta(hours=hours[k])):%Y%m%d%H}' for k in reg['hours']]
-        for q, nm in enumerate(names):          # row 0 is the grid's row 0 (its first point, the southwest corner)
-            Image.fromarray(rgrid[q], 'L').save(os.path.join(out, 'store', VID, 'map', nm + '.png'), optimize=True)
-        regional = {'base': f'store/{VID}/map/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'encoding': REG_ENC}
-        log(dom, 'map kind and level:', len(names), 'hours,', int((rgrid[0] != 255).sum()), 'cells')
+        nb = {'map': 0, 'cover': 0}
+        for sub, G in (('map', rgrid), ('cover', cgrid)):
+            os.makedirs(os.path.join(out, 'store', VID, sub), exist_ok=True)
+            for q, nm in enumerate(names):          # row 0 is the grid's row 0 (its first point, the southwest corner)
+                f_ = os.path.join(out, 'store', VID, sub, nm + '.png')
+                Image.fromarray(G[q], 'L').save(f_, optimize=True); nb[sub] += os.path.getsize(f_)
+        regional = {'base': f'store/{VID}/map/', 'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names,
+                    'grid': g, 'encoding': REG_ENC, 'cover_encoding': COVER_ENC}
+        log(dom, 'map:', len(names), 'hours,', int((rgrid[0] != 255).sum()), 'cells,', round(nb['map'] / 1e6, 1), 'MB of kind, level and chance,',
+            round(nb['cover'] / 1e6, 1), 'MB of cloud cover')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
     return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
 
@@ -879,7 +885,8 @@ def band_tiles(r):
     if W['reg']:
         rh = W['reg']['hours']; q = lambda n: vals[n].reshape(len(hours), rows, cols)[rh]
         cov = np.isfinite(vals['temp'].reshape(len(hours), rows, cols)[sidx]).any(0)  # the cells the Worker reads (any stored temperature)
-        rv = (R0, c0, np.where(cov, reg_code(q('qpf'), q('snow'), q('tsnow'), q('tice')), 255).astype(np.uint8))
+        rv = (R0, c0, np.where(cov, reg_code(q('qpf'), q('snow'), q('tsnow'), q('tice'), q('pop')), 255).astype(np.uint8),
+              np.where(cov & np.isfinite(q('sky')), np.clip(np.round(np.nan_to_num(q('sky'))), 0, 100), 255).astype(np.uint8))
     return blobs, refs, bad, cnt, rv
 
 
@@ -896,21 +903,25 @@ def lcc_ij(g, lat, lon):
     return (int(j), int(i)) if np.ndim(j) == 0 else (j.astype(np.int64), i.astype(np.int64))
 
 
-REG_HOURS = 9                 # the map's hours after the version (radar runs up to about three hours after it reach 330 minutes ahead)
-REG_ENC = 'PNG per hour on the store grid, row 0 the first point: 4 x kind (0 rain, 1 snow, 2 ice) + level (1 light, 2 moderate, 3 heavy); 255 no value'
+REG_HOURS = 54                # the map's hours after the version: a store up to 6 hours old serves the map to 48 hours after the radar's issue
+REG_ENC = ('PNG per hour on the store grid, row 0 the first point: 12 x chance class (the chance of precipitation in percent // 5, 0 to 20) + '
+           '4 x kind (0 rain, 1 snow, 2 ice) + level (1 light, 2 moderate, 3 heavy); 255 no value')
+COVER_ENC = 'PNG per hour on the store grid, row 0 the first point: the cloud cover in percent (0 to 100); 255 no value'
 
 
-def reg_code(qpf, snow, tsnow, tice):
+def reg_code(qpf, snow, tsnow, tice, pop):
     """the hour's kind and level as the Worker reads the store (worker/timeline.js hourKind; site/app.js rateLevel and snowRateLevel on the
-    wet hour's amount, at least 0.01 in, or 0.1 in of snow): the values as stored (rounded to the field's scale), a missing type as rain"""
+    wet hour's amount, at least 0.01 in, or 0.1 in of snow) and its chance class (pop // 5: the class is 10 or more exactly when the chance is
+    50% or more, rule 3): the values as stored (rounded to the field's scale), a missing type as rain, a missing chance as 0"""
     sc = {n: s_ for n, s_, m in FIELDS}
     rq = lambda v, n: np.where(np.isfinite(v), np.round(v * sc[n]) / sc[n], np.nan)
     qpf, snow, ts, ti = rq(qpf, 'qpf'), rq(snow, 'snow'), rq(tsnow, 'tsnow'), rq(tice, 'tice')
+    pc = np.clip(np.nan_to_num(rq(pop, 'pop')), 0, 100) // 5
     typed = np.isfinite(ts) & np.isfinite(ti)
     kind = np.where(typed & (ti >= 0.5), 2, np.where(typed & (ts + ti >= 0.5), 1, 0))
     a = np.maximum(np.nan_to_num(qpf), 0.01); s_ = np.maximum(np.nan_to_num(snow), 0.1)
     lr = np.where(a < 0.10, 1, np.where(a <= 0.30, 2, 3)); ls = np.where(s_ < 0.5, 1, np.where(s_ <= 1, 2, 3))
-    return (kind * 4 + np.where(kind == 1, ls, lr)).astype(np.uint8)
+    return (12 * pc + kind * 4 + np.where(kind == 1, ls, lr)).astype(np.uint8)
 
 
 def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g, wins):

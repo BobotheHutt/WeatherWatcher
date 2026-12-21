@@ -1,4 +1,4 @@
-"""Radar forecast beyond 90 minutes for the map (preview): radar extrapolation to 2 hours, then radar handed over to the HRRR.
+"""Radar forecast beyond 90 minutes for the map: radar extrapolation to 2 hours (the hand-over to the HRRR below is off, MODEL_HOURS).
 
 Used by nowcast.py --long DIR. Writes, for one nowcast run issued at t0, to DIR/radar/v3/<t0>/ (the R2 bucket ww-data):
     regional/f95.png ... f120.png       radar extrapolation, 95 to 120 minutes (same method and encoding as f5 ... f90)
@@ -34,6 +34,8 @@ HRRR_NOMADS = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/hrrr/prod'      # 
 EXT_LEADS = tuple(range(95, 121, 5))          # radar extrapolation beyond the 90 minutes of the main frames
 RADAR_END = 120                               # minutes: the radar forecast ends here, the blend starts after
 LONG_END = 360                                # minutes: the last blend frame is the first whole hour at or after this
+MODEL_HOURS = False                           # the blend with the HRRR is not made since docs/REDESIGN.md step 6: after our states the map draws
+                                              # the store's hours (rule 3), and the radar layer shows the observed scans only
 SIG, DS, CAP, TAU, TB = 16, 4, 40, 6.0, 3.0   # frozen settings (RESEARCH.md section 4)
 OUTSIDE = 255
 
@@ -234,11 +236,13 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, c
         frames.append({'name': f'f{L}', 'minutes': L, 'kind': 'fcst', 'time': (t0 + dt.timedelta(minutes=L)).isoformat() + 'Z'})
     save_flow('fc', flow)
     out = {'base': base, 'frames': frames, 'flow': 'fc', 'model': None}
-    # the blend at whole hours after the radar forecast ends
+    # the blend at whole hours after the radar forecast ends (off: MODEL_HOURS)
     first = (t0 + dt.timedelta(minutes=RADAR_END)).replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
     valid = [first + dt.timedelta(hours=k) for k in range(8) if first + dt.timedelta(hours=k - 1) < t0 + dt.timedelta(minutes=LONG_END)]
     now_h = (t0 + dt.timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
     try:
+        if not MODEL_HOURS:
+            raise RuntimeError('off since docs/REDESIGN.md step 6')
         run, fhs = pick_run(t0, [now_h] + valid)
         if run is None:
             raise RuntimeError('no HRRR run with the fields needed')

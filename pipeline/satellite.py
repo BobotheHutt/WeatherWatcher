@@ -219,7 +219,7 @@ def main():
         print('satellite', name, ' '.join(sorted(parts)))
     print('satellite frames made', made, 'listed', len(frames))
     fc = None
-    if frames:
+    if frames and CLOUD_FORECAST:
         try:
             fc = cloud_forecast(a, sorted(frames), imgs, XX, YY, W)
         except Exception as e:
@@ -232,6 +232,10 @@ def main():
                     'fcst': fc,
                     'frames': [{'name': n, 'time': dt.datetime.strptime(n, '%Y%m%d%H%M').strftime('%Y-%m-%dT%H:%M:00Z')} for n in sorted(frames)]}
         json.dump(m, open(a.meta, 'w'), separators=(',', ':'))
+
+
+CLOUD_FORECAST = False      # the satellite images moved along the cloud motion (pipeline/satfcst.py) are not made since docs/REDESIGN.md
+                            # step 6: the map's cloud forecast is the store's NBM cloud cover, which scored better (T5, RESEARCH 39)
 
 
 def stored(a, name):

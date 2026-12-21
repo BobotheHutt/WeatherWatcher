@@ -62,11 +62,16 @@ jobs:
       - name: Check, place by place, what the Worker reads against the store's rules
         if: steps.done.outputs.skip != '1'
         run: node worker/storecheck.mjs "$RUNNER_TEMP/out" "$RUNNER_TEMP/ref.json" "$RUNNER_TEMP/mirror"
-      - name: Check the map's kind and level images against the store as the Worker reads it (docs/REDESIGN.md step 5c)
+      - name: Check the map's images (chance, kind, level, cloud cover) against the store as the Worker reads it (docs/REDESIGN.md steps 5c and 6)
         if: steps.done.outputs.skip != '1'
         run: |
           v=$(python -c "import json; print(json.load(open('$RUNNER_TEMP/out/store/latest.json'))['path'])")
           node worker/regionalcheck.mjs "$RUNNER_TEMP/out" "$v" pipeline/storeplaces.json 3000
+      - name: Compare the cover with the satellite over the visible sky (docs/REDESIGN.md step 6; reported, never failing)
+        if: steps.done.outputs.skip != '1'
+        run: |
+          v=$(python -c "import json; print(json.load(open('$RUNNER_TEMP/out/store/latest.json'))['path'])")
+          python pipeline/cloudcheck.py "$RUNNER_TEMP/out" "$v" pipeline/storeplaces.json 3000 || echo "cloud check did not run"
       - name: Upload (the pointer last), and delete versions older than 6 hours
         if: steps.done.outputs.skip != '1'
         run: |

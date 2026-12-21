@@ -5,7 +5,7 @@ name: Nowcast
 # part at the version it names. The Cloudflare Worker starts this workflow every 5 minutes through workflow_dispatch; GitHub's own
 # schedule is only a slow backup, because scheduled runs are not reliable on this account. Each run's files, under radar/v3/<issue time>/
 # (kept three hours): meta.json, motion.json, the frames to 90 minutes (now/regional, now/national), the frames beyond 90 minutes
-# (pipeline/longrange.py: radar extrapolation to 2 hours, then the radar handed over to the HRRR to 6 hours), the precipitation estimate's
+# (pipeline/longrange.py: radar extrapolation to 2 hours; since docs/REDESIGN.md step 6 the map draws the store's hours after it), the precipitation estimate's
 # frames (precip/) and the 90-minute file for the Worker (soon.bin). The 1 km loop of the map (pipeline/fine.py): one file per MRMS scan in
 # radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/ (kept one hour). Each run also records its radar
 # forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring), and the runs of the last 20 minutes of each hour the
@@ -16,8 +16,8 @@ name: Nowcast
 # run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back). Each job that publishes
 # writes its own part of the manifest after its files, so the manifest never names a missing file.
 #   radar      the radar, its upload, its manifest entry ("radar"), then the station record
-#   satellite  the cloud images from the GOES satellites (pipeline/satellite.py) to sat/v2/ (kept three hours) and the cloud forecast
-#              (pipeline/satfcst.py) to sat/v2/fc/ (kept two hours); then its manifest entry ("sat"). A failure leaves the radar as it is
+#   satellite  the cloud images from the GOES satellites (pipeline/satellite.py) to sat/v2/ (kept three hours); then its manifest entry
+#              ("sat"). The cloud forecast is the store's cloud cover since step 6. A failure leaves the radar as it is
 #   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue; snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 on:
