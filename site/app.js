@@ -1537,7 +1537,10 @@ const OVERLAY = {
   },
   // the store's two hours either side of T (rule 3; see hourProgram), on the radar rectangle
   renderHours(gl, matrix, q, op) {
-    const A = q.frames[1], B = q.frames[2].kind === 'hour' ? q.frames[2] : A, st = storeTex(A.hour, B.hour); if (!st) return;
+    const A = q.frames[1], B = q.frames[2].kind === 'hour' ? q.frames[2] : A;
+    // while the hours at T load, the last hour drawn stays on the map (its first hour, unmoved), rather than none
+    let st = storeTex(A.hour, B.hour), fl = st && (B === A ? { none: true } : storeFlow(A.hour)), a = B === A ? 0 : q.a;
+    if (st && fl) this.lastHr = st; else if (this.lastHr && !this.lastHr.gone) { st = this.lastHr; fl = { none: true }; a = 0; } else return;
     if (!this.hprog) this.hprog = hourProgram(gl);
     const P = this.hprog, U = (n) => gl.getUniformLocation(P, n);
     this.lut(gl);
@@ -1550,8 +1553,7 @@ const OVERLAY = {
     const SM = S.meta.storemap, b = S.meta.bounds, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)), [l1, l2] = lccUniforms(SM.grid);
     gl.uniform4f(U('u_mb'), b.west, b.east, my(b.north), my(b.south));
     gl.uniform4f(U('u_l1'), ...l1); gl.uniform4f(U('u_l2'), ...l2); gl.uniform2f(U('u_ln'), SM.grid.nx, SM.grid.ny);
-    const fl = B === A ? { none: true } : storeFlow(A.hour); if (!fl) return;
-    gl.uniform1f(U('u_a'), B === A ? 0 : q.a); gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_hf'), fl.none ? 0 : 1);
+    gl.uniform1f(U('u_a'), a); gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_hf'), fl.none ? 0 : 1);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, st.tex); gl.uniform1i(U('u_k'), 4);
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, fl.none ? st.tex : fl); gl.uniform1i(U('u_f'), 6);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
@@ -1569,7 +1571,8 @@ const OVERLAY = {
     if (gc > 0) this.renderCover(gl, matrix, A.cover ? A : B, B.cover ? B : A, A.cover ? a : 0, gc);
   },
   renderCover(gl, matrix, A, B, a, ga) {
-    const st = storeTex(A.hour, B.hour, S.meta, 'cover'); if (!st) return;
+    let st = storeTex(A.hour, B.hour, S.meta, 'cover');          // while loading, the last cover drawn (its first hour), as renderHours
+    if (st) this.lastCv = st; else if (this.lastCv && !this.lastCv.gone) { st = this.lastCv; a = 0; B = A; } else return;
     if (!this.cvprog) this.cvprog = coverProgram(gl);
     const P = this.cvprog, U = (n) => gl.getUniformLocation(P, n), R = this.satBuf(gl);
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
@@ -2077,7 +2080,7 @@ function storeTex(hA, hB, M = S.meta, sub = 'base') {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, g.nx, g.ny, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, ab); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
   const v = { tex: t, hA, hB }; SMT.tex.set(key, v);
-  while (SMT.tex.size > 4) { const [k0, v0] = SMT.tex.entries().next().value; gl.deleteTexture(v0.tex); SMT.tex.delete(k0); }
+  while (SMT.tex.size > 4) { const [k0, v0] = SMT.tex.entries().next().value; gl.deleteTexture(v0.tex); v0.gone = true; SMT.tex.delete(k0); }
   return v;
 }
 // the Lambert projection of the store grid for the shader (as lccIJ): (n, radius x F, central longitude, rho at the reference latitude),
