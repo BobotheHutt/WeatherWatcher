@@ -341,7 +341,8 @@ export function build(src, now = Date.now()) {
     for (const k of ['temp', 'dpt', 'rh', 'feels', 'wind', 'gust']) if (h[k] != null) h[k] = Math.round(h[k] * 10) / 10;
     if (h.gust != null && h.wind != null && h.gust <= h.wind) h.gust = null;
     if (h.types) for (const k in h.types) h.types[k] = Math.round(h.types[k] * 100) / 100;
-    h.word = headline(h, h.day); h.ic = iconOf(h, h.day);
+    // an hour with a wet radar step states its precipitation plainly (rule 2); its chance is not a word for it
+    if (h.wet) { h.word = typeWord(h.types, h.thunder >= 30); h.ic = iconOf({ ...h, pop: 100 }, h.day); } else { h.word = headline(h, h.day); h.ic = iconOf(h, h.day); }
     h.past = h.t + H1 <= now;
   }
   const fut = hours.filter((h) => !h.past), todayK = C.day(now);
@@ -406,6 +407,7 @@ export function build(src, now = Date.now()) {
     // quoted, never used to build our numbers or words (10.8): the NWS forecast text and the hazards in the grid
     quoted: { periods: (src.fc.periods || []).map((p) => ({ a: Date.parse(p.startTime), b: Date.parse(p.endTime), name: p.name, day: p.isDaytime, text: p.detailedForecast })),
       hazards: intervals(src.fc.grid && src.fc.grid.hazards).filter((x) => x.b > now) } };
+  nowAndSoon(out, R, src, cur, now);
   out.checks = check(out);
   return out;
 }
@@ -522,10 +524,62 @@ export function radarPart(hours, R, now) {
     if (h.thunder > h.pop) h.thunder = h.pop;
   }
   const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
-    covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz,
+    covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
+    psnow: s.psnow,
     type: s.wet ? stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
   return { ...info, out };
 }
+// ---- precipitation now and in the next 90 minutes at the place (rule 1; these were the page's own reading of the radar until step 5) --------
+// now.precip: where the radar covers the place it decides: the step at 0 minutes wet at the place ({kind, lv, src: 'radar', end}) or not
+// ({dry: true}); without radar coverage, a station report of the last hour that speaks of precipitation ({kind, lv, src: 'station'}); else
+// null. The kind: the learned type and icing call at the step, else the report's words, else the current hour's type. The level: the
+// reflectivity at the place against the kind's thresholds (light, moderate, heavy). now.word follows it: the report's words when they speak of
+// precipitation too, else the level's words; a dry radar turns words of precipitation into the sky's.
+// soon: the steps to 90 minutes (here: wet at the place; near: within 2 cells), wet, end (the first forecast step with none at or near the
+// place, while wet now) and the sentence the page shows.
+const PRECIP_RX = /rain|drizzle|shower|thunder|snow|sleet|ice pellets|hail|graupel|flurr/i;
+const PN_WORDS = { rain: ['', 'Light Rain', 'Rain', 'Heavy Rain'], snow: ['', 'Light Snow', 'Snow', 'Heavy Snow'], ice: ['', 'Freezing Rain or Sleet', 'Freezing Rain or Sleet', 'Freezing Rain or Sleet'] };
+const KIND_WORD = { rain: 'rain', snow: 'snow', ice: 'freezing rain or sleet' };
+export const LEVEL_DBZ = { rain: [30, 40], snow: [20, 30] };
+const hourKind = (h) => h && h.types && h.types.ice >= 0.5 ? 'ice' : h && h.types && h.types.snow + h.types.ice >= 0.5 ? 'snow' : 'rain';
+function nowAndSoon(out, R, src, cur, now) {
+  const o = src.obs && src.obs.obs && now - src.obs.obs.t < H1 ? src.obs.obs : null, txt = (o && o.text) || '';
+  const oKind = !PRECIP_RX.test(txt) ? null : /freezing|sleet|ice pellets/i.test(txt) ? 'ice' : /snow|flurr|graupel/i.test(txt) ? 'snow' : 'rain';
+  const oLv = /heavy/i.test(txt) ? 3 : /light/i.test(txt) ? 1 : 2;
+  const steps = R ? R.out.steps.filter((s) => s.minutes <= 90) : [], s0 = steps.find((s) => s.minutes === 0);
+  let pn = null;
+  if (s0 && s0.covered) {
+    const k = s0.type ? (s0.type.ice ? 'ice' : s0.type.snow ? 'snow' : 'rain') : oKind || hourKind(cur);
+    if (!s0.wet) pn = { dry: true };
+    else {
+      const end = steps.find((s) => s.kind === 'fcst' && !s.near), lv = LEVEL_DBZ[k] || LEVEL_DBZ.rain, z = s0.dbz ?? -1;
+      pn = { kind: k, lv: z >= lv[1] ? 3 : z >= lv[0] ? 2 : 1, src: 'radar', end: end ? end.minutes : null };
+    }
+  } else if (oKind) pn = { kind: oKind, lv: oLv, src: 'station', station: o.station };
+  if (out.now) {
+    out.now.precip = pn;
+    if (pn && pn.kind) out.now.word = oKind && out.now.src === 'station' ? out.now.word : PN_WORDS[pn.kind][pn.lv];
+    else if (pn && pn.dry && PRECIP_RX.test(out.now.word || '')) out.now.word = skyWord(cur ? cur.sky : null, cur ? cur.day : true);
+  }
+  if (!R || !s0) { out.soon = null; return; }
+  const kind = pn && pn.kind ? pn.kind : hourKind(cur), word = KIND_WORD[kind];
+  const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain, fc = steps.filter((s) => s.kind === 'fcst');
+  const what = (z) => kind === 'ice' ? 'Freezing rain or sleet' : (z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light ') + kind + (z >= 50 && kind === 'rain' ? ', possibly hail,' : '');
+  let sentence;
+  if (!s0.covered) sentence = 'No radar data at this place right now.';
+  else if (s0.wet) {
+    const e = fc.find((s) => !s.near);
+    sentence = e ? `${what(Math.max(s0.dbz ?? 0, 0))} ending in about ${e.minutes} minutes.` : `${what(Math.max(s0.dbz ?? 0, 0))} for at least the next 90 minutes.`;
+  } else {
+    const a = fc.find((s) => s.wet), e = fc.find((s) => s.near), W = word.charAt(0).toUpperCase() + word.slice(1);
+    sentence = !e ? (s0.near ? `${W} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`)
+      : a && a.minutes !== e.minutes ? `${W} likely to start in ${e.minutes} to ${a.minutes} minutes.` : `${W} likely to start in about ${e.minutes} minutes.`;
+  }
+  const end = s0.wet ? (fc.find((s) => !s.near) || {}).minutes ?? null : null;
+  out.soon = { issue: R.out.issue, covered: s0.covered, wet: s0.wet, end, kind, sentence, show: s0.covered && steps.some((s) => s.near),
+    steps: steps.map((s) => ({ minutes: s.minutes, kind: s.kind, here: s.wet, near: s.near, dbz: s.dbz, dbzNear: s.dbzNear })) };
+}
+
 // the rest of today (rule 4, RESEARCH 37): the fit of the NBM day chance (per, before the radar) and the radar hours; null without either
 export function restOfToday(per, hrs, R) {
   if (!R || !R.okst || !per) return per;
@@ -637,7 +691,8 @@ export function check(T) {
   }
   bad.push(...checkSoon(T.soon), ...checkRadar(T));
   for (const h of T.hours) {
-    if (h.word !== headline(h, h.day) || h.ic !== iconOf(h, h.day)) bad.push(`hour ${h.t}: words do not match the numbers`);
+    const hw = h.wet ? typeWord(h.types, h.thunder >= 30) : headline(h, h.day), hi = h.wet ? iconOf({ ...h, pop: 100 }, h.day) : iconOf(h, h.day);
+    if (h.word !== hw || h.ic !== hi) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);
     if (h.gust != null && !(h.gust > h.wind)) bad.push(`hour ${h.t}: gust not above the wind`);
     if (h.thunder > h.pop) bad.push(`hour ${h.t}: chance of thunder above the chance of precipitation`);

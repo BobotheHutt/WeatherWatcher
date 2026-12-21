@@ -473,7 +473,7 @@ export async function soonPart(lat, lon, radar, ctx) {
       const red = f < n1 ? at(f, 2) : a[o2 + (f - n1) * 2 * T * T + yx], rn = f < n1 ? at(f, 3) : a[o2 + ((f - n1) * 2 + 1) * T * T + yx];
       const typed = f < n1 && red !== 255 && rn && L.typed;
       steps.push({ minutes: m, kind: m === 0 ? 'obs' : 'fcst', src: radar ? 'radar' : f < n1 ? 'precip' : 'transition',
-        dbz: radar && at(f, 0) ? at(f, 0) - 1 : null, code: red === 255 ? null : red, near: rn === 255 ? null : rn,
+        dbz: radar && at(f, 0) ? at(f, 0) - 1 : null, dbzNear: radar ? at(f, 1) : null, code: red === 255 ? null : red, near: rn === 255 ? null : rn,
         psnow: typed ? at(f, 4) / 255 : null, pice: typed && L.iced ? at(f, 5) / 255 : null });
     }
     const hours = L.hours.map((h, k) => ({ t: Date.parse(h.start), fit: h.fit, chance: h.fit && a[o3 + k * T * T + yx] !== 255 ? a[o3 + k * T * T + yx] : null }));

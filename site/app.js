@@ -13,12 +13,6 @@ const STYLES = { light: 'https://tiles.openfreemap.org/styles/positron', dark: '
 const US_VIEW = { center: [-96, 38.5], zoom: 3.3 };
 const LEVEL_ZOOM = 4.8;                 // below this zoom the coarse national images are used
 const RAIN_DBZ = 20;                    // reflectivity rule for precipitation at a place, used when a run has no flag frames
-// Precipitation at a place, from the MRMS precipitation flag (meta.precip): the share of the 4.4 km cell's 1 km cells that the flag marks as
-// precipitating, at least one half. On the winter test dates it found 63% of the precipitation stations reported, the 20 dBZ rule 35%, with
-// as many false alarms per call (docs/RESEARCH.md section 19).
-const PRECIP_SHARE = 0.5;
-const wetAt = (x) => (x.pat != null ? x.pat >= PRECIP_SHARE : x.at >= RAIN_DBZ);
-const wetNear = (x) => (x.pnear != null ? x.pnear >= PRECIP_SHARE : x.near >= RAIN_DBZ);
 const STALE_MIN = 25;
 const KT_MPH = 1.150779, KMH_MPH = 1 / 1.609344;
 // One color family per kind of precipitation (MRMS precipitation type), each from light to heavy: 13 colors for 10, 15, ... 70+ dBZ.
@@ -222,7 +216,7 @@ const hourLabel = (t) => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
 // the timeline as the page draws it: hours and days in the place's time zone, with the hazards of each and the NWS text quoted per day
 function fromTimeline(tl, alerts) {
   const now = Date.now();
-  const d = { tz: tl.tz, rel: tl.rel, updated: tl.updated, alerts: alerts || [], now: tl.now, obsWhy: tl.obsWhy, next: tl.next,
+  const d = { tz: tl.tz, rel: tl.rel, updated: tl.updated, alerts: alerts || [], now: tl.now, obsWhy: tl.obsWhy, next: tl.next, soon: tl.soon || null, radar: tl.radar || null,
     periods: (tl.quoted && tl.quoted.periods) || [], hzGrid: (tl.quoted && tl.quoted.hazards) || [] };
   F.data = d; fmtCache = {};
   d.obs = tl.now && tl.now.src === 'station' ? { t: tl.now.t, station: tl.now.station, temp: tl.now.temp, text: tl.now.word, dp3: tl.now.dp3 } : null;
@@ -318,7 +312,6 @@ function renderAll() {
   if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').style.setProperty('--s', SEV[z.sig] || SEV.S); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   showFoot();
-  d.pn = precipNow(d);
   renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d); renderPlaceClimate(); if (S.view === 'almanac') loadAlmanac(d);
   onPageScroll();
 }
@@ -343,7 +336,7 @@ function compass16(dg) { return dg == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E',
 // what is ahead: the radar at this place first, when it shows precipitation here or approaching; then the forecast's changes
 function renderAhead() {
   const d = F.data; if (!d) return;
-  const r = S.series && S.series.find((x) => x.minutes === 0 && x.covered) && S.series.some((x) => x.minutes >= 0 && wetNear(x)) ? [pointSentence(S.series)] : [];
+  const r = d.soon && d.soon.show ? [d.soon.sentence] : [];
   const items = ahead(d), end = d.days[0] ? d.days[0].t1 : Date.now() + 12 * H1;
   let head = r[0];
   let lines = todaySentence(d);              // today and tonight in short lines under the headline (they are the headline when nothing else is)
@@ -467,63 +460,29 @@ function todaySentence(d) {
 }
 // the next 90 minutes at the place, in 5-minute bars: solid at the place, light within about 10 km; shown only when the radar line is
 function renderRainStrip(show) {
-  const s = S.series, el = $('rainStrip');
-  if (!show || !s || !S.seriesFine) { el.hidden = true; el.innerHTML = ''; return; }
-  const pn = F.data && F.data.pn, h0 = F.data && (F.data.hours.find((h) => !h.past) || F.data.hours[0]);
+  const d = F.data, s = d && d.soon && d.soon.steps, el = $('rainStrip');
+  if (!show || !s) { el.hidden = true; el.innerHTML = ''; return; }
+  const pn = d.now && d.now.precip, h0 = d.hours.find((h) => !h.past) || d.hours[0];
   const sn = pn && pn.kind ? pn.kind === 'snow' : !!(h0 && snowy(h0));
   const lo = 10, hi = 48, y = (z) => Math.max(0, Math.min(100, (z - lo) / (hi - lo) * 100)), cols = PALETTES[pn && pn.kind === 'ice' ? 'ice' : sn ? 'snow' : S.palette], lv = LEVEL_DBZ[sn ? 'snow' : 'rain'];
   const col = (z) => cols[Math.max(0, Math.min(12, Math.floor((z - 10) / 5)))];
-  // with flag frames the bars follow the flag (at least the lowest bar where it shows precipitation, none where it does not)
-  const barZ = (z, wet, flag) => (wet ? Math.max(z, RAIN_DBZ - 5) : flag ? -1 : z);
+  // the bars follow the timeline's steps (at least the lowest bar where a step is wet, none where it is dry); the height is the reflectivity
+  const barZ = (z, wet) => (wet ? Math.max(z ?? -1, RAIN_DBZ - 5) : -1);
   const bar = (z, tag) => z >= RAIN_DBZ - 5 ? `<${tag} style="height:${Math.max(3, y(z))}%;background:${col(z)}"></${tag}>` : '';
   const pts = s.filter((x) => x.minutes >= 0 && x.minutes <= 90), n = pts.length;
   el.innerHTML = `<div class="rs" role="img" aria-label="Radar intensity at this place for the next 90 minutes">`
     + `<div class="rs-y" aria-hidden="true">${[[sn ? lo : RAIN_DBZ, 'Light'], [lv[0], 'Moderate'], [lv[1], 'Heavy']].map(([z, l]) => `<span style="bottom:${y(z)}%">${l}</span>`).join('')}</div>`
     + `<div class="rs-plot">${lv.map((z) => `<b class="gl" style="bottom:${y(z)}%"></b>`).join('')}`
-    + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(barZ(x.near, wetNear(x), x.pnear != null), 'u')}${bar(barZ(x.at, wetAt(x), x.pat != null), 's')}</i>`).join('') + '</div>'
+    + pts.map((x) => `<i title="${x.minutes ? '+' + x.minutes + ' min' : 'Now'}">${bar(barZ(x.dbzNear, x.near), 'u')}${bar(barZ(x.dbz, x.here), 's')}</i>`).join('') + '</div>'
     + `<div class="rs-x" aria-hidden="true">${[[0, 'Now'], [30, '30 min'], [60, '60 min'], [90, '90 min']].map(([m, l]) => { const i = pts.findIndex((x) => x.minutes === m); return i < 0 ? '' : `<span style="left:${(i === n - 1 ? 100 : i === 0 ? 0 : (i + 0.5) / n * 100)}%">${l}</span>`; }).join('')}</div></div>`;
   el.hidden = false;
-}
-// Is it raining or snowing here now? Where the radar covers the place it decides: precipitation at the point (the MRMS flag, or 20 dBZ for a
-// run without flag frames: wetAt), or within about 10 km when a station report of the last hour says so; nothing within 10 km means it has stopped, whatever an older report said. Without radar, a station
-// report less than an hour old. The NWS forecast for the hour is not used for "now": it can lag (19% an hour into rain, Richland, 2026-12-09).
-const PRECIP_RX = /rain|drizzle|shower|thunder|snow|sleet|ice pellets|hail|graupel|flurr/i;
-const PN_WORDS = { rain: ['', 'Light Rain', 'Rain', 'Heavy Rain'], snow: ['', 'Light Snow', 'Snow', 'Heavy Snow'],
-  ice: ['', 'Freezing Rain or Sleet', 'Freezing Rain or Sleet', 'Freezing Rain or Sleet'] };
-const KIND_WORD = { rain: 'rain', snow: 'snow', ice: 'freezing rain or sleet' };
-const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-function precipNow(d) {
-  const o = d.obs && Date.now() - d.obs.t < H1 ? d.obs : null, txt = o && o.text || '';
-  const oKind = !PRECIP_RX.test(txt) ? null : /freezing|sleet|ice pellets/i.test(txt) ? 'ice' : /snow|flurr|graupel/i.test(txt) ? 'snow' : 'rain', oLv = /heavy/i.test(txt) ? 3 : /light/i.test(txt) ? 1 : 2;
-  const s = S.series, r = s && s.find((x) => x.minutes === 0);
-  // the kind: the learned icing call and type at the place (freezing rain or sleet, RESEARCH.md section 22; else its probability of snow,
-  // section 21) when the run has them; otherwise a station report of the last hour, then the forecast hour
-  const h0 = d.hours.find((h) => !h.past) || d.hours[0];
-  const kind = r && r.covered && r.psnow != null ? (r.pice != null && r.pice >= 0.5 ? 'ice' : r.psnow >= 0.5 ? 'snow' : 'rain')
-    : oKind || (h0 && h0.types && h0.types.ice >= 0.5 ? 'ice' : h0 && snowy(h0) ? 'snow' : 'rain');
-  if (r && r.covered) {
-    const at = wetAt(r);
-    if (!at && !(wetNear(r) && oKind)) return { dry: true };
-    const end = s.filter((x) => x.kind === 'fcst').find((x) => !wetNear(x));
-    const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
-    return { kind, lv: at ? (r.at >= lv[1] ? 3 : r.at >= lv[0] ? 2 : 1) : 1, src: 'radar', end: end ? end.minutes : null };
-  }
-  return oKind ? { kind, lv: oLv, src: 'station', station: o.station } : null;
-}
-// sky words from the cloud cover, in the timeline's words (worker/timeline.js skyWord: the NWS cover classes)
-function skyWords(h) {
-  const c = h.sky ?? 50, k = c <= 12 ? 0 : c <= 37 ? 1 : c <= 62 ? 2 : c <= 87 ? 3 : 4;
-  return (h.day ? ['Sunny', 'Mostly Sunny', 'Partly Sunny', 'Mostly Cloudy', 'Cloudy'] : ['Clear', 'Mostly Clear', 'Partly Cloudy', 'Mostly Cloudy', 'Cloudy'])[k];
 }
 function renderNow(d) {
   const h0 = d.hours.find((h) => !h.past) || d.hours[0], o = d.obs, td = d.days[0], n = d.now || {};
   // now, from the timeline: the station report when it is recent (the current hour of the timeline equals it), else the current hour
   const cur = { temp: n.temp, text: n.word, feels: n.feels, wind: n.wind, gust: n.gust, wdir: n.wdir, rh: n.rh, dpt: n.dpt, pres: n.pres, vis: n.vis };
-  // the words for now: precipitation now (radar or a recent report) wins; when the radar shows none nearby, a report or a forecast hour that
-  // speaks of precipitation gives way to the cloud cover
-  const pn = d.pn;
-  if (pn && pn.kind) cur.text = o && Date.now() - o.t < H1 && PRECIP_RX.test(o.text || '') ? o.text : PN_WORDS[pn.kind][pn.lv];
-  else if (pn && pn.dry && PRECIP_RX.test(cur.text || '')) cur.text = skyWords(h0);
+  // precipitation now, and the words for now that follow it, come from the timeline (worker/timeline.js nowAndSoon)
+  const pn = n.precip;
   $('now').hidden = $('today').hidden = false;
   $('nowT').innerHTML = deg(cur.temp); $('nowT').classList.add('tc'); $('nowT').style.cssText = tvars(cur.temp);
   $('nowIc').innerHTML = `<use href="#i-${iconFromText(cur.text, h0.day)}"/>`;
@@ -1136,10 +1095,13 @@ function hourChart(d, hrs, rows, more = S.more, C = COL) {
     // feels-like: the word at the start of each run of hours, then the number alone
     const fd = (k) => { const f = U.t(hrs[k] && hrs[k].feels); return f != null && Math.abs(f - vs[k]) >= 3; };
     if (fd(i)) s += txt(cx, yT(vs[i]) + 17, (i > 0 && fd(i - 1) && hourOf(h.t) !== 0 ? '' : 'feels ') + `${fl}&deg;`, 'font-size="11" fill="var(--muted)"');
-    const pnow = i === 0 && h.t <= Date.now() && d.pn && d.pn.kind ? d.pn : null;
-    if (pnow) {        // precipitation now, from radar or a recent station report, in place of the forecast chance for this hour
-      s += atXY(precipSym(0, 0, pnow.lv, pnow.kind === 'snow'), cx - 22, y0.pop + 10, 44, 16);
-      s += txt(cx, y0.pop + 43, pnow.kind === 'ice' ? 'Ice' : pnow.kind === 'snow' ? 'Snow' : 'Rain', `font-size="12" fill="${pnow.kind === 'ice' ? PALETTES.ice[6] : `var(--${pnow.kind === 'snow' ? 'snow' : 'rain'})`}" font-weight="650"`);
+    if (h.wet) {        // an hour with a wet radar step shows its state, not a chance (worker/timeline.js radarPart); now's level where it is now
+      const pn = d.now && d.now.precip, kind = h.types && h.types.ice >= 0.5 ? 'ice' : snowy(h) ? 'snow' : 'rain', sa = kind === 'snow' ? h.snow : 0;
+      const lv = i === 0 && h.t <= Date.now() && pn && pn.kind ? pn.lv : kind === 'snow' ? snowRateLevel(sa) : rateLevel(h.qpf);
+      s += atXY(precipSym(h.qpf, sa, lv, kind === 'snow'), cx - 22, y0.pop + 10, 44, 16);
+      s += txt(cx, y0.pop + 43, kind === 'ice' ? 'Ice' : kind === 'snow' ? 'Snow' : 'Rain', `font-size="12" fill="${kind === 'ice' ? PALETTES.ice[6] : `var(--${kind === 'snow' ? 'snow' : 'rain'})`}" font-weight="650"`);
+      if (sa >= 0.05) s += txt(cx, y0.pop + 57, U.sn(sa).replace(' in', '&Prime;'), 'font-size="11" fill="var(--snow)" font-weight="600"');
+      else if (h.qpf >= 0.005) s += txt(cx, y0.pop + 57, amt(h.qpf), 'font-size="11" fill="var(--muted)"');
     } else if (h.pop > 0) {
       const base = y0.pop + 29, wet = h.pop >= 30, sn = snowy(h);
       const sa = sn ? h.snow : 0, a = h.qpf;
@@ -1330,85 +1292,6 @@ function stageReady(meta, fineFrames, T) {
   }
   return ok;
 }
-// reflectivity at the place, for the given frames: at the point and the strongest within R cells; with flag frames (meta.precip) also the
-// precipitating share at the point (pat) and the largest within R cells (pnear), for frames whose minutes are a multiple of pEvery
-async function pointSeries(level, frames, R, pEvery = 5, loc = S.loc) {
-  const m = S.meta, lv = m.levels[level], b = m.bounds;
-  const cx = Math.floor((loc.lon - b.west) / (b.east - b.west) * lv.width);
-  const cy = Math.floor((mercY(b.north) - mercY(loc.lat)) / (mercY(b.north) - mercY(b.south)) * lv.height);
-  if (cx < 0 || cy < 0 || cx >= lv.width || cy >= lv.height) return null;
-  return Promise.all(frames.map(async (f) => {
-    const d = await decode(level, f.name);
-    const x0 = Math.max(0, cx - R), y0 = Math.max(0, cy - R), w = Math.min(lv.width, cx + R + 1) - x0, h = Math.min(lv.height, cy + R + 1) - y0;
-    const p = d.ctx.getImageData(x0, y0, w, h).data; let at = 0, near = 0, covered = true;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = p[(j * w + i) * 4]; const dbz = v ? v - 1 : -1; near = Math.max(near, dbz); if (x0 + i === cx && y0 + j === cy) { at = dbz; covered = v !== 0; } }
-    let pat = null, pnear = null, psnow = null, pice = null;
-    if (m.precip && m.precip.frames.includes(f.name) && f.minutes % pEvery === 0) {
-      try {
-        const q = (await decode('p:' + level, f.name)).ctx.getImageData(x0, y0, w, h).data; pat = -1; pnear = -1;
-        // with the learned type (meta.precip.info.type) the green channel is its probability of snow: read where the estimate is highest
-        // with the icing call (meta.precip.info.ice) the blue channel is freezing rain or sleet, threshold at 128, read at the same cell
-        const typed = !!(m.precip.info && m.precip.info.type), iced = !!(m.precip.info && m.precip.info.ice); let best = -2;
-        for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-          const o = (j * w + i) * 4, v = q[o], sh = v ? (v - 1) / 20 : -1, here = x0 + i === cx && y0 + j === cy;
-          pnear = Math.max(pnear, sh); if (here) pat = sh;
-          if (typed && v && (sh > best || (sh === best && here))) { best = sh; psnow = q[o + 1] / 255; if (iced) pice = q[o + 2] / 255; }
-        }
-      } catch (e) { pat = pnear = psnow = pice = null; }                 // without the flag frame this frame uses the reflectivity rule
-    }
-    return { minutes: f.minutes, kind: f.kind, at, near, covered, pat, pnear, psnow, pice };
-  }));
-}
-// The next 90 minutes at the place in one short sentence, from the radar and the radar forecast, with the type from the same rule as the
-// precipitation tile (precipNow): "Light rain ending in about 45 minutes."
-function pointSentence(s) {
-  if (!s) return 'This place is outside the radar area.';
-  const now = s.find((x) => x.minutes === 0), fc = s.filter((x) => x.kind === 'fcst');
-  if (!now || !now.covered) return 'No radar data at this place right now.';
-  const d = F.data, pn = d && d.pn, h0 = d && (d.hours.find((h) => !h.past) || d.hours[0]);
-  const kind = pn && pn.kind ? pn.kind : h0 && h0.types && h0.types.ice >= 0.5 ? 'ice' : h0 && snowy(h0) ? 'snow' : 'rain';
-  const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain;
-  const what = (dbz) => kind === 'ice' ? 'Freezing rain or sleet' : (dbz >= lv[1] ? 'Heavy ' : dbz >= lv[0] ? 'Moderate ' : 'Light ') + kind + (dbz >= 50 && kind === 'rain' ? ', possibly hail,' : '');
-  // falling here: at the point, or within 10 km with a station report of it in the last hour (precipNow)
-  const here = wetAt(now) ? Math.max(now.at, 0) : pn && pn.kind && pn.src === 'radar' && wetNear(now) ? 0 : null;
-  if (here != null) {
-    const end = fc.find((x) => !wetNear(x));
-    return end ? `${what(here)} ending in about ${end.minutes} minutes.` : `${what(here)} for at least the next 90 minutes.`;
-  }
-  const word = cap1(KIND_WORD[kind] || 'rain');
-  const a = fc.find(wetAt), e = fc.find(wetNear);
-  if (!e) return wetNear(now) ? `${word} nearby, not expected here in the next 90 minutes.` : `No ${KIND_WORD[kind] || 'rain'} expected in the next 90 minutes.`;
-  if (a && a.minutes !== e.minutes) return `${word} likely to start in ${e.minutes} to ${a.minutes} minutes.`;
-  return `${word} likely to start in about ${e.minutes} minutes.`;
-}
-// radar at this place, for the summary line and the 90-minute strip: read by the Worker (/v1/soon, pipeline/soon.py) for the radar run the
-// page shows, so the page downloads no radar images for it; if the Worker has none, from the images here as before (national first)
-async function soonApi(loc) {
-  const r = await fetch(`${API}/v1/soon?lat=${loc.lat.toFixed(4)}&lon=${loc.lon.toFixed(4)}&m=${encodeURIComponent(S.meta.rev)}`);
-  if (!r.ok) throw new Error('soon ' + r.status);
-  const v = await r.json(); if (v.issue !== S.meta.issued) throw new Error('soon: another radar run');
-  return v.series;
-}
-async function loadSoon() {
-  R.soon = Date.now();
-  try { await getMeta(); } catch (e) { return; }
-  if (!S.loc) return;
-  const loc = S.loc, ver = version();
-  let s = null, fine = false;
-  try { s = await soonApi(loc); fine = true; } catch (e) {
-    try {
-      const nat = await pointSeries('national', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2, 30);
-      // the regional images only when something is near on the national ones (reflectivity, or the flag every 30 minutes)
-      fine = !!nat && (Math.max(...nat.map((x) => x.near)) >= 15 || nat.some((x) => x.pnear != null && x.pnear >= PRECIP_SHARE));
-      s = fine ? await pointSeries('regional', S.frames.filter((f) => f.minutes >= 0 && !f.long), 2) : nat;
-    } catch (e2) { s = null; fine = false; }
-  }
-  if (loc !== S.loc || ver !== version()) return;
-  S.series = s; S.seriesFine = fine;
-  if (F.data) { F.data.pn = precipNow(F.data); renderNow(F.data); renderNext(F.data); } else renderAhead();
-  if (S.mapReady) refreshHeadline();
-}
-
 // ---- map (loaded only when it is shown: beside the forecast on wide screens, in the Radar view on phones) --------------
 let map, mapLoading = null;
 function loadMap() {
@@ -2620,19 +2503,11 @@ function pickBind() {
 }
 async function pickAt(lat, lon) {
   const seq = ++TMP.seq; skiClose(); alClose();
-  TMP.at = { lat, lon, name: null, ok: false, radar: null, tl: null, wait: true };
+  TMP.at = { lat, lon, name: null, ok: false, tl: null, wait: true };
   pickCard(); pickPlace();
   // the place's forecast, the same single request as for one's own place (kept at the edge a few minutes)
   apiForecast(lat, lon, (k, v) => { if (seq === TMP.seq && k === 'tl' && v != null) { TMP.at.tl = v; TMP.at.wait = false; pickCard(); pickPlace(); } })
     .catch(() => {}).finally(() => { if (seq === TMP.seq && TMP.at.wait) { TMP.at.wait = false; pickCard(); pickPlace(); } });
-  // the radar reading there now (the images are loaded already)
-  (async () => {
-    try {
-      if (!S.meta) return;
-      const f = S.frames.filter((x) => x.minutes === 0 && !x.long); const s = f.length ? await pointSeries('regional', f, 0, 5, { lat, lon }) : null;
-      if (seq !== TMP.seq) return; TMP.at.radar = s && s[0] ? s[0] : null; pickCard();
-    } catch (e) {}
-  })();
   // the place's name: at most one lookup a second (the free service's limit), only the newest click
   const wait = TMP.last + 1100 - Date.now(); if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
   if (seq !== TMP.seq) return; TMP.last = Date.now();
@@ -2649,8 +2524,7 @@ async function pickAt(lat, lon) {
 function pickWx(x) {
   const tl = x.tl; if (!tl || !tl.now) return '';
   const n = tl.now, now = Date.now(), h0 = (tl.hours || []).find((h) => h.t + H1 > now), td = (tl.days || []).find((d) => d.t1 > now) || {};
-  const r = x.radar, dry = r && r.covered && !((r.pat != null && r.pat >= PRECIP_SHARE) || r.at >= RAIN_DBZ);
-  const word = dry && h0 && PRECIP_RX.test(n.word || '') ? skyWords(h0) : n.word || '';
+  const word = n.word || '';         // the timeline's words for now, which follow the radar there (worker/timeline.js nowAndSoon)
   const tb = (f) => `<b class="tc" style="${tvars(f)}">${deg(f)}</b>`;
   const calm = n.wind == null || U.w(n.wind) === 0, gust = n.gust != null && n.gust >= (n.wind || 0) + 5 ? U.w(n.gust) : null;
   const wind = n.wind == null ? '' : calm ? 'Calm' : `${n.wdir != null ? compass16(n.wdir) + ' ' : ''}${U.w(n.wind)} ${U.wu()}${gust ? `, gusts ${gust}` : ''}`;
@@ -2821,7 +2695,6 @@ async function cycleTail(first, changed) {
     fetch(`${DATA}/${S.meta.base}motion.json`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); }).catch(() => {});
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
-    if (changed && !first) loadSoon();
     if (first && !reduceMotion) setTimeout(() => { if (S.layer !== 'snow') setPlaying(true); }, 1500);
   }
 }
@@ -2891,11 +2764,11 @@ function setLocation(lat, lon, name, slug = null, stay = false) {
   // a place with its own page opens that page; any other place opens the main page, so the address always matches the place shown
   if (slug && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
   if (!slug && PAGE) { location.assign(BASE + (stay ? '#' + S.view : '')); return; }
-  S.day = null; F.data = null; S.series = null;
+  S.day = null; F.data = null;
   $('place').textContent = name || 'Your location'; $('q').value = ''; $('q').blur(); openSearch(false);
   if (map) { setMarker(); if (!stay) map.flyTo({ center: [lon, lat], zoom: 7.5, essential: false }); }
   if (!stay) setView('today');
-  loadForecast(); loadSoon();
+  loadForecast();
 }
 $('loc').onclick = () => {
   if (!navigator.geolocation) { $('msg').hidden = false; $('msg').textContent = 'Location is not available in this browser. Use the search box.'; return; }
@@ -2948,7 +2821,7 @@ $('settings').onclick = (e) => {
 };
 $('setSat').onchange = (e) => { S.sat = e.target.checked; store.set('ww.sat', S.sat ? '1' : '0'); setSatellite(); };
 $('setArrows').onchange = (e) => { S.arrows = e.target.checked; store.set('ww.arrows', S.arrows ? '1' : '0'); arrowsVis(); };
-$('setPalette').onchange = (e) => { S.palette = e.target.checked ? 'safe' : 'standard'; store.set('ww.palette', S.palette); drawScale(); showFrame(); loadSoon(); };
+$('setPalette').onchange = (e) => { S.palette = e.target.checked ? 'safe' : 'standard'; store.set('ww.palette', S.palette); drawScale(); showFrame(); if (F.data) renderAhead(); };
 syncSettings();
 $('hAlert').onclick = () => { setView('today'); const el = document.querySelector(`#alerts details[data-id="${CSS.escape($('hAlert').dataset.alert || '')}"]`);
   if (el) { el.open = true; el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } };
@@ -3015,7 +2888,8 @@ function drawScale() {          // the legend: rain from 10 to 55 dBZ and snow f
 drawScale();
 dragScroll($('hours')); railDrag();
 let rsz; addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { setHH(); if (F.data) { drawWeekChart(F.data); renderRail(); onStripScroll(); renderNext(F.data); } if (map) map.resize(); }, 150); });
-// Refresh while the page is shown: radar every 2 minutes, alerts every 2, the next hour's rain every 5, the forecast every 15. Phones stop timers
+// Refresh while the page is shown: radar every 2 minutes, alerts every 2, the forecast every 15 and whenever the manifest names a newer part
+// (a new radar run every few minutes). Phones stop timers
 // in pages that are not shown, so a page that comes back (another tab, the phone unlocked, the network back) refreshes whatever is older than
 // 2 minutes at once. A new version of the site is loaded when the page comes back after an hour or more, or after 10 minutes without use.
 const MIN = 60e3, R = { soon: 0, hidden: 0, used: Date.now(), verAt: Date.now(), newVer: false };
@@ -3028,14 +2902,15 @@ function refreshDue(back) {
     // also when the manifest the page shows names other versions of the forecast's parts than the forecast was read at
     if (age(F.fetchedAt) >= 15 * MIN || (back && age(F.fetchedAt) >= 2 * MIN) || (age(F.fetchedAt) >= MIN && partsMoved())) loadForecast();
     else if (age(P.alertsAt) >= 2 * MIN) refreshAlerts();
-    if (age(R.soon) >= 5 * MIN || (back && age(R.soon) >= 2 * MIN)) loadSoon();
+    // the radar part is in the timeline: a new radar run (or any part) named in the manifest reloads it (partsMoved)
+    if (age(R.soon) >= 2 * MIN || back) { R.soon = now; getMeta().then(() => { if (age(F.fetchedAt) >= MIN && partsMoved()) loadForecast(); }).catch(() => {}); }
   }
   if (map && AL.on && age(AL.at) >= 2 * MIN) alLoad();
   if (age(R.verAt) >= 60 * MIN) checkVersion();
 }
 function partsMoved() {
   const a = S.meta && S.meta.manifest && S.meta.manifest.issues, b = P.tl && P.tl.versions && P.tl.versions.issues;
-  return !!a && ['corr', 'days', 'type', 'pop'].some((k) => (a[k] || null) !== ((b && b[k]) || null));
+  return !!a && ['corr', 'days', 'type', 'pop', 'radar', 'store'].some((k) => (a[k] || null) !== ((b && b[k]) || null));
 }
 // the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
 async function checkVersion() {
@@ -3057,4 +2932,3 @@ setInterval(() => { if (!document.hidden && mapLoading) radarCycle(false); }, 2 
 // start: the forecast first; the map after it, and only where it is shown
 setView(viewFromHash(), false);
 loadForecast();
-loadSoon();
