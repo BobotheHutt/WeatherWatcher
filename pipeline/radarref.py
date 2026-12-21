@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+import array                                            # noqa: E402,F401  the standard module, before research/array.py can shadow it
 sys.path.insert(0, os.path.join(ROOT, 'research'))
 import t3, t3b                                          # noqa: E402
 
