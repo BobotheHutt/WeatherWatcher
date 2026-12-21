@@ -233,7 +233,8 @@ Rules:
    share of the day the radar hours cover; never below an hour inside it. (The fallback, the larger of the NBM day chance and the radar
    hours' combined chance, did not beat the NBM day chance and is not used.)
 5. **Amounts follow states and chances.** A wet radar step carries its amount (from the radar rate, T4), at least 0.01 in for a wet hour,
-   so "Rain" never shows 0.00 in. An hour after the radar part carries the NBM amount. Every hour's amount of 0.01 in or more is shown, and
+   so "Rain" never shows 0.00 in. An hour of the radar part drawn dry carries the NBM amount scaled to its shown chance (the NBM amount times its chance over the NBM's, where
+   the NBM's is 1% or more; RESEARCH 48, decided by the owner 2026-12-21). An hour after the radar part carries the NBM amount. Every hour's amount of 0.01 in or more is shown, and
    a day's amount is the sum of its hours (10.4), so no day shows an amount its hours do not. An amount shows at any chance: the expected amount, as the NWS publishes it, so a 12% hour
    can show 0.02 in. Snow: a wet snow hour carries at least 0.1 in, every hour's snow of 0.1 in or more is shown, and a day's snow is the
    sum of its hours.

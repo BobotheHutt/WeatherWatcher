@@ -469,7 +469,7 @@ export function popPeriod(P, hrs, lead) {
 // R: the radar part at the place (worker/index.js soonPart: steps every 5 minutes from the issue to 330 minutes, each hour's fitted chance).
 // A step is wet where the drawn value at the place is 0.5 or more (code 11 or more), as the map draws it. An hour with a wet step is shown
 // by its state; its chance (used by the day, never shown for it) is how often such an hour measured 0.01 in or more. A dry hour has its
-// fitted chance. Tested: the current hour, research/h0.py (RESEARCH 47); H+1, RESEARCH 34; H+2 to H+5, RESEARCH 36; the wet hours' rates
+// fitted chance, and its amount scaled to it (RESEARCH 48). Tested: the current hour, research/h0.py (RESEARCH 47); H+1, RESEARCH 34; H+2 to H+5, RESEARCH 36; the wet hours' rates
 // and the rest of today, RESEARCH 37 (T10).
 export const RADAR_FIT = {
   wetHour: [0.4526, 0.4163, 0.4092, 0.4521, 0.5087],                      // H+1 ... H+5 (research/results/t10.json.gz rate_wet_hour_dev)
@@ -515,6 +515,8 @@ export function radarPart(hours, R, now) {
       if (ty.snow >= 0.5) h.snow = Math.max(h.snow || 0, 0.1);
       for (const s of wetS) { s.qpf = h.qpf / wetS.length; s.snow = (h.snow || 0) / wetS.length; }
     }
+    // a dry hour's amount follows its chance (RESEARCH 48): the NBM amount times our chance over the NBM's, where the NBM's is 1% or more
+    if (!wet && p != null && h.popNbm >= 1) h.qpf = (h.qpf || 0) * p / (h.popNbm / 100);
     if (p != null) { h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null; }
     if (h.thunder > h.pop) h.thunder = h.pop;
   }
