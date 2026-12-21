@@ -3016,6 +3016,53 @@ Findings:
 - **A readable model would still lose skill**: the sum of curves is 0.018 CSI below the live model, an interval below zero, so by the ship
   rule the live trees stay. The curves above are the way to explain the method (the About page names the inputs; it does not need more).
 
+## 46. The radar forecast's errors explained by a few inputs (2026-12-21)
+
+Question (REDESIGN section 0, the analyses before step 5): where the radar part draws a place wet, what decides whether it turns out wet?
+`research/radarerr.py`, `results/radarerr.json.gz`, on the fields of the 252 reruns stored by `t9f.py` (sections 35d to 35f: every 2 hours on
+the 8th and 22nd of May to November 2026, development, and the 15th, held out). The grid holds the learned estimate's frames from 120 to 300
+minutes (the radar part to 180 minutes, then carried on by the same motion), the NBM chance, and the MRMS precipitation flag every 30
+minutes (the truth); nothing before 120 minutes is stored on the grid, so this covers 120 to 300 minutes only. A wet cell (value 0.5 or
+more) verifies if the flag shows precipitation there. Up to 4,000 wet cells and 2,000 missed cells are sampled per run and lead (7.0 million
+and 3.5 million). Inputs of a wet cell: lead; its value; the area of its echo; its distance to the echo's edge; the echo's mean value; the
+echoes' motion speed in its 384 km square (phase correlation of the frame at issue with the frame at 120 minutes); the NBM chance there;
+local hour; month. Boosted trees fitted on the development runs; scored on the held-out runs (2,352,000 wet cells, 11 dates) against the
+rate by lead alone, which is how the page counts a wet step today (section 35a).
+
+| Lead (min) | 120 | 150 | 180 | 210 | 240 | 270 | 300 |
+|---|---|---|---|---|---|---|---|
+| Wet cells verified at the cell | 61% | 57% | 53% | 50% | 48% | 45% | 42% |
+| Verified within 15 km | 89% | 86% | 82% | 78% | 75% | 72% | 69% |
+| Brier, rate by lead | 0.239 | 0.246 | 0.249 | 0.250 | 0.250 | 0.248 | 0.244 |
+| Brier, with the inputs | 0.206 | 0.208 | 0.205 | 0.202 | 0.195 | 0.189 | 0.184 |
+| Difference | -0.033 [-0.040, -0.026] | -0.038 | -0.044 | -0.048 | -0.055 | -0.059 | -0.060 [-0.070, -0.053] |
+
+All leads: -0.048 [-0.055, -0.043]. Importance (log loss rise on held-out cells when one input is shuffled): the NBM chance 0.195; distance
+to the echo's edge 0.041; the value 0.018; lead 0.011; month 0.006; area, speed and the echo's mean value 0.003 each; hour none.
+
+Verified share in bins (held-out wet cells, all leads):
+- NBM chance under 10%: 17%; 10 to 25%: 37%; 25 to 50%: 55%; 50 to 75%: 71%; 75% or more: 84%.
+- Distance to the echo's edge under 4 km: 35%; 10 to 20 km: 42%; 40 km or more: 64%.
+- Value 0.5 to 0.6: 37%; 0.9 or more: 74%.
+- Echo area under 10,000 km2: 34%; over 50,000 km2: 56%. Motion speed: 45 to 55% in every bin (no clear effect).
+
+Missed cells (the flag shows precipitation, the forecast is dry): 3% lie within 5 km of a forecast echo, 11% within 15 km, 35% within 60 km,
+and 65% farther (the NBM chance there averages 22%, against 35 to 39% near an echo). The flag's area is 1.33 times the forecast's wet area
+at 120 minutes and 1.77 times at 300 minutes (medians over runs): the drawn area shrinks with lead while the precipitating area does not (the
+flag marks any precipitation, so the ratio is above 1 at every lead).
+
+Findings:
+- **The NBM chance is what decides whether a radar wet cell verifies.** Where the NBM gives under 10% the wet cell verifies 17% of the
+  time; at 75% or more, 84%. Next come the distance to the echo's edge (edges verify about half as often as interiors) and the cell's own
+  value. Speed, echo size, hour and month add little once these are in. The rate by lead alone, as the page uses now, misses most of this:
+  the inputs lower the Brier score by 0.033 at 120 minutes and 0.060 at 300 minutes, intervals below zero.
+- **Most errors at the cell are position, not existence**: at 180 minutes 53% of wet cells verify at the cell and 82% within 15 km.
+- **Most misses are new echoes**: two thirds of the missed cells are more than 60 km from any forecast echo, which extrapolation cannot
+  produce; the NBM gives them a low chance as well (22% on average).
+- For step 5 (the radar part in the timeline) this says a wet step's chance should depend on the NBM chance and the distance to the
+  echo's edge, not only on lead. That is a new component and needs its own held-out test on the timeline's terms before it ships; not
+  covered here: 0 to 120 minutes (not stored on the grid; section 35a has the station view by lead).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
