@@ -401,10 +401,24 @@ async function storeCell(path, j, i, ctx) {
     const steps = m.hours.map(Date.parse), first = Date.parse(m.temp_first), end = Date.parse(m.hour_end), f0 = Date.parse(m.hour_first);
     const P12 = m.pop12.map(([s, e]) => [Date.parse(s), Date.parse(e)]), F = Object.fromEntries(m.fields.map((x, q) => [x.name, q]));
     const hours = [];
+    // after the hourly part: the fields of m.interp linear between steps (the direction along the shorter arc; a gust only between two gusts and
+    // above the wind), the others held from their step (a version written before the NBM: every field held over its 6-hour block)
+    const lin = new Set(m.interp || []), cut = m.hourly_to ? Date.parse(m.hourly_to) : Infinity;
     for (let t = f0, s = 0; t < end; t += H1) {
-      while (s + 1 < ns && steps[s + 1] <= t) s++;                      // after the hourly part, one stored step holds its 6-hour block
-      const g = (n) => val(F[n], s), fl = g('flags') ?? 0, wx = g('wx'), pb = P12.find(([x, y]) => x <= t && t < y);
-      hours.push({ t, temp: g('temp'), dpt: g('dpt'), wind: g('wind'), gust: g('gust'), wdir: g('wdir'), sky: g('sky'), pop: g('pop'),
+      while (s + 1 < ns && steps[s + 1] <= t) s++;
+      const between = t >= cut && t > steps[s] && s + 1 < ns, f = between ? (t - steps[s]) / (steps[s + 1] - steps[s]) : 0;
+      const g = (n) => {
+        const va = val(F[n], s);
+        if (!between || !lin.has(n)) return va;
+        const vb = val(F[n], s + 1);
+        if (va == null || vb == null) return n === 'gust' ? null : va;
+        return n === 'wdir' ? (va + f * ((((vb - va + 540) % 360) + 360) % 360 - 180) + 360) % 360 : va + f * (vb - va);
+      };
+      let gust = g('gust');
+      const wind = g('wind');
+      if (between && gust != null && wind != null && gust <= wind) gust = null;
+      const fl = g('flags') ?? 0, wx = g('wx'), pb = P12.find(([x, y]) => x <= t && t < y);
+      hours.push({ t, temp: g('temp'), dpt: g('dpt'), wind, gust, wdir: g('wdir'), sky: g('sky'), pop: g('pop'),
         thunder: g('thunder'), psrc: fl & 3, src: (fl >> 2) & 3, tcode: (fl >> 4) & 3, wx: wx == null ? null : m.wx_table[wx], qpf: g('qpf'), snow: g('snow'),
         popBlock: pb || null });
     }
@@ -412,7 +426,7 @@ async function storeCell(path, j, i, ctx) {
     const hilo = m.hilo.map((x) => { const v = a[p]; p += T * T; return { kind: x.kind, a: Date.parse(x.start), b: Date.parse(x.end), v: v === -32768 ? null : v / 100 }; });
     const windows = [];
     for (const [s, e] of m.windows) { const v = a[p]; p += T * T; if (v !== -32768) windows.push({ a: Date.parse(s), b: Date.parse(e), v }); }
-    return [{ version: m.version, area: m.domain || 'conus', nws: m.sources && m.sources.nws_files ? m.sources.nws_files.temp[0] : null, first, end, hours, hilo, windows }, 6 * 3600];
+    return [{ version: m.version, area: m.domain || 'conus', base: m.interp ? 'nbm' : null, nws: m.sources && m.sources.nws_files ? m.sources.nws_files.temp[0] : null, first, end, hours, hilo, windows }, 6 * 3600];
   }, ctx);
 }
 // ---- /v1/soon?lat=&lon=[&m=] ----------------------------------------------------------------------------------------------

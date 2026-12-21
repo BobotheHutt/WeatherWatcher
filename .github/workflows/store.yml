@@ -3,8 +3,10 @@ name: Store
 # The store (docs/REDESIGN.md section 1, step 3; pipeline/store.py): every quantity the page shows, one value per place and hour to day 7,
 # composed from the sources in use and blended once per version, read by the Worker one tile per place. Called by the hourly workflow after
 # the correction and type, and by the day 1 to 3 workflow after the days and the NBM chances, so each update of a source is in the next
-# version. Before anything is uploaded, the timeline built from the new version is compared with the one built the old way at a fixed list
-# of places (worker/storecheck.mjs); a difference stops the run and the previous version stays. Versions older than 6 hours are deleted
+# version. The NBM run (step 4b, pipeline/nbm.py) is fetched here and held on disk while composing (about 7 GB for the contiguous US).
+# Before anything is uploaded, what the Worker reads from the new version is compared with the store's rules computed again at a fixed
+# list of places, and the timelines built from it must pass their checks (worker/storecheck.mjs); a difference stops the run and the
+# previous version stays. Versions older than 6 hours are deleted
 # (the manifest keeps its versions 6 hours). Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
 on:
   workflow_call:
@@ -43,10 +45,21 @@ jobs:
           node-version: '22'
       - if: steps.done.outputs.skip != '1'
         run: pip install -r pipeline/requirements.txt
+      - name: Room on disk (the larger of the runner's temporary space and /mnt; at least 12 GB free)
+        if: steps.done.outputs.skip != '1'
+        run: |
+          df -h / /mnt 2>/dev/null || true
+          d="$RUNNER_TEMP"
+          if [ -d /mnt ] && sudo mkdir -p /mnt/ww && sudo chown "$USER" /mnt/ww; then
+            if [ "$(df -k --output=avail /mnt/ww | tail -1)" -gt "$(df -k --output=avail "$RUNNER_TEMP" | tail -1)" ]; then d=/mnt/ww; fi
+          fi
+          free=$(df -k --output=avail "$d" | tail -1)
+          echo "WW_TMP=$d" >> "$GITHUB_ENV"; echo "working space $d: $((free / 1048576)) GB free"
+          if [ "$free" -lt 12582912 ]; then echo "::error::under 12 GB free for the NBM run; nothing composed"; exit 1; fi
       - name: Compose
         if: steps.done.outputs.skip != '1'
         run: python pipeline/store.py "$RUNNER_TEMP/out" --places pipeline/storeplaces.json "$RUNNER_TEMP/ref.json"
-      - name: Check, place by place, against the timeline built the old way
+      - name: Check, place by place, what the Worker reads against the store's rules
         if: steps.done.outputs.skip != '1'
         run: node worker/storecheck.mjs "$RUNNER_TEMP/out" "$RUNNER_TEMP/ref.json" "$RUNNER_TEMP/mirror"
       - name: Upload (the pointer last), and delete versions older than 6 hours
