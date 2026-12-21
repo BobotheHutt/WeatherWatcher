@@ -6,7 +6,11 @@ same quantity for the same place and time from different sources, so they can di
 
 **Status 2026-12-21.** Step 5 of `docs/REDESIGN.md` (built and checked on the working branch, not yet live) removes the causes of rows 1 to 7
 and 14: the radar part is in the timeline, the page reads only the timeline, and the map draws the same states, with the type and
-level of the store cell the timeline reads at each point. Row 11 (the map's model hours after the radar part) is step 6.
+level of the store cell the timeline reads at each point. Step 6 (built and checked on the working branch, not yet live) removes the
+cause of row 11: after the radar part the map draws where the hour's chance is 50% or more, from the same store values the place's hours
+read, and the snow maps' next 24 to 72 hours are the places' hourly snowfall summed. Accepted by the owner 2026-12-21: the map is read
+smoothly between the 2.5 km cells and moved along the motion between hours, so within about one cell of an edge, and between hours, it can
+differ from the place (exact at each hour's start at every cell center).
 
 ## The cause is the design
 
