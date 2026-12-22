@@ -468,9 +468,7 @@ async function storeCell(path, j, i, ctx) {
         thunder: g('thunder'), psrc: fl & 3, src: (fl >> 2) & 3, tcode: (fl >> 4) & 3, wx: wx == null ? null : m.wx_table[wx], qpf: g('qpf'), snow: g('snow'),
         popBlock: pb || null });
       // step 4c: the type as shares of snow and ice, and fog (flag 64); a version written before has neither (the timeline reads its weather)
-      if (F.tsnow != null) { const h = hours[hours.length - 1]; h.tsnow = g('tsnow'); h.tice = g('tice'); h.fog = (fl >> 6) & 1; h.fogp = g('fogp');
-        // the measured chance (0.01 in or more) and the chance that snow is falling, which pop joins by the snow share (pipeline/snowchance.py)
-        if (F.fall != null) { h.popm = g('popm'); h.fall = g('fall'); } }
+      if (F.tsnow != null) { const h = hours[hours.length - 1]; h.tsnow = g('tsnow'); h.tice = g('tice'); h.fog = (fl >> 6) & 1; h.fogp = g('fogp'); }
     }
     let p = m.fields.length * ns * T * T + c;
     const hilo = m.hilo.map((x) => { const v = a[p]; p += T * T; return { kind: x.kind, a: Date.parse(x.start), b: Date.parse(x.end), v: v === -32768 ? null : v / 100 }; });

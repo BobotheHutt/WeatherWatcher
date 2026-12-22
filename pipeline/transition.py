@@ -6,8 +6,7 @@ Two pieces:
 1. Once an hour (hourly workflow, job nbm1h): the NBM 1-hour chance of 0.01 inch or more from the newest hourly NBM run, for forecast hours
    1 to 14, on the map's regional grid (Web Mercator, the grid of radar/v3/<issue>/precip/regional/), nearest NBM point per pixel:
        python pipeline/transition.py nbm OUT_DIR [--at YYYYmmddHH]
-   writes OUT_DIR/nbm1h/<run>/chance.bin (zlib of uint8 planes (hours, H, W): the chance in percent, 255 where missing), fall.bin the same
-   for the chance that snow is falling (pipeline/snowchance.py),
+   writes OUT_DIR/nbm1h/<run>/chance.bin (zlib of uint8 planes (hours, H, W): the chance in percent, 255 where missing),
    OUT_DIR/nbm1h/<run>/meta.json (run, the hour each plane ends, shape) and OUT_DIR/nbm1h/latest.json (pointer).
 
 2. In every radar run (nowcast.py --long): build() reads the newest of those files and draws the change as tested on held-out dates
@@ -65,25 +64,6 @@ def nbm_message(run, fh):
     return pygrib.fromstring(C.http(url, (int(idx[k].split(':')[1]), end)))
 
 
-FALL = {'psn': r':ASNOW:surface:{a}-{f} hour acc fcst:prob >0\.00254:', 'qpf': r':APCP:surface:{a}-{f} hour acc fcst:\s*$', 'snow': r':ASNOW:surface:{a}-{f} hour acc fcst:\s*$',
-        't': r':TMP:2 m above ground:{f} hour fcst:\s*$', 'td': r':DPT:2 m above ground:{f} hour fcst:\s*$', 'sky': r':TCDC:surface:{f} hour fcst:\s*$'}
-
-
-def fall_plane(run, fh, pop, nb, shape):
-    """the chance that snow is falling in the hour ending at fh (pipeline/snowchance.py), uint8 percent on the regional grid; 255 where the NBM is
-    too warm for snow or has no value. pop: the hour's NBM chance there (percent, NaN missing)"""
-    import re, corrlib as C, pygrib, snowchance as SC
-    url = f'{NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{fh:03d}.co.grib2'
-    idx = C.http(url + '.idx').decode().splitlines(); v = {}
-    for k, rx in FALL.items():
-        i = next(i for i, l in enumerate(idx) if re.search(rx.format(a=fh - 1, f=fh), l))
-        m = pygrib.fromstring(C.http(url, (int(idx[i].split(':')[1]), int(idx[i + 1].split(':')[1]) - 1 if i + 1 < len(idx) else None)))
-        v[k] = np.ma.filled(np.ma.asarray(m.values, np.float64), np.nan).ravel()[nb].reshape(shape)
-    with np.errstate(invalid='ignore'):
-        p = SC.hour(pop, v['psn'], v['qpf'], v['snow'], v['t'], v['td'], v['sky'])
-        return np.where(np.isfinite(p) & (v['t'] < 280), np.nan_to_num(p), 255).astype(np.uint8)
-
-
 def newest_run(at):
     """the newest hourly NBM run at or before the hour `at` whose last kept forecast hour has its 1-hour chance"""
     import corrlib as C
@@ -117,14 +97,7 @@ def nbm_job(out_dir, at):
     d = os.path.join(out_dir, 'nbm1h', f'{run:%Y%m%d%H}')
     os.makedirs(d, exist_ok=True)
     open(os.path.join(d, 'chance.bin'), 'wb').write(zlib.compress(np.stack(planes).tobytes(), 6))
-    fall = False
-    try:                                               # the chance that snow is falling, for the map after 2 hours (pipeline/field.py)
-        with cf.ThreadPoolExecutor(4) as ex:
-            fp = list(ex.map(lambda q: fall_plane(run, FH[q], np.where(planes[q] == 255, np.nan, planes[q].astype(np.float64)), nb, la.shape), range(len(FH))))
-        open(os.path.join(d, 'fall.bin'), 'wb').write(zlib.compress(np.stack(fp).tobytes(), 6)); fall = True
-    except Exception as e:
-        log('no chance of falling snow in this file:', repr(e)[:160])
-    meta = {'fall': fall, 'run': run.isoformat() + 'Z', 'hour_ends': [(run + dt.timedelta(hours=f)).isoformat() + 'Z' for f in FH],
+    meta = {'run': run.isoformat() + 'Z', 'hour_ends': [(run + dt.timedelta(hours=f)).isoformat() + 'Z' for f in FH],
             'shape': [len(FH)] + list(la.shape), 'encoding': 'uint8, chance of 0.01 in or more in the hour ending at hour_ends, percent; 255 missing'}
     json.dump(meta, open(os.path.join(d, 'meta.json'), 'w'))
     json.dump({'issue': f'{run:%Y%m%d%H}', 'run': meta['run']}, open(os.path.join(out_dir, 'nbm1h', 'latest.json'), 'w'))
@@ -140,8 +113,6 @@ def nbm_chance(t0):
         p = json.loads(N.http(SOURCE + 'latest.json', tries=2))
         meta = json.loads(N.http(f"{SOURCE}{p['issue']}/meta.json"))
         planes = np.frombuffer(zlib.decompress(N.http(f"{SOURCE}{p['issue']}/chance.bin")), np.uint8).reshape(meta['shape'])
-        if meta.get('fall'):
-            meta['fall_planes'] = np.frombuffer(zlib.decompress(N.http(f"{SOURCE}{p['issue']}/fall.bin")), np.uint8).reshape(meta['shape'])
         return meta, planes
     except Exception as e:
         log('no NBM 1-hour chances:', repr(e)[:160]); return None

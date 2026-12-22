@@ -61,14 +61,8 @@ def chance(C, T, f, nbm, snow):
     return 1 / (1 + np.exp(-np.clip(z, -30, 30)))
 
 
-def snow_mix(C, P, fall, snow):
-    """toward snow, the chance joined with the chance that snow is falling (RESEARCH 53): the weighted mean of their logits"""
-    w = C['snow_mix']; Q = 1 / (1 + np.exp(-(w * logit(P) + (1 - w) * logit(fall))))
-    return (1 - snow) * P + snow * Q
-
-
-def solidity(C, P, snow, mixed=False):
-    (a, b), (c, d) = C['solid'], C['solid_mix' if mixed else 'solid_snow']
+def solidity(C, P, snow):
+    (a, b), (c, d) = C['solid'], C['solid_snow']
     a, b = a + (c - a) * snow, b + (d - b) * snow
     return np.clip((P - a) / (b - a), 0, 1)
 
@@ -78,12 +72,11 @@ class Inputs:
     motion (cells of this grid per 10 minutes); hours: minutes of the HRRR hours; F: their reflectivity codes, A: 1 + percent of any precipitation
     (0 outside); nbm: percent per hour (255 missing), ends: the hours' ends in minutes"""
 
-    def __init__(self, reg120, pre120, types, fc, hours, F, A, nbm, ends, fall=None):
+    def __init__(self, reg120, pre120, types, fc, hours, F, A, nbm, ends):
         self.H, self.W = reg120.shape
         self.reg, self.pre, self.types, self.fc = reg120.astype(np.float32), pre120.astype(np.float32), types, fc.astype(np.float32)
         self.hours, self.F, self.A, self.nbm, self.ends = [float(h) for h in hours], F, A, nbm, np.asarray(ends, float)
         self.gx, self.gy = np.meshgrid(np.arange(self.W, dtype=np.float32), np.arange(self.H, dtype=np.float32))
-        self.fall = fall                       # percent per hour, 255 none (pipeline/transition.py fall.bin); None: this file has none
         self._mf, self._px = {}, {START: (self.gx.copy(), self.gy.copy())}
 
     def at(self, a, v, o):
@@ -113,13 +106,10 @@ class Inputs:
         za, zb = self.at(X[i], v, (self.hours[i] - T) / 10), self.at(X[i + 1], v, (self.hours[i + 1] - T) / 10)
         return np.maximum((1 - a) * za + a * zb - 1, 0), (za > 0.5) & (zb > 0.5)
 
-    def fall_at(self, T):                      # the chance that snow is falling (0 to 1), as nbm_at; where it has none, the NBM's
-        return self.nbm_at(T, [np.where(f == 255, n, f) for f, n in zip(self.fall, self.nbm)])
-
-    def nbm_at(self, T, X=None):               # the NBM 1-hour chance (0 to 1), moved between the middles of its hours
-        X = self.nbm if X is None else X; mid = self.ends - 30
+    def nbm_at(self, T):                       # the NBM 1-hour chance (0 to 1), moved between the middles of its hours
+        mid = self.ends - 30
         k = max(0, min(len(mid) - 2, int(np.searchsorted(mid, T, side='right')) - 1)); a = float(np.clip((T - mid[k]) / 60, 0, 1)); v = self.mflow(self.pair(T)[0])
-        fa, fb = (np.where(X[j] == 255, 0, X[j]) for j in (k, k + 1))
+        fa, fb = (np.where(self.nbm[j] == 255, 0, self.nbm[j]) for j in (k, k + 1))
         return ((1 - a) * self.at(fa, v, (mid[k] - T) / 10) + a * self.at(fb, v, (mid[k + 1] - T) / 10)) / 100
 
     def type_at(self, T):
@@ -138,12 +128,10 @@ def one(I, C, T):
     near = lambda a, radii: [cv2.dilate(a.astype(np.float32), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) if r else a.astype(np.float32) for r in radii]
     snow, ice = I.type_at(T)
     f = near(V, RADII) + near(dF / 10, RADII) + near(A, RADII) + [dR / 10, near(dR / 10, (6,))[0]]
-    P = chance(C, T, f, I.nbm_at(T), snow); mixed = I.fall is not None and 'snow_mix' in C and 'solid_mix' in C      # off until field.json has both
-    if mixed:
-        P = snow_mix(C, P, I.fall_at(T), snow)
+    P = chance(C, T, f, I.nbm_at(T), snow)
     ours = smooth(0.45, 0.55, V)
     w = float(np.clip((C['hand_end'] - T) / (C['hand_end'] - START), 0, 1)); fade = float(np.clip((C['fade_end'] - T) / (C['fade_end'] - START), 0, 1))
-    solid = np.where(cF, w * ours + (1 - w) * solidity(C, P, snow, mixed), ours * fade) * cR
+    solid = np.where(cF, w * ours + (1 - w) * solidity(C, P, snow), ours * fade) * cR
     a = math.exp(-(T - START) / 180.0)
     qr, qf = a * np.maximum(ours, 0.02) * (dR >= 5), (1 - a) * (dF >= 5) * cF
     d = np.where(qr + qf > 0, (qr * dR + qf * dF) / np.maximum(qr + qf, 1e-6), 0)
@@ -178,7 +166,7 @@ def flow_scale(b, W, H):                       # cells of this grid per world pi
     return W / (32768 * (b['east'] - b['west']) / 360), H / (32768 * (my(b['south']) - my(b['north'])))
 
 
-def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends, fall=None):
+def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends):
     """the inputs from the run's own files, as the page would read them"""
     root, pb = os.path.join(long_dir, long_meta['base']), os.path.join(long_dir, precip['base'], 'regional')
     reg = read(os.path.join(root, 'regional', 'f120.png'), 'L'); H, W = reg.shape; types, pre = {}, None
@@ -189,7 +177,7 @@ def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends, fall=None)
                 pre = a[..., 0]
     fl = cv2.resize(read(os.path.join(root, 'flow', 'fc.png'), 'RGB')[..., :2].astype(np.float32), (W, H), interpolation=cv2.INTER_LINEAR)
     sx, sy = flow_scale(bounds, W, H)
-    return Inputs(reg, pre, types, np.dstack([(fl[..., 0] - 128) * 0.5 * sx, (fl[..., 1] - 128) * 0.5 * sy]), hours, F, A, nbm, ends, fall), (sx, sy)
+    return Inputs(reg, pre, types, np.dstack([(fl[..., 0] - 128) * 0.5 * sx, (fl[..., 1] - 128) * 0.5 * sy]), hours, F, A, nbm, ends), (sx, sy)
 
 
 def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
@@ -204,7 +192,7 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
     end = model['minutes'][-1]
     if ends[0] - 30 > 130 or ends[-1] - 30 < end - 30:
         raise RuntimeError('the NBM chances do not reach the frames')
-    I, (sx, sy) = load(long_dir, long_meta, precip, bounds, model['minutes'], model['F'], model['A'], nbm[1], ends, nbm[0].get('fall_planes'))
+    I, (sx, sy) = load(long_dir, long_meta, precip, bounds, model['minutes'], model['F'], model['A'], nbm[1], ends)
     mins = frame_minutes(end); root = os.path.join(long_dir, long_meta['base'])
     for T in range(START + 5, int(round(mins[-1] / 5) * 5) + 1, 5):          # in order, before the threads
         I.trace(T)

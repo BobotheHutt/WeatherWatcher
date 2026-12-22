@@ -3347,6 +3347,7 @@ snow (0.1960 against 0.1676, 1,008 rows): its fit saw few snow cases. So the sno
 - In the held-out storm of 2026-12-15, hours 2 to 5 are still too low: 22% of reports had snow where the fit said under 5%.
 - 50 to 70% is too high on held-out dates (47% observed).
 - A flurry counts as snow falling. The new chance is not the chance of a measured 0.01 in and is higher than the NWS chance in light snow.
+- Not tested: a day's or a night's chance of snow, hours after 30, how the map's own chance should change, and the issue's hour and H+1 (RESEARCH 34).
 - Amounts must keep the NBM's own chance: a dry hour's amount is scaled by the ratio of the two chances (section 48), so the new number must not enter it.
 
 ## Open questions this research leaves
@@ -3356,23 +3357,6 @@ snow (0.1960 against 0.1676, 1,008 rows): its fit saw few snow cases. So the sno
 3. Does the radar baseline predict rain arrival at a point, scored against gauges?
 4. How does it compare with NOAA's own nowcast products in the same bucket?
 5. Coastal and offshore observations in the hourly correction: tested in section 14 (no gain at coastal land stations).
-
-**Every other place the chance is shown** (`research/snow/days.py`, `first.py`, `alaska.py`; one NBM run a date, every hour to 48 and 6-hour blocks to
-144, routine reports; development 25 dates, held out 13, scored once; precipitation falling at the report, or at any routine report of a stretch):
-
-| Brier score, places and times with a snow share | Held out: today / new | Difference |
-|---|---|---|
-| Hours 31 to 48, the hourly fit as it is | 0.1002 / 0.0814 | [-0.0364, -0.0076] |
-| Hours 49 to 144, a fit on the 6-hour windows | 0.1090 / 0.0908 | [-0.0253, -0.0094] |
-| Days (24 hours) | 0.1876 / 0.1344 | [-0.0774, -0.0250] |
-| Days, mostly snow | 0.2030 / 0.1277 | [-0.1004, -0.0404] |
-| Nights (12 hours) | 0.1419 / 0.1144 | [-0.0448, -0.0086] |
-| Nights in the first 48 hours | 0.1012 / 0.0793 | [-0.0452, +0.0007] |
-
-- A stretch of any length (the rest of today, a night, a day, a spell) takes one formula from its highest hour, its hours together and its
-  length (`SPAN` in `worker/timeline.js`), never below its highest hour. Mostly snow, held out, day chance stated: snow falling. Today: 0 to 5%, 10%;
-  10 to 20%, 51%; 30 to 50%, 78%. New: 2%, 18%, 54%.
-- **Alaska**, the same fit with nothing refitted (11 dates, 8,935 rows): 0.1608 / 0.1161 [-0.0642, -0.0264].
 
 ## Reproducing
 

@@ -237,7 +237,6 @@ function hoursFromStore(src, now) {
   for (const x of st.hours) {
     if (x.t < start || x.t >= st.end) continue;
     const h = { t: x.t, temp: x.temp, dpt: x.dpt, sky: x.sky, wdir: x.wdir, wind: x.wind, gust: x.gust, pop: x.pop ?? 0,
-      ...(x.fall != null ? { popM: x.popm, fall: x.fall } : {}),
       popBlock: x.psrc === 1 ? null : x.psrc === 2 ? [Math.floor(x.t / (6 * H1)) * 6 * H1, Math.floor(x.t / (6 * H1)) * 6 * H1 + 6 * H1] : x.popBlock,
       thunder: x.thunder ?? 0, types: 'tsnow' in x ? sharesOf(x.tsnow, x.tice) : x.tcode ? { ...TCODE[x.tcode] } : typesOf(x.wx),
       fog: 'fog' in x ? (x.fog ? 'Fog' : null) : fogOf(x.wx), ...('fogp' in x ? { fogChance: x.fogp } : {}), qpf: x.qpf ?? 0, snow: x.snow ?? 0,
@@ -304,9 +303,7 @@ function summarize(hrs, day, period) {
   let su = 0, sv = 0; for (const h of fut) if (h.wdir != null && h.wind) { su += h.wind * Math.sin(h.wdir * Math.PI / 180); sv += h.wind * Math.cos(h.wdir * Math.PI / 180); }
   const rh = fut.map((h) => h.rh).filter((v) => v != null), fogs = fut.filter((h) => h.fog);
   // the period's own chance where the NBM gives one (popPeriod), never below its highest hour (10.3 B); else the highest hour
-  // toward snow, the chance that it falls at some time in the hours (spanChance)
-  const pv = spanChance(period ? period.v : mx('pop'), fut, ty);
-  const x = { pop: Math.max(pv, mx('pop')), popSrc: period ? period.src : 'highest-hour', thunder: mx('thunder'), types: wt ? ty : null, sky,
+  const x = { pop: period ? Math.max(period.v, mx('pop')) : mx('pop'), popSrc: period ? period.src : 'highest-hour', thunder: mx('thunder'), types: wt ? ty : null, sky,
     fog: fogs.length >= 3 ? (fogs.some((h) => h.fog === 'Fog') ? 'Fog' : 'Patchy Fog') : null,
     qpf: fut.reduce((s, h) => s + h.qpf, 0), snow: fut.reduce((s, h) => s + h.snow, 0), wind: mx('wind'), gust: mx('gust'),
     windMin: Math.min(...fut.map((h) => h.wind ?? 0)), wdir: su || sv ? Math.round((Math.atan2(su, sv) * 180 / Math.PI + 360) % 360) : null,
@@ -489,22 +486,6 @@ export const RADAR_FIT = {
   // hour wet, share of the window the radar hours cover, that share times logit(NBM day chance)
   day: [0.8391, 0.7997, 0.1919, 0.456, 0.4479, -2.5324, -0.2992],
 };
-// The chance shown (RESEARCH 53). The measured chance is of 0.01 in or more, which light snow often misses, so toward snow the chance is that
-// snow is falling: pop = the measured chance (popM) moved to `fall` by the hour's snow share. fall comes with the store
-// (pipeline/snowchance.py); amounts, and the fits that read the NBM's chance, keep popM. SPAN: the chance that snow falls at some time in a
-// stretch of n hours, from its highest hour and its hours together: intercept, logit(highest), logit(together), ln n, and ln n times both.
-export const SPAN = [0.1559, 0.5629, 0.4545, -0.318, -0.1094, 0.0195];
-export function shownChance(popM, fall, types) {
-  const w = types && fall != null ? types.snow : 0;
-  return w > 0 ? Math.round((1 - w) * popM + w * fall) : popM;
-}
-export function spanChance(v, hrs, types) {
-  const f = hrs.filter((h) => h.fall != null), w = types && f.length ? types.snow : 0;
-  if (!(w > 0) || v == null) return v;
-  const p = hrs.map((h) => h.pop / 100), a = lg(Math.max(...p)), b = lg(1 - p.reduce((q, x) => q * (1 - x), 1)), n = Math.log(hrs.length);
-  const z = SPAN[0] + SPAN[1] * a + SPAN[2] * b + SPAN[3] * n + SPAN[4] * n * a + SPAN[5] * n * b;
-  return Math.round((1 - w) * v + w * 100 * sig(z));
-}
 const stepType = (s) => s.psnow == null ? null : s.pice != null && s.pice >= 0.5 ? { rain: 0, snow: 0, ice: 1 } : s.psnow >= 0.5 ? { rain: 0, snow: 1, ice: 0 } : { rain: 1, snow: 0, ice: 0 };
 export function radarPart(hours, R, now) {
   if (!R || !R.steps || !R.steps.length) return null;
@@ -523,10 +504,10 @@ export function radarPart(hours, R, now) {
     // an hour past the steps (after 120 minutes) still takes its chance from the blend (RESEARCH 49)
     if (!h || (!hs.length && !(k >= 0 && R.hours[k] && R.hours[k].chance != null))) continue;
     const wetS = hs.filter((s) => s.covered && s.wet), wet = wetS.length > 0, cov = hs.every((s) => s.covered);
-    h.popNbm = h.popM ?? h.pop;
+    h.popNbm = h.pop;
     let p = null, src = null;
     if (k < 0) {
-      if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.popNbm / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
+      if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.pop / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
     } else {
       const fx = R.hours[k];
       // H+1: a wet hour at its verified rate, else RESEARCH 34's fit. H+2 to H+5: the chance from the blend the map draws (RESEARCH 49),
@@ -551,12 +532,7 @@ export function radarPart(hours, R, now) {
     // a dry hour's amount follows its chance (RESEARCH 48): the NBM amount times our chance over the NBM's, where the NBM's is 1% or more
     // snowfall by the same ratio, so the NBM's snow-to-liquid ratio is kept (decided by the owner 2026-12-21; no hourly snowfall to test on)
     if (!wet && p != null && h.popNbm >= 1) { const r = p / (h.popNbm / 100); h.qpf = (h.qpf || 0) * r; h.snow = (h.snow || 0) * r; }
-    if (p != null) {
-      h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null;
-      // the radar's say in the first two hours: the mean of the two chances' logits; after them the chance of falling snow as it is
-      if (h.fall != null) { h.popM = h.pop; if (k < 1) h.fall = Math.round(100 * sig((lg(p) + lg(h.fall / 100)) / 2)); }
-    }
-    if (h.fall != null) h.pop = shownChance(h.popM, h.fall, h.types);
+    if (p != null) { h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null; }
     if (h.thunder > h.pop) h.thunder = h.pop;
   }
   const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
@@ -619,7 +595,7 @@ function nowAndSoon(out, R, src, cur, now) {
 // the rest of today (rule 4, RESEARCH 37): the fit of the NBM day chance (per, before the radar) and the radar hours; null without either
 export function restOfToday(per, hrs, R) {
   if (!R || !R.okst || !per) return per;
-  const end = hrs[hrs.length - 1].t + H1, nb = Math.max(...hrs.map((h) => h.popNbm ?? h.popM ?? h.pop));
+  const end = hrs[hrs.length - 1].t + H1, nb = Math.max(...hrs.map((h) => h.popNbm ?? h.pop));
   const base = Math.max(per.v, nb) / 100;
   const inDay = R.hours.filter((x) => R.h1 + (x.k + 1) * H1 <= end);
   const use = inDay.filter((x) => x.usable);
@@ -731,7 +707,6 @@ export function check(T) {
     if (h.word !== hw || h.ic !== hi) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);
     if (h.gust != null && !(h.gust > h.wind)) bad.push(`hour ${h.t}: gust not above the wind`);
-    if (h.fall != null && Math.abs(h.pop - shownChance(h.popM, h.fall, h.types)) > 1) bad.push(`hour ${h.t}: chance ${h.pop} is not its measured ${h.popM} and falling ${h.fall} by its snow share`);
     if (h.thunder > h.pop) bad.push(`hour ${h.t}: chance of thunder above the chance of precipitation`);
   }
   return bad;

@@ -2,7 +2,7 @@
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
 import { nearby, errorAt } from './now.js';
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, shownChance, spanChance } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -224,24 +224,6 @@ for (const f of process.argv.slice(2)) {
   assert.equal(c.pop, 7); assert.equal(c.popSrc, 'radar-fit'); assert.equal(c.thunder, 7); assert.ok(Math.abs(c.qpf - 0.04 * 0.07 / 0.2) < 1e-12); assert.ok(Math.abs(c.snow - 0.4 * 0.07 / 0.2) < 1e-12);
   assert.equal(d.pop, 20); assert.equal(d.qpf, 0.04);              // no chance for the hour: the NBM's chance and amount stay
   assert.equal(R.now, false); assert.equal(R.rest, false);
-}
-// toward snow the chance is that snow is falling (RESEARCH 53): by the snow share; amounts and the radar's fit keep the measured chance; the first two
-// hours take the mean of the logits, later ones the chance of falling snow; a day is never below its highest hour
-{
-  assert.equal(shownChance(10, 40, { rain: 1, snow: 0, ice: 0 }), 10); assert.equal(shownChance(10, 40, { rain: 0, snow: 1, ice: 0 }), 40);
-  assert.equal(shownChance(10, 40, { rain: 0.5, snow: 0.5, ice: 0 }), 25); assert.equal(shownChance(10, null, { rain: 0, snow: 1, ice: 0 }), 10); assert.equal(shownChance(10, 40, null), 10);
-  const t0 = Date.parse('2026-12-21T06:20:00Z'), h0 = Date.parse('2026-12-21T06:00:00Z');
-  const hours = [0, 1, 2, 3].map((k) => ({ t: h0 + k * H1, pop: 50, popM: 20, fall: 50, qpf: 0.04, snow: 0.4, thunder: 0, types: { rain: 0, snow: 1, ice: 0 } }));
-  const steps = Array.from({ length: 25 }, (_, i) => ({ minutes: 5 * i, kind: i ? 'fcst' : 'obs', src: 'precip', code: 1, near: 1, psnow: 0.9, pice: 0, dbz: null }));
-  radarPart(hours, { issue: '2026-12-21T06:20:00Z', steps, hours: [{ fit: 't3', chance: 10 }, { fit: 't3c', chance: 10 }, { fit: null, chance: null }, { fit: null, chance: null }, { fit: null, chance: null }] }, t0);
-  const [a, b, c, d] = hours;
-  assert.equal(a.popNbm, 20);
-  assert.deepEqual([b.popM, b.pop], [10, Math.round(100 / (1 + Math.exp(-Math.log(0.1 / 0.9) / 2)))]);
-  assert.deepEqual([c.popM, c.pop], [10, 50]); assert.ok(Math.abs(c.qpf - 0.02) < 1e-12); assert.ok(Math.abs(c.snow - 0.2) < 1e-12);
-  assert.deepEqual([d.popM, d.pop, d.qpf], [20, 50, 0.04]);
-  const hrs = [{ pop: 40, fall: 40 }, { pop: 50, fall: 50 }];
-  assert.equal(spanChance(30, hrs, { rain: 1, snow: 0, ice: 0 }), 30); assert.equal(spanChance(null, hrs, { rain: 0, snow: 1, ice: 0 }), null);
-  assert.ok(spanChance(30, hrs, { rain: 0, snow: 1, ice: 0 }) >= 45); assert.equal(spanChance(30, [{ pop: 30 }], { rain: 0, snow: 1, ice: 0 }), 30);
 }
 // now estimated at the place (RESEARCH 52): the current hour is the estimate, the report gives the station, gust and direction, and the next hours take
 // 3/4, 1/2 and 1/4 of its difference from the next hour's forecast after the model's own change from now to then
