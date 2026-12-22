@@ -59,7 +59,9 @@ for (const r of REF.places) {
   r.hours.forEach((c, k) => {
     if (c == null) return;
     const h = B.hours.find((x) => x.t === h1 + k * H1); if (!h || (h.wet && k === 0)) return;   // H+2 on show the chance even when wet
-    nShown++; if (h.pop !== c) note('hour shown', `${P} H+${k + 1}: timeline ${h.pop}% (${h.popSrc}), reference ${c}%`);
+    // toward snow the hour shows the chance that it is falling; the radar's chance is then its measured one (RESEARCH 53)
+    const m = h.fall != null ? h.popM : h.pop;
+    nShown++; if (m !== c) note('hour shown', `${P} H+${k + 1}: timeline ${m}% (${h.popSrc}), reference ${c}%`);
   });
   nWetS += B.radar.steps.filter((s) => s.wet).length;
   // step 5c: each wet step of the change to the NBM against what the map draws at the place (the store hour at the place's cell, by the

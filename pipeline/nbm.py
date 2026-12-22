@@ -16,12 +16,13 @@ from one model run (section 2).
         qpf             APCP, mm                            windows of 1 hour (to 48 hours) and 6 hours
         pop             APCP over 0.254 mm, percent         windows of 1 hour (to 48 hours), 6 and 12 hours
         snow            ASNOW, m                            windows of 1 hour (to 48 hours) and 6 hours
+        psn             ASNOW over 0.1 in, percent          windows of 1 hour (to 48 hours); for the chance that snow is falling
         tstm            TSTM, percent                       the shortest window ending at each file's hour
         maxt, mint      TMAX, TMIN 2 m, K                   12-hour windows
 
     fetch(run, dom, last_h, tmp) -> (msgs, A, m0): msgs [{el, s, e, a, k}] (epoch hours; s == e for a value at one time; the plane is
     A[a][k]), A {'i': int16, 'u': uint8 percent} disk-backed arrays (planes, ny, nx), m0 the first message decoded (for the grid)
-    The percent fields (sky, vis1, pop, tstm and the shares) are one byte, 255 missing; the rest int16 as store.py's ENC.
+    The percent fields (sky, vis1, pop, psn, tstm and the shares) are one byte, 255 missing; the rest int16 as store.py's ENC.
 
     python3 pipeline/nbm.py DOM [--at YYYYmmddHHMM] [--hours N]     fetch one area and report the run, the messages, the time and the size
 """
@@ -41,15 +42,15 @@ SPEC = {
     'prain': ('PTYPE', 'surface', None, 'prob >=1 <2'), 'pfrz': ('PTYPE', 'surface', None, 'prob >=3 <4'),
     'psnow': ('PTYPE', 'surface', None, 'prob >=5 <7'), 'psleet': ('PTYPE', 'surface', None, 'prob >=8 <9'),
     'qpf': ('APCP', 'surface', (1, 6), ''), 'pop': ('APCP', 'surface', (1, 6, 12), 'prob >0.254'),
-    'snow': ('ASNOW', 'surface', (1, 6), ''), 'tstm': ('TSTM', 'surface', 'all', 'probability forecast'),
+    'snow': ('ASNOW', 'surface', (1, 6), ''), 'psn': ('ASNOW', 'surface', (1,), 'prob >0.00254'), 'tstm': ('TSTM', 'surface', 'all', 'probability forecast'),
     'maxt': ('TMAX', '2 m above ground', (12,), ''), 'mint': ('TMIN', '2 m above ground', (12,), ''),
 }
 # value = stored / scale + offset (as store.py's ENC)
 PT = ('prain', 'pfrz', 'psnow', 'psleet')
-U8 = {'sky', 'vis1', 'pop', 'tstm', 'snowshare', 'iceshare'}         # percent, one byte (255 missing); the rest int16
+U8 = {'sky', 'vis1', 'pop', 'psn', 'tstm', 'snowshare', 'iceshare'}         # percent, one byte (255 missing); the rest int16
 ENC = {'temp': (100, 273.15), 'td': (100, 273.15), 'maxt': (100, 273.15), 'mint': (100, 273.15), 'wspd': (100, 0), 'wgust': (100, 0),
        'wdir': (1, 0), 'sky': (1, 0), 'vis1': (1, 0), 'prain': (1, 0), 'pfrz': (1, 0), 'psnow': (1, 0), 'psleet': (1, 0), 'qpf': (100, 0),
-       'pop': (1, 0), 'snow': (10000, 0), 'tstm': (1, 0)}
+       'pop': (1, 0), 'psn': (1, 0), 'snow': (10000, 0), 'tstm': (1, 0)}
 
 
 def log(*a):
