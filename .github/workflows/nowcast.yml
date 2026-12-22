@@ -86,7 +86,8 @@ jobs:
           # the radar part to 330 minutes at every station (docs/REDESIGN.md step 5d): each step as the Worker reads it against the published
           # frames, each hour's chance against the research code's own fit with the NBM file the run used (pipeline/radarref.py), and the
           # timeline's own checks (worker/radarcheck.mjs). A difference stops the run here as above
-          nr=$(python -c "import json,sys; r=(json.load(open(sys.argv[1])).get('transition') or {}).get('nbm_run') or ''; print(r[:13].replace('-','').replace('T',''))" "$o/meta.json")
+          # the NBM 1-hour chance file the hours' chances used (pipeline/soon.py records it since the change to the NBM is no longer made)
+          nr=$(python -c "import json,sys; r=json.load(open(sys.argv[1])).get('nbm_run') or ''; print(r[:13].replace('-','').replace('T',''))" "$d/radar/soon/latest.json")
           mkdir -p "$RUNNER_TEMP/nbm"
           if [ -n "$nr" ]; then
             aws s3 cp --endpoint-url "$R2" "s3://ww-data/nbm1h/$nr/meta.json" "$RUNNER_TEMP/nbm/meta.json" --only-show-errors &
