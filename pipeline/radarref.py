@@ -42,6 +42,9 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
         nm_ = json.load(open(os.path.join(nbm_dir, 'meta.json')))
         planes = np.frombuffer(zlib.decompress(open(os.path.join(nbm_dir, 'chance.bin'), 'rb').read()), np.uint8).reshape(nm_['shape'])
         ends = {dt.datetime.fromisoformat(e.rstrip('Z')): i for i, e in enumerate(nm_['hour_ends'])}
+    snow = None                                        # toward snow (RESEARCH 53): the chance that it is falling, and the share of snow
+    if planes is not None and L.get('snow'):
+        snow = np.frombuffer(zlib.decompress(open(os.path.join(nbm_dir, 'snow.bin'), 'rb').read()), np.uint8).reshape([2] + nm_['shape'])
     w3 = np.array(json.load(gzip.open(os.path.join(ROOT, 'research', 'results', 't3.json.gz')))['coef'])
     w3c = np.array(json.load(gzip.open(os.path.join(ROOT, 'research', 'results', 't3c.json.gz')))['coef_blend_nbm'])
     h1 = t0.replace(minute=0, second=0) + dt.timedelta(hours=1); a1 = (h1 - t0).total_seconds() / 60
@@ -64,18 +67,19 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
             p = planes[ends[hs + dt.timedelta(hours=1)]][cy, cx]
             if p == 255 or not all(img[m][cy, cx] > 0 for m in st):
                 hours.append(None); continue
+            fa, sh = (float(x) / 100 for x in snow[:, ends[hs + dt.timedelta(hours=1)], cy, cx]) if snow is not None else (0.0, 0.0)
             if k > 0:                                    # RESEARCH 49: the blend's frames bounding the hour
                 fr = [i for i, x in enumerate(bm) if a - 0.5 <= x <= a + 60.5]
                 if not fr or not all(bz[i][cy, cx] > 0 for i in fr):
                     hours.append(None); continue
                 bw = lambda r: max(0, max(int(bz[i][max(0, cy - r):cy + r + 1, max(0, cx - r):cx + r + 1].max()) - 1 for i in fr)) / 10.0
                 row = np.array([[0, k, p / 100, 0, *[bw(r) for r in (0, 2, 6, 12)], 0, 0, 0]], np.float64)
-                pr = t3.predict(w3c, t3c.design(row, True))[0]
+                pr = sh * fa + (1 - sh) * t3.predict(w3c, t3c.design(row, True))[0]
                 hours.append(int(min(100, max(0, round(pr * 100))))); continue
             f = [max(cv(win(m, r)) for m in st) for r in (0, 2, 6, 12)]
             ups = [m for m in mins if (0 if k == 0 else a1) <= m < a + 60]
             up = max(max(cv(win(m, 12)) for m in ups), f[3])
-            pr = t3.predict(w3, t3.design(np.array([[0, 0, p / 100, *f, up, 1.0]])))[0]
+            pr = t3.predict(w3, t3.design(np.array([[0, 0, sh * fa + (1 - sh) * p / 100, *f, up, 1.0]])))[0]
             hours.append(int(min(100, max(0, round(pr * 100)))))
         places.append({'id': s.get('id'), 'lat': lat, 'lon': lon, 'cx': cx, 'cy': cy, 'codes': codes, 'hours': hours})
     json.dump({'issue': L['issue'], 'places': places}, open(out, 'w'))

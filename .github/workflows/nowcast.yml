@@ -96,6 +96,7 @@ jobs:
           if [ -n "$nr" ]; then
             aws s3 cp --endpoint-url "$R2" "s3://ww-data/nbm1h/$nr/meta.json" "$RUNNER_TEMP/nbm/meta.json" --only-show-errors &
             aws s3 cp --endpoint-url "$R2" "s3://ww-data/nbm1h/$nr/chance.bin" "$RUNNER_TEMP/nbm/chance.bin" --only-show-errors &
+            aws s3 cp --endpoint-url "$R2" "s3://ww-data/nbm1h/$nr/snow.bin" "$RUNNER_TEMP/nbm/snow.bin" --only-show-errors 2>/dev/null &
             wait
           fi
           python pipeline/radarref.py "$o" "$d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/nbm" "$RUNNER_TEMP/radarref.json"

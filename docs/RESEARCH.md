@@ -3315,7 +3315,7 @@ from the whole station list, not only the NWS's list for the cell.
 **Not tested:** places without any instrument (the truth is always a station); sky, visibility, gusts and wind direction; how the estimate joins
 the hours after it. Reports arriving more than 10 minutes late were not simulated.
 
-## 53. The chance of snow in an hour (2026-12-22): passes on held-out dates (not on the site)
+## 53. The chance of snow in an hour (2026-12-22): passes on held-out dates (built, not on the site)
 
 Section 51 left open: where the map draws snow, the hours' chance is far too low. Cause: the NBM's chance is the chance that 0.01 in or more is
 **measured** in the hour, and light snow usually falls without measuring that. For rain the difference is small: at a stated 20 to 30%, rain was
@@ -3347,8 +3347,37 @@ snow (0.1960 against 0.1676, 1,008 rows): its fit saw few snow cases. So the sno
 - In the held-out storm of 2026-12-15, hours 2 to 5 are still too low: 22% of reports had snow where the fit said under 5%.
 - 50 to 70% is too high on held-out dates (47% observed).
 - A flurry counts as snow falling. The new chance is not the chance of a measured 0.01 in and is higher than the NWS chance in light snow.
-- Not tested: a day's or a night's chance of snow, hours after 30, how the map's own chance should change, and the issue's hour and H+1 (RESEARCH 34).
-- Amounts must keep the NBM's own chance: a dry hour's amount is scaled by the ratio of the two chances (section 48), so the new number must not enter it.
+
+**What is built (2026-12-22; on the working branch).** One number is corrected where the pipeline makes it, and nothing that reads it changes. The store's
+hourly chance is the shown chance above (`pipeline/snowchance.py`, `store.py`). For the radar's hours the NBM's chance is corrected the same way before
+H+1's fit, and H+2 to H+5 are (1 - w) x their fit + w x the snow chance (`pipeline/soon.py`; the hourly NBM file's `snow.bin`, `transition.py`). The
+Worker, the page and the map are not touched. A first build that added fields and formulas to the Worker and the map was undone as too large.
+
+Radar hours (`research/snow/first.py`, `hours.py`): reruns of the real pipeline, development 11 dates, held out 8 dates, held out scored once with the
+choice fixed. Two of the held-out dates (2026-11-15 and 12-15) had been scored before for hours 2 to 5. Brier score, held out, mostly snow:
+
+| | Reports | Today | New | Difference |
+|---|---|---|---|---|
+| The current hour, radar wet at the place | 1,723 | 0.3485 | 0.2073 | [-0.1948, -0.0941] |
+| The current hour, radar dry | 10,418 | 0.0207 | 0.0199 | [-0.0016, -0.0004] |
+| The next hour, radar dry (wet: unchanged) | 11,892 | 0.0243 | 0.0227 | [-0.0027, -0.0010] |
+| Hours 2 to 5 | 78,327 | 0.0963 | 0.0728 | [-0.0383, -0.0133] |
+| Hours 2 to 5, snow share under 0.5 | 11,197 | 0.0593 | 0.0575 | [-0.0026, -0.0009] |
+| The rest of today (`rest.py`; timeline.js as it is) | 7,001 | 0.1462 | 0.1095 | [-0.0630, -0.0150] |
+
+Where the map draws snow half solid or more (2 to 5 hours), the hour's chance is under 10% at 12% of the places and times instead of 62% (development 14%
+instead of 72%); snow was reported at 53% of them. On the live run of 2026-12-22 22:52: 17% instead of 66%, median chance 31% instead of 5%.
+
+Later hours, days and nights (`dprep.py`, `days.py`; the same dates as the hours above, scored once): hours 31 to 48, 0.1002 / 0.0814
+[-0.0364, -0.0076]; hours 49 to 144, with a fit on the 6-hour windows, 0.1090 / 0.0908 [-0.0253, -0.0094]. Days and nights keep their rule, never
+below the highest hour; mostly snow: days 0.2030 / 0.1759 [-0.0389, -0.0137], nights 0.1499 / 0.1333 [-0.0250, -0.0057]. Alaska, nothing refitted
+(`alaska.py`, 11 dates): 0.1608 / 0.1161 [-0.0642, -0.0264].
+
+**Open.**
+- High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).
+- The map and the hours are still two fits in snow; 12% of the places above remain.
+- Days are still too low in snow. A formula from the hours together (the `span` fit of `days.py`) scored 0.1260 to 0.1277 held out against 0.1759; not built.
+- The next hour with the radar wet keeps one rate (45%) for rain and snow; it was snowing at 66% of those reports.
 
 ## Open questions this research leaves
 

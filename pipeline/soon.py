@@ -32,6 +32,8 @@ over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest 
 (H+2 to H+5) to the hour's end. The drawn values are read from the frames as published (codes, steps of 0.05; on the held-out rows of
 RESEARCH 36 this changes the Brier score by 0.000005). The chance is computed at every covered cell; the Worker shows it only for an hour
 with no wet step at the place.
+Toward snow (by the NBM's share of snow) the NBM's chance is first moved to the chance that snow is falling (pipeline/snowchance.py; RESEARCH 53):
+it enters H+1's fit in place of the NBM's, and H+2 to H+5 give it in place of their fit.
 
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
                                 compressed uint8: the steps to 120 minutes, shape (steps, 6, TILE, TILE) in the order above, the
@@ -131,10 +133,11 @@ def hour_plan(t0, minutes):
     return out
 
 
-def hour_chances(t0, codes, nbm, W=None, blend=None):
+def hour_chances(t0, codes, nbm, W=None, blend=None, snow=None):
     """codes: {minutes: (H, W) uint8 drawn code image} for the steps to 120 minutes; nbm: {hour end (naive UTC): (H, W) uint8 percent, 255
     missing}; blend: (frames (n, H, W) uint8, 1 + dBZ, 0 no coverage; their minutes) -> (hours (5, H, W) uint8 percent, 255 = not given;
-    the plan)"""
+    the plan). snow: {hour end: (chance that snow is falling, share of snow), uint8 percent}: toward snow, by its share, the NBM's chance is
+    that one before it enters the fits, and H+2 to H+5 give it in place of the fit (RESEARCH 53)"""
     from scipy.ndimage import maximum_filter
     W = W or coefficients()
     mins = sorted(codes)
@@ -148,6 +151,8 @@ def hour_chances(t0, codes, nbm, W=None, blend=None):
         if p is None:
             h['fit'] = False; continue
         k = h['k']
+        fw = (snow or {}).get(h['end']); fall, sw = (x.astype(np.float32) / 100 for x in fw) if fw is not None else (0.0, 0.0)
+        pn = (1 - sw) * np.where(p == 255, 0, p) / 100.0 + sw * fall             # the NBM's chance, toward snow that it is falling
         if k > 0:                                      # RESEARCH 49: the blend's frames bounding the hour, and the NBM chance
             a = (h['start'] - t0).total_seconds() / 60
             fr = [i for i, L in enumerate(blend[1]) if a - 0.5 <= L <= a + 60.5] if blend is not None else []
@@ -160,10 +165,10 @@ def hour_chances(t0, codes, nbm, W=None, blend=None):
             if lo:
                 cov &= np.all(np.stack([codes[m] > 0 for m in lo]), 0)
             b = [(maximum_filter(dbz, 2 * r + 1) if r else dbz) / 10.0 for r in RADII]
-            base = b + [logit(np.where(p == 255, 0, p) / 100.0)]
+            base = b + [logit(np.where(p == 255, 0, p) / 100.0)]      # as fitted: the snow part is given whole below
             w = W['t3c']; j = (k - 1) * 6                # research/t3c.py design: per hour an indicator and base; the first indicator dropped
             z = w[0] + (w[j] if k > 1 else 0.0) + sum(w[j + 1 + i] * x for i, x in enumerate(base))
-            pc = 1 / (1 + np.exp(-z))
+            pc = (1 - sw) / (1 + np.exp(-z)) + sw * fall
             out[k] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
             continue
         mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)
@@ -171,7 +176,7 @@ def hour_chances(t0, codes, nbm, W=None, blend=None):
         f = [code_value(maximum_filter(mx, 2 * r + 1) if r else mx) for r in RADII]
         up = code_value(maximum_filter(np.max(np.stack([codes[m] for m in h['up']]), 0), 25))
         up = np.maximum(up, f[3])
-        lp = logit(np.where(p == 255, 0, p) / 100.0)
+        lp = logit(pn)
         base = [lp] + f + [up]
         w = W['t3']; z = w[0] + sum(w[1 + i] * b for i, b in enumerate(base))   # research/t3.py design, covered hour (k = 0)
         pc = 1 / (1 + np.exp(-z))
@@ -182,6 +187,12 @@ def hour_chances(t0, codes, nbm, W=None, blend=None):
 def nbm_planes(meta, planes):
     """the file of pipeline/transition.py (meta, (hours, H, W) uint8) -> {hour end: plane}"""
     return {dt.datetime.fromisoformat(e.rstrip('Z')): planes[i] for i, e in enumerate(meta['hour_ends'])}
+
+
+def snow_planes(meta):
+    """the snow part of the same file -> {hour end: (chance that snow is falling, share of snow)}, or None"""
+    S = meta.get('snow_planes')
+    return None if S is None else {dt.datetime.fromisoformat(e.rstrip('Z')): (S[0, i], S[1, i]) for i, e in enumerate(meta['hour_ends'])}
 
 
 def build(out_dir, long_dir, meta, nbm=None):
@@ -245,7 +256,7 @@ def build(out_dir, long_dir, meta, nbm=None):
                 bz.append(_read(pth, 'L')); bm.append(f['minutes'])
     blend = (np.stack(bz), bm) if bz else None
     if nbm is not None and len(codes) == len(steps):
-        hours, plan = hour_chances(t0, codes, nbm_planes(*nbm), blend=blend)
+        hours, plan = hour_chances(t0, codes, nbm_planes(*nbm), blend=blend, snow=snow_planes(nbm[0]))
     else:
         for h in plan:
             h['fit'] = False
@@ -280,7 +291,7 @@ def build(out_dir, long_dir, meta, nbm=None):
               'frames': [{k: s[k] for k in ('name', 'minutes', 'kind')} for s in steps if s['minutes'] <= 90],
               'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 49 (t3c)') if h['fit'] else None)}
                         for h in plan],
-              'nbm_run': (nbm[0]['run'] if nbm is not None else None)}
+              'nbm_run': (nbm[0]['run'] if nbm is not None else None), 'snow': bool(nbm is not None and nbm[0].get('snow_planes') is not None)}
     os.makedirs(os.path.join(long_dir, 'radar', 'soon'), exist_ok=True)
     json.dump(latest, open(os.path.join(long_dir, 'radar', 'soon', 'latest.json'), 'w'), separators=(',', ':'))
     print(f'soon: {len(steps)} steps in {t_steps:.1f} s, {sum(h["fit"] for h in plan)} hours with a fitted chance')

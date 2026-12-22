@@ -6,7 +6,8 @@ Two pieces:
 1. Once an hour (hourly workflow, job nbm1h): the NBM 1-hour chance of 0.01 inch or more from the newest hourly NBM run, for forecast hours
    1 to 14, on the map's regional grid (Web Mercator, the grid of radar/v3/<issue>/precip/regional/), nearest NBM point per pixel:
        python pipeline/transition.py nbm OUT_DIR [--at YYYYmmddHH]
-   writes OUT_DIR/nbm1h/<run>/chance.bin (zlib of uint8 planes (hours, H, W): the chance in percent, 255 where missing),
+   writes OUT_DIR/nbm1h/<run>/chance.bin (zlib of uint8 planes (hours, H, W): the chance in percent, 255 where missing), snow.bin (the
+   same for (2, hours, H, W): the chance that snow is falling, pipeline/snowchance.py, and the share of snow),
    OUT_DIR/nbm1h/<run>/meta.json (run, the hour each plane ends, shape) and OUT_DIR/nbm1h/latest.json (pointer).
 
 2. In every radar run (nowcast.py --long): build() reads the newest of those files and draws the change as tested on held-out dates
@@ -64,6 +65,30 @@ def nbm_message(run, fh):
     return pygrib.fromstring(C.http(url, (int(idx[k].split(':')[1]), end)))
 
 
+SNOW = {'psn': r':ASNOW:surface:{a}-{f} hour acc fcst:prob >0\.00254:', 'qpf': r':APCP:surface:{a}-{f} hour acc fcst:\s*$', 'snow': r':ASNOW:surface:{a}-{f} hour acc fcst:\s*$',
+        't': r':TMP:2 m above ground:{f} hour fcst:\s*$', 'td': r':DPT:2 m above ground:{f} hour fcst:\s*$', 'sky': r':TCDC:surface:{f} hour fcst:\s*$',
+        'ptr': r':PTYPE:surface:{f} hour fcst:prob >=1 <2', 'pts': r':PTYPE:surface:{f} hour fcst:prob >=5 <7', 'ptz': r':PTYPE:surface:{f} hour fcst:prob >=3 <4',
+        'pti': r':PTYPE:surface:{f} hour fcst:prob >=8 <9'}
+
+
+def snow_planes(run, fh, pop, nb, shape):
+    """for the hour ending at fh, uint8 percent on the regional grid: the chance that snow is falling (pipeline/snowchance.py) and the NBM's share
+    of snow (0 where it has no such chance), as research/snow/final.py. pop: the hour's NBM chance there (percent, NaN missing)"""
+    import re, corrlib as C, pygrib, snowchance as SC
+    url = f'{NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{fh:03d}.co.grib2'
+    idx = C.http(url + '.idx').decode().splitlines(); v = {}
+    for k, rx in SNOW.items():
+        i = next(i for i, l in enumerate(idx) if re.search(rx.format(a=fh - 1, f=fh), l))
+        m = pygrib.fromstring(C.http(url, (int(idx[i].split(':')[1]), int(idx[i + 1].split(':')[1]) - 1 if i + 1 < len(idx) else None)))
+        v[k] = np.ma.filled(np.ma.asarray(m.values, np.float32), np.nan).ravel()[nb].reshape(shape)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        p = SC.hour(pop, v['psn'], v['qpf'], v['snow'], v['t'], v['td'], v['sky'])
+        ty = sum(np.nan_to_num(v[k]) for k in ('ptr', 'pts', 'ptz', 'pti'))
+        w = np.where(ty > 0, np.nan_to_num(v['pts']) / np.maximum(ty, 1e-6), np.clip((274.5 - v['t']) / 2.5, 0, 1))
+        ok = np.isfinite(p) & (v['t'] < SC.MAX_K)
+        return np.where(ok, np.nan_to_num(p), 0).astype(np.uint8), np.where(ok, np.rint(100 * np.nan_to_num(w)), 0).astype(np.uint8)
+
+
 def newest_run(at):
     """the newest hourly NBM run at or before the hour `at` whose last kept forecast hour has its 1-hour chance"""
     import corrlib as C
@@ -97,7 +122,14 @@ def nbm_job(out_dir, at):
     d = os.path.join(out_dir, 'nbm1h', f'{run:%Y%m%d%H}')
     os.makedirs(d, exist_ok=True)
     open(os.path.join(d, 'chance.bin'), 'wb').write(zlib.compress(np.stack(planes).tobytes(), 6))
-    meta = {'run': run.isoformat() + 'Z', 'hour_ends': [(run + dt.timedelta(hours=f)).isoformat() + 'Z' for f in FH],
+    snow = False
+    try:                                               # toward snow, for the hours' chances (pipeline/soon.py); without it they are as before
+        with cf.ThreadPoolExecutor(4) as ex:
+            sp = list(ex.map(lambda q: snow_planes(run, FH[q], np.where(planes[q] == 255, np.nan, planes[q].astype(np.float32)), nb, la.shape), range(len(FH))))
+        open(os.path.join(d, 'snow.bin'), 'wb').write(zlib.compress(np.stack([np.stack([x[q] for x in sp]) for q in (0, 1)]).tobytes(), 6)); snow = True
+    except Exception as e:
+        log('no chances of falling snow in this file:', repr(e)[:160])
+    meta = {'run': run.isoformat() + 'Z', 'snow': snow, 'hour_ends': [(run + dt.timedelta(hours=f)).isoformat() + 'Z' for f in FH],
             'shape': [len(FH)] + list(la.shape), 'encoding': 'uint8, chance of 0.01 in or more in the hour ending at hour_ends, percent; 255 missing'}
     json.dump(meta, open(os.path.join(d, 'meta.json'), 'w'))
     json.dump({'issue': f'{run:%Y%m%d%H}', 'run': meta['run']}, open(os.path.join(out_dir, 'nbm1h', 'latest.json'), 'w'))
@@ -113,6 +145,11 @@ def nbm_chance(t0):
         p = json.loads(N.http(SOURCE + 'latest.json', tries=2))
         meta = json.loads(N.http(f"{SOURCE}{p['issue']}/meta.json"))
         planes = np.frombuffer(zlib.decompress(N.http(f"{SOURCE}{p['issue']}/chance.bin")), np.uint8).reshape(meta['shape'])
+        if meta.get('snow'):
+            try:
+                meta['snow_planes'] = np.frombuffer(zlib.decompress(N.http(f"{SOURCE}{p['issue']}/snow.bin")), np.uint8).reshape([2] + meta['shape'])
+            except Exception as e:                     # the hours' chances are then as before; nothing else depends on it
+                log('no chances of falling snow:', repr(e)[:160])
         return meta, planes
     except Exception as e:
         log('no NBM 1-hour chances:', repr(e)[:160]); return None

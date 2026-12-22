@@ -3,7 +3,8 @@ each area (open point 1, decided by the owner 2026-12-20), composed once per ver
 
     the NBM (pipeline/nbm.py): one run, started at 00, 06, 12 or 18 UTC at least 3 hours before the version (its 6-hour windows are the
         page's 6-hour blocks; the tests read it 3 hours old): temperature, dew point, wind, gust, direction and cloud cover (linear between
-        its times), the chance (its 1-hour chance, else its 6-hour chance turned into one hour, POP_FIT), the amount and snowfall (its 1-hour
+        its times), the chance (its 1-hour chance, else its 6-hour chance turned into one hour, POP_FIT;
+        toward snow, by the snow share, the chance that snow is falling: pipeline/snowchance.py), the amount and snowfall (its 1-hour
         window, else its 6-hour window spread evenly), thunder (its shortest window holding the hour, capped at the chance), and the highs
         and lows after our days 1 to 3 (and everywhere outside the contiguous US);
     our days 1 to 3 (corr/days/): half the NWS value plus ours for temperature and dew point, our wind; the difference from the NBM fades
@@ -38,6 +39,7 @@ import numpy as np, pygrib, pyproj
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
 import nbm as N
+import snowchance as SC
 
 DATA = 'https://data.weatherwatcher.net'
 NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com'
@@ -456,6 +458,22 @@ def blend(S, hours, sl, nb):
             q = np.clip(np.nan_to_num(v6) / 100.0, 0.005, 0.995)
             c6 = np.floor(100 * (1 / (1 + np.exp(-(POP_FIT_H6[0] * np.log(q / (1 - q)) + POP_FIT_H6[1])))) + 0.5)
             ok6 = np.isfinite(v6); pop[k] = np.where(ok6, c6, 0.0); psrc[k] = np.where(ok6, 2, 0)
+    # toward snow, the chance that it is falling (snowchance.py), from the NBM's own fields; none where it is too warm for snow
+    fall = np.full(temp.shape, np.nan)
+    ends = sorted({h + 1 for h in hours} | {h // 6 * 6 + q for h in hours for q in (3, 6)}); at_ = {h: q for q, h in enumerate(ends)}
+    nt, nd_, ns = (series(S, el, ends, sl) for el in ('temp', 'td', 'sky')); run_h = S['nbm'].get('run_h', hours[0])
+    for k, h in enumerate(hours):
+        x = [window(S, el, h, h + 1, sl) for el in ('pop', 'psn', 'qpf', 'snow')]; e = at_[h + 1]
+        with np.errstate(invalid='ignore'):
+            if x[0] is not None:                   # an hour with its own chance: the hourly fit, or none
+                if all(v is not None for v in x):
+                    fall[k] = np.where(nt[e] < SC.MAX_K, SC.hour(*x, nt[e], nd_[e], ns[e]), np.nan)
+                continue
+            a6 = h // 6 * 6; x = [window(S, el, a6, a6 + 6, sl) for el in ('pop', 'qpf', 'snow')]; b, c = at_[a6 + 3], at_[a6 + 6]
+            if all(v is not None for v in x):
+                t_ = (nt[b] + nt[c]) / 2
+                fall[k] = np.where(t_ < SC.MAX_K, SC.block(*x, t_, (nd_[b] + nd_[c]) / 2, (ns[b] + ns[c]) / 2, a6 + 3 - run_h), np.nan)
+    pop = SC.shown(pop, fall, np.round(tsnow * 1000) / 1000)
     # thunder: the NBM's shortest window holding the hour, capped at the hour's chance
     thunder = np.zeros(temp.shape)
     for k, h in enumerate(hours):
@@ -612,7 +630,7 @@ def compose(dom, T, V, VID, M, places, out):
     end_guess = ep(V) + 7 * 24 + 12
     run = nbm_run(V, end_guess, D['nbm'])
     msgs, A, mg = N.fetch(run, D['nbm'], end_guess, TMP)
-    S_nbm = {'A': A, 'inst': {}, 'win': {}}
+    S_nbm = {'A': A, 'inst': {}, 'win': {}, 'run_h': ep(run)}
     for q in msgs:
         if q['s'] == q['e']:
             S_nbm['inst'].setdefault(q['el'], []).append((q['s'], q['a'], q['k']))
@@ -768,6 +786,7 @@ def compose(dom, T, V, VID, M, places, out):
             'interp': INTERP,
             'fields': [{'name': n, 'scale': sc, 'missing': (65535 if mi == -1 else mi), 'uint16': mi == -1} for n, sc, mi in FIELDS],
             'flags': 'pop source (0 none, 1 NBM 1-hour, 2 NBM 6-hour) + 4 x value source (0 NBM, 1 days 1 to 3, 2 next 12 hours) + 16 x our type (0 none, 1 rain, 2 snow, 3 ice) + 64 x fog',
+            'chance': 'pop: the NBM chance of 0.01 in or more; toward snow, by its share tsnow, the chance that snow is falling (pipeline/snowchance.py)',
             'types': 'tsnow and tice: the shares of snow and of ice (rain the rest); missing where no type',
             'pop12': [], 'temp_first': iso(hours[0]),
             'hilo': [{'kind': 'max' if el == 'maxt' else 'min', 'start': iso(s_), 'end': iso(e)} for el, s_, e in hl_iv],
@@ -1142,6 +1161,23 @@ def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g, wins):
             pop, ps = float(np.floor(100 * (1 / (1 + np.exp(-(POP_FIT_H6[0] * np.log(x / (1 - x)) + POP_FIT_H6[1])))) + 0.5)), 2
         else:
             pop, ps = 0.0, 0
+        # the chance that snow is falling, term by term
+        fl = nan; mm = lambda v, lo: float(np.log(max(v, lo) / lo)); lo_ = lambda v: float(np.log(min(max(v / 100, .005), .995) / (1 - min(max(v / 100, .005), .995))))
+        svp = lambda k_: float(np.exp(17.625 * (k_ - 273.15) / (k_ - 30.11)))
+        if p1 is not None:
+            v = [p1, win('psn', h, h + 1), win('qpf', h, h + 1), win('snow', h, h + 1)]; ta, td_, sk = (inst(e_, h + 1) for e_ in ('temp', 'td', 'sky')); w_ = SC.COEF['hour']
+            if all(y is not None and fin(y) for y in v + [ta, td_, sk]):
+                hd = (min(max(100 * svp(td_) / svp(ta), 1), 100) - 80) / 10; cc = (ta - 268) / 5
+                z = w_[0] + w_[1] * lo_(v[0]) + w_[2] * lo_(v[1]) + w_[3] * mm(v[2], .002) + w_[4] * mm(v[3], 2e-5) + w_[5] * hd + w_[6] * (sk - 70) / 20 + w_[7] * hd * hd + w_[8] * cc + w_[9] * cc * cc
+                fl = float(np.rint(100 / (1 + np.exp(-z)))) if ta < SC.MAX_K else nan
+        elif p6 is not None:
+            v = [p6, win('qpf', a6, a6 + 6), win('snow', a6, a6 + 6)]; ta, td_, sk = ((inst(e_, a6 + 3) + inst(e_, a6 + 6)) / 2 for e_ in ('temp', 'td', 'sky')); w_ = SC.COEF['block']
+            if all(y is not None and fin(y) for y in v + [ta, td_, sk]):
+                hd = (min(max(100 * svp(td_) / svp(ta), 1), 100) - 80) / 10; cc = (ta - 268) / 5; u = (min(max(a6 + 3 - S['nbm']['run_h'], 51), 141) - 96) / 48
+                z = w_[0] + w_[1] * lo_(p6) + w_[2] * mm(v[1] / 6, .002) + w_[3] * mm(v[2] / 6, 2e-5) + w_[4] * hd + w_[5] * (sk - 70) / 20 + w_[6] * hd * hd + w_[7] * cc + w_[8] * cc * cc + w_[9] * u + w_[10] * u * lo_(p6)
+                fl = float(np.rint(100 / (1 + np.exp(-z)))) if ta < SC.MAX_K else nan
+        if fin(fl) and ty and fin(ty[0]):
+            ws_ = round(ty[0] * 1000) / 1000; pop = float(np.floor((1 - ws_) * pop + ws_ * fl + 0.5))
         th = 0.0
         cands = [w for w in S['nbm']['win']['tstm'] if w[0] <= h < w[1]]
         if cands:
