@@ -3120,6 +3120,42 @@ rows (0.83% measured 0.01 in or more). Candidates fixed before scoring, nothing 
 - In dry radar hours the NBM amount is 2.2 times what falls; scaled is 0.90. Amounts of 0.01 in shown where none fell are halved (58,012
   to 30,111); hours that measured 0.01 in or more and show none rise from 2,666 to 3,509.
 
+## 49. T3c: the hour's chance from the blend the map draws (2026-12-22)
+
+Question (`docs/PLAN.md`; the owner: the hours follow the blend): since 2026-12-22 the map shows the radar forecast to 2 hours, then the
+radar handed over to the HRRR (sections 4 and 11) to about 6 hours. Can an hour's chance at a place, H+2 to H+5, be read from the blend's
+own frames, and is it better than what is live (the A3 50 rule of section 36: a wet drawn hour at its verified rate, a dry one at the
+section 36 fit) and than the NBM 1-hour chance? `research/t3c.py`, `results/t3c.json`. No new runs: the 252 stored runs of section 35e
+(`t9f.py`), which hold the blend's frames as the live map drew them (whole hours from 120 minutes).
+
+Rows: every station and hour H+2 to H+5 within 330 minutes, covered by the radar part and the blend (1.33 million development rows, 0.67
+million held out). Inputs: the strongest reflectivity of the blend frames that bound the hour, at the station and within about 9, 26 and
+53 km; the logit of the NBM chance. Logistic fits per hour on development dates only; scored once on the held-out dates.
+
+| Brier score, held out | H+2 | H+3 | H+4 | H+5 |
+|---|---|---|---|---|
+| live (A3 50 rule) | 0.02564 | 0.02631 | 0.02561 | 0.02392 |
+| NBM 1-hour chance | 0.02499 | 0.02527 | 0.02489 | 0.02401 |
+| blend alone | 0.02747 | 0.02873 | 0.02908 | 0.02840 |
+| **blend + NBM** | **0.02346** | **0.02429** | **0.02411** | **0.02320** |
+
+Blend + NBM minus live: -0.00213 [-0.00369, -0.00099], -0.00199 [-0.00307, -0.00109], -0.00145 [-0.00249, -0.00076], -0.00070 [-0.00117,
+-0.00034]. Minus the NBM: -0.00153 [-0.00202, -0.00104], -0.00097 [-0.00130, -0.00065], -0.00077 [-0.00106, -0.00050], -0.00081 [-0.00113,
+-0.00049]. The blend alone is worse than both at every hour.
+
+The chance against the blend at the station (H+2, held out; rows, observed rate, live, blend + NBM): none 152,558, 0.009, 0.010, 0.009;
+under 10 dBZ 19,201, 0.027, 0.032, 0.031; 10 to 20 dBZ 9,024, 0.166, 0.190, 0.158; 20 to 30 dBZ 5,608, 0.373, 0.336, 0.350; 30 to 40 dBZ
+2,616, 0.560, 0.391, 0.561; 40 dBZ or more 643, 0.635, 0.402, 0.683. The other hours are alike.
+
+**Findings.**
+- **Blend + NBM passes the ship rule** against what is live and against the NBM at every hour, intervals excluding zero.
+- **The hour follows the map:** its chance rises with the blend's reflectivity at the place, and at each level it matches the observed
+  rate. The live rule tops out near 40% under strong echoes, where 56 to 64% of hours measured precipitation.
+- **The blend alone is not enough:** it over-draws (section 35e: about three times the observed area), so the NBM term is what
+  calibrates it. This is SYSTEM.md 4.1's design in small: the sources combined with weights learned from verification.
+- The live A3 50 rule is a little worse than the plain NBM chance at H+2 to H+4 when every hour is counted (section 36 scored dry
+  hours only).
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
