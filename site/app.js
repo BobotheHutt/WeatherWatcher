@@ -1249,10 +1249,10 @@ async function getMeta1() {
   if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
   stageCycle(meta); return false;
 }
-// The map's frames (step 5c). Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the change to the NBM (from 125
-// minutes to the end of the fifth whole hour: our states, drawn where wet in the kind and level of the store hour at each point, as at the
-// place; not moved between frames), then the HRRR blend's hours to about 6 hours (pipeline/longrange.py). The store's hours to 48 hours
-// (step 6, drawn at 50%) are not drawn since 2026-12-22, by the owner's decision (docs/AUDIT3.md), until the chance shading is tested.
+// The map's frames. Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the radar handed over to the HRRR at whole
+// hours to about 6 hours (pipeline/longrange.py; RESEARCH sections 4 and 11), moved along the motion between frames. Since 2026-12-22, by the
+// owner's decision (docs/AUDIT3.md), neither the change to the NBM of step 5c nor the store's hours of step 6 is drawn: both end at or
+// draw the NBM's 50% area.
 const MAP_HOURS = 48;          // the cloud cover's hours after the newest satellite image (step 6)
 // preview only (localhost, ?shade=1 or ?shade=50): the store's hours to 48 hours after our states, drawn as the chance itself, shaded
 // (1), or at 50% as in step 6 (50), for the owner to compare before anything ships (docs/AUDIT3.md way forward 1)
@@ -1266,7 +1266,9 @@ function prepMeta(meta) {
   const t0 = Date.parse(meta.issued), lim = (Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3 - t0) / 60000;
   const X = meta.transition, SM = meta.storemap, hrs = SM ? new Set(SM.hours.map(Date.parse)) : null;
   const hourOf = (m) => Math.floor((t0 + m * 60e3) / 3600e3) * 3600e3;
-  const tr = X && Array.isArray(X.frames) && SM ? X.frames.map((n) => ({ name: n, minutes: +n.slice(1), kind: 'trans' }))
+  // the change to the NBM (A3 50, steps 5c) is not drawn since 2026-12-22 (the owner, docs/AUDIT3.md): it ends at the NBM's 50% area. The map
+  // is the radar forecast to 2 hours, then the radar handed over to the HRRR (RESEARCH sections 4 and 11), as before step 5c
+  const tr = SHADE && X && Array.isArray(X.frames) && SM ? X.frames.map((n) => ({ name: n, minutes: +n.slice(1), kind: 'trans' }))
     .filter((f) => f.minutes < lim).map((f) => ({ ...f, hour: hourOf(f.minutes) })) : [];
   if (tr.some((f) => !hrs.has(f.hour))) tr.length = 0;          // the store's map must hold every hour drawn
   meta._trans = new Set(tr.map((f) => f.name));
