@@ -33,8 +33,8 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
         a = np.asarray(Image.open(os.path.join(long_dir, meta['precip']['base'], 'regional', nm + '.png')))
         img[m] = a[..., 0] if a.ndim == 3 else a
     lm = meta.get('long') or {}; bz, bm = [], []        # the blend's frames: the radar extrapolation at 120 minutes, the HRRR blend at whole hours
-    for f in lm.get('frames', []):
-        if f['minutes'] == 120 or f.get('kind') == 'model':
+    for f in lm.get('frames', []) + ([lm['ramp_skipped']] if lm.get('ramp_skipped') else []):   # a whole hour inside the ramp: its file
+        if f['minutes'] == 120 or f.get('kind') == 'model' or f is lm.get('ramp_skipped'):
             a = np.asarray(Image.open(os.path.join(long_dir, lm['base'].strip('/'), 'regional', f['name'] + '.png')))
             bz.append(a[..., 0] if a.ndim == 3 else a); bm.append(f['minutes'])
     planes, ends = None, {}

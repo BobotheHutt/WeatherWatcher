@@ -237,8 +237,9 @@ def build(out_dir, long_dir, meta, nbm=None):
         import transition
         nbm = transition.LAST_NBM or transition.nbm_chance(t0)
     lm = meta.get('long') or {}; bz, bm = [], []                 # the blend's frames the map draws after 2 hours (pipeline/longrange.py)
-    for f in lm.get('frames', []):
-        if f['minutes'] == 120 or f.get('kind') == 'model':
+    # with the ramp (RESEARCH 50) a whole hour inside it is not drawn but its file is kept: the hours read it, as RESEARCH 49 was fitted
+    for f in lm.get('frames', []) + ([lm['ramp_skipped']] if lm.get('ramp_skipped') else []):
+        if f['minutes'] == 120 or f.get('kind') == 'model' or f is lm.get('ramp_skipped'):
             pth = os.path.join(long_dir, lm['base'].strip('/'), 'regional', f['name'] + '.png')
             if os.path.exists(pth):
                 bz.append(_read(pth, 'L')); bm.append(f['minutes'])

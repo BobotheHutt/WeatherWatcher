@@ -37,9 +37,9 @@ LONG_END = 360                                # minutes: the last blend frame is
 MODEL_HOURS = True                            # the blend with the HRRR to about 6 hours: off in step 6 (the store's 50% hours to 48 hours),
                                               # back on 2026-12-22 by the owner's decision (docs/AUDIT3.md) until the map's chance shading is tested
 SIG, DS, CAP, TAU, TB = 16, 4, 40, 6.0, 3.0   # frozen settings (RESEARCH.md section 4)
-RAMP = False                                  # frames every 5 minutes from 125 minutes to the first whole hour, the HRRR's weight rising from 0 at
+RAMP = True                                   # frames every 5 minutes from 125 minutes to the first whole hour, the HRRR's weight rising from 0 at
                                               # 2 hours to the blend's own at that hour, the value distribution moving from the radar forecast's to
-                                              # the HRRR's over the same frames (research/t9h.py; off until its held-out check passes)
+                                              # the HRRR's over the same frames (research/t9h.py, RESEARCH 50; on since 2026-12-22, the owner's decision)
 OUTSIDE = 255
 
 
