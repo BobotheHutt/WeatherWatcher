@@ -2856,13 +2856,10 @@ function showFrame() {
   updateLabels(); if (map) map.triggerRepaint();
 }
 function nearestFrame(T) { let b = 0; S.frames.forEach((f, i) => { if (Math.abs(f.minutes - T) < Math.abs(S.frames[b].minutes - T)) b = i; }); return b; }
-// The timeline: the past hour and the radar forecast to 2 hours at full scale, the hours after that at a quarter, so the loop spends its
-// time where the frames are 2 to 5 minutes apart. Slider positions are in these units. The cloud cover's hours to 48 hours (step 6) are
-// at a 24th after 6 hours (2.5 units an hour).
-const RADAR_END = 120, MODEL_K = 0.25, STATE_END = 360, HOUR_K = 1 / 24, P_STATE = RADAR_END + (STATE_END - RADAR_END) * MODEL_K;
-const longT = () => S.layer === 'clouds' || !!SHADE;
-const tPos = (T) => (T <= RADAR_END ? T : T <= STATE_END || !longT() ? RADAR_END + (T - RADAR_END) * MODEL_K : P_STATE + (T - STATE_END) * HOUR_K);
-const posT = (p) => (p <= RADAR_END ? p : p <= P_STATE || !longT() ? RADAR_END + (p - RADAR_END) / MODEL_K : STATE_END + (p - P_STATE) / HOUR_K);
+// The timeline: one time scale from start to end (the owner, 2026-12-22: a loop that changes speed reads wrong). Slider positions are
+// minutes after the newest scan; playback runs at one rate in minutes per second, times the speed the visitor chooses (1x to 4x).
+const RADAR_END = 120;
+const tPos = (T) => T, posT = (p) => p;
 function updateLabels() {
   if (document.activeElement !== $('slider')) $('slider').value = tPos(S.T);
   alTimeChanged();
@@ -2891,7 +2888,10 @@ function preload() {
 }
 // The loop runs on a continuous clock: S.T in minutes from the newest scan. At detail zoom the 1 km frames are morphed, so it plays as motion;
 // zoomed out, the 4.4 km frame nearest the clock is shown. The clock waits when the next 1 km frames are not loaded yet.
-const PLAY_RATE = 240 / 14000;            // timeline units per millisecond: the past hour to 6 hours ahead in about 14 seconds (the cloud cover to 48 hours in about 20)
+const PLAY_RATE = 30 / 1000;              // minutes of weather per millisecond at 1x: the radar loop (the past hour to about 6.5 hours) in about 15 s
+const SPEEDS = [1, 2, 3, 4];
+S.speed = SPEEDS.includes(+store.get('ww.speed')) ? +store.get('ww.speed') : 1;
+function setSpeed(v) { S.speed = v; store.set('ww.speed', String(v)); $('speed').textContent = v + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${v} times`); }
 function setPlaying(on) {
   S.playing = on; $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; cancelAnimationFrame(S.raf);
   if (!on) return;
@@ -2899,7 +2899,7 @@ function setPlaying(on) {
   const tick = (now) => {
     const dt = Math.min(100, now - last); last = now;
     if (hold > 0) { hold -= dt; prepStart(); if (hold <= 0) S.T = S.Tmin; }
-    else { const nT = Math.min(S.Tmax, posT(tPos(S.T) + dt * PLAY_RATE)); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
+    else { const nT = Math.min(S.Tmax, S.T + dt * PLAY_RATE * S.speed); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
     showFrame(); S.raf = requestAnimationFrame(tick);
   };
   S.raf = requestAnimationFrame(tick);
@@ -3178,6 +3178,7 @@ function homeState() {
 $('home').onclick = () => { if (!map) return;
   if (homeBack()) map.flyTo({ center: [S.loc.lon, S.loc.lat], zoom: 7.5 }); else map.flyTo({ center: US_VIEW.center, zoom: US_VIEW.zoom }); };
 $('play').onclick = () => setPlaying(!S.playing);
+$('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]); setSpeed(S.speed);
 const nowT = () => (S.layer === 'clouds' && SAT.frames.length ? SAT.nowT : 0);
 $('toNow').onclick = () => { setPlaying(false); S.T = nowT(); showFrame(); };
 document.querySelectorAll('#layers button').forEach((b) => { b.onclick = () => setLayer(b.dataset.layer); });
