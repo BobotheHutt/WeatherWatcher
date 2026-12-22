@@ -276,19 +276,22 @@ def next_compute(data, grid, t0, ctx):
         if a not in hrs or a not in nh:
             continue
         fs = [f for f, m in enumerate(mins) if max(a.timestamp(), t0s) <= t0s + 60 * m < a.timestamp() + H_MS and t0s + 60 * m < (h1 + dt.timedelta(hours=5)).timestamp()]
-        if not fs:
+        # an hour past the steps (after 120 minutes) still takes its chance from the blend (RESEARCH 49), as the Worker does
+        fitted = k >= 0 and bool((L['hours'][k] or {}).get('fit'))
+        if not fs and not fitted:
             continue
         nb2 = block(len(hrs) + nh.index(a), np.int16).reshape(2, ny, nx).astype(np.float64); nb2[nb2 == -32768] = np.nan
         pop, ts = nb2[0], nb2[1] / 1000
         sn0 = np.nan_to_num(hour_snow(a))
-        cd = np.stack([code(f) for f in fs]); cov_s = (cd != 255) & (cd > 0); wet_s = cov_s & (cd >= 11)
+        cd = np.stack([code(f) for f in fs]) if fs else np.zeros((0, ny, nx), np.uint8); cov_s = (cd != 255) & (cd > 0); wet_s = cov_s & (cd >= 11)
         wet = wet_s.any(0); cov = cov_s.all(0); nw = wet_s.sum(0)
         if k < 0:
             i_, nb_, w_ = RADAR_FIT['h0']
             p = np.where(cov & np.isfinite(pop), sig(i_ + nb_ * lg(pop / 100) + w_ * wet), np.nan)
         else:
-            ch = C[k][cy, cx].astype(np.float64) if (L['hours'][k] or {}).get('fit') else np.full((ny, nx), 255.0)
-            p = np.where(wet, RADAR_FIT['wetHour'][k], np.where(ch != 255, ch / 100, np.nan))
+            ch = C[k][cy, cx].astype(np.float64) if fitted else np.full((ny, nx), 255.0)
+            fx = np.where(ch != 255, ch / 100, np.nan)              # H+2 to H+5: the blend's chance, a wet hour included; H+1: its verified rate
+            p = np.where(wet & ((k == 0) | (ch == 255)), RADAR_FIT['wetHour'][k], fx)
         # the wet hour's share of snow: the mean over its wet steps of the step's own type (the learned type, to 120 minutes, where the step
         # has one) or else the hour's store type (a missing type is rain), summed in the Worker's order
         ty = np.zeros((ny, nx))
