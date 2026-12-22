@@ -4,6 +4,10 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 ## 0. Start here (a new session reads this section first; last updated 2026-12-22)
 
+**Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51), in place
+of the blend under our estimate. Shipped by the owner's decision before the held-out check. Next: the held-out check, a gate comparing the field
+with the hours, light snow, and hours stated wet on a low chance.
+
 **What the redesign is for (the owner's words; these come before every rule below, and a rule that conflicts with them goes to the owner
 before anything is built).**
 1. **Consistent information and efficiency, nothing else.** "Ensuring that all the information we say is consistent (no conflicting

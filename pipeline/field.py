@@ -5,12 +5,13 @@ Until 2026-12-22 the page put the picture together from two sets of images: the 
 of precipitation handed over to the HRRR's own precipitation categories (pipeline/present.py). After 2 hours the two had different times and
 positions, and what was drawn was neither tested nor what the hours' chances read. Here each frame is decided once, on the map's 4.4 km grid:
 
-  P        the chance that precipitation falls at that moment, a logistic fit on station reports (pipeline/field.json; research/field.py)
+  P        the chance that precipitation falls at that moment, a logistic fit on station reports (pipeline/field.json; research/onefield/)
            whose weights change smoothly with the lead. Inputs at the cell and the largest within 2, 6 and 12 cells: our estimate and the
            radar at 2 hours carried on along the radar's motion; the HRRR's reflectivity and its precipitation categories, both moved by the
            position correction of RESEARCH 4 and, between whole hours, along the HRRR's own motion. And the NBM's 1-hour chance. Snow has
            its own weights (by the share of snow).
-  solid    how solid the cell is drawn: 0 below solid[0], full color from solid[1], in proportion between. From 2 hours to hand_end minutes it
+  solid    how solid the cell is drawn: 0 below solid[0], full color from solid[1], in proportion between (snow: solid_snow; reports show
+           snow more often than its chance says, and the NBM's chance counts 0.01 in or more, which light snow often misses). From 2 hours to hand_end minutes it
            passes linearly from the picture at 2 hours (our estimate, drawn or not) to this. Outside the HRRR's area the radar side alone fades
            out by fade_end minutes.
   dBZ      the intensity for the color: the radar carried on and the HRRR, each where it shows precipitation, weighted as the blend
@@ -60,8 +61,9 @@ def chance(C, T, f, nbm, snow):
     return 1 / (1 + np.exp(-np.clip(z, -30, 30)))
 
 
-def solidity(C, P):
-    a, b = C['solid']
+def solidity(C, P, snow):
+    (a, b), (c, d) = C['solid'], C['solid_snow']
+    a, b = a + (c - a) * snow, b + (d - b) * snow
     return np.clip((P - a) / (b - a), 0, 1)
 
 
@@ -129,7 +131,7 @@ def one(I, C, T):
     P = chance(C, T, f, I.nbm_at(T), snow)
     ours = smooth(0.45, 0.55, V)
     w = float(np.clip((C['hand_end'] - T) / (C['hand_end'] - START), 0, 1)); fade = float(np.clip((C['fade_end'] - T) / (C['fade_end'] - START), 0, 1))
-    solid = np.where(cF, w * ours + (1 - w) * solidity(C, P), ours * fade) * cR
+    solid = np.where(cF, w * ours + (1 - w) * solidity(C, P, snow), ours * fade) * cR
     a = math.exp(-(T - START) / 180.0)
     qr, qf = a * np.maximum(ours, 0.02) * (dR >= 5), (1 - a) * (dF >= 5) * cF
     d = np.where(qr + qf > 0, (qr * dR + qf * dF) / np.maximum(qr + qf, 1e-6), 0)
@@ -142,7 +144,8 @@ def encode(cov, d, snow, ice, solid):
     r = np.where(solid > 0.02, np.maximum(np.floor(np.clip(d, 0, 95) / 5) * 5, 10), 0) + 1
     g = np.where(ice >= 0.3, 128 + np.rint(np.clip(ice, 0, 1) * 127 / 8) * 8, np.rint(np.clip(snow, 0, 1) * 10) * 10)
     b = np.rint(np.clip(solid, 0, 1) * 32) * 255 / 32
-    out = np.dstack([r, np.minimum(g, 255), np.where(solid > 0.02, b, 0)]); out[~cov] = 0
+    on = solid > 0.02                            # the type and how solid only where something is drawn (the page weights the type by how solid)
+    out = np.dstack([r, np.where(on, np.minimum(g, 255), 0), np.where(on, b, 0)]); out[~cov] = 0
     return np.rint(out).astype(np.uint8)
 
 

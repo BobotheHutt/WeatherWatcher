@@ -3206,6 +3206,33 @@ about the same in both (157% and 162%: runs with little drawn area, where a smal
 -0.0154 [-0.0179, -0.0118] / -0.0201 [-0.0286, -0.0124]; bias at 20 dBZ 1.16 (today 0.99). The development result holds: about twice as
 smooth, slightly better at the pixel, slightly less neighborhood skill because it draws more area. Not yet on the site.
 
+## 51. The map after 2 hours as one finished field (2026-12-22): shipped by the owner's decision before the held-out check
+
+The audit of 2026-12-22 found that after 2 hours the map did not draw the blend sections 4, 11, 49 and 50 scored. The page combined the
+blend's reflectivity with our estimate handed over to the HRRR's raw precipitation categories; the categories were not moved by the position
+correction, had no frames inside the ramp, and hid the echo where they were dry. The owner: decide what to show in the pipeline and show it in
+one layer; 2 hours and 5 hours are fixed and the points between guide the change. Built: `pipeline/field.py` (weights `pipeline/field.json`).
+
+Test: the real pipeline rerun at 27 issue times on 15 development dates (the 8th and 22nd of May to November 2026, and 2026-12-08), with
+archived reports and the archived NBM run. The chance that precipitation falls at a moment is a logistic fit on station reports (412,990 rows),
+cross-validated by date. Brier score x 1000, at 130, 180, 240, 300 and 330 minutes: the field 25.7, 27.6, 28.4, 29.1, 25.8; the NBM 1-hour
+chance 28.8, 29.6, 29.7, 30.3, 26.9; the hour's chance on the site 27.1, 29.1, 29.5, 30.1, 26.9.
+
+The pictures as drawn (faint color counts as a part), 15 of those runs on 12 dates, against the MRMS precipitation flag, 210 to 300 minutes:
+
+| | Bias | POD | FAR | CSI | FSS 31 / 92 km | Color where the hour's chance is under 20% |
+|---|---|---|---|---|---|---|
+| The map until now | 2.31 | 0.56 | 0.76 | 0.20 | 0.418 / 0.490 | 62% |
+| The blend alone, 10 dBZ | 1.58 | 0.55 | 0.65 | 0.27 | 0.546 / 0.658 | 48% |
+| The field, solid from 10 to 50% (snow 3 to 25%) | 0.99 | 0.44 | 0.56 | 0.28 | 0.613 / 0.702 | 23% |
+
+- **Less detected:** POD falls from 0.56 to 0.44, because the old map drew more than twice the observed area.
+- **Light snow is drawn more weakly:** where stations reported light snow (241 reports, 7 dates) the old map's mean solidity was 0.59, the
+  field's 0.33 to 0.36. The fit gives snow too low a chance at the low end (under 5% stated, 14% reported), so snow is drawn solid from a lower
+  chance (2 to 15%, a little stronger than the row above; that exact setting was not scored on its own).
+- **Not done yet:** the held-out dates (the 15th), bootstrap intervals, the remaining development runs, the frame-to-frame change over all runs, and a gate that
+  compares the field with the hours. The hours keep section 49's chance, from the same sources but a separate fit.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
