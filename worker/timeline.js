@@ -206,19 +206,24 @@ function hoursFrom(src, now) {
   return withObs(out, src, now);
 }
 
-// a station report less than 90 minutes old (the Worker chooses the station: near, at a similar elevation) is "now": the current hour
-// takes its values, and its difference from the forecast fades out over the next hours (10.7)
+// now: the temperature, dew point and wind estimated at the place (src.est, nowPart in index.js; RESEARCH 52), or, without it, those of a station report less
+// than 90 minutes old (the Worker chooses the station: near, at a similar elevation). The current hour takes them, and the difference from our
+// forecast fades out over the next hours (10.7): with the estimate, its difference from the next hour's forecast moved back to now by the
+// model's own change, so a warming morning is not carried on as an error. Gusts and wind direction are the report's.
 function withObs(out, src, now) {
-  const o = src.obs && src.obs.obs;
-  if (o && now - o.t <= OBS_MAX && o.temp != null) {
-    const i = out.findIndex((h) => h.t <= now && now < h.t + H1);
-    if (i >= 0 && out[i].temp != null) {
-      const h = out[i], dT = o.temp - h.temp, dD = o.dpt != null && h.dpt != null ? o.dpt - h.dpt : 0;
-      h.temp = o.temp; if (o.dpt != null) h.dpt = o.dpt; h.obs = o.t;
-      if (o.wind != null) { h.wind = o.wind; h.gust = o.gust != null && o.gust > o.wind ? o.gust : null; if (o.wdir != null) h.wdir = o.wdir; }
-      fadeAfter(out, i, 'temp', dT, FADE_OBS); fadeAfter(out, i, 'dpt', dD, FADE_OBS);
-    }
-  }
+  const r = src.obs && src.obs.obs, o = r && now - r.t <= OBS_MAX && r.temp != null ? r : null, e = src.est || null;
+  const i = out.findIndex((h) => h.t <= now && now < h.t + H1);
+  if ((!o && !e) || i < 0 || out[i].temp == null) return out;
+  const h = out[i], n = out[i + 1];
+  const diff = (k) => {
+    if (!e) return o[k] != null && h[k] != null ? o[k] - h[k] : 0;
+    return n && n[k] != null && e.next[k] != null ? e[k] - (n[k] + e.model[k] - e.next[k]) : h[k] != null ? e[k] - h[k] : 0;
+  };
+  const dT = diff('temp'), dD = diff('dpt'), wind = e ? e.wind : o.wind;
+  h.temp = e ? e.temp : o.temp; if (e || o.dpt != null) h.dpt = e ? e.dpt : o.dpt; h.obs = o ? o.t : e.t;
+  if (wind != null) { h.wind = wind; h.gust = o && o.gust != null && o.gust > wind ? o.gust : null; if (o && o.wdir != null) h.wdir = o.wdir; }
+  fadeAfter(out, i, 'temp', dT, FADE_OBS); fadeAfter(out, i, 'dpt', dD, FADE_OBS);
+  if (e) for (let k = 1; k <= FADE_OBS && i + k < out.length; k++) { const x = out[i + k]; if (x.dpt != null && x.temp != null && x.dpt > x.temp) x.dpt = x.temp; }
   return out;
 }
 
@@ -395,11 +400,12 @@ export function build(src, now = Date.now()) {
     if (hit) next = { a: hit.x.t0, b: null, k: hit.k, night: hit.night, word: typeWord(hit.x.types, hit.x.thunder >= 30), qpf: hit.x.qpf, snow: hit.x.snow,
       pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) };
   }
-  const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t;
+  const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t, est = src.est && cur && cur.obs != null ? src.est : null;
   const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: src.manifest ? Date.parse(src.manifest.time) : null, versions: versions(src),
     hours, days: D, nights: N, next, notes, radar: R ? R.out : null,
-    // now: the station report when it is less than 90 minutes old, else the forecast for the current hour
-    now: cur ? { t: fresh ? o.t : cur.t, src: fresh ? 'station' : 'forecast', station: fresh ? o.station : null, temp: cur.temp, dpt: cur.dpt, rh: cur.rh,
+    // now: the estimate at the place (est: the stations within 100 km it used) with the rest of the nearest report less than 90 minutes old; without an
+    // estimate the report's own values, else the forecast for the current hour
+    now: cur ? { t: fresh ? o.t : est ? est.t : cur.t, src: fresh ? 'station' : est ? 'estimate' : 'forecast', est: est ? est.n : null, station: fresh ? o.station : null, temp: cur.temp, dpt: cur.dpt, rh: cur.rh,
       feels: cur.feels, wind: cur.wind, gust: cur.gust, wdir: cur.wdir, sky: cur.sky, day: cur.day, word: fresh && o.text ? o.text : cur.word,
       pres: fresh ? o.pres : null, vis: fresh ? o.vis : null, dp3: fresh ? o.dp3 : null } : null,
     obsWhy: src.obs ? (fresh ? null : src.obs.why === 'metar' ? 'old' : src.obs.why || 'none') : 'none',
@@ -659,7 +665,7 @@ export function check(T) {
     if (d.thunder > d.pop) bad.push(`${d.k}: chance of thunder above the chance of precipitation`);
     if (!sameShares(d.types, typeShares(hrs))) bad.push(`${d.k}: type shares are not those of its hours`);
   }
-  if (T.now && T.now.src === 'station') {
+  if (T.now && T.now.src !== 'forecast') {
     const h = T.hours.find((x) => x.obs === T.now.t);
     if (!h || h.temp !== T.now.temp) bad.push('now does not match the current hour');
   }

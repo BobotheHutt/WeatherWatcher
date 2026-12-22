@@ -16,11 +16,12 @@ Output in OUT_DIR, laid out as the keys in the R2 bucket:
     corr/YYYYmmddHH/grid.bin    the corrected forecast, T+1h to T+12h, in tiles of 64 x 64 NBM grid points; each tile is zlib-compressed
                                 int16, shape (3 variables, 12 leads, 64, 64): temperature and dew point in tenths of deg F, wind in tenths
                                 of kt; -32768 where missing
+    corr/YYYYmmddHH/base.bin    the model for the values now (pipeline/now.py), T to T+3h: 0.8 NBM + 0.2 HRRR, in the same tiles, 4 hours each
     corr/YYYYmmddHH/meta.json   issue time, grid (Lambert conformal, from the NBM file), tile offsets, the model used
     corr/latest.json            pointer to the newest issue
     archive/YYYY/mm/dd/HH.npz   the station table of this hour (observations at T, NBM and HRRR at the stations for T to T+12h, cloud cover):
                                 and the published forecast at the stations (the value of grid.bin at each station's nearest grid point, T+1h to
-                                T+12h, NaN where missing): the weekly training reads these, and score.py scores the published forecast with them
+                                T+12h, NaN where missing), and base.bin at the stations (base_*): the weekly training reads these, and score.py scores the published forecast with them
 A model file still missing at T+32 min (NOAA's copy to the bucket sometimes runs late) leaves only that forecast hour out: it is written as
 missing (the page then keeps the NWS value for that hour) and listed in meta.json. Nothing is written, and the exit code is 1, only without the
 files for T itself, with fewer than 6 of the 12 hours, or with too few observations.
@@ -35,6 +36,7 @@ TILE = 64
 G_STEP, F_STEP = 2, 8                     # predictors every 2nd NBM point (5 km), station fields every 8th (20 km)
 SCALE = 10.0
 WAIT_MIN = 32                             # wait for late model files until T+32 min (the job starts at about T+10 min)
+NOW_LEADS, NOW_HRRR = 4, 0.2              # the model for the values now: hours T to T+3h, the HRRR's share (docs/RESEARCH.md section 52)
 MIN_LEADS = 6                             # publish only with at least this many of the 12 hours; otherwise the previous issue stays
 
 
@@ -124,7 +126,7 @@ def main():
 
     out = np.full((len(C.VARS), 12) + shape, -32768, np.int16)
     up = lambda x, shp: cv2.resize(x.astype(np.float32), (shp[1], shp[0]), interpolation=cv2.INTER_LINEAR)
-    corrected = {}
+    corrected, base = {}, np.full((len(C.VARS), NOW_LEADS) + shape, -32768, np.int16)
     for vi, v in enumerate(C.VARS):
         en, eh = C.current_errors(v, obs[v], Nst[v][0], Hst[v][0])
         f50n, d50 = C.field(slat, slon, en, 50, flat_.ravel(), flon_.ravel())
@@ -142,6 +144,10 @@ def main():
             full = filled(N[L][v]) + up(c, shape)
             res.append(full)
         corrected[v] = np.array(res)
+        for L in range(NOW_LEADS):                    # the model for the values now (pipeline/now.py): 0.8 NBM + 0.2 HRRR at T to T+3h
+            if L not in missing:
+                x = (filled(N[L][v]) + NOW_HRRR * up((Hg[L] - Ng[L]).reshape(gshape), shape)) * SCALE
+                base[vi, L] = np.where(np.isfinite(x), np.clip(np.round(x), -32767, 32767), -32768).astype(np.int16)
         L1 = have[0]
         log(v, 'stations with a current error', int(np.isfinite(en).sum()), f'mean correction at T+{L1}h', float(np.nanmean(res[L1 - 1] - filled(N[L1][v]))))
     corrected['wind'] = np.maximum(corrected['wind'], 0)
@@ -152,19 +158,27 @@ def main():
 
     # tiles
     ny, nx = shape; ty, tx = -(-ny // TILE), -(-nx // TILE)
-    blobs, offsets, pos = [], [], 0
-    for j in range(ty):
-        for i in range(tx):
-            t = np.full((len(C.VARS), 12, TILE, TILE), -32768, np.int16)
-            blk = out[:, :, j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE]
-            t[:, :, :blk.shape[2], :blk.shape[3]] = blk
-            b = zlib.compress(t.tobytes(), 6)
-            offsets.append(pos); blobs.append(b); pos += len(b)
-    offsets.append(pos)
+
+    def tiles(x):
+        """x (variables, hours, ny, nx) as zlib-compressed tiles, with the offset of each and of the end"""
+        blobs, offsets, pos = [], [], 0
+        for j in range(ty):
+            for i in range(tx):
+                t = np.full(x.shape[:2] + (TILE, TILE), -32768, np.int16)
+                blk = x[:, :, j * TILE:(j + 1) * TILE, i * TILE:(i + 1) * TILE]
+                t[:, :, :blk.shape[2], :blk.shape[3]] = blk
+                b = zlib.compress(t.tobytes(), 6)
+                offsets.append(pos); blobs.append(b); pos += len(b)
+        return blobs, offsets + [pos], pos
+    blobs, offsets, pos = tiles(out)
+    bblobs, boffsets, _ = tiles(base)
     key = f'corr/{T:%Y%m%d%H}'
     os.makedirs(os.path.join(a.out, key), exist_ok=True)
     with open(os.path.join(a.out, key, 'grid.bin'), 'wb') as f:
         for b in blobs:
+            f.write(b)
+    with open(os.path.join(a.out, key, 'base.bin'), 'wb') as f:
+        for b in bblobs:
             f.write(b)
     g = g0
     meta = {
@@ -176,7 +190,7 @@ def main():
                  'lad': float(g['LaDInDegrees']), 'radius_m': float(g.projparams.get('R', g.projparams.get('a', 6371229.0))),
                  'j_scans_positively': int(g['jScansPositively']), 'first_point_is_row_0': True},
         'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'tile_dtype': 'int16 little-endian', 'tile_shape': [len(C.VARS), 12, TILE, TILE],
-        'offsets': offsets, 'observations': nobs, 'model': meta_m.get('trained'), 'model_hour': hour, 'model_hours': hours,
+        'offsets': offsets, 'base_hours': NOW_LEADS, 'base_offsets': boffsets, 'observations': nobs, 'model': meta_m.get('trained'), 'model_hour': hour, 'model_hours': hours,
         'method': 'NBM corrected with current station errors (docs/RESEARCH.md sections 5 to 9)',
     }
     json.dump(meta, open(os.path.join(a.out, key, 'meta.json'), 'w'), separators=(',', ':'))
@@ -186,7 +200,9 @@ def main():
     os.makedirs(os.path.dirname(os.path.join(a.out, ak)), exist_ok=True)
     pub = out.reshape(len(C.VARS), 12, -1)[:, :, s_n]          # the published values at the stations, as the page reads them
     pub = np.where(pub == -32768, np.nan, pub / SCALE).astype(np.float32)
-    np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'),
+    bst = base.reshape(len(C.VARS), NOW_LEADS, -1)[:, :, s_n]
+    bst = np.where(bst == -32768, np.nan, bst / SCALE).astype(np.float32)
+    np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'), **{f'base_{v}': bst[vi] for vi, v in enumerate(C.VARS)},
                         **{f'obs_{v}': obs[v] for v in C.VARS}, **{f'nbm_{v}': Nst[v] for v in C.VARS},
                         **{f'hrrr_{v}': Hst[v] for v in C.VARS}, tcdc=TCst,
                         **{f'corr_{v}': pub[vi] for vi, v in enumerate(C.VARS)}, model=str(meta_m.get('trained')))

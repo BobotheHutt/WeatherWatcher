@@ -89,7 +89,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <div class="fx-grid">
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌡️</span><span class="fx-name">Current conditions</span><span class="fx-short">What it is like outside right now</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
-      <p>The latest report from a real weather station near you. The closest station is not always the right one: in the mountains it can sit in a valley thousands of feet below. So a station only counts if it is within 30 km, within 300 m of your elevation, and has reported in the last 90 minutes. If none qualifies, you see the forecast for this hour, and the page says so.</p>
+      <p>The temperature, dew point and wind are worked out for your spot, not copied from an airport miles away. We start from two NOAA weather models, see how far off they are at the stations around you, and correct for it. The closest and newest reports count the most, and a station at a very different elevation counts for less.</p>
+      <p>Gusts, wind direction, pressure, visibility and the sky come from the closest station within 30 km, within 300 m of your elevation, that has reported in the last 90 minutes. If none qualifies, you see the forecast for this hour.</p>
+      <p><b>The method:</b> kriging of model errors at the 24 nearest stations, weighted by distance, elevation and the age of each report.</p>
       <p>The background of the card follows the sky: sun, clouds, fog, rain, snow, storms, twilight or night.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 

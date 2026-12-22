@@ -1,6 +1,7 @@
 // Run with: node worker/timeline.test.mjs [recorded.ndjson ...]
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
+import { nearby, errorAt } from './now.js';
 import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -223,5 +224,22 @@ for (const f of process.argv.slice(2)) {
   assert.equal(c.pop, 7); assert.equal(c.popSrc, 'radar-fit'); assert.equal(c.thunder, 7); assert.ok(Math.abs(c.qpf - 0.04 * 0.07 / 0.2) < 1e-12); assert.ok(Math.abs(c.snow - 0.4 * 0.07 / 0.2) < 1e-12);
   assert.equal(d.pop, 20); assert.equal(d.qpf, 0.04);              // no chance for the hour: the NBM's chance and amount stay
   assert.equal(R.now, false); assert.equal(R.rest, false);
+}
+// now estimated at the place (RESEARCH 52): the current hour is the estimate, the report gives the station, gust and direction, and the next hours take
+// 3/4, 1/2 and 1/4 of its difference from the next hour's forecast after the model's own change from now to then
+{
+  const plain = build({ fc: fc() }, NOW), i = plain.hours.findIndex((h) => h.t <= NOW && NOW < h.t + 3600e3), f = plain.hours[i + 1].temp;
+  const est = { t: NOW, n: 9, temp: 45, dpt: 30, wind: 7, model: { temp: 40, dpt: 28, wind: 5 }, next: { temp: 42, dpt: 28, wind: 5 } };
+  const E = build({ fc: fc(), est, obs: { obs: { ...obs.obs, wind: 12, gust: 20 } } }, NOW), d = 45 - (f + 40 - 42);
+  assert.equal(E.now.temp, 45); assert.equal(E.now.wind, 7); assert.equal(E.now.gust, 20); assert.equal(E.now.est, 9); assert.equal(E.now.station, 'Test'); assert.equal(E.hours[i].temp, 45);
+  assert.ok(Math.abs(E.hours[i + 1].temp - (f + 0.75 * d)) <= 0.1); assert.equal(E.hours[i + 4].temp, plain.hours[i + 4].temp); assert.deepEqual(E.checks, []);
+  const F = build({ fc: fc(), est }, NOW); assert.equal(F.now.src, 'estimate'); assert.equal(F.now.temp, 45); assert.equal(F.now.station, null); assert.deepEqual(F.checks, []);
+}
+// the weights: at a station with a new report the estimate is close to that report, far from every station it is the model alone, and a missing value is skipped
+{
+  const p = { a: 2.5, La: 30, b: 2.3, Lb: 150, c: 1.3, Lc: 3, n: 0.2, Lz: 800, Lt: 600 }, m = NOW / 60e3;
+  const P = { near: 24, max_age: 90, fits: { temp: p }, lat: [40, 40.1, 40.2, 40], lon: [-100, -100.2, -100, -100.1], elev: [500, 500, 520, 500], t: [m - 5, m - 20, m - 30, m - 95], temp: [40, null, -10, 200] };
+  const at = (a, b) => errorAt(P, nearby(P, a, b, NOW), 500, NOW, 'temp');
+  assert.equal(nearby(P, 40, -100, NOW).length, 3); assert.ok(Math.abs(at(40, -100) - 4) < 0.4); assert.ok(Math.abs(at(49, -80)) < 0.01);
 }
 console.log('timeline tests pass');

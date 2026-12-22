@@ -3265,7 +3265,7 @@ more had an hour's chance under 10%. Over the past runs, where the map drew such
 hour's chance 0 to 5%, 16% / 30%; 5 to 10%, 41% / 43%; 10 to 30%, 51% / 57%; 30 to 60%, 89% / 86%. The hour's chance (section 49) is fitted to
 0.01 in or more, which light snow often misses. Open: the owner's decision.
 
-## 52. "Right now" estimated at the place (2026-12-22): passes on held-out dates; not built into the site
+## 52. "Right now" estimated at the place (2026-12-22): passes on held-out dates; built, not live yet
 
 **Why.** The owner saw 28° for Richland, WA with 35.6° reported at Richland's own airport 3 km away. The page copied Tri-Cities Airport's
 report (12 km): the Worker considers only the stations the NWS lists for the grid cell, and that list leaves out KRLD. The rule had never
@@ -3299,6 +3299,18 @@ wind are slightly worse than copying them.
 
 **Richland, 2026-12-22:** 31.6 at 10:05, 32.7 at 10:20, 34.1 at 10:40 AM (KRLD 32.5, 34.0, 35.6). With KRLD left out it gives 29.0, 29.6, 30.3:
 the station is what matters there.
+
+**Joining the next hours** (39 issues of our published forecast, 2026-12-10 to 12-21, at 20, 40, 60 and 75 minutes after each; the estimate with the
+station itself left out; `research/now/join*.py`). Mean error of the next hour's temperature: our forecast alone 1.47 at 20 and 40 minutes past the
+issue, 1.63 to 1.65 at 60 and 75; with the rule until now (the nearest report minus the hour's forecast, 3/4, 1/2, 1/4 of it added to the next
+three hours) 1.82 to 1.85: **worse than no join at all**, also for dew point. With the estimate and the same rule 1.52 to 1.69; with the
+estimate compared with the next hour's forecast moved back to now by the model's own change 1.48, 1.44, 1.52, 1.54. The last is built.
+The estimate on the full hour with model data an hour old: 1.44, nearest report 1.99.
+
+**Built (not on the site until the owner approves it):** `pipeline/hourly.py` also writes the model (`base.bin`, `base_*`); `pipeline/now.py` every 5 minutes in a job of
+its own writes the stations' errors and scores the run before; `worker/now.js` and `nowPart()` make the estimate per place; `withObs()` joins it;
+the daily scoring fails when a day's temperature is not better than the nearest station's report. The nearest report itself is now chosen
+from the whole station list, not only the NWS's list for the cell.
 
 **Not tested:** places without any instrument (the truth is always a station); sky, visibility, gusts and wind direction; how the estimate joins
 the hours after it. Reports arriving more than 10 minutes late were not simulated.

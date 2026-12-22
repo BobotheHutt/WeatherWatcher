@@ -103,3 +103,19 @@ jobs:
           if [ ! -f scores/summary.json ]; then echo "nothing scored yet"; exit 0; fi
           aws s3 sync --endpoint-url "$R2" scores/daily/ s3://ww-data/scores/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
           aws s3 cp --endpoint-url "$R2" scores/summary.json s3://ww-data/scores/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"
+
+  # The values now against the reports that followed (pipeline/now.py): fails when a day's temperature was not better than the nearest station's report
+  now:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/pyenv
+      - run: |
+          if [ -z "$R2" ]; then exit 0; fi
+          b=s3://ww-data; r="$RUNNER_TEMP/r"; o="$RUNNER_TEMP/out"; mkdir -p "$r" "$o"
+          for k in 2 1; do d=$(date -u -d "$k days ago" +%Y%m%d); aws s3 sync --endpoint-url "$R2" "$b/record/now/$d/" "$r/record/now/$d/" --only-show-errors; done
+          aws s3 sync --endpoint-url "$R2" "$b/scores/now/daily/" "$o/scores/now/daily/" --only-show-errors
+          set +e; python pipeline/now.py score "$r" "$o" | tee -a "$GITHUB_STEP_SUMMARY"; code=${PIPESTATUS[0]}; set -e
+          aws s3 sync --endpoint-url "$R2" "$o/scores/now/" "$b/scores/now/" --only-show-errors --content-type application/json --cache-control "no-cache"
+          exit $code

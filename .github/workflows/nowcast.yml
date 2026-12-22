@@ -178,6 +178,48 @@ jobs:
             if [ "${n:0:14}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/manifest/v/$n" --only-show-errors || true; fi
           done
 
+  # The stations' errors now, for the temperature, dew point and wind at a place at this moment (pipeline/now.py; docs/RESEARCH.md section 52). On its
+  # own, so that it neither waits for the radar nor holds it up; a run that fails leaves the last file, whose reports count until 90 minutes old.
+  now:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: nowcast-now
+      cancel-in-progress: false
+    steps:
+      - id: co
+        uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: env.R2 != '' && steps.co.outcome == 'failure'
+        uses: actions/checkout@v5
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: Station errors, and the last run scored with the reports since
+        if: env.R2 != ''
+        run: |
+          set -e
+          cd "$RUNNER_TEMP"; o="$RUNNER_TEMP/nowout"; b=s3://ww-data; q="--only-show-errors"
+          aws s3 cp --endpoint-url "$R2" "$b/manifest/latest.json" mf.json $q
+          aws s3 cp --endpoint-url "$R2" "$b/config/stations.json" stations.json $q
+          read -r base prev < <(python -c "import json; p=json.load(open('mf.json'))['parts']; print(p['corr']['path'], (p.get('now') or {}).get('path') or '-')")
+          h="${base#corr/}"; e=$(date -u -d "${h:0:8} ${h:8:2}:00 1 hour ago" +%Y/%m/%d/%H)
+          aws s3 cp --endpoint-url "$R2" "$b/archive/${h:0:4}/${h:4:2}/${h:6:2}/${h:8:2}.npz" t.npz $q
+          aws s3 cp --endpoint-url "$R2" "$b/archive/$e.npz" t1.npz $q || true
+          if [ "$prev" != "-" ]; then aws s3 cp --endpoint-url "$R2" "$b/$prev" prev.json $q || true; fi
+          if ! python -c "import numpy,sys; sys.exit('base_temp' not in numpy.load('t.npz').files)"; then echo "this hour has no model for the values now yet"; exit 0; fi
+          python "$GITHUB_WORKSPACE/pipeline/now.py" run "$o" --stations stations.json --base "$base" --archive t.npz --before t1.npz --prev prev.json
+          cd "$o"
+          for f in now/2*.json; do aws s3 cp --endpoint-url "$R2" "$f" "$b/$f" $q --content-type application/json --cache-control "public, max-age=86400, immutable"; done
+          python "$GITHUB_WORKSPACE/pipeline/manifest.py" now now/entry.json
+          if [ -d record ]; then aws s3 cp --endpoint-url "$R2" record "$b/record" --recursive $q; fi
+          old=$(date -u -d '6 hours ago' +%Y%m%d%H%M)
+          for n in $(aws s3 ls --endpoint-url "$R2" "$b/now/" | grep -oE '[0-9]{12}\.json'); do
+            if [ "${n%.json}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/now/$n" $q || true; fi
+          done
+
   mapcheck:
     needs: radar
     if: needs.radar.outputs.field == 'bad'

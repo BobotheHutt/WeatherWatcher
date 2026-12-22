@@ -483,7 +483,7 @@ function renderRainStrip(show) {
 }
 function renderNow(d) {
   const h0 = d.hours.find((h) => !h.past) || d.hours[0], o = d.obs, td = d.days[0], n = d.now || {};
-  // now, from the timeline: the station report when it is recent (the current hour of the timeline equals it), else the current hour
+  // now, from the timeline: the estimate at the place, with the rest of the nearest recent report (the current hour of the timeline equals it), else the current hour
   const cur = { temp: n.temp, text: n.word, feels: n.feels, wind: n.wind, gust: n.gust, wdir: n.wdir, rh: n.rh, dpt: n.dpt, pres: n.pres, vis: n.vis };
   // precipitation now, and the words for now that follow it, come from the timeline (worker/timeline.js nowAndSoon)
   const pn = n.precip;
@@ -508,7 +508,8 @@ function renderNow(d) {
   if (sky === 'cloud' && !h0.day && !twi) sky = 'night';
   $('now').dataset.sky = document.documentElement.dataset.sky = sky;
   $('nowFacts').innerHTML = tiles(d, cur, h0, td, pn);
-  $('nowNote').textContent = (o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'old' ? 'The latest station report is more than 90 minutes old; values are the forecast for this hour.'
+  $('nowNote').textContent = (n.est != null ? (o ? `Estimated from nearby stations, closest ${o.station}, ${clock(o.t)}.` : 'Estimated from the nearest stations.')
+    : o ? `Observed ${clock(o.t)} at ${o.station}.` : d.obsWhy === 'old' ? 'The latest station report is more than 90 minutes old; values are the forecast for this hour.'
     : d.obsWhy === 'elev' ? 'No station nearby at a similar elevation; values are the forecast for this hour.' : d.obsWhy === 'wait' ? 'Values are the forecast for this hour until the station report arrives.' : 'No recent station report nearby; values are the forecast for this hour.') + ` Forecast updated ${clock(d.updated)}.`;
   setHH();
 }

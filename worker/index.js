@@ -11,6 +11,7 @@
 //     each part and never mixes two builds. The answer is the radar run's meta.json with the satellite and snow entries and the manifest's
 //     id, time and issue times; /v1/meta.json is the same answer under its earlier name.
 
+import { nearby, errorAt } from './now.js';
 import { build as buildTimeline } from './timeline.js';
 
 const GH_REPO = 'BobotheHutt/weatherwatcher';
@@ -224,8 +225,12 @@ async function mapAlerts(ctx) {
 // The station report as the page shows it (deg F, mph), or null with the reason. Two sources for each station, the newer report used: the NWS
 // observations, and the METAR from aviationweather.gov, which has the hourly report minutes after it is sent while the NWS feed can lag by over
 // an hour (Tri-Cities Airport, 2026-12-09: the 7:53 AM report on aviationweather.gov, the NWS feed still at 6:50 AM at 8:21 AM).
-async function obsPart(st, lat, lon, elev, ctx) {
-  if (!st) return { obs: null, why: 'none' };
+async function obsPart(st, lat, lon, elev, ctx, more = []) {
+  // the stations the NWS lists for the grid cell and every other one near (more, from the national file), nearest first: the NWS list leaves
+  // some out (Richland, WA: without Richland's own airport, 3 km away, 2026-12-22)
+  const seen = new Set(); st = [...(st || []), ...more].map((s) => ({ ...s, km: kmBetween(lat, lon, s.lat, s.lon) })).sort((a, b) => a.km - b.km || (b.name ? 1 : 0) - (a.name ? 1 : 0))
+    .filter((s) => !seen.has(s.id) && seen.add(s.id)).slice(0, 8);
+  if (!st.length) return { obs: null, why: 'none' };
   let why = 'none', old = false;
   for (const s of st) {
     if (kmBetween(lat, lon, s.lat, s.lon) > 30) { why = 'elev'; continue; }
@@ -237,9 +242,10 @@ async function obsPart(st, lat, lon, elev, ctx) {
     const pt = p && p.temperature && p.temperature.value != null ? Date.parse(p.timestamp) : 0;
     const m = (mt || []).find((x) => x.temp != null), mtT = m ? m.t : 0;
     if (!fresh(Math.max(pt, mtT))) { if (pt || mtT) old = true; continue; }
-    if (mtT > pt) return { obs: fromMetar(m, mt, s.name), why: 'metar' };
+    const name = s.name || await cached(`sn/${s.id}`, async () => [(await nws(`${NWS}/stations/${s.id}`, 1)).properties.name, 30 * 86400], ctx).catch(() => s.id);
+    if (mtT > pt) return { obs: fromMetar(m, mt, name), why: 'metar' };
     const v = (k) => p[k] && p[k].value;
-    return { obs: { t: pt, station: s.name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
+    return { obs: { t: pt, station: name, text: p.textDescription, temp: v('temperature') * 1.8 + 32,
       dpt: v('dewpoint') == null ? null : v('dewpoint') * 1.8 + 32, rh: v('relativeHumidity'), wdir: v('windDirection'),
       wind: v('windSpeed') == null ? null : v('windSpeed') * KMH_MPH, gust: v('windGust') == null ? null : v('windGust') * KMH_MPH,
       pres: v('seaLevelPressure') ?? v('barometricPressure'), vis: v('visibility'),
@@ -283,9 +289,10 @@ export function fromMetar(m, all, station) {
   let feels = null;
   if (temp <= 50 && wind > 3) feels = 35.74 + 0.6215 * temp - 35.75 * Math.pow(wind, 0.16) + 0.4275 * temp * Math.pow(wind, 0.16);
   else if (temp >= 80 && rh != null) { const t = temp, R = rh; feels = -42.379 + 2.04901523 * t + 10.14333127 * R - 0.22475541 * t * R - 0.00683783 * t * t - 0.05481717 * R * R + 0.00122874 * t * t * R + 0.00085282 * t * R * R - 0.00000199 * t * t * R * R; }
-  const before = all.filter((x) => x.slp != null && Math.abs(m.t - x.t - 3 * H1) <= 40 * 60e3).sort((a, b) => Math.abs(m.t - a.t - 3 * H1) - Math.abs(m.t - b.t - 3 * H1))[0];
+  // the change over 3 hours: of the sea level pressure, or, at stations that do not report it (most small airports), of the altimeter setting
+  const pk = m.slp != null ? 'slp' : 'altim', before = all.filter((x) => x[pk] != null && Math.abs(m.t - x.t - 3 * H1) <= 40 * 60e3).sort((a, b) => Math.abs(m.t - a.t - 3 * H1) - Math.abs(m.t - b.t - 3 * H1))[0];
   return { t: m.t, station, text: metarText(m.wx, m.clouds), temp, dpt, rh, wdir: typeof m.wdir === 'number' ? m.wdir : null, wind, gust,
-    pres: m.slp != null ? m.slp * 100 : m.altim != null ? m.altim * 100 : null, vis, feels, dp3: m.slp != null && before ? (m.slp - before.slp) * 100 : null };
+    pres: m.slp != null ? m.slp * 100 : m.altim != null ? m.altim * 100 : null, vis, feels, dp3: m[pk] != null && before ? (m[pk] - before[pk]) * 100 : null };
 }
 async function pres3h(id, p, ctx) {
   const pr = (q) => q.seaLevelPressure && q.seaLevelPressure.value != null ? q.seaLevelPressure.value : q.barometricPressure && q.barometricPressure.value;
@@ -323,6 +330,38 @@ export async function oursPart(lat, lon, latest, ctx) {
     const t0 = Date.parse(m.issue);
     return [m.leads_h.map((h, L) => ({ t: t0 + h * H1, temp: at(0, L), dpt: at(1, L), wind: at(2, L) == null ? null : at(2, L) * KT_MPH })), 2 * 3600];
   }, ctx);
+}
+// the stations' errors now (pipeline/now.py), the file the manifest names; null when there is none
+async function nowFile(latest, ctx) {
+  if (!latest) return null;
+  return cached(`nw/${latest.path}`, async () => { const r = await fetch(`${DATA}/${latest.path}`); if (!r.ok) throw new Error('now ' + r.status); return [await r.json(), 3 * 3600]; }, ctx);
+}
+// the temperature, dew point (deg F) and wind (mph) at the place at this moment, estimated from the model there and the stations near it (worker/now.js), with
+// the model alone now and at the next full hour (the timeline joins the next hours by them); null outside the grid or without data
+export async function nowPart(lat, lon, elev, P, now, ctx) {
+  if (!P || elev == null) return null;
+  const v = await cached(`nb/${P.base}/${lat},${lon}`, async () => {
+    const m = await cached(`co/${P.base}/meta`, async () => [await (await fetch(`${DATA}/${P.base}/meta.json`)).json(), 86400], ctx);
+    let [j, i] = lccIJ(m.grid, lat, lon); j = Math.round(j); i = Math.round(i);
+    if (!m.base_offsets || j < 0 || i < 0 || j >= m.grid.ny || i >= m.grid.nx) return [null, 86400];
+    const T = m.tile, n = m.base_hours, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T);
+    const r = await fetch(`${DATA}/${P.base}/base.bin`, { headers: { Range: `bytes=${m.base_offsets[k]}-${m.base_offsets[k + 1] - 1}` } });
+    if (r.status !== 206 && r.status !== 200) throw new Error('tile ' + r.status);
+    const a = new Int16Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    const at = (q) => Array.from({ length: n }, (_, L) => { const x = a[((q * n + L) * T + (j % T)) * T + (i % T)]; return x === m.missing ? null : x / 10; });
+    return [{ t0: Date.parse(m.issue), temp: at(0), dpt: at(1), wind: at(2) }, 6 * 3600];
+  }, ctx);
+  if (!v) return null;
+  const model = (k, t) => { const x = (t - v.t0) / H1, j = Math.floor(x), a = v[k][j], b = v[k][j + 1]; return x < 0 || a == null || (x > j && b == null) ? null : x === j ? a : a + (b - a) * (x - j); };
+  const near = nearby(P, lat, lon, now), next = (Math.floor(now / H1) + 1) * H1, out = { t: now, n: 0, model: {}, next: {} };
+  if (!near.length || near[0].d > 150) return null;
+  for (const k of ['temp', 'dpt', 'wind']) {
+    const m = model(k, now), e = errorAt(P, near, elev, now, k); if (m == null || e == null) return null;
+    out[k] = m + e; out.model[k] = m; out.next[k] = model(k, next);
+  }
+  out.dpt = Math.min(out.dpt, out.temp); out.wind = Math.max(0, out.wind) * KT_MPH;
+  out.n = near.filter((x) => x.d <= 100).length;
+  return out;
 }
 // days 1 to 3 at the place (pipeline/days13.py): one tile of corr/days/ by byte range, as oursPart. Temperature and dew point are half the
 // NBM plus the MOS correction (th, dh; the page adds half the official forecast), wind the adjusted NBM wind in mph; null when there is none
@@ -535,15 +574,18 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   // the store (docs/REDESIGN.md step 3; the contiguous US, Alaska, Hawaii and Puerto Rico) where it has the place and is under 6 hours old;
   // should the store stop, or for a place it lacks, the parts as before
   const fresh = P.store && Date.now() - Date.parse(P.store.issue) < 6 * H1;
-  const [store, obs, radar] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
-    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx).catch(() => null),
-    soonPart(+la, +lo, P.radar, ctx).catch((e) => { console.error('radar part', la, lo, String(e)); return null; })]);
+  const E = await nowFile(P.now, ctx).catch((e) => { console.error('now file', String(e)); return null; });
+  const more = E ? nearby(E, lat, lon, now).filter((x) => x.d <= 30).slice(0, 6).map((x) => ({ id: E.id[x.i], lat: E.lat[x.i], lon: E.lon[x.i], elev: E.elev[x.i] })) : [];
+  const [store, obs, radar, est] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
+    obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
+    soonPart(+la, +lo, P.radar, ctx).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
+    nowPart(+la, +lo, fc.grid.elevation, E, now, ctx).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
   let src;
-  if (store) src = { fc, store, obs, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  if (store) src = { fc, store, obs, est, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   else {
     const [ours, days, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
-    src = { fc, ours, days, obs, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+    src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
   const v = buildTimeline(src, now);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
