@@ -4,6 +4,18 @@ Asked by the owner after step 6 went live and step 7 was pushed and taken off. S
 2026-12-18 15:53 on), the git history of `docs/REDESIGN.md` (the plan was written by an earlier session, 2026-12-18 06:59 to 08:39), every
 commit on main since then, and `docs/RESEARCH.md`. Nothing in the code was changed for this audit.
 
+
+**Corrected 2026-12-22, after the owner asked for the plan to be traced from the start (`docs/PLAN.md`).** This audit began at the
+redesign of 2026-12-18 and was wrong on three points:
+1. The 50% rule was not only in the map after 5 hours. The A3 50 transition from 2 to 5 hours (step 5c) was designed to end at the NBM's
+   50% area (`docs/TRANSITION.md` rule 1), so it carried the cutoff too. The owner took that off as well; the map is back to the radar
+   forecast to 2 hours, then the blend of RESEARCH section 4 to 6 hours.
+2. The Radar button was not unasked: the raw radar as a layer is in `SYSTEM.md` Part 5 and 10.8, accepted by the owner on 2026-12-13. It
+   was removed by the owner's decision because, as built, it only repeated the observed scans.
+3. The plan was lost before the redesign's steps: its first revision replaced the accepted design's learned, continuous blend of all
+   sources (SYSTEM 4.1) with a switch to the NBM at 2 hours, and its recommended decision B (50%) contradicted the accepted
+   probability-weighted map (SYSTEM Part 5). `docs/PLAN.md` traces every step.
+
 ## 1. What the redesign was for, in the owner's words
 
 - 2026-12-18 16:08: "find things that break the rules like information not matching that I'm showing users. I'm looking for the best site
