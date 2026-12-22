@@ -3199,6 +3199,13 @@ outside the HRRR domain, where the blend has no coverage, and disappears at 125 
   of section 35e (about 0.01): the cross-fade averages two fields that disagree and so draws less area, while the ramp keeps the blend's
   own (larger) area. Not yet checked on the held-out dates.
 
+**Version 3 on the held-out dates (all 74 issue times; the owner accepted the trade on 2026-12-22 and asked for this one check):** largest
+change per run 10.8% median (today 21.2%); 120 to 125 minutes 5.5% (14.1%); mean 7.9% (8.3%); the 95th percentile of the largest change is
+about the same in both (157% and 162%: runs with little drawn area, where a small change is a large share). CSI 20 / 30 dBZ +0.0081
+[+0.0062, +0.0101] / +0.0088 [+0.0053, +0.0121]; FSS 31 km 20 / 30 dBZ -0.0064 [-0.0078, -0.0043] / -0.0069 [-0.0136, -0.0006]; FSS 92 km
+-0.0154 [-0.0179, -0.0118] / -0.0201 [-0.0286, -0.0124]; bias at 20 dBZ 1.16 (today 0.99). The development result holds: about twice as
+smooth, slightly better at the pixel, slightly less neighborhood skill because it draws more area. Not yet on the site.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
