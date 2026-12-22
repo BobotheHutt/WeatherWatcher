@@ -8,6 +8,9 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. Next: the hours' chance in light snow (too low against the map and the reports), summer storms, and
 hours stated wet on a low chance.
 
+**Also 2026-12-22:** "right now" is an estimate at the place (temperature, dew point, wind; RESEARCH 52, `pipeline/now.py`, `worker/now.js`), in place of a
+copy of one airport's report, which was never tested (VERIFICATION gap 8) and made the next three hours worse. Scored daily (`scores/now/`).
+
 **What the redesign is for (the owner's words; these come before every rule below, and a rule that conflicts with them goes to the owner
 before anything is built).**
 1. **Consistent information and efficiency, nothing else.** "Ensuring that all the information we say is consistent (no conflicting

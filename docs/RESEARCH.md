@@ -3265,7 +3265,7 @@ more had an hour's chance under 10%. Over the past runs, where the map drew such
 hour's chance 0 to 5%, 16% / 30%; 5 to 10%, 41% / 43%; 10 to 30%, 51% / 57%; 30 to 60%, 89% / 86%. The hour's chance (section 49) is fitted to
 0.01 in or more, which light snow often misses. Open: the owner's decision.
 
-## 52. "Right now" estimated at the place (2026-12-22): passes on held-out dates; built, not live yet
+## 52. "Right now" estimated at the place (2026-12-22): passes on held-out dates; live 2026-12-22
 
 **Why.** The owner saw 28° for Richland, WA with 35.6° reported at Richland's own airport 3 km away. The page copied Tri-Cities Airport's
 report (12 km): the Worker considers only the stations the NWS lists for the grid cell, and that list leaves out KRLD. The rule had never
@@ -3307,7 +3307,7 @@ three hours) 1.82 to 1.85: **worse than no join at all**, also for dew point. Wi
 estimate compared with the next hour's forecast moved back to now by the model's own change 1.48, 1.44, 1.52, 1.54. The last is built.
 The estimate on the full hour with model data an hour old: 1.44, nearest report 1.99.
 
-**Built (not on the site until the owner approves it):** `pipeline/hourly.py` also writes the model (`base.bin`, `base_*`); `pipeline/now.py` every 5 minutes in a job of
+**Built and live (approved by the owner 2026-12-22):** `pipeline/hourly.py` also writes the model (`base.bin`, `base_*`); `pipeline/now.py` every 5 minutes in a job of
 its own writes the stations' errors and scores the run before; `worker/now.js` and `nowPart()` make the estimate per place; `withObs()` joins it;
 the daily scoring fails when a day's temperature is not better than the nearest station's report. The nearest report itself is now chosen
 from the whole station list, not only the NWS's list for the cell.
