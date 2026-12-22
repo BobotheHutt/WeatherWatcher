@@ -3252,7 +3252,8 @@ the hour's chance is under 20%: 55% / 25%.
 - **Found on the way: `longrange.value_map` can turn dry into 10 dBZ.** It matches the HRRR's values to the radar's by quantile. When the radar has
   a smaller share of 0 dBZ than the HRRR, 0 maps to a positive value; in 2 of the 58 runs (2026-05-15 18:20, 2026-07-15 10:20) it was
   10 dBZ, so the blend covered 23 and 39 times the observed area. The field and the hours were not visibly affected. The blend itself is drawn
-  only when a run has no field, and in the Radar layer, which has no button on the page. Not fixed yet.
+  only when a run has no field, and in the Radar layer, which has no button on the page. Fixed 2026-12-22: 0 stays 0; the other
+  values map as before.
 
 ## Open questions this research leaves
 

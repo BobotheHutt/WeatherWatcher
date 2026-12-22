@@ -207,7 +207,9 @@ def value_map(model_now, obs_now, mask):
     mv = np.rint(model_now[mask]).astype(int); ov = np.rint(obs_now[mask]).astype(int)
     cm = np.cumsum(np.bincount(mv, minlength=96)[:96]) / mv.size
     co = np.cumsum(np.bincount(ov, minlength=96)[:96]) / ov.size
-    return np.searchsorted(co, cm, side='left').clip(0, 95).astype(np.float32)
+    m = np.searchsorted(co, cm, side='left').clip(0, 95).astype(np.float32)
+    m[0] = 0             # dry stays dry: with fewer 0 dBZ cells on the radar than in the model, 0 would map to an echo everywhere (RESEARCH 51)
+    return m
 
 
 def prob_match_mix(raw, ext, f, q):
