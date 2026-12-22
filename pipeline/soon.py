@@ -1,5 +1,10 @@
 """The radar part at any place, for the Worker (docs/SYSTEM.md 10.11; docs/REDESIGN.md section 3 rules 1 to 3a, step 5a): the values the map
-draws, every 5 minutes from now to 330 minutes, and the fitted chance of each dry hour.
+draws, every 5 minutes from now to 120 minutes, and the fitted chance of each hour H+1 to H+5.
+
+Since 2026-12-22 (docs/PLAN.md, RESEARCH 49) the map shows the radar forecast to 2 hours, then the radar handed over to the HRRR
+(pipeline/longrange.py); the change to the NBM (A3 50) is no longer read. The hours H+2 to H+5 take their chance from the blend's frames
+(research/t3c.py, "blend + NBM"), so they read what the map draws; an hour with a wet step of the radar part at the place keeps its verified
+rate (the Worker, worker/timeline.js radarPart).
 
 Built by the nowcast run from the images it has just written, so the values are those the map draws. For each cell of the 4.4 km grid and
 each step (the "steps" of latest.json): now (o0) and 5 to 90 minutes from the radar frames and the precipitation frames, 95 to 120 minutes from
@@ -17,7 +22,11 @@ Within 2 cells is the 5 x 5 block around the cell, cut at the grid's edge, as th
 For each hour H+1 to H+5 after the issue at H:mm whose steps all lie within 330 minutes, the chance of 0.01 in or more in the hour if it is
 drawn dry (REDESIGN rule 2), in percent (255: not given, where a step of the hour has no coverage or the NBM 1-hour chance is missing):
     H+1         the covered-hour fit of RESEARCH 34 (research/t3.py, coefficients research/results/t3.json.gz)
-    H+2 to H+5  the fit of RESEARCH 36 (research/t3b.py, research/results/t3b.json.gz)
+    H+2 to H+5  the fit of RESEARCH 49 (research/t3c.py "blend_nbm", research/results/t3c.json.gz): the strongest reflectivity of the
+                blend's frames bounding the hour (pipeline/longrange.py: the radar extrapolation at 120 minutes and the HRRR blend at whole
+                hours, minutes a to a + 60) at the cell and within 2, 6 and 12 cells (dBZ / 10, 0 where none), and the logit of the NBM
+                1-hour chance; covered where every bounding frame covers the cell and every step of the radar part in the hour does
+(RESEARCH 36's fit, research/t3b.py, read the change to the NBM and is no longer used.) H+1:
 with their inputs as tested: the logit of the NBM 1-hour chance of the hour (the file the change to the NBM used); the largest drawn value
 over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest within 12 cells over the steps from now (H+1) or from H+1
 (H+2 to H+5) to the hour's end. The drawn values are read from the frames as published (codes, steps of 0.05; on the held-out rows of
@@ -101,28 +110,31 @@ def logit(p):
 
 
 def coefficients():
-    return {n: np.array(json.load(gzip.open(os.path.join(RES, f'{n}.json.gz')))['coef'], np.float64) for n in ('t3', 't3b')}
+    W = {n: np.array(json.load(gzip.open(os.path.join(RES, f'{n}.json.gz')))['coef'], np.float64) for n in ('t3', 't3b')}
+    W['t3c'] = np.array(json.load(gzip.open(os.path.join(RES, 't3c.json.gz')))['coef_blend_nbm'], np.float64)
+    return W
 
 
 def hour_plan(t0, minutes):
     """the hours H+1 ... H+5 after the issue t0 (naive UTC) with their steps (minutes of `minutes`), as research/t3.py and t3b.py: an hour's
-    steps are those in [a, a + 60) minutes, a = the hour's start after the issue; an hour is fitted when a + 55 <= 330"""
+    steps are those in [a, a + 60) minutes, a = the hour's start after the issue; an hour is fitted when a + 55 <= 330 (H+1 also needs steps)"""
     h1 = t0.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
     a1 = (h1 - t0).total_seconds() / 60
     out = []
     for k in range(NHOURS):
         hs = h1 + dt.timedelta(hours=k); a = (hs - t0).total_seconds() / 60
         steps = [m for m in minutes if a <= m < a + 60]
-        fit = a + 55 <= END and bool(steps)
+        fit = a + 55 <= END and (k > 0 or bool(steps))      # H+2 to H+5 read the blend's frames, not the steps
         # the steps of "up": from now (H+1, research/t3.py) or from H+1 (H+2 to H+5, research/t3b.py) to the hour's end
         up = [m for m in minutes if (0 if k == 0 else a1) <= m < a + 60]
         out.append({'k': k, 'start': hs, 'end': hs + dt.timedelta(hours=1), 'steps': steps, 'up': up, 'fit': fit})
     return out
 
 
-def hour_chances(t0, codes, nbm, W=None):
-    """codes: {minutes: (H, W) uint8 drawn code image} for every step; nbm: {hour end (naive UTC): (H, W) uint8 percent, 255 missing} ->
-    (hours (5, H, W) uint8 percent, 255 = not given; the plan)"""
+def hour_chances(t0, codes, nbm, W=None, blend=None):
+    """codes: {minutes: (H, W) uint8 drawn code image} for the steps to 120 minutes; nbm: {hour end (naive UTC): (H, W) uint8 percent, 255
+    missing}; blend: (frames (n, H, W) uint8, 1 + dBZ, 0 no coverage; their minutes) -> (hours (5, H, W) uint8 percent, 255 = not given;
+    the plan)"""
     from scipy.ndimage import maximum_filter
     W = W or coefficients()
     mins = sorted(codes)
@@ -135,6 +147,25 @@ def hour_chances(t0, codes, nbm, W=None):
         p = nbm.get(h['end'])
         if p is None:
             h['fit'] = False; continue
+        k = h['k']
+        if k > 0:                                      # RESEARCH 49: the blend's frames bounding the hour, and the NBM chance
+            a = (h['start'] - t0).total_seconds() / 60
+            fr = [i for i, L in enumerate(blend[1]) if a - 0.5 <= L <= a + 60.5] if blend is not None else []
+            if not fr:
+                h['fit'] = False; continue
+            Z = blend[0][fr]
+            dbz = np.where(Z > 0, Z.astype(np.float32) - 1, 0).max(0)
+            cov = np.all(Z > 0, 0) & (p != 255)
+            lo = [m for m in h['steps'] if m in codes]
+            if lo:
+                cov &= np.all(np.stack([codes[m] > 0 for m in lo]), 0)
+            b = [(maximum_filter(dbz, 2 * r + 1) if r else dbz) / 10.0 for r in RADII]
+            base = b + [logit(np.where(p == 255, 0, p) / 100.0)]
+            w = W['t3c']; j = (k - 1) * 6                # research/t3c.py design: per hour an indicator and base; the first indicator dropped
+            z = w[0] + (w[j] if k > 1 else 0.0) + sum(w[j + 1 + i] * x for i, x in enumerate(base))
+            pc = 1 / (1 + np.exp(-z))
+            out[k] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
+            continue
         mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)
         cov = np.all(np.stack([codes[m] > 0 for m in h['steps']]), 0) & (p != 255)
         f = [code_value(maximum_filter(mx, 2 * r + 1) if r else mx) for r in RADII]
@@ -142,12 +173,7 @@ def hour_chances(t0, codes, nbm, W=None):
         up = np.maximum(up, f[3])
         lp = logit(np.where(p == 255, 0, p) / 100.0)
         base = [lp] + f + [up]
-        k = h['k']
-        if k == 0:                                     # research/t3.py design, covered hour (k = 0): intercept, base, zeros
-            w = W['t3']; z = w[0] + sum(w[1 + i] * b for i, b in enumerate(base))
-        else:                                          # research/t3b.py design: per hour k, an indicator and base; the first indicator dropped
-            w = W['t3b']; j = 1 + (k - 1) * 7 - 1      # column of hour k's indicator in the coefficients (intercept at 0)
-            z = w[0] + (w[j] if k > 1 else 0.0) + sum(w[j + 1 + i] * b for i, b in enumerate(base))
+        w = W['t3']; z = w[0] + sum(w[1 + i] * b for i, b in enumerate(base))   # research/t3.py design, covered hour (k = 0)
         pc = 1 / (1 + np.exp(-z))
         out[h['k']] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
     return out, plan
@@ -170,7 +196,7 @@ def build(out_dir, long_dir, meta, nbm=None):
     pm = meta.get('precip') or {}; pnames = set(pm.get('frames') or [])
     tm = meta.get('transition') or {}; tnames = set(tm.get('frames') or [])
     steps = []
-    for m in range(0, END + 1, 5):
+    for m in range(0, 121, 5):                         # the radar part's own steps (the change to the NBM is no longer read)
         nm = 'o0' if m == 0 else f'f{m}'
         if m in radar:
             steps.append({'name': radar[m]['name'], 'minutes': m, 'kind': radar[m]['kind'], 'src': 'radar'})
@@ -207,11 +233,18 @@ def build(out_dir, long_dir, meta, nbm=None):
     t_steps = time.time() - t0s
     n1 = sum(s['src'] != 'transition' for s in steps)
     hours = np.full((NHOURS, H, W), 255, np.uint8); plan = hour_plan(t0, [])
-    if nbm is None and tm:
+    if nbm is None:
         import transition
         nbm = transition.LAST_NBM or transition.nbm_chance(t0)
-    if nbm is not None and tm.get('nbm_run') == nbm[0]['run'] and len(codes) == len(steps):
-        hours, plan = hour_chances(t0, codes, nbm_planes(*nbm))
+    lm = meta.get('long') or {}; bz, bm = [], []                 # the blend's frames the map draws after 2 hours (pipeline/longrange.py)
+    for f in lm.get('frames', []):
+        if f['minutes'] == 120 or f.get('kind') == 'model':
+            pth = os.path.join(long_dir, lm['base'].strip('/'), 'regional', f['name'] + '.png')
+            if os.path.exists(pth):
+                bz.append(_read(pth, 'L')); bm.append(f['minutes'])
+    blend = (np.stack(bz), bm) if bz else None
+    if nbm is not None and len(codes) == len(steps):
+        hours, plan = hour_chances(t0, codes, nbm_planes(*nbm), blend=blend)
     else:
         for h in plan:
             h['fit'] = False
@@ -237,14 +270,14 @@ def build(out_dir, long_dir, meta, nbm=None):
         for b in blobs:
             fo.write(b)
     iso = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
-    fit = {0: 'RESEARCH 34 (t3)'}
+    fit = {0: 'RESEARCH 34 (t3)'}             # H+2 to H+5: RESEARCH 49 (t3c)
     latest = {'issue': meta['issued'], 'file': rel, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'width': W, 'height': H,
               'bounds': meta['bounds'], 'vars': list(VARS), 'tvars': list(VARS[2:4]),
               'typed': bool((pm.get('info') or {}).get('type')), 'iced': bool((pm.get('info') or {}).get('ice')),
               'steps': {'every': 5, 'last': steps[-1]['minutes'], 'radar_last': max(s['minutes'] for s in steps if s['src'] == 'radar'),
                         'precip_last': max(s['minutes'] for s in steps if s['src'] != 'transition')},
               'frames': [{k: s[k] for k in ('name', 'minutes', 'kind')} for s in steps if s['minutes'] <= 90],
-              'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 36 (t3b)') if h['fit'] else None)}
+              'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 49 (t3c)') if h['fit'] else None)}
                         for h in plan],
               'nbm_run': (nbm[0]['run'] if nbm is not None else None)}
     os.makedirs(os.path.join(long_dir, 'radar', 'soon'), exist_ok=True)

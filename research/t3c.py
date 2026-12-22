@@ -19,7 +19,8 @@ blend at the station.
   live       the chance live now (A3 50: wet -> RADAR_FIT.wetHour, dry -> RESEARCH 36's fit)
   truth      0.01 in or more measured in the hour
 Fits (development dates only), logistic, separate coefficients for each hour: "blend" on b0 to b3; "blend+NBM" on b0 to b3 and the logit
-of the NBM chance. Scored once on the held-out dates: Brier score against live and the NBM, 95% intervals by resampling dates,
+of the NBM chance; "hybrid": an hour with a wet step of the radar part (to 120 minutes) at the place keeps its verified rate
+(RADAR_FIT.wetHour), every other hour blend + NBM (scored no better than live at H+2; the rule built is blend + NBM for every hour). Scored once on the held-out dates: Brier score against live and the NBM, 95% intervals by resampling dates,
 reliability; and how the chance follows the map at the place (mean chance by the blend's reflectivity at the station).
 
     python3 t3c.py sample [N]     -> $WW_DATA/t3c/<run>.npz
@@ -32,19 +33,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, 'pipeline'))
-import t3, t9, t3b
-import transition as X
+import t3                                          # t9, t3b and transition are read in sample() only: pipeline/radarref.py imports design()
 
 OUT = f'{t3.DATA}/t3c'
-FDIR = f'{t9.OUT}/fields'
 RADII = (0, 2, 6, 12)
 HOURS = (1, 2, 3, 4)                               # H+2 ... H+5 (index from H+1)
 WET_HOUR = [0.4526, 0.4163, 0.4092, 0.4521, 0.5087]  # worker/timeline.js RADAR_FIT.wetHour, H+1 ... H+5
-W36 = json.load(open(f'{t3.RES}/t3b.json'))['coef']
 
 
 def sample(fn):
     from scipy.ndimage import maximum_filter
+    import gzip, t9, t3b
+    import transition as X
+    W36 = json.load(gzip.open(f'{t3.RES}/t3b.json.gz'))['coef']
     at = os.path.basename(fn)[:-4]; out = f'{OUT}/{at}.npz'
     if os.path.exists(out):
         return at, 'cached'
@@ -74,9 +75,11 @@ def sample(fn):
             # the live rule, exactly as t3b.py builds its rows (wet: any drawn step 0.5 or more)
             lo = [s for s in steps if s <= 120]; hi = [s for s in steps if s > 120]
             val = np.zeros(len(sid), np.float32); cov = okst.copy(); f = np.zeros((len(RADII), len(sid)), np.float32)
+            vlo = np.zeros(len(sid), np.float32)              # the radar part's own steps (to 120 minutes) only
             if lo:
                 cds = R9['at'][[s // 5 for s in lo]][:, sel]
-                val = np.maximum(val, t3b.code_val(cds).max(0)); cov &= (cds > 0).all(0)
+                vlo = t3b.code_val(cds).max(0)
+                val = np.maximum(val, vlo); cov &= (cds > 0).all(0)
                 f = np.maximum(f, t3b.code_val(R9[f'r{k}'][:, sel]))
             if hi:
                 mx = np.max(np.stack([m[X.fi(s)] for s in hi]), 0)
@@ -106,8 +109,8 @@ def sample(fn):
             use = cov & bcov[sy, sx] & np.isfinite(nbm) & np.isfinite(y)
             n = int(use.sum())
             rows.append(np.column_stack([np.full(n, k), nbm[use], live[use], b[:, use].T, (val[use] >= t3b.WET).astype(np.float32),
-                                         (y[use] >= 0.01).astype(np.float32)]))
-        np.savez_compressed(out, rows=np.concatenate(rows) if rows else np.zeros((0, 9), np.float32))
+                                         (vlo[use] >= t3b.WET).astype(np.float32), (y[use] >= 0.01).astype(np.float32)]))
+        np.savez_compressed(out, rows=np.concatenate(rows) if rows else np.zeros((0, 10), np.float32))
         return at, 'ok'
     except Exception as e:
         import traceback
@@ -124,7 +127,7 @@ def table(part):
         out.append(np.column_stack([np.full(len(r), d.toordinal()), r]))
     T = np.concatenate(out); _, T[:, 0] = np.unique(T[:, 0], return_inverse=True)
     return T
-# columns: 0 date index, 1 k, 2 NBM, 3 live, 4-7 b0..b3, 8 live wet, 9 truth
+# columns: 0 date index, 1 k, 2 NBM, 3 live, 4-7 b0..b3, 8 live wet, 9 wet in the radar part's steps (to 120 minutes), 10 truth
 
 
 def design(T, nbm):
@@ -141,14 +144,16 @@ def score():
     res = {'rows_dev': int(len(Td)), 'rows_held': int(len(Th))}
     P = {}
     for name, nb in (('blend', False), ('blend_nbm', True)):
-        w = t3.fit(design(Td, nb), Td[:, 9]); res[f'coef_{name}'] = [round(float(x), 4) for x in w]
+        w = t3.fit(design(Td, nb), Td[:, 10]); res[f'coef_{name}'] = [round(float(x), 4) for x in w]
         P[name] = t3.predict(w, design(Th, nb))
-    di = Th[:, 0].astype(int); y = Th[:, 9]
+    # a variant: an hour with a wet step of the radar part (to 120 minutes) stays at its verified rate, else blend + NBM
+    P['hybrid'] = np.where(Th[:, 9] > 0, np.array(WET_HOUR)[Th[:, 1].astype(int)], P['blend_nbm'])
+    di = Th[:, 0].astype(int); y = Th[:, 10]
     for k in HOURS:
         mk = Th[:, 1] == k
         if not mk.any():
             continue
-        r = {'rows': int(mk.sum()), 'base_rate': round(float(y[mk].mean()), 4), 'live_wet_share': round(float(Th[mk, 8].mean()), 4)}
+        r = {'rows': int(mk.sum()), 'base_rate': round(float(y[mk].mean()), 4), 'live_wet_share': round(float(Th[mk, 8].mean()), 4), 'radar_wet_share': round(float(Th[mk, 9].mean()), 4)}
         r['brier'] = {n: round(float(np.mean((p[mk] - y[mk]) ** 2)), 5) for n, p in (('live', Th[:, 3]), ('nbm', Th[:, 2]), *P.items())}
         for n, p in P.items():
             r[f'{n}-live'] = t3.boot(di[mk], p[mk], Th[mk, 3], y[mk])
@@ -160,7 +165,7 @@ def score():
         r['by_dbz_at_station'] = {f'{lo * 10:.0f}-{hi * 10:.0f} dBZ' if hi < 99 else f'{lo * 10:.0f}+ dBZ':
                                   [int(((Th[mk, 4] > lo) & (Th[mk, 4] <= hi)).sum())] +
                                   [round(float(p[mk][(Th[mk, 4] > lo) & (Th[mk, 4] <= hi)].mean()), 3) if ((Th[mk, 4] > lo) & (Th[mk, 4] <= hi)).any() else None
-                                   for p in (y, Th[:, 3], P['blend'], P['blend_nbm'])] for lo, hi in bins}
+                                   for p in (y, Th[:, 3], P['blend'], P['blend_nbm'], P['hybrid'])] for lo, hi in bins}
         res[f'H+{k + 1}'] = r
     os.makedirs(t3.RES, exist_ok=True)
     json.dump(res, open(f'{t3.RES}/t3c.json', 'w'), indent=1)
@@ -175,6 +180,8 @@ if __name__ == '__main__':
     if sys.argv[1] == 'sample':
         os.makedirs(OUT, exist_ok=True)
         n = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+        import t9
+        FDIR = f'{t9.OUT}/fields'
         files = sorted(f for p in ('dev', 'held') for f in glob.glob(f'{FDIR}/{p}/*.npz') if not f.endswith('_o.npz') and 'tmp' not in f)
         if len(sys.argv) > 3:
             files = files[:int(sys.argv[3])]

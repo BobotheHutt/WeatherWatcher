@@ -4,7 +4,7 @@
 //     node worker/radarcheck.mjs LONG_DIR PIXELS.json [STORE_PATH] [MIRROR_DIR]
 //
 // LONG_DIR holds radar/soon/latest.json and radar/v3/<issue>/soon.bin as pipeline/soon.py wrote them; PIXELS.json is pipeline/radarref.py's
-// output: for each place, its cell, the code of every step read from the published frames (precip/ and transition/ PNGs) and each hour's
+// output: for each place, its cell, the code of every step read from the published frames (precip/ PNGs, to 120 minutes) and each hour's
 // chance computed again with the research code. For each place the Worker's reader (soonPart) and the timeline (build, with the store at
 // STORE_PATH when given) must give: every step's code equal to the frame's pixel, each hour's chance equal to the reference, an hour wet
 // exactly when one of its steps is, and the timeline's own checks passing. Exits 1 on any difference.
@@ -38,7 +38,7 @@ const ctx = { waitUntil() {} }, H1 = 3600e3;
 const tzOf = (lon) => lon < -150 ? 'Pacific/Honolulu' : lon < -129 ? 'America/Anchorage' : lon < -114 ? 'America/Los_Angeles' : lon < -101 ? 'America/Denver'
   : lon < -87 ? 'America/Chicago' : lon > -68 && lon < -64 ? 'America/Puerto_Rico' : 'America/New_York';
 const bad = new Map(), note = (k, s) => { if (!bad.has(k)) bad.set(k, []); bad.get(k).push(s); };
-let n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMapWet = 0, nModel = 0, nModel50 = 0;
+let nShown = 0, n = 0, nSteps = 0, nHours = 0, nTl = 0, nWetH = 0, nWetS = 0, nMapWet = 0, nModel = 0, nModel50 = 0;
 const stat = { today: [], src: {} };
 for (const r of REF.places) {
   const P = `${r.lat},${r.lon}`;
@@ -54,6 +54,13 @@ for (const r of REF.places) {
   nTl++;
   if (B.checks.length) note('timeline checks', `${P}: ${B.checks.join('; ')}`);
   for (const h of B.hours) { if (h.popSrc && h.popSrc.startsWith('radar')) stat.src[h.popSrc] = (stat.src[h.popSrc] || 0) + 1; if (h.wet) nWetH++; }
+  // what the timeline shows (2026-12-22): every hour H+1 to H+5 with a reference chance and no wet step shows that chance
+  const h1 = Math.floor(Date.parse(L.issue) / H1) * H1 + H1;
+  r.hours.forEach((c, k) => {
+    if (c == null) return;
+    const h = B.hours.find((x) => x.t === h1 + k * H1); if (!h || (h.wet && k === 0)) return;   // H+2 on show the chance even when wet
+    nShown++; if (h.pop !== c) note('hour shown', `${P} H+${k + 1}: timeline ${h.pop}% (${h.popSrc}), reference ${c}%`);
+  });
   nWetS += B.radar.steps.filter((s) => s.wet).length;
   // step 5c: each wet step of the change to the NBM against what the map draws at the place (the store hour at the place's cell, by the
   // rules of pipeline/store.py reg_code, checked against the images by worker/regionalcheck.mjs): the step's kind and its hour's level
@@ -80,7 +87,7 @@ for (const r of REF.places) {
   const A = build({ fc: { tz: tzOf(r.lon), periods: [], rel: null, grid: null }, store: st, obs: null, lat: r.lat, lon: r.lon }, now);
   const d = B.days[0], d0 = A.days[0]; if (d && d0) stat.today.push([d.popSrc, d.pop, d0.pop, !!(B.radar.steps.find((s) => s.minutes === 0) || {}).wet]);
 }
-console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nWetH} wet hours, ${nWetS} wet steps; ${nMapWet} wet steps of the change compared with the map; ${nModel} model hours (${nModel50} at 50% or more) compared with the map`);
+console.log(`radar part ${L.issue}: ${n} places, ${nSteps} steps and ${nHours} hours compared; ${nTl} timelines built, ${nShown} hours shown checked, ${nWetH} wet hours, ${nWetS} wet steps; ${nMapWet} wet steps of the change compared with the map; ${nModel} model hours (${nModel50} at 50% or more) compared with the map`);
 console.log('hour chances by source', stat.src, '; today by source', stat.today.reduce((o, [s]) => (o[s] = (o[s] || 0) + 1, o), {}));
 { // what the radar part changes in today's chance (reported, not gating)
   const T = stat.today.filter((x) => x[0] === 'radar-day'), m = (a) => a.length ? +(a.reduce((q, v) => q + v, 0) / a.length).toFixed(1) : null;

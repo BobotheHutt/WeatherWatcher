@@ -3155,6 +3155,9 @@ under 10 dBZ 19,201, 0.027, 0.032, 0.031; 10 to 20 dBZ 9,024, 0.166, 0.190, 0.15
   calibrates it. This is SYSTEM.md 4.1's design in small: the sources combined with weights learned from verification.
 - The live A3 50 rule is a little worse than the plain NBM chance at H+2 to H+4 when every hour is counted (section 36 scored dry
   hours only).
+- **A variant** that keeps an hour with a wet step of the radar part (to 120 minutes; 5% of H+2 rows, none later) at its verified rate
+  and gives every other hour blend + NBM scored no better than live at H+2 (0.02554, minus live -0.00011 [-0.00028, +0.00007]). Built:
+  blend + NBM for every hour H+2 to H+5, a wet H+2 hour included (it keeps its type, amount and times from the wet steps).
 
 ## Open questions this research leaves
 

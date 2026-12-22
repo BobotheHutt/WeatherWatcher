@@ -26,7 +26,8 @@ are not written again), and one forecast file per run, radar/v2/fcst/YYYYmmddHHM
 
 Pixel values: 0 = no radar coverage, otherwise 1 + reflectivity in dBZ (0, then 10 to 95 in steps of 5, rounded down).
 With --long, also radar/v3/<issue>/soon.bin and radar/soon/latest.json (the radar entry's "soon" in the manifest): the values the map draws
-every 5 minutes to 330 minutes and each hour's fitted chance, by tile, for the Worker (pipeline/soon.py).
+every 5 minutes to 120 minutes and each hour's fitted chance (H+2 to H+5 from the blend's frames, RESEARCH 49), by tile, for the Worker
+(pipeline/soon.py).
 Frame names: o0.png (newest observation), o-5.png ... o-60.png, f5.png ... f90.png.
 If the newest observation is more than 30 minutes old nothing is written.
 """
@@ -55,6 +56,7 @@ cv2.setNumThreads(2)
 # NOAA's bucket listings fail now and then for longer than a few seconds and less than 5 minutes ("404 Not Found" for the whole
 # bucket: 2026-12-20 16:10 and 21:05Z, 2026-12-21 17:40Z); a listing waits up to about 2 minutes before the run gives up.
 LIST_PAUSES = (5, 15, 30, 60)
+TRANSITION_FRAMES = False           # the change to the NBM (A3 50); off since 2026-12-22 (docs/PLAN.md, RESEARCH 49)
 
 
 def http(url, tries=3, pauses=None):
@@ -556,10 +558,11 @@ def main():
     t_long = time.time() - t_long
     precip_meta, trans_meta, t_trans, keep = None, None, 0.0, None
     if long_dir:
-        keep = {L: None for L in (0,) + transition.VLEADS}
-        # the trajectories carried on to 5 hours, for the learned estimate that feeds the change to the NBM only (pipeline/transition.py);
-        # every other output keeps tmaps (to 2 hours)
-        tall = {**trace_maps(flow, tuple(L for L in transition.VLEADS if L not in tmaps)), **tmaps}
+        # the change to the NBM (A3 50, pipeline/transition.py) is no longer made since 2026-12-22: the map shows the radar handed over to
+        # the HRRR after 2 hours, and the hours H+2 to H+5 read that blend (RESEARCH 49, pipeline/soon.py). TRANSITION_FRAMES turns it back on
+        keep = {L: None for L in (0,) + transition.VLEADS} if TRANSITION_FRAMES else None
+        # the trajectories carried on to 5 hours fed only the change to the NBM; every other output keeps tmaps (to 2 hours)
+        tall = {**trace_maps(flow, tuple(L for L in transition.VLEADS if L not in tmaps)), **tmaps} if TRANSITION_FRAMES else tmaps
         try:                                                        # the learned estimate (pipeline/present.py) when its model loads
             precip_meta = learned_precip(long_dir, t0, tall, cov0, maps, cats, keep)
         except Exception as e:
@@ -569,13 +572,15 @@ def main():
                 precip_meta = precip_outputs(long_dir, t0, flags, tmaps, cov0, maps)
             except Exception as e:
                 print('precipitation flag frames failed:', repr(e)[:160])
-        else:
-            t_trans = time.time()
-            try:                                                    # the change to the NBM, 2.5 to 5 hours (not drawn by the page yet)
+        t_trans = time.time()
+        if precip_meta is not None and TRANSITION_FRAMES:
+            try:                                                    # the change to the NBM, 2.5 to 5 hours (not drawn by the page)
                 trans_meta = transition.build(long_dir, t0, keep, save_png)
             except Exception as e:
                 print('transition failed:', repr(e)[:200])
-            t_trans = time.time() - t_trans
+        if transition.LAST_NBM is None:                             # the newest hourly NBM 1-hour chances, for the hours' chances (soon.py)
+            transition.LAST_NBM = transition.nbm_chance(t0)
+        t_trans = time.time() - t_trans
         keep = tall = None
     listing.sort(key=lambda f: f['minutes'])
     nat_h, nat_w = national(to_mercator(frames[0][0], cov0, maps)).shape
