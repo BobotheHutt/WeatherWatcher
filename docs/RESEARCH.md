@@ -3315,6 +3315,41 @@ from the whole station list, not only the NWS's list for the cell.
 **Not tested:** places without any instrument (the truth is always a station); sky, visibility, gusts and wind direction; how the estimate joins
 the hours after it. Reports arriving more than 10 minutes late were not simulated.
 
+## 53. The chance of snow in an hour (2026-12-22): passes on held-out dates (not on the site)
+
+Section 51 left open: where the map draws snow, the hours' chance is far too low. Cause: the NBM's chance is the chance that 0.01 in or more is
+**measured** in the hour, and light snow usually falls without measuring that. For rain the difference is small: at a stated 20 to 30%, rain was
+falling at 23% of reports (above 278 K). At the same stated chance below 272 K, snow was falling at 64%, and 0.01 in was measured in 12%.
+
+**Method** (`research/snow/`). A logistic fit of precipitation falling at the hourly report, on the NBM's own fields: the 1-hour chance, the chance
+of measurable snowfall, amount, snowfall, humidity, sky cover and temperature. Shown chance = (1 - w) x the NBM's + w x the fit, w the NBM's snow
+share of the types, so it changes gradually from rain to snow and rain is untouched. 00 and 12 UTC runs, 8 leads from 2 to 30 h. Development: 25
+dates (8th and 22nd, October to April, 2025 and 2026), 224,402 rows, cross-validated by date. Held out: 13 dates (the 15ths), 117,004 rows,
+scored once. 95% intervals resample dates.
+
+| Brier score | Development: today / new | Difference | Held out: today / new | Difference |
+|---|---|---|---|---|
+| All hours with a snow share | 0.0681 / 0.0546 | [-0.0212, -0.0058] | 0.0849 / 0.0679 | [-0.0259, -0.0085] |
+| Mostly snow (share 0.5 or more) | 0.0722 / 0.0568 | [-0.0239, -0.0067] | 0.0897 / 0.0703 | [-0.0298, -0.0098] |
+| Mixed (0.02 to 0.5) | 0.0406 / 0.0404 | [-0.0006, +0.0001] | 0.0527 / 0.0524 | [-0.0011, +0.0004] |
+| West of 104 W | 0.0499 / 0.0441 | [-0.0081, -0.0033] | 0.0662 / 0.0522 | [-0.0258, -0.0037] |
+| Leads 18 to 30 h | 0.0716 / 0.0583 | [-0.0209, -0.0052] | 0.0885 / 0.0726 | [-0.0253, -0.0066] |
+
+Held out, mostly snow, chance stated: snow falling. Today: 2 to 5%, 15%; 5 to 10%, 25%; 10 to 20%, 40%; 20 to 30%, 56%; 30 to 50%, 71%. New: 2 to
+5%, 4%; 5 to 10%, 8%; 10 to 20%, 18%; 20 to 30%, 26%; 30 to 50%, 35%; 50 to 70%, 47%; 70% or more, 81%. Of the hours with snow falling, 32% had a
+chance of 30% or more today and 68% with the new one; where 30% or more was stated, snow was falling 82% and 56% of the time.
+
+**Hours 2 to 5** (the radar runs of section 51, snow at the place). Development, 3 dates (these dates are among the fit's 25), 842 rows: today 0.1887,
+the fit 0.1277. Held out, 2 dates, 2,639 rows: today 0.2751, the fit 0.2071 [-0.0708, -0.0457]. The map's own chance scored worse than today's in
+snow (0.1960 against 0.1676, 1,008 rows): its fit saw few snow cases. So the snow fit serves these hours too.
+
+**Limits.**
+- In the held-out storm of 2026-12-15, hours 2 to 5 are still too low: 22% of reports had snow where the fit said under 5%.
+- 50 to 70% is too high on held-out dates (47% observed).
+- A flurry counts as snow falling. The new chance is not the chance of a measured 0.01 in and is higher than the NWS chance in light snow.
+- Not tested: a day's or a night's chance of snow, hours after 30, how the map's own chance should change, and the issue's hour and H+1 (RESEARCH 34).
+- Amounts must keep the NBM's own chance: a dry hour's amount is scaled by the ratio of the two chances (section 48), so the new number must not enter it.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
