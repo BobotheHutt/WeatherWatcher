@@ -1254,6 +1254,9 @@ async function getMeta1() {
 // place; not moved between frames), then the HRRR blend's hours to about 6 hours (pipeline/longrange.py). The store's hours to 48 hours
 // (step 6, drawn at 50%) are not drawn since 2026-12-22, by the owner's decision (docs/AUDIT3.md), until the chance shading is tested.
 const MAP_HOURS = 48;          // the cloud cover's hours after the newest satellite image (step 6)
+// preview only (localhost, ?shade=1 or ?shade=50): the store's hours to 48 hours after our states, drawn as the chance itself, shaded
+// (1), or at 50% as in step 6 (50), for the owner to compare before anything ships (docs/AUDIT3.md way forward 1)
+const SHADE = LOCAL ? ({ 1: 1, 50: 2, 40: 3 })[params.get('shade')] || 0 : 0;
 function prepMeta(meta) {
   let F = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
   const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > F[F.length - 1].minutes) : [];
@@ -1270,6 +1273,15 @@ function prepMeta(meta) {
   meta._tlast = tr.length ? tr[tr.length - 1].minutes : null;
   meta._hfirst = null;
   meta._frames = tr.length ? meta._raw.filter((f) => f.minutes < tr[0].minutes || f.minutes > meta._tlast).concat(tr).sort((a, b) => a.minutes - b.minutes) : meta._raw;
+  if (SHADE && tr.length) {          // the preview: the store's hours after the states in place of the model hours
+    const hr = [];
+    for (let h = Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3; h <= t0 + MAP_HOURS * 3600e3 && hrs.has(h); h += 3600e3) {
+      const d = new Date(h), nm = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}${String(d.getUTCHours()).padStart(2, '0')}`;
+      hr.push({ name: 'h' + nm, minutes: (h - t0) / 60000, kind: 'hour', hour: h });
+    }
+    meta._hfirst = hr.length ? hr[0].minutes : null;
+    meta._frames = meta._frames.filter((f) => f.kind !== 'model').concat(hr).sort((a, b) => a.minutes - b.minutes);
+  }
 }
 const framesOf = (meta) => (S.raw ? meta._raw : meta._frames);
 function applyMeta(meta) {
@@ -1545,7 +1557,7 @@ const OVERLAY = {
     const SM = S.meta.storemap, b = S.meta.bounds, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)), [l1, l2] = lccUniforms(SM.grid);
     gl.uniform4f(U('u_mb'), b.west, b.east, my(b.north), my(b.south));
     gl.uniform4f(U('u_l1'), ...l1); gl.uniform4f(U('u_l2'), ...l2); gl.uniform2f(U('u_ln'), SM.grid.nx, SM.grid.ny);
-    gl.uniform1f(U('u_a'), a); gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_hf'), fl.none ? 0 : 1);
+    gl.uniform1f(U('u_a'), a); gl.uniform1f(U('u_op'), op); gl.uniform1f(U('u_hf'), fl.none ? 0 : 1); gl.uniform1f(U('u_sh'), SHADE === 1 ? 1 : SHADE === 3 ? 2 : 0);
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, st.tex); gl.uniform1i(U('u_k'), 4);
     gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, fl.none ? st.tex : fl); gl.uniform1i(U('u_f'), 6);
     gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.flut); gl.uniform1i(U('u_lut'), 5);
@@ -2655,7 +2667,7 @@ function hourProgram(gl) {
   gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
     + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
-    uniform sampler2D u_k; uniform sampler2D u_lut; uniform sampler2D u_f; uniform float u_a; uniform float u_op; uniform float u_hf;
+    uniform sampler2D u_k; uniform sampler2D u_lut; uniform sampler2D u_f; uniform float u_a; uniform float u_op; uniform float u_hf; uniform float u_sh;
     uniform vec4 u_mb; uniform vec4 u_l1; uniform vec4 u_l2; uniform vec2 u_ln;
     ${STORE_GLSL}
     vec4 colorLin(vec2 p, float ch) {      // the kind and level's color, bilinear between the four cells with a value
@@ -2674,7 +2686,10 @@ function hourProgram(gl) {
       vec2 ca = storeLin(pa, 0.0, 1.0), cb = storeLin(pb, 1.0, 1.0);
       float sa = ca.y * (1.0 - u_a), sb = cb.y * u_a; if (sa + sb < 0.25) { gl_FragColor = vec4(0.0); return; }
       float c = (ca.x * sa + cb.x * sb) / max(sa + sb, 1e-6);
-      float e = smoothstep(9.35, 9.65, c); if (e <= 0.0) { gl_FragColor = vec4(0.0); return; }
+      // the class is the chance in 5% steps; at 50% (step 6) or shaded: from nothing under 10% to full at 70%, at least faint from 10%
+      float e = u_sh > 1.5 ? smoothstep(0.5, 1.5, c) * (0.25 + 0.75 * clamp((c - 1.0) / 7.0, 0.0, 1.0))
+        : u_sh > 0.5 ? smoothstep(1.5, 2.5, c) * (0.18 + 0.82 * clamp((c - 2.0) / 12.0, 0.0, 1.0)) : smoothstep(9.35, 9.65, c);
+      if (e <= 0.0) { gl_FragColor = vec4(0.0); return; }
       vec4 col = u_a < 0.5 ? colorLin(pa, 0.0) : colorLin(pb, 1.0); float a = col.a * e * u_op;
       gl_FragColor = vec4(col.rgb * a, a);
     }`));
@@ -2843,7 +2858,7 @@ function nearestFrame(T) { let b = 0; S.frames.forEach((f, i) => { if (Math.abs(
 // time where the frames are 2 to 5 minutes apart. Slider positions are in these units. The cloud cover's hours to 48 hours (step 6) are
 // at a 24th after 6 hours (2.5 units an hour).
 const RADAR_END = 120, MODEL_K = 0.25, STATE_END = 360, HOUR_K = 1 / 24, P_STATE = RADAR_END + (STATE_END - RADAR_END) * MODEL_K;
-const longT = () => S.layer === 'clouds';
+const longT = () => S.layer === 'clouds' || !!SHADE;
 const tPos = (T) => (T <= RADAR_END ? T : T <= STATE_END || !longT() ? RADAR_END + (T - RADAR_END) * MODEL_K : P_STATE + (T - STATE_END) * HOUR_K);
 const posT = (p) => (p <= RADAR_END ? p : p <= P_STATE || !longT() ? RADAR_END + (p - RADAR_END) / MODEL_K : STATE_END + (p - P_STATE) / HOUR_K);
 function updateLabels() {
@@ -2860,7 +2875,7 @@ function updateLabels() {
   if (S.layer === 'clouds') {
     const fc = SAT.frames.length && T > SAT.nowT + 0.01;
     $('mtitle').textContent = fc ? 'Cloud cover' : 'Clouds from satellite'; $('crlab').textContent = fc ? 'Cloud cover' : 'Cloud tops'; $('crsl').textContent = fc ? '0 to 100%' : 'low to high';
-  } else if (S.layer === 'precip') $('mtitle').textContent = S.raw ? 'Radar reflectivity' : S.meta._hfirst != null && T >= S.meta._hfirst - 0.01 ? 'Precipitation, 50% chance or more' : 'Precipitation';
+  } else if (S.layer === 'precip') $('mtitle').textContent = S.raw ? 'Radar reflectivity' : S.meta._hfirst != null && T >= S.meta._hfirst - 0.01 ? (SHADE === 1 || SHADE === 3 ? 'Precipitation, chance in the hour' : 'Precipitation, 50% chance or more') : 'Precipitation';
   const a = tPos(S.Tmin), span = tPos(S.Tmax) - a, p = (nowT() - a) / span * 100, q = (tPos(Math.min(S.Tmax, RADAR_END)) - a) / span * 100;
   $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% ${q}%, var(--model-bg) ${q}% 100%)`;
 }
