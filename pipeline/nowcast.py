@@ -537,7 +537,7 @@ def main():
     long_meta, t_long = None, time.time()
     cats = {}
     if long_dir:
-        snow, hail = {}, {}
+        snow, hail, hrrr_hours = {}, {}, {}
         try:                                                        # snow and hail shares per frame: the scans' own, carried along for the forecast
             with mp.Pool(4) as pool:
                 fr = pool.map(type_frac, [nearest_key(flags, t0 + dt.timedelta(minutes=off)) for off in sorted(frames)])
@@ -557,7 +557,7 @@ def main():
                 fc[L] = prob_match(cv2.GaussianBlur(f, (0, 0), C_BLUR * L), f)
             return fc[L]
         try:                                                        # preview only; never block the radar
-            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow, hail, cats)
+            long_meta = longrange.build(long_dir, t0, cur, cov0, flow, maps, extrap_at, snow, hail, cats, hrrr_hours)
         except Exception as e:
             print('long range failed:', repr(e))
     t_long = time.time() - t_long
@@ -585,6 +585,14 @@ def main():
                 print('transition failed:', repr(e)[:200])
         if transition.LAST_NBM is None:                             # the newest hourly NBM 1-hour chances, for the hours' chances (soon.py)
             transition.LAST_NBM = transition.nbm_chance(t0)
+        if long_meta and precip_meta:
+            try:                                                    # the map after 2 hours as one finished field (pipeline/field.py, RESEARCH 51)
+                import field
+                png_wait()                                          # it reads the estimate's frames as published
+                long_meta['field'] = field.build(long_dir, t0, long_meta, precip_meta, {'west': LON_W, 'east': LON_E, 'south': LAT_BOT, 'north': LAT_TOP},
+                                                 hrrr_hours, transition.LAST_NBM)
+            except Exception as e:                                  # the page then draws the blend and the estimate as before
+                print('field failed:', repr(e)[:200])
         t_trans = time.time() - t_trans
         keep = tall = None
     listing.sort(key=lambda f: f['minutes'])

@@ -1208,6 +1208,7 @@ const cycId = (M) => M.issued + '|' + ((M.long && M.long.base) || '');
 function frameUrl(level, name, M = S.meta) {
   if (level.startsWith('p:')) return `${DATA}/${M.precip.base}${level.slice(2)}/${name}.png`;   // flag frames (precipitation at a place)
   const L = M && M.long;
+  if (M._one && M._one.has(name)) return `${DATA}/${L.field.base}${level}/${name}.png`;
   if (L && M._long && M._long.has(name)) return `${DATA}/${L.base}${level}/${name}.png`;
   if (M._trans && M._trans.has(name)) return `${DATA}/${M.transition.base}${level}/${name}.png`;
   return `${DATA}/${M.base}now/${level}/${name}.png`;
@@ -1275,6 +1276,11 @@ function prepMeta(meta) {
   meta._tlast = tr.length ? tr[tr.length - 1].minutes : null;
   meta._hfirst = null;
   meta._frames = tr.length ? meta._raw.filter((f) => f.minutes < tr[0].minutes || f.minutes > meta._tlast).concat(tr).sort((a, b) => a.minutes - b.minutes) : meta._raw;
+  // after 2 hours: one finished field (meta.long.field, pipeline/field.py): intensity, type and how solid it is drawn, decided in the pipeline.
+  // The radar layer (S.raw) keeps the blend's reflectivity; a run without the field draws the blend under our estimate, as before
+  const one = !tr.length && meta.long && meta.long.field && Array.isArray(meta.long.field.frames) ? meta.long.field.frames : [];
+  meta._one = one.length ? new Set(one.map((f) => f.name)) : null;
+  if (one.length) meta._frames = meta._raw.filter((f) => f.minutes < one[0].minutes && f.minutes <= 120).concat(one).sort((a, b) => a.minutes - b.minutes);
   if (SHADE && tr.length) {          // the preview: the store's hours after the states in place of the model hours
     const hr = [];
     for (let h = Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3; h <= t0 + MAP_HOURS * 3600e3 && hrs.has(h); h += 3600e3) {
@@ -1529,7 +1535,7 @@ const OVERLAY = {
     texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
     // unit 4: the motion, or (a quad of the change, never moved) the store's kind and level
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || (sp && sp.tex) || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4); gl.uniform1i(U('u_k'), 4);
-    gl.uniform4f(U('u_tr'), ...isT.map((x) => (x ? 1 : 0)));
+    gl.uniform4f(U('u_tr'), ...isT.map((x) => (x ? 1 : 0))); gl.uniform4f(U('u_one'), ...q.frames.map((f) => (f.one ? 1 : 0)));
     if (sp && sp.tex) {
       const wt = isT.reduce((s0, x, i) => s0 + (x ? w[i] : 0), 0), wb = sp.hB !== sp.hA ? isT.reduce((s0, x, i) => s0 + (x && q.frames[i].hour === sp.hB ? w[i] : 0), 0) : 0;
       const SM = S.meta.storemap, b = S.meta.bounds, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)), [l1, l2] = lccUniforms(SM.grid);
@@ -1920,7 +1926,7 @@ function precipFrames(M = S.meta) {
   const key = (P.base || '') + '|' + M.issued; if (PT.listKey === key) return PT.list;
   const t0 = Date.parse(M.issued), out = [], X = M.transition, tl = M._tlast;
   for (const e of P.past || []) { const m = (Date.parse(e.time) - t0) / 60000; if (Number.isFinite(m) && m < 0 && m >= -65) out.push({ base: e.base, name: 'o0', m }); }
-  for (const n of P.frames) { const m = n === 'o0' ? 0 : +n.slice(1); if (Number.isFinite(m) && !(tl != null && m > 120 && m <= tl)) out.push({ base: P.base, name: n, m }); }
+  for (const n of P.frames) { const m = n === 'o0' ? 0 : +n.slice(1); if (Number.isFinite(m) && !(M._one && m > 120) && !(tl != null && m > 120 && m <= tl)) out.push({ base: P.base, name: n, m }); }
   if (tl != null) for (const n of X.frames) if (+n.slice(1) <= tl) out.push({ base: X.base, name: n, m: +n.slice(1) });
   PT.list = out.sort((a, b) => a.m - b.m); PT.listKey = key;
   return PT.list;
@@ -1946,7 +1952,7 @@ function precipTex(level, f) {        // a learned frame as a texture (red = cod
 function precipPair(T, level, M = S.meta) {
   const F = precipFrames(M); if (!F.length) return null;
   const first = F[0], last = F[F.length - 1];
-  const k = T < first.m ? 1 - (first.m - T) / 5 : T > last.m ? 1 - (T - last.m) / 5 : 1; if (k <= 0) return null;
+  const k = T < first.m ? 1 - (first.m - T) / 5 : T > last.m ? (M._one ? (T - last.m <= 30 ? 1 : 0) : 1 - (T - last.m) / 5) : 1; if (k <= 0) return null;       // with the one field, our last frame stays with the radar frames it belongs to while they fade
   let i = 0; while (i < F.length - 1 && T > F[i + 1].m) i++;
   const A = F[i], B = F[Math.min(F.length - 1, i + 1)], a = B.m > A.m ? Math.max(0, Math.min(1, (T - A.m) / (B.m - A.m))) : 0;
   const ta = precipTex(level, A), tb = precipTex(level, B);
@@ -2588,9 +2594,9 @@ function coarseTex(level, f, M = S.meta) {        // the texture of a frame, or 
   const k = level + '/' + f.name + '/' + cycId(M), gl = OVERLAY.gl; if (!gl) return null;
   if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
   if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name, M).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
-    ...['snow', 'hail'].map((kind) => typeBlob(kind, level, f.name, M).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null))]).then(([bmp, sb, hb]) => {
+    ...(f.one ? [] : ['snow', 'hail']).map((kind) => typeBlob(kind, level, f.name, M).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null))]).then(([bmp, sb, hb]) => {
     const gl = OVERLAY.gl; if (!gl) { [bmp, sb, hb].forEach((b) => b && b.close()); return; }
-    CT.tex.set(k, texLA(gl, bmp, sb, hb));
+    CT.tex.set(k, texLA(gl, bmp, sb, hb, f.one));
     while (CT.tex.size > CT.cap) { const [k0, t0] = CT.tex.entries().next().value; gl.deleteTexture(t0); CT.tex.delete(k0); }
     if (map) map.triggerRepaint();
   }).catch(() => {}).finally(() => { delete CT.loading[k]; });
@@ -2604,10 +2610,13 @@ function typeBlob(kind, level, name, M = S.meta) {        // the frame's share o
     let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
   });
 }
-function texLA(gl, bmp, sb, hb) {          // red = 1 + dBZ (0 = no coverage), green = hail share, alpha = snow share
+// red = 1 + dBZ (0 = no coverage), green = hail share, alpha = snow share; a frame of the one field (pipeline/field.py): green = freezing rain
+// or ice pellets, blue = how solid it is drawn, alpha = snow share
+function texLA(gl, bmp, sb, hb, one) {
   const w = bmp.width, h = bmp.height, px = (b) => { const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, w, h); return x.getImageData(0, 0, w, h).data; };
   const v = px(bmp), s = sb ? px(sb) : null, hh = hb ? px(hb) : null, out = new Uint8Array(w * h * 4);
-  for (let i = 0; i < out.length; i += 4) { out[i] = v[i]; out[i + 1] = hh ? hh[i] : 0; out[i + 3] = s ? s[i] : 0; }
+  if (one) for (let i = 0; i < out.length; i += 4) { const g = v[i + 1]; out[i] = v[i]; out[i + 1] = g >= 128 ? (g - 128) * 2 : 0; out[i + 2] = v[i + 2]; out[i + 3] = g >= 128 ? 0 : g * 2.55; }
+  else for (let i = 0; i < out.length; i += 4) { out[i] = v[i]; out[i + 1] = hh ? hh[i] : 0; out[i + 3] = s ? s[i] : 0; }
   [bmp, sb, hb].forEach((b) => b && b.close());
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
@@ -2706,7 +2715,7 @@ function coarseProgram(gl) {
   gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t;
     uniform sampler2D u_s0; uniform sampler2D u_s1; uniform sampler2D u_s2; uniform sampler2D u_s3; uniform sampler2D u_f; uniform sampler2D u_lut;
     uniform vec4 u_w; uniform vec4 u_o; uniform vec2 u_sc; uniform float u_hf; uniform float u_op; uniform float u_close;
-    uniform vec4 u_tr; uniform sampler2D u_k; uniform float u_kb; uniform vec4 u_mb; uniform vec4 u_l1; uniform vec4 u_l2; uniform vec2 u_ln;
+    uniform vec4 u_one; uniform vec4 u_tr; uniform sampler2D u_k; uniform float u_kb; uniform vec4 u_mb; uniform vec4 u_l1; uniform vec4 u_l2; uniform vec2 u_ln;
     ${PRECIP_GLSL}
     ${STORE_GLSL}
     vec4 storeAt(vec2 t) {
@@ -2721,7 +2730,7 @@ function coarseProgram(gl) {
       vec4 cv = step(vec4(0.5 / 255.0), c4);
       float cov = dot(u_w, cv);
       // the radar's frames (1 + dBZ) and the change's (codes, drawn from the store: u_tr marks them, sw is their weight)
-      vec4 wr = u_w * (1.0 - u_tr); float sw = dot(u_w, u_tr), covr = dot(wr, cv);
+      vec4 wr = u_w * (1.0 - u_tr) * (1.0 - u_one); float sw = dot(u_w, u_tr), covr = dot(wr, cv);
       float dbz = dot(wr, c4) * 255.0 / max(covr, 0.001) - 1.0;
       float sn = smoothstep(0.4, 0.6, dot(wr * cv, vec4(t0.a, t1.a, t2.a, t3.a)) / max(covr, 0.001));    // share of snow (alpha)
       float hl = smoothstep(0.15, 0.35, dot(wr * cv, vec4(t0.g, t1.g, t2.g, t3.g)) / max(covr, 0.001)) * smoothstep(38.0, 42.0, dbz);   // hail (green)
@@ -2732,6 +2741,16 @@ function coarseProgram(gl) {
       c = lightPrecip(c, dbz, v_t, ic);
       if (sw > 0.0) c = mix(c, storeAt(v_t), sw);
       c.a *= 1.0 - o.z * (1.0 - o.y);      // rule 1: where our frames cover the point, only our wet state is drawn (the radar layer has none)
+      vec4 w1 = u_w * u_one * cv; float s1 = dot(w1, vec4(1.0));
+      if (s1 > 0.0) {                      // the one field after 2 hours: its own intensity, type and how solid (each weighted by how solid)
+        vec4 bl = vec4(t0.b, t1.b, t2.b, t3.b) * w1; float sb = dot(bl, vec4(1.0)), q = max(sb, 0.0001);
+        float x1 = clamp((max(dot(bl, c4) * 255.0 / q - 1.0, 12.0)) / 100.0, 0.0, 1.0);
+        float s = smoothstep(0.4, 0.6, dot(bl, vec4(t0.a, t1.a, t2.a, t3.a)) / q), i1 = smoothstep(0.45, 0.55, dot(bl, vec4(t0.g, t1.g, t2.g, t3.g)) / q);
+        vec4 d = mix(mix(texture2D(u_lut, vec2(x1, 0.5 / 4.0)), texture2D(u_lut, vec2(x1, 1.5 / 4.0)), s), texture2D(u_lut, vec2(x1, 3.5 / 4.0)), i1);
+        d.a *= sb / s1;
+        float all = covr + s1, a1 = d.a * s1 / all, a0 = c.a * covr / all;
+        c = vec4((d.rgb * a1 + c.rgb * a0) / max(a0 + a1, 0.0001), a0 + a1);
+      }
       float k = clamp((c.a - 0.62) / 0.2, 0.0, 1.0);
       float a = c.a * smoothstep(0.3, 0.7, cov) * u_op * mix(1.0, mix(0.3, 1.0, k), u_close);
       gl_FragColor = vec4(c.rgb * a, a);

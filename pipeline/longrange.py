@@ -231,10 +231,11 @@ def pair_motion(a, b, minutes):
     return cv2.GaussianBlur(fl, (0, 0), SIG_FLOW) * (10 / minutes)
 
 
-def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, cats=None):
+def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, cats=None, hours=None):
     """everything under radar/v3/<t0>/; extrap_at(minutes) gives the radar extrapolation (0.04 degree grid) at a multiple of 5 minutes.
     cats: filled with {model frame name: (weight of the radar side, HRRR any-category share, snow share, freezing rain or ice pellets share)} for the learned
-    precipitation's own handover (present.build)"""
+    precipitation's own handover (present.build). hours: filled with {'minutes', 'F', 'A'}, the HRRR hours from the one before 2 hours on the
+    map's grid, reflectivity codes and 1 + percent of any precipitation (0 outside), both moved by the position correction (pipeline/field.py)"""
     import nowcast as N, fine
     base = f'radar/v3/{t0:%Y%m%d%H%M%S}/'
     root = os.path.join(out_dir, base)
@@ -343,6 +344,22 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, c
                 except Exception as e:
                     print('HRRR precipitation categories unavailable:', repr(e)[:120])
             prev, prev_m = g, mins
+        if hours is not None:                       # for the one field after 2 hours (pipeline/field.py); without it the older frames are drawn
+            try:
+                got = {'minutes': [], 'F': [], 'A': []}
+                for v in [first - dt.timedelta(hours=1)] + valid:
+                    Lh = (v - t0).total_seconds() / 3600; fh = fhs.get(v, int((v - run).total_seconds() // 3600)); w = math.exp(-Lh / TAU)
+                    Hv = refc(run, fh); c = (Hv != OUTSIDE).astype(np.uint8)
+                    f = lut[np.rint(np.clip(move(np.where(c > 0, Hv, 0).astype(np.float32), fl, w), 0, 95)).astype(int)]
+                    nm = f'm{int(round(Lh * 60))}'
+                    anyc = cats[nm][1] if cats and nm in cats else categories(run, fh)[0]
+                    a = np.clip(move(np.nan_to_num(np.asarray(anyc, np.float32)), fl, w), 0, 1) * 100
+                    a = 1 + np.rint(cv2.remap(a, maps[0], maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)).astype(np.uint8)
+                    a[cv2.remap(c, maps[0], maps[1], cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0) == 0] = 0
+                    got['minutes'].append(Lh * 60); got['F'].append(N.to_mercator(f, c, maps)); got['A'].append(a)
+                hours.update(got)
+            except Exception as e:
+                print('HRRR hours for the field unavailable:', repr(e)[:160])
         out['model'] = {'run': run.isoformat() + 'Z', 'now': now_h.isoformat() + 'Z', 'frames': mframes}
         out['frames'] += mframes
     except Exception as e:
