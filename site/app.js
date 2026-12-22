@@ -429,7 +429,11 @@ function tiles(d, cur, h0, td, pn) {
     ['sun', before ? 'Sunset' : 'Sunrise', before ? clock(sun.set) : rise2 ? clock(rise2) : '–',
       dayLen ? `Daylight ${Math.floor(dayLen / H1)} h ${Math.round(dayLen % H1 / 60000)} min` : '', sun.rise && sun.set ? sunArc(sun.rise, sun.set, now) : ''],
   ];
-  return T.map(([k, l, v, sub, pic, lv]) => `<div class="tile t-${k}"><small>${tIc(k)}${l}</small><b>${v}</b>${lv || ''}${[].concat(sub || []).filter(Boolean).map((x) => `<span>${x}</span>`).join('')}${pic || ''}</div>`).join('');
+  // the lines that come and go with the weather (the level of rain, snow and wind; the change in dew point and pressure) keep their place when
+  // empty, so the tiles, and everything under them, stay where they are when a refresh changes the numbers
+  const room = (k, sub, lv) => ((k === 'pop' || k === 'wind') && !lv ? '<div class="lv room" aria-hidden="true"><i>&nbsp;</i></div>' : '')
+    + ((k === 'dpt' || k === 'pres') && !sub ? '<span class="room" aria-hidden="true">&nbsp;</span>' : '');
+  return T.map(([k, l, v, sub, pic, lv]) => `<div class="tile t-${k}"><small>${tIc(k)}${l}</small><b>${v}</b>${lv || ''}${[].concat(sub || []).filter(Boolean).map((x) => `<span>${x}</span>`).join('')}${room(k, sub, lv)}${pic || ''}</div>`).join('');
 }
 // the rest of today in one line each for the day and the night, from the timeline's words
 // the rest of today's precipitation in the tile: the kind by the same rule as the day's words (the hours' rain, snow and ice, weighted by
