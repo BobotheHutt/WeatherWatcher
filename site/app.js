@@ -2897,7 +2897,8 @@ function setPlaying(on) {
   if (!on) return;
   let last = performance.now(), hold = 0;
   const tick = (now) => {
-    const dt = Math.min(100, now - last); last = now;
+    // real time drives the clock: a slow frame skips ahead instead of slowing the loop (the cap only covers a return to a hidden tab)
+    const dt = Math.min(400, now - last); last = now;
     if (hold > 0) { hold -= dt; prepStart(); if (hold <= 0) S.T = S.Tmin; }
     else { const nT = Math.min(S.Tmax, S.T + dt * PLAY_RATE * S.speed); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
     showFrame(); S.raf = requestAnimationFrame(tick);
@@ -2937,7 +2938,9 @@ function held(ok, T) {
   if (ok) { FN.held = 0; return true; }
   if (!FN.held) FN.held = performance.now();
   const w = performance.now() - FN.held;
-  return T === undefined ? w > 1500 : w > 15000 || (w > 1500 && coarseDrawable(T));
+  // the clock waits only while nothing can be drawn: where the 1 km tiles are not ready yet the 4.4 km frames are drawn for that moment,
+  // so the loop keeps one speed (the owner, 2026-12-22)
+  return T === undefined ? w > 1500 : w > 15000 || coarseDrawable(T);
 }
 function coarseDrawable(T) {      // as renderCoarse: the loaded frames around T carry at least 0.3 of the weight
   const q = coarseQuad(T); if (!q) return true;
