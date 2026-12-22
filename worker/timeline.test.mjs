@@ -124,11 +124,11 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
 
 // 11. wind, thunder and the nights' checks (docs/AUDIT2.md A1, A2, A7)
 {
-  // our wind (5 mph) replaces the NWS grid's (10 km/h, gust 20 km/h): the gust moves by the same factor, so it stays twice the wind
+  // our wind (5 mph) replaces the NWS grid's (10 km/h, gust 20 km/h): the gust moves by the same amount, so it stays 10 km/h above the wind
   const kmh = 1 / 1.609344, ours = Array.from({ length: 12 }, (_, i) => ({ t: T0 + (i + 2) * H1, temp: F(tempC(i + 2)), dpt: F(tempC(i + 2) - 4), wind: 5 }));
   let R = build({ fc: fc(), ours }, NOW), at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
   assert.deepEqual(R.checks, []);
-  assert.deepEqual([at(5).wind, at(5).gust], [5, 10]);
+  assert.deepEqual([at(5).wind, at(5).gust], [5, Math.round((5 + 10 * kmh) * 10) / 10]);
   assert.deepEqual([at(20).wind, at(20).gust], [Math.round(10 * kmh * 10) / 10, Math.round(20 * kmh * 10) / 10]);   // after ours: the NWS grid's
   // an NWS gust not above its wind is no gust, in the hours and in the day
   const g = fc(); g.grid.windGust = hourlyField(() => 10);

@@ -9,7 +9,7 @@ each area (open point 1, decided by the owner 2026-12-20), composed once per ver
     our days 1 to 3 (corr/days/): half the NWS value plus ours for temperature and dew point, our wind; the difference from the NBM fades
         out over 6 hours; the highs and lows of days 1 to 3 likewise;
     our next 12 hours (corr/): temperature, dew point and wind; the difference fades out over 3 hours, and the hour before leans halfway;
-    the gust moves with our wind by the same factor; a gust not above the wind is none;
+    the gust moves with our wind by the same amount (it stays as far above the wind as the NBM has it); a gust not above the wind is none;
     the type as shares of snow and ice, rain the rest (step 4c): our type (type/, the plane valid at the end of the hour: icing at 0.5, else
         snow at 0.5, else rain) to its hour 7, handed over to the later type over its hours 7 to 10 (TYPE_BLEND); the later type is the NBM's
         type shares (held from its time; LATER_TYPE), else the NWS grid's weather (Hawaii and Puerto Rico, where the NBM has no type); fog where the NBM's chance of visibility under 1 mile
@@ -407,9 +407,10 @@ def blend(S, hours, sl, nb):
         src[ok] = 2
         fade_after(temp, ok, dT, FADE_OURS); fade_after(dpt, ok, dD, FADE_OURS)
         fade_before(temp, ok, dT); fade_before(dpt, ok, dD)
-    # the gust moves with our wind; a gust not above the wind is none
-    sc = np.isfinite(gust) & np.isfinite(wind) & (w0 > 0) & (wind != w0)
-    gust = np.where(sc, gust * (wind / np.where(w0 > 0, w0, 1)), gust)
+    # the gust moves with our wind by the same amount, so it stays as far above the wind as the NBM has it (a factor of the two winds
+    # gave 346 mph where the NBM wind was 0.07 mph, 2026-12-21); a gust not above the wind is none
+    sc = np.isfinite(gust) & np.isfinite(wind) & np.isfinite(w0) & (wind != w0)
+    gust = np.where(sc, gust + (wind - w0), gust)
     gust = np.where(np.isfinite(gust) & np.isfinite(wind) & (gust <= wind), np.nan, gust)
     # our type: the plane valid at the end of the hour
     tcode = np.zeros(temp.shape, np.int8)
@@ -1094,8 +1095,8 @@ def ref_place(S, hours, nd, table, j, i, oj, oi, place, clat, clon, g, wins):
                 if f0 > 0 and fin(x[f0 - 1]):
                     x[f0 - 1] = x[f0 - 1] + d[f0] * 0.5
     for q in range(len(hours)):
-        if fin(gust[q]) and fin(wind[q]) and w0[q] > 0 and wind[q] != w0[q]:
-            gust[q] = gust[q] * (wind[q] / w0[q])
+        if fin(gust[q]) and fin(wind[q]) and fin(w0[q]) and wind[q] != w0[q]:
+            gust[q] = gust[q] + (wind[q] - w0[q])
         if fin(gust[q]) and fin(wind[q]) and gust[q] <= wind[q]:
             gust[q] = nan
     def latest(el, h):

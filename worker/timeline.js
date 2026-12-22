@@ -16,7 +16,7 @@
 //   - the amounts are the NWS 6-hour amounts spread evenly over their hours;
 //   - the precipitation type is ours for the hours src.type covers (about 8 to 10 hours, RESEARCH.md section 23), the NWS grid's weather
 //     after that; the radar part (5-minute steps) is not yet in the timeline;
-//   - the gust is the NWS grid's, scaled by our change to the wind speed where ours replaces it (gust over wind kept as in the NWS grid),
+//   - the gust is the NWS grid's, moved by our change to the wind speed where ours replaces it (gust over wind kept as in the NWS grid),
 //     and the direction is the NWS grid's (docs/AUDIT2.md A1);
 //   - the chance of thunder is the NWS grid's, capped at the hour's chance of precipitation (the NBM's), so it is never the higher of the two
 //     (docs/AUDIT2.md A2; the NBM's own thunder replaces it after T8).
@@ -197,10 +197,10 @@ function hoursFrom(src, now) {
     // the hours before our first one (the current hour, while the next issue is not out) lean toward it
     if (first > 0) { fadeBefore(out, first, 'temp', dT0, 1); fadeBefore(out, first, 'dpt', dD0, 1); }
   }
-  // where our wind replaced the NWS grid's, the NWS gust moves with it by the same factor, so the gust stays as far above the wind as the NWS
-  // grid has it (docs/AUDIT2.md A1); a gust that is not above the wind is no gust
+  // where our wind replaced the NWS grid's, the NWS gust moves with it by the same amount, so the gust stays as far above the wind as the NWS
+  // grid has it (docs/AUDIT2.md A1; a factor of the two winds gave 346 mph where the grid's wind was near 0); a gust not above the wind is no gust
   out.forEach((h, i) => {
-    if (h.gust != null && h.wind != null && w0[i] > 0 && h.wind !== w0[i]) h.gust *= h.wind / w0[i];
+    if (h.gust != null && h.wind != null && w0[i] != null && h.wind !== w0[i]) h.gust += h.wind - w0[i];
     if (h.gust != null && h.wind != null && h.gust <= h.wind) h.gust = null;
   });
   return withObs(out, src, now);

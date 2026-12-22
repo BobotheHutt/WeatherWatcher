@@ -29,6 +29,8 @@ precipitation, for hours, days and nights; for nights, amount equal to the sum o
 night of which only its low's hours are left is checked on those hours, as it is summarized. Both remain stopgaps for the sources: the
 store's own gust and the NBM thunder (T8) replace them.
 
+**A1 changed 2026-12-22:** the gust now moves with our wind by the same amount, not the same factor, in the store (`pipeline/store.py`, both its fields and its reference) and in `worker/timeline.js`. Where the NBM wind was near zero the factor was meaningless: at Boise on 2026-12-23 22Z (NBM run 2026-12-21 12Z) the NBM had a 7 mph gust over a wind of 0.07 mph, our days 1 to 3 wind of about 3.5 mph made the gust 346 mph, and the store's check stopped the 15:19Z store run (the store keeps hundredths up to 327.67). With the same amount the gust stays as far above the wind as the NBM has it (here 10.3 mph).
+
 A1, A2 and A7 are small and belong in step 1c. A3, A5 and A8 come with the manifest, step 1b. A4 and A6 need your decision.
 
 ## B. The 5-minute job is already at capacity (measured)
