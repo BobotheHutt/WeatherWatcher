@@ -213,7 +213,7 @@ const hourOf = (t) => +fmt(t, { hour: 'numeric', hourCycle: 'h23' });
 const clock = (t) => fmt(t, { hour: 'numeric', minute: '2-digit' });
 const hourLabel = (t) => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
 
-// the timeline as the page draws it: hours and days in the place's time zone, with the hazards of each; the NWS text quoted apart
+// the timeline as the page draws it: hours and days in the place's time zone, with the hazards of each and the NWS text quoted per day
 function fromTimeline(tl, alerts) {
   const now = Date.now();
   const d = { tz: tl.tz, rel: tl.rel, updated: tl.updated, alerts: alerts || [], now: tl.now, obsWhy: tl.obsWhy, next: tl.next, soon: tl.soon || null, radar: tl.radar || null,
@@ -227,6 +227,7 @@ function fromTimeline(tl, alerts) {
   d.days = tl.days.filter((x) => x.t1 > now).slice(0, 7).map((x) => {
     const k = dayKey(x.t0), hrs = d.hours.filter((h) => h.t >= x.t0 && h.t < x.t1);
     return { ...x, k, hrs, hz: d.hz.filter((z) => z.a < x.t1 && z.b > Math.max(x.t0, now)),
+      dayP: d.periods.find((p) => p.day && dayKey(p.a) === k && p.b > now), nightP: d.periods.find((p) => !p.day && dayKey(p.a) === k && hourOf(p.a) >= 12),
       snowy: hrs.some((h) => h.pop >= 30 && snowy(h)),
       name: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'short' }), long: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'long' }),
       date: fmt(x.t0 + 12 * H1, { month: 'short', day: 'numeric' }) };
@@ -1039,7 +1040,7 @@ function dragScroll(sc) {
   $('prevH').onclick = () => scrollStrip(sc.scrollLeft - 6 * COL);
   $('nextH').onclick = () => scrollStrip(sc.scrollLeft + 6 * COL);
 }
-// the details of the day in view: summary, alerts, numbers
+// the details of the day in view: summary, alerts, numbers, the forecasters' text
 function renderDetail(d) {
   const x = d.days.find((dd) => dd.k === S.day); if (!x) return;
   const today = x === d.days[0];
@@ -1059,6 +1060,9 @@ function renderDetail(d) {
     ['Daylight', dl ? `${Math.floor(dl / 60)} h ${Math.round(dl % 60)} min` : '–'],
   ];
   $('dayFacts').innerHTML = facts.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+  const link = `https://forecast.weather.gov/MapClick.php?lat=${S.loc.lat}&lon=${S.loc.lon}`;
+  const qt = [x.dayP, x.nightP].filter(Boolean);
+  $('dayText').innerHTML = qt.length ? '<p class="note">National Weather Service forecast:</p>' + qt.map((p) => `<p><a href="${link}" rel="noopener">${esc(p.name)}</a>${esc(p.text)}</p>`).join('') : '';
 }
 function hourChart(d, hrs, rows, more = S.more, C = COL) {
   if (!hrs.length) return '<p class="note">No hourly values.</p>';
