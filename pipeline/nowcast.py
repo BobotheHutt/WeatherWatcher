@@ -52,15 +52,22 @@ R_EARTH = 6378137.0
 cv2.setNumThreads(2)
 
 
-def http(url, tries=3):
-    for k in range(tries):
+# NOAA's bucket listings fail now and then for longer than a few seconds and less than 5 minutes ("404 Not Found" for the whole
+# bucket: 2026-12-20 16:10 and 21:05Z, 2026-12-21 17:40Z); a listing waits up to about 2 minutes before the run gives up.
+LIST_PAUSES = (5, 15, 30, 60)
+
+
+def http(url, tries=3, pauses=None):
+    pauses = list(pauses) if pauses else [1 + k for k in range(tries - 1)]
+    for k in range(len(pauses) + 1):
         try:
             # a named client: Cloudflare refuses the default Python one at data.weatherwatcher.net (the model download)
             return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher.net'}), timeout=60).read()
-        except Exception:
-            if k == tries - 1:
+        except Exception as e:
+            if k == len(pauses):
                 raise
-            time.sleep(1 + k)
+            print(f'{url[:120]}: {e}; trying again in {pauses[k]} s', flush=True)
+            time.sleep(pauses[k])
 
 
 def list_day(day, pfx=PFX):
@@ -69,7 +76,7 @@ def list_day(day, pfx=PFX):
         u = f"{BASE}/?list-type=2&prefix={pfx}{day:%Y%m%d}/&max-keys=1000"
         if tok:
             u += '&continuation-token=' + urllib.parse.quote(tok)
-        r = ET.fromstring(http(u))
+        r = ET.fromstring(http(u, pauses=LIST_PAUSES))
         keys += [c.find('s:Key', NS).text for c in r.findall('s:Contents', NS)]
         t = r.find('s:NextContinuationToken', NS)
         if t is None:

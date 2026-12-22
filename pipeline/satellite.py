@@ -11,7 +11,7 @@ feathered. The result is resampled to the map's Web Mercator rectangle (the MRMS
 Output: one WebP image per frame and size, sat/v2/<YYYYmmddHHMM>-<n|r>.webp; the top half holds the cloud opacity, the bottom half
 the shade (two gray images, so that lossy compression does not mix them). main() adds the list of frames to meta.json as meta['sat'].
 """
-import os, io, json, re, argparse, datetime as dt, urllib.request, urllib.parse
+import os, io, json, re, time, argparse, datetime as dt, urllib.request, urllib.parse
 import numpy as np, cv2, h5py
 from pyproj import Transformer
 
@@ -28,20 +28,28 @@ MAX_NEW = 6                                     # frames made per run, newest fi
 H_SAT = 35786023.0
 
 
-def http(url, tries=3):
-    for k in range(tries):
+# NOAA's bucket listings fail now and then for longer than a few seconds and less than 5 minutes ("404 Not Found" for the whole
+# bucket: 2026-12-21 11:15, 11:50 and 19:30Z, 2026-12-22 01:40Z); a listing waits up to about 2 minutes before the run gives up.
+LIST_PAUSES = (5, 15, 30, 60)
+
+
+def http(url, tries=3, pauses=None):
+    pauses = list(pauses) if pauses else [1 + k for k in range(tries - 1)]
+    for k in range(len(pauses) + 1):
         try:
             return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
-        except Exception:
-            if k == tries - 1:
+        except Exception as e:
+            if k == len(pauses):
                 raise
+            print(f'{url[:120]}: {e}; trying again in {pauses[k]} s', flush=True)
+            time.sleep(pauses[k])
 
 
 def list_keys(bucket, prefix):
     out, token = [], None
     while True:
         u = f'https://{bucket}.s3.amazonaws.com/?list-type=2&prefix={prefix}' + (f'&continuation-token={urllib.parse.quote(token)}' if token else '')
-        x = http(u).decode()
+        x = http(u, pauses=LIST_PAUSES).decode()
         out += re.findall(r'<Key>([^<]+)</Key>', x)
         m = re.search(r'<NextContinuationToken>([^<]+)<', x)
         if not m:
