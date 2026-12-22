@@ -3379,6 +3379,11 @@ held out: measured 23.4 / 13.4 in; as today 40.9 / 51.2 in; by the corrected cha
 and [+0.0012, +0.0037] in an hour). So the radar file carries the scaling without the snow part for hours with a share of snow (`soon.py` "amounts"), and
 the Worker and the snow maps use it. The current hour keeps the ratio of its two chances.
 
+**The whole build against the live code** (contiguous US, the same hour and radar run, 2,409 stations, 416,757 hours): temperature, wind and type
+unchanged; hours with no snow changed at 220 of 284,982; mostly snow hours' mean chance 5 to 12%, hours with a snow icon 6,391 to 17,663; snowfall in the
+radar hours 80.2 to 78.8 in over all places and the same in every later hour; the end of "Coming up" moved at 242 of 1,866 places. The store took 750 s
+against 761 s (four processes, this machine), 958 against 948 MB; the radar file 13.9 against 12.6 MB; the hourly NBM job 35 s. Every gate passes.
+
 **Open.**
 - High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).
 - The map and the hours are still two fits in snow; 12% of the places above remain.
