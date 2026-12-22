@@ -3265,6 +3265,44 @@ more had an hour's chance under 10%. Over the past runs, where the map drew such
 hour's chance 0 to 5%, 16% / 30%; 5 to 10%, 41% / 43%; 10 to 30%, 51% / 57%; 30 to 60%, 89% / 86%. The hour's chance (section 49) is fitted to
 0.01 in or more, which light snow often misses. Open: the owner's decision.
 
+## 52. "Right now" estimated at the place (2026-12-22): passes on held-out dates; not built into the site
+
+**Why.** The owner saw 28° for Richland, WA with 35.6° reported at Richland's own airport 3 km away. The page copied Tri-Cities Airport's
+report (12 km): the Worker considers only the stations the NWS lists for the grid cell, and that list leaves out KRLD. The rule had never
+been scored (VERIFICATION product 9, gap 8), and SYSTEM.md Part 8 had it marked "Replace".
+
+**Method.** At the place: 0.2 HRRR + 0.8 NBM (interpolated in time; the runs of T-1h and T-2h) plus the kriged errors of the latest reports of
+the 24 nearest stations (METAR and specials, not older than 90 minutes, each compared with the model at its own report time). Covariance of the
+errors: [2.5 exp(-d/30) + 2.3 exp(-d/150) + 1.3 exp(-d/3)] exp(-dz/800) exp(-dt/600) + 0.2 on the diagonal (km, m, minutes); for wind the
+3 km part is 4 exp(-d/4) and the diagonal 2. The settings between them change the error by 0.01 to 0.02. `research/now/`.
+
+**Test.** 2025, four hours a day rotating through all 24. The truth is a station's own report; only reports at least 5 to 10 minutes older are
+used. "Hidden": the station itself is left out (a place away from a station). "Visible": its earlier reports are used (a place at a station).
+Development: the 8th and 22nd. Held-out: the 15th of each month, scored once after the form was frozen (12 days, 48 hours, about 34,000
+reports per variable that have another station within 30 km and 300 m). "Nearest" is the site's rule without the NWS list, and with the
+5-minute airport readings where they exist, so it is a little better than the live rule.
+
+| Held-out, hidden | Nearest station | NBM | HRRR | New | New minus nearest without 5-minute readings, 95% |
+|---|---|---|---|---|---|
+| Temperature, MAE deg F | 2.06 | 1.91 | 1.82 | **1.30** | -0.93 to -0.76 |
+| over 5 deg F off | 7.8% | 5.7% | 5.0% | **1.8%** | |
+| Temperature, west of 104 W | 2.59 | 2.06 | 2.06 | **1.57** | |
+| Dew point, MAE deg F | 2.18 | 2.02 | 2.19 | **1.52** | -0.73 to -0.66 |
+| Wind, MAE kt | 2.65 | 2.20 | 2.44 | **1.92** | -0.84 to -0.74 |
+
+Visible (at the station), against repeating its last report: temperature 0.74 against 0.92 (0.77 with the 5-minute readings), dew point 0.75
+against 0.74 (0.66), wind 1.56 against 1.64 (1.50). So at an airport with 5-minute readings the temperature is even and the dew point and
+wind are slightly worse than copying them.
+
+**Against NOAA's 15-minute analysis (RTMA-RU)**, moved on by the HRRR, development dates, temperature: 1.44 and 1.51 on the two halves, against
+1.29 and 1.34 to 1.36 for this method, although the analysis had already used the hidden station's earlier reports.
+
+**Richland, 2026-12-22:** 31.6 at 10:05, 32.7 at 10:20, 34.1 at 10:40 AM (KRLD 32.5, 34.0, 35.6). With KRLD left out it gives 29.0, 29.6, 30.3:
+the station is what matters there.
+
+**Not tested:** places without any instrument (the truth is always a station); sky, visibility, gusts and wind direction; how the estimate joins
+the hours after it. Reports arriving more than 10 minutes late were not simulated.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
