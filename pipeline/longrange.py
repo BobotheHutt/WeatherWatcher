@@ -37,6 +37,8 @@ LONG_END = 360                                # minutes: the last blend frame is
 MODEL_HOURS = True                            # the blend with the HRRR to about 6 hours: off in step 6 (the store's 50% hours to 48 hours),
                                               # back on 2026-12-22 by the owner's decision (docs/AUDIT3.md) until the map's chance shading is tested
 SIG, DS, CAP, TAU, TB = 16, 4, 40, 6.0, 3.0   # frozen settings (RESEARCH.md section 4)
+RAMP = False                                  # frames every 5 minutes from 125 minutes to the first whole hour, the HRRR's weight rising from 0 at
+                                              # 2 hours to the blend's own at that hour (research/t9h.py; off until its held-out check passes)
 OUTSIDE = 255
 
 
@@ -252,6 +254,35 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, c
         fl = offset(model_now, cur)
         lut = value_map(model_now, cur, mask0)
         prev, prev_m, mframes = extrap_at(RADAR_END), RADAR_END, []
+        if RAMP:                                    # the ramp from the radar forecast at 2 hours into the blend at the first whole hour
+            fm = (first - t0).total_seconds() / 60
+            prev_h = first - dt.timedelta(hours=1)
+            fa_fh = int((prev_h - run).total_seconds() // 3600)
+            def hfield(fh, Lh):
+                Hv = refc(run, fh); ins = Hv != OUTSIDE
+                f = move(np.where(ins, Hv, 0).astype(np.float32), fl, math.exp(-Lh / TAU))
+                return lut[np.rint(np.clip(f, 0, 95)).astype(int)], ins
+            a_end = math.exp(-(fm / 60) / TB)
+            Fa = Fb = None
+            for L in range(RADAR_END + 5, int(fm), 5):
+                if Fa is None:
+                    Fa, ia = hfield(fa_fh, (prev_h - t0).total_seconds() / 3600); Fb, ib = hfield(fhs[first], fm / 60)
+                u = (L - (prev_h - t0).total_seconds() / 60) / 60.0
+                f = (1 - u) * Fa + u * Fb
+                a = 1 - (1 - a_end) * (L - RADAR_END) / (fm - RADAR_END)
+                ext = extrap_at(L)
+                g = N.prob_match((a * ext + (1 - a) * f).astype(np.float32), (ext if a >= 0.5 else f).astype(np.float32))
+                name = f'r{L}'
+                emit(name, g, ((cov0 > 0) & ia & ib & mask0).astype(np.uint8))
+                mframes.append({'name': name, 'minutes': L, 'kind': 'fcst', 'time': (t0 + dt.timedelta(minutes=L)).isoformat() + 'Z', 'ramp': round(a, 4)})
+                if snow is not None and 'f120' in snow:
+                    try:
+                        if 'sn_first' not in locals():
+                            sn_first = csnow(run, fhs[first])
+                        snow[name] = a * snow['f120'] + (1 - a) * sn_first
+                    except Exception:
+                        pass
+                prev, prev_m = g, L
         for v in valid:
             Hv = refc(run, fhs[v])
             inside = Hv != OUTSIDE
