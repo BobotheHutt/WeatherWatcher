@@ -38,7 +38,7 @@ The timeline (`worker/timeline.js`, SYSTEM.md Part 10) was meant to be the one s
 | 7 | Rain end time "ending in about N min" | radar | the timeline's spell end in "Coming up" ("ending around ...") | timeline hours (NBM chance) | Yes |
 | 8 | Hour chance | NBM | the hour's amount (drops) and the day's amount | NWS QPF, spread evenly over 6 hours | Yes: a low chance with an amount, or a high chance with none |
 | 9 | Hour type, first 10 hours | ours (`ptype`) | the hour type after that, and the NWS words for the day | NWS grid weather | Yes, at the handover |
-| 10 | Day and night words in the Week view | timeline | the NWS written forecast, quoted under them until 2026-12-22; now in its own section under the hours (REDESIGN step 7), never beside our numbers | NWS forecast office text | Yes (the text is labeled as the NWS's) |
+| 10 | Day and night words in the Week view | timeline | the NWS written forecast, quoted under them until 2026-12-22; removed from the page (REDESIGN step 7) | NWS forecast office text | Yes (the text is labeled as the NWS's) |
 | 11 | Radar map, model hours (2 to 6 hours ahead) | HRRR precipitation categories, blended from the radar | the hours' chance at the place | NBM | Yes: the map can show rain at 3 hours with 10% in the hour |
 | 12 | Cloud layer forecast | satellite images moved along their motion | the hours' cloud cover and sky words | NWS grid sky cover | Yes |
 | 13 | Snow map, next 24/48/72 h, and ski area amounts | NDFD file (`snowmap.py`) | the hours' and days' snow amounts | NWS grid via api.weather.gov | Usually close (same NDFD), but different issues and timing |

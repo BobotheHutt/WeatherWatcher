@@ -311,7 +311,7 @@ function renderAll() {
   if (z) { $('hAlert').style.setProperty('--a', hzColor(z.sig, z.name)); $('hAlert').style.setProperty('--s', SEV[z.sig] || SEV.S); $('hAlert').dataset.alert = z.alert.id; $('hAlert').innerHTML = `<i></i><span>${esc(z.name)}</span>`;
     $('hAlert').setAttribute('aria-label', z.name + ', read the statement'); }
   showFoot();
-  renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); renderNws(d); loadClimate(d); renderPlaceClimate(); if (S.view === 'almanac') loadAlmanac(d);
+  renderAlerts(d); renderNow(d); renderNext(d); renderWeek(d); loadClimate(d); renderPlaceClimate(); if (S.view === 'almanac') loadAlmanac(d);
   onPageScroll();
 }
 // Today: the next 24 hours, from the current hour, in the same rows as the week's hours
@@ -1060,14 +1060,6 @@ function renderDetail(d) {
   ];
   $('dayFacts').innerHTML = facts.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
 }
-// the NWS forecast office's text, quoted in its own section and never next to our numbers (docs/REDESIGN.md section 6, step 7)
-function renderNws(d) {
-  const now = Date.now(), ps = d.periods.filter((p) => p.b > now && p.text);
-  $('nwscard').hidden = !ps.length; if (!ps.length) return;
-  const link = `https://forecast.weather.gov/MapClick.php?lat=${S.loc.lat}&lon=${S.loc.lon}`;
-  $('nwsText').innerHTML = ps.map((p) => `<p><b>${esc(p.name)}</b>${esc(p.text)}</p>`).join('')
-    + `<p class="note"><a href="${link}" rel="noopener">This forecast on weather.gov</a></p>`;
-}
 function hourChart(d, hrs, rows, more = S.more, C = COL) {
   if (!hrs.length) return '<p class="note">No hourly values.</p>';
   const n = hrs.length, W = n * C + PAD, y0 = {}, rh = {}; let H = 0;
@@ -1166,7 +1158,7 @@ function staleNote(failed) {
 }
 function busy(on) { $('busy').hidden = !on; }
 async function loadForecast() {
-  if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'nwscard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
+  if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc, key = placeKey();
   $('intro').hidden = true;
   if (P.key !== key) { restoreParts(key); F.data = null; if (P.tl) compose(); }
