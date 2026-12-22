@@ -38,7 +38,8 @@ MODEL_HOURS = True                            # the blend with the HRRR to about
                                               # back on 2026-12-22 by the owner's decision (docs/AUDIT3.md) until the map's chance shading is tested
 SIG, DS, CAP, TAU, TB = 16, 4, 40, 6.0, 3.0   # frozen settings (RESEARCH.md section 4)
 RAMP = False                                  # frames every 5 minutes from 125 minutes to the first whole hour, the HRRR's weight rising from 0 at
-                                              # 2 hours to the blend's own at that hour (research/t9h.py; off until its held-out check passes)
+                                              # 2 hours to the blend's own at that hour, the value distribution moving from the radar forecast's to
+                                              # the HRRR's over the same frames (research/t9h.py; off until its held-out check passes)
 OUTSIDE = 255
 
 
@@ -209,6 +210,20 @@ def value_map(model_now, obs_now, mask):
     return np.searchsorted(co, cm, side='left').clip(0, 95).astype(np.float32)
 
 
+def prob_match_mix(raw, ext, f, q):
+    """keep the spatial pattern of raw, take the value distribution q x (the radar forecast's) + (1 - q) x (the HRRR field's), quantile by
+    quantile (nowcast.prob_match with a mixed target; q = 1 or 0 is matching to one member)"""
+    m = (raw > 0.5) | (ext > 0.5) | (f > 0.5)
+    if not m.any():
+        return raw
+    tv = q * np.sort(ext[m]) + (1 - q) * np.sort(f[m])
+    order = np.argsort(raw[m], kind='stable')
+    out, tmp = np.zeros_like(raw), np.empty_like(tv)
+    tmp[order] = tv
+    out[m] = tmp
+    return out
+
+
 def pair_motion(a, b, minutes):
     """motion from frame a to frame b (0.04 degree grid), as cells per 10 minutes, smoothed like the radar forecast's motion"""
     from nowcast import img8, SIG_FLOW
@@ -254,36 +269,54 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, c
         fl = offset(model_now, cur)
         lut = value_map(model_now, cur, mask0)
         prev, prev_m, mframes = extrap_at(RADAR_END), RADAR_END, []
-        if RAMP:                                    # the ramp from the radar forecast at 2 hours into the blend at the first whole hour
-            fm = (first - t0).total_seconds() / 60
-            prev_h = first - dt.timedelta(hours=1)
-            fa_fh = int((prev_h - run).total_seconds() // 3600)
+        ramp_end, skipped = None, None
+        if RAMP:                                    # the ramp from the radar forecast at 2 hours into the blend at a whole hour
+            # it ends at the first whole hour at least 30 minutes after 2 hours (the first one, or the next when the first comes sooner:
+            # a ramp of 5 to 25 minutes made the largest changes, research/t9h.py on the development dates); a first hour inside the
+            # ramp is not drawn (its file is kept for the comparison of the research script)
+            ramp_end = first if (first - t0).total_seconds() / 60 - RADAR_END >= 30 else first + dt.timedelta(hours=1)
+            if ramp_end not in fhs:
+                ramp_end = first
+            fm = (ramp_end - t0).total_seconds() / 60
             def hfield(fh, Lh):
                 Hv = refc(run, fh); ins = Hv != OUTSIDE
                 f = move(np.where(ins, Hv, 0).astype(np.float32), fl, math.exp(-Lh / TAU))
                 return lut[np.rint(np.clip(f, 0, 95)).astype(int)], ins
+            hrs, hcache = {}, {}
+            def hat(v):                             # the HRRR field valid at whole hour v, moved and mapped; cached
+                if v not in hcache:
+                    fh = fhs.get(v, int((v - run).total_seconds() // 3600))
+                    hcache[v] = hfield(fh, (v - t0).total_seconds() / 3600)
+                return hcache[v]
             a_end = math.exp(-(fm / 60) / TB)
-            Fa = Fb = None
             for L in range(RADAR_END + 5, int(fm), 5):
-                if Fa is None:
-                    Fa, ia = hfield(fa_fh, (prev_h - t0).total_seconds() / 3600); Fb, ib = hfield(fhs[first], fm / 60)
-                u = (L - (prev_h - t0).total_seconds() / 60) / 60.0
+                tL = t0 + dt.timedelta(minutes=L)
+                ha = tL.replace(minute=0, second=0, microsecond=0); hb = ha + dt.timedelta(hours=1)
+                (Fa, ia), (Fb, ib) = hat(ha), hat(hb)
+                u = (tL - ha).total_seconds() / 3600
                 f = (1 - u) * Fa + u * Fb
                 a = 1 - (1 - a_end) * (L - RADAR_END) / (fm - RADAR_END)
                 ext = extrap_at(L)
-                g = N.prob_match((a * ext + (1 - a) * f).astype(np.float32), (ext if a >= 0.5 else f).astype(np.float32))
+                # the value distribution moves gradually from the radar forecast's to the one the first whole-hour frame is matched to
+                # (the member with the larger weight there), so no frame switches it (RESEARCH 50: the switch at a = 0.5 made the ramp's
+                # largest change); q runs from 1 at 120 minutes to the end value at the first whole hour
+                q_end = 1.0 if a_end >= 0.5 else 0.0
+                q = 1 - (1 - q_end) * (L - RADAR_END) / (fm - RADAR_END)
+                g = prob_match_mix((a * ext + (1 - a) * f).astype(np.float32), ext.astype(np.float32), f.astype(np.float32), q)
                 name = f'r{L}'
                 emit(name, g, ((cov0 > 0) & ia & ib & mask0).astype(np.uint8))
-                mframes.append({'name': name, 'minutes': L, 'kind': 'fcst', 'time': (t0 + dt.timedelta(minutes=L)).isoformat() + 'Z', 'ramp': round(a, 4)})
+                mframes.append({'name': name, 'minutes': L, 'kind': 'fcst', 'time': (t0 + dt.timedelta(minutes=L)).isoformat() + 'Z', 'ramp': round(a, 4), 'match': round(q, 4)})
                 if snow is not None and 'f120' in snow:
                     try:
                         if 'sn_first' not in locals():
-                            sn_first = csnow(run, fhs[first])
+                            sn_first = csnow(run, fhs[ramp_end])
                         snow[name] = a * snow['f120'] + (1 - a) * sn_first
                     except Exception:
                         pass
                 prev, prev_m = g, L
         for v in valid:
+            if ramp_end is not None and v < ramp_end:   # a whole hour inside the ramp: written for the comparison, not drawn
+                skipped = v
             Hv = refc(run, fhs[v])
             inside = Hv != OUTSIDE
             mins = (v - t0).total_seconds() / 60
@@ -295,6 +328,9 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, c
             g = N.prob_match((a * ext + (1 - a) * f).astype(np.float32), (ext if a >= 0.5 else f).astype(np.float32))
             name = f'm{int(round(mins))}'
             emit(name, g, ((cov0 > 0) & inside & mask0).astype(np.uint8))
+            if skipped == v:
+                out['ramp_skipped'] = {'name': name, 'minutes': int(round(mins))}
+                continue
             save_flow(name, pair_motion(prev, g, mins - prev_m))
             mframes.append({'name': name, 'minutes': int(round(mins)), 'kind': 'model', 'time': v.isoformat() + 'Z', 'flow': name})
             if snow is not None or cats is not None:

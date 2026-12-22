@@ -16,8 +16,9 @@ Scores: CSI, POD, FAR and bias at 20 and 30 dBZ; FSS at about 31 and 92 km (7 an
 dates. Smoothness over 110 minutes to the first whole hour, inside the area every frame covers: the share of drawn pixels (10 dBZ and
 up) that change between consecutive 5-minute frames, its largest value per run and its mean.
 
-    python3 t9h.py run [N]     -> $WW_DATA/t9h/<run>.npz
-    python3 t9h.py score       -> results/t9h.json
+    [T9H_TAG=_v2dev T9H_PART=dev] python3 t9h.py run [N] [K]   -> $WW_DATA/t9h<TAG>/<run>.npz (K: the first K issue times only)
+    [T9H_TAG=...] python3 t9h.py score                           -> results/t9h<TAG>.json
+Version 2 (after RESEARCH 50): the value distribution moves from the radar forecast's to the HRRR's over the ramp (longrange.prob_match_mix).
 """
 import sys, os, json, glob, shutil, tempfile, subprocess, datetime as dt, concurrent.futures as cf
 import numpy as np
@@ -27,7 +28,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import t3
 
-OUT = f'{t3.DATA}/t9h'
+OUT = f'{t3.DATA}/t9h' + os.environ.get('T9H_TAG', '')    # T9H_TAG: a separate folder per version and part (e.g. _v2dev, _v2)
 THR = (20, 30)
 WIN = (7, 21)
 
@@ -45,6 +46,9 @@ def frame(d, name):
     return a[..., 0] if a.ndim == 3 else a
 
 
+val = lambda c: np.where(c > 0, c.astype(np.float32) - 1, 0)
+
+
 def sample(t0, out):
     sys.path.insert(0, os.path.join(ROOT, 'pipeline'))
     import nowcast as N
@@ -56,9 +60,15 @@ def sample(t0, out):
     rs = sorted((f for f in L['frames'] if f['name'].startswith('r')), key=lambda f: f['minutes'])
     if not ms or not rs:
         raise RuntimeError('no model or ramp frames')
-    first = ms[0]; fm = first['minutes']
-    f120, mF = frame(base, 'f120'), frame(base, first['name'])
-    val = lambda c: np.where(c > 0, c.astype(np.float32) - 1, 0)
+    end = ms[0]; fm = end['minutes']                      # the ramp ends at the first drawn whole hour
+    sk = L.get('ramp_skipped')                              # a whole hour inside the ramp (version 2), drawn by today's map
+    f120, mF = frame(base, 'f120'), frame(base, end['name'])
+    knots = [(120, f120)] + ([(sk['minutes'], frame(base, sk['name']))] if sk else []) + [(fm, mF)]
+    def today(L):                                           # today's map: in-place cross-fade between its frames (120, whole hours)
+        for (La, A), (Lb, Bf) in zip(knots, knots[1:]):
+            if La <= L <= Lb:
+                w = (L - La) / (Lb - La)
+                return np.where((A > 0) & (Bf > 0), 1 + (1 - w) * val(A) + w * val(Bf), 0)
     maps = N.mercator_maps()
     keys = {}
     for d in {t0.date(), (t0 + dt.timedelta(hours=4)).date()}:
@@ -77,8 +87,7 @@ def sample(t0, out):
     acc = {v: [] for v in ('cur', 'ramp')}
     for L in Ls:
         o = truth(L)
-        w = (L - 120) / (fm - 120)
-        cur = np.where((f120 > 0) & (mF > 0), 1 + (1 - w) * val(f120) + w * val(mF), 0)
+        cur = today(L)
         ramp = frame(base, f'r{L}').astype(np.float32) if L < fm else mF.astype(np.float32)
         for nm, fc in (('cur', cur), ('ramp', ramp)):
             row = []
@@ -103,12 +112,13 @@ def sample(t0, out):
             if c is None:
                 continue
             seq_c.append(c > 1); seq_r.append(c > 1); continue
-        w = (L - 120) / (fm - 120)
-        seq_c.append(np.where((f120 > 0) & (mF > 0), (1 - w) * val(f120) + w * val(mF), 0) >= 10)
+        seq_c.append(today(L) > 10.5)
         seq_r.append((frame(base, f'r{L}') if L < fm else mF) > 1)
     # inside the area every frame covers (the blend has no coverage outside the HRRR domain, the radar forecast has; that edge is the
     # same in both maps and is reported apart as the share of drawn pixels at 120 minutes that lie outside it)
     allc = (f120 > 0) & (mF > 0)
+    for _, K in knots:
+        allc &= K > 0
     for f in rs:
         allc &= frame(base, f['name']) > 0
     ch = lambda s: [float(((s[i] ^ s[i - 1]) & allc).sum() / max(1.0, ((s[i] & allc).sum() + (s[i - 1] & allc).sum()) / 2)) for i in range(1, len(s))]
@@ -181,7 +191,7 @@ def score():
                      'drawn_outside_blend_area_at_120_median': round(float(np.median([float(z['outside']) for _, z in rows])), 4)}
     res['cur'] = {k: round(v, 4) for k, v in res['cur'].items()}; res['ramp'] = {k: round(v, 4) for k, v in res['ramp'].items()}
     os.makedirs(t3.RES, exist_ok=True)
-    json.dump(res, open(f'{t3.RES}/t9h.json', 'w'), indent=1)
+    json.dump(res, open(f"{t3.RES}/t9h{os.environ.get('T9H_TAG', '')}.json", 'w'), indent=1)
     print(json.dumps(res, indent=1))
 
 
@@ -191,7 +201,10 @@ if __name__ == '__main__':
         one(sys.argv[2], sys.argv[3])
     elif what == 'run':
         os.makedirs(OUT, exist_ok=True)
-        jobs = [f'{t:%Y%m%d%H%M}' for d in t3.HELD for t in t3.issues(d)]
+        part = os.environ.get('T9H_PART', 'held')         # 'dev': the development dates (t3.DEV), for developing the ramp
+        jobs = [f'{t:%Y%m%d%H%M}' for d in (t3.DEV if part == 'dev' else t3.HELD) for t in t3.issues(d)]
+        if os.environ.get('T9H_EVERY'):                    # a spread sample: every k-th issue time
+            jobs = jobs[::int(os.environ['T9H_EVERY'])]
         if len(sys.argv) > 3:
             jobs = jobs[:int(sys.argv[3])]
         with cf.ThreadPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 3) as ex:
