@@ -6,11 +6,11 @@ same quantity for the same place and time from different sources, so they can di
 
 **Status 2026-12-21.** Step 5 of `docs/REDESIGN.md` (built and checked on the working branch, not yet live) removes the causes of rows 1 to 7
 and 14: the radar part is in the timeline, the page reads only the timeline, and the map draws the same states, with the type and
-level of the store cell the timeline reads at each point. Step 6 (built and checked on the working branch, not yet live) removes the
-cause of row 11: after the radar part the map draws where the hour's chance is 50% or more, from the same store values the place's hours
-read, and the snow maps' next 24 to 72 hours are the places' hourly snowfall summed. Accepted by the owner 2026-12-21: the map is read
-smoothly between the 2.5 km cells and moved along the motion between hours, so within about one cell of an edge, and between hours, it can
-differ from the place (exact at each hour's start at every cell center).
+level of the store cell the timeline reads at each point. Step 6 (live 2026-12-22 00:35Z) removed the cause of row 11 by drawing the store's 50% hours to 48 hours; the owner took that off
+the same day (`docs/AUDIT3.md`: a 50% area draws about half the precipitation, the yes-or-no cutoff the owner had rejected), and the map
+is back to its frames before step 6: our states to the end of the fifth whole hour, then the HRRR blend's last hour or two, to about 6.5
+hours. **Row 11 is a known mismatch again for those frames**, accepted by the owner until the map draws the chance itself (shaded, from
+the same store values the hours read), which is tested before it ships. The cloud cover to 48 hours and the snow maps of step 6 stay.
 
 ## The cause is the design
 
@@ -39,7 +39,7 @@ The timeline (`worker/timeline.js`, SYSTEM.md Part 10) was meant to be the one s
 | 8 | Hour chance | NBM | the hour's amount (drops) and the day's amount | NWS QPF, spread evenly over 6 hours | Yes: a low chance with an amount, or a high chance with none |
 | 9 | Hour type, first 10 hours | ours (`ptype`) | the hour type after that, and the NWS words for the day | NWS grid weather | Yes, at the handover |
 | 10 | Day and night words in the Week view | timeline | the NWS written forecast quoted beside them (kept by the owner 2026-12-22, REDESIGN step 7) | NWS forecast office text | Yes (the text is labeled as the NWS's) |
-| 11 | Radar map, model hours (2 to 6 hours ahead) | HRRR precipitation categories, blended from the radar | the hours' chance at the place | NBM | Yes: the map can show rain at 3 hours with 10% in the hour |
+| 11 | Radar map, model hours (after our states, to about 6.5 hours) | HRRR precipitation categories, blended from the radar | the hours' chance at the place | NBM | Yes: the map can show rain with 10% in the hour (back 2026-12-22 by the owner's decision, until the chance shading) |
 | 12 | Cloud layer forecast | satellite images moved along their motion | the hours' cloud cover and sky words | NWS grid sky cover | Yes |
 | 13 | Snow map, next 24/48/72 h, and ski area amounts | NDFD file (`snowmap.py`) | the hours' and days' snow amounts | NWS grid via api.weather.gov | Usually close (same NDFD), but different issues and timing |
 | 14 | Map card words (double click) | timeline now word, replaced by sky words where radar is dry | the radar at the spot shown under the card | radar | Partly fixed: dry case only; wet radar with a dry timeline is not handled |

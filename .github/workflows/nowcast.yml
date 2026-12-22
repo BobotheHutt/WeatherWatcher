@@ -5,7 +5,7 @@ name: Nowcast
 # part at the version it names. The Cloudflare Worker starts this workflow every 5 minutes through workflow_dispatch; GitHub's own
 # schedule is only a slow backup, because scheduled runs are not reliable on this account. Each run's files, under radar/v3/<issue time>/
 # (kept three hours): meta.json, motion.json, the frames to 90 minutes (now/regional, now/national), the frames beyond 90 minutes
-# (pipeline/longrange.py: radar extrapolation to 2 hours; since docs/REDESIGN.md step 6 the map draws the store's hours after it), the precipitation estimate's
+# (pipeline/longrange.py: radar extrapolation to 2 hours, then the radar handed over to the HRRR to about 6 hours), the precipitation estimate's
 # frames (precip/) and the 90-minute file for the Worker (soon.bin). The 1 km loop of the map (pipeline/fine.py): one file per MRMS scan in
 # radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/ (kept one hour). Each run also records its radar
 # forecast at every station in record/radar/ (pipeline/record.py; kept, for scoring), and the runs of the last 20 minutes of each hour the

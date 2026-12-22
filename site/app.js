@@ -1249,18 +1249,16 @@ async function getMeta1() {
   if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
   stageCycle(meta); return false;
 }
-// The map's frames (steps 5c and 6). Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the change to the NBM (from
-// 125 minutes to the end of the fifth whole hour: our states, drawn where wet in the kind and level of the store hour at each point, as at
-// the place; not moved between frames), then the store's hours to 48 hours (rule 3: drawn where the hour's chance is 50% or more, in its
-// kind and level; between two hours their chances blended in place). Radar: the observed scans only.
-const MAP_HOURS = 48;
+// The map's frames (step 5c). Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the change to the NBM (from 125
+// minutes to the end of the fifth whole hour: our states, drawn where wet in the kind and level of the store hour at each point, as at the
+// place; not moved between frames), then the HRRR blend's hours to about 6 hours (pipeline/longrange.py). The store's hours to 48 hours
+// (step 6, drawn at 50%) are not drawn since 2026-12-22, by the owner's decision (docs/AUDIT3.md), until the chance shading is tested.
+const MAP_HOURS = 48;          // the cloud cover's hours after the newest satellite image (step 6)
 function prepMeta(meta) {
   let F = meta.frames.slice().sort((a, b) => a.minutes - b.minutes);
-  // the radar forecast from 95 to 120 minutes comes with the run's long entry (pipeline/longrange.py)
-  const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > F[F.length - 1].minutes && f.minutes <= 120 && !/^m/.test(f.name)) : [];
+  const L = meta.long && Array.isArray(meta.long.frames) ? meta.long.frames.filter((f) => f.minutes > F[F.length - 1].minutes) : [];
   meta._long = new Set(L.map((f) => f.name));
-  const all = F.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
-  meta._raw = all.filter((f) => f.minutes <= 0);
+  meta._raw = F.concat(L.map((f) => ({ ...f, long: true }))).sort((a, b) => a.minutes - b.minutes);
   // the states end with the fifth whole hour after the issue, as at the place (worker/timeline.js radarPart)
   const t0 = Date.parse(meta.issued), lim = (Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3 - t0) / 60000;
   const X = meta.transition, SM = meta.storemap, hrs = SM ? new Set(SM.hours.map(Date.parse)) : null;
@@ -1270,14 +1268,8 @@ function prepMeta(meta) {
   if (tr.some((f) => !hrs.has(f.hour))) tr.length = 0;          // the store's map must hold every hour drawn
   meta._trans = new Set(tr.map((f) => f.name));
   meta._tlast = tr.length ? tr[tr.length - 1].minutes : null;
-  // the store's hours after the states, each drawn at its start (rule 3); only after a complete change to the NBM, and only hours the map holds
-  const hr = [], h6 = Math.floor(t0 / 3600e3) * 3600e3 + 6 * 3600e3;
-  if (tr.length) for (let h = h6; h <= t0 + MAP_HOURS * 3600e3 && hrs.has(h); h += 3600e3) {
-    const d = new Date(h), nm = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}${String(d.getUTCHours()).padStart(2, '0')}`;
-    hr.push({ name: 'h' + nm, minutes: (h - t0) / 60000, kind: 'hour', hour: h });
-  }
-  meta._hfirst = hr.length ? hr[0].minutes : null;
-  meta._frames = all.filter((f) => f.minutes <= 120 && !(tr.length && f.minutes >= tr[0].minutes)).concat(tr, hr).sort((a, b) => a.minutes - b.minutes);
+  meta._hfirst = null;
+  meta._frames = tr.length ? meta._raw.filter((f) => f.minutes < tr[0].minutes || f.minutes > meta._tlast).concat(tr).sort((a, b) => a.minutes - b.minutes) : meta._raw;
 }
 const framesOf = (meta) => (S.raw ? meta._raw : meta._frames);
 function applyMeta(meta) {
@@ -2023,8 +2015,8 @@ function coarseQuad(T, F = S.frames) {      // the frames around T (as finePair)
   let i = 0; while (i < n - 2 && T > F[i + 1].minutes) i++;
   const A = F[i], B = F[i + 1] || A, d = B.minutes - A.minutes, a = Math.max(0, Math.min(1, d > 0 ? (T - A.minutes) / d : 0));
   const w = S.tsm ? [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6] : [0, 1 - a, a, 0];
-  // the change to the NBM and the store's hours are not moved
-  return { frames: [at(i - 1), A, B, at(i + 2)], w, a, flow: B.kind === 'trans' || B.kind === 'hour' ? null : 'fc' };
+  // the change to the NBM and the store's hours are not moved: no motion from its first frame to the model hours
+  return { frames: [at(i - 1), A, B, at(i + 2)], w, a, flow: B.kind === 'model' ? (A.kind === 'trans' ? null : B.flow) : B.kind === 'trans' || B.kind === 'hour' ? null : 'fc' };
 }
 // ---- the store's kind and level per hour on its own grid (pipeline/store.py reg_code; meta.storemap), for the change to the NBM: the map
 // draws each point in the kind and level of the store cell the Worker reads there (worker/index.js lccIJ, rounded), as at the place --------
@@ -2847,12 +2839,13 @@ function showFrame() {
   updateLabels(); if (map) map.triggerRepaint();
 }
 function nearestFrame(T) { let b = 0; S.frames.forEach((f, i) => { if (Math.abs(f.minutes - T) < Math.abs(S.frames[b].minutes - T)) b = i; }); return b; }
-// The timeline: the past hour and the radar forecast to 2 hours at full scale, the change to the NBM (to about 6 hours) at a quarter, the
-// store's hours to 48 hours at a 24th (2.5 units an hour), so the loop spends its time where the frames are 2 to 5 minutes apart. Slider
-// positions are in these units.
+// The timeline: the past hour and the radar forecast to 2 hours at full scale, the hours after that at a quarter, so the loop spends its
+// time where the frames are 2 to 5 minutes apart. Slider positions are in these units. The cloud cover's hours to 48 hours (step 6) are
+// at a 24th after 6 hours (2.5 units an hour).
 const RADAR_END = 120, MODEL_K = 0.25, STATE_END = 360, HOUR_K = 1 / 24, P_STATE = RADAR_END + (STATE_END - RADAR_END) * MODEL_K;
-const tPos = (T) => (T <= RADAR_END ? T : T <= STATE_END ? RADAR_END + (T - RADAR_END) * MODEL_K : P_STATE + (T - STATE_END) * HOUR_K);
-const posT = (p) => (p <= RADAR_END ? p : p <= P_STATE ? RADAR_END + (p - RADAR_END) / MODEL_K : STATE_END + (p - P_STATE) / HOUR_K);
+const longT = () => S.layer === 'clouds';
+const tPos = (T) => (T <= RADAR_END ? T : T <= STATE_END || !longT() ? RADAR_END + (T - RADAR_END) * MODEL_K : P_STATE + (T - STATE_END) * HOUR_K);
+const posT = (p) => (p <= RADAR_END ? p : p <= P_STATE || !longT() ? RADAR_END + (p - RADAR_END) / MODEL_K : STATE_END + (p - P_STATE) / HOUR_K);
 function updateLabels() {
   if (document.activeElement !== $('slider')) $('slider').value = tPos(S.T);
   alTimeChanged();
@@ -2881,7 +2874,7 @@ function preload() {
 }
 // The loop runs on a continuous clock: S.T in minutes from the newest scan. At detail zoom the 1 km frames are morphed, so it plays as motion;
 // zoomed out, the 4.4 km frame nearest the clock is shown. The clock waits when the next 1 km frames are not loaded yet.
-const PLAY_RATE = 240 / 14000;            // timeline units per millisecond: the past hour to 6 hours ahead in about 14 seconds, to 48 hours in about 20
+const PLAY_RATE = 240 / 14000;            // timeline units per millisecond: the past hour to 6 hours ahead in about 14 seconds (the cloud cover to 48 hours in about 20)
 function setPlaying(on) {
   S.playing = on; $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; cancelAnimationFrame(S.raf);
   if (!on) return;
