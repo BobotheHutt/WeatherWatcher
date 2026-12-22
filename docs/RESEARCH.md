@@ -3206,7 +3206,7 @@ about the same in both (157% and 162%: runs with little drawn area, where a smal
 -0.0154 [-0.0179, -0.0118] / -0.0201 [-0.0286, -0.0124]; bias at 20 dBZ 1.16 (today 0.99). The development result holds: about twice as
 smooth, slightly better at the pixel, slightly less neighborhood skill because it draws more area. Not yet on the site.
 
-## 51. The map after 2 hours as one finished field (2026-12-22): shipped by the owner's decision before the held-out check
+## 51. The map after 2 hours as one finished field (2026-12-22): shipped by the owner's decision, then passed the held-out check
 
 The audit of 2026-12-22 found that after 2 hours the map did not draw the blend sections 4, 11, 49 and 50 scored. The page combined the
 blend's reflectivity with our estimate handed over to the HRRR's raw precipitation categories; the categories were not moved by the position
@@ -3230,8 +3230,29 @@ The pictures as drawn (faint color counts as a part), 15 of those runs on 12 dat
 - **Light snow is drawn more weakly:** where stations reported light snow (241 reports, 7 dates) the old map's mean solidity was 0.59, the
   field's 0.33 to 0.36. The fit gives snow too low a chance at the low end (under 5% stated, 14% reported), so snow is drawn solid from a lower
   chance (2 to 15%, a little stronger than the row above; that exact setting was not scored on its own).
-- **Not done yet:** the held-out dates (the 15th), bootstrap intervals, the remaining development runs, the frame-to-frame change over all runs, and a gate that
-  compares the field with the hours. The hours keep section 49's chance, from the same sources but a separate fit.
+- **Not done yet:** the remaining development runs, the frame-to-frame change over all runs, and a gate that compares the field with the hours. The hours keep section 49's chance, from the same sources but a separate fit.
+
+**Held out, scored once with the live settings** (the 15ths of May to December 2026; 31 runs, 8 dates; a 32nd, 2026-10-15 08:05, failed to
+run and its cause was not looked into). Live minus the map until now, 95% bootstrap intervals over dates:
+
+| Against the MRMS flag | Bias, old / field | POD | FAR | CSI | CSI difference | FSS 31 km | FSS 31 km difference |
+|---|---|---|---|---|---|---|---|
+| 130 min | 0.90 / 0.90 | 0.54 / 0.53 | 0.40 / 0.41 | 0.400 / 0.390 | [-0.015, -0.007] | 0.677 / 0.693 | [+0.009, +0.019] |
+| 145 to 180 min | 1.48 / 1.02 | 0.62 / 0.56 | 0.58 / 0.46 | 0.332 / 0.379 | [+0.028, +0.058] | 0.599 / 0.698 | [+0.077, +0.128] |
+| 210 to 300 min | 2.07 / 1.12 | 0.65 / 0.55 | 0.69 / 0.51 | 0.266 / 0.350 | [+0.063, +0.097] | 0.507 / 0.668 | [+0.127, +0.195] |
+| 330 min | 2.18 / 1.12 | 0.66 / 0.54 | 0.70 / 0.51 | 0.261 / 0.345 | [+0.052, +0.097] | 0.500 / 0.662 | [+0.137, +0.189] |
+
+Against station reports, 210 to 300 minutes: bias 1.94 / 1.16, POD 0.70 / 0.57, FAR 0.64 / 0.51, CSI 0.312 / 0.358 [+0.033, +0.057]. Color where
+the hour's chance is under 20%: 55% / 25%.
+
+- **Passes** from 145 minutes on, against both truths. At 130 minutes CSI is slightly lower and FSS slightly higher.
+- **Light snow** (1,233 reports, 5 dates): mean solidity 0.58 / 0.55, drawn at all 58% / 64%. The weakness seen on development dates did not repeat.
+- **Summer storms are under-drawn:** July 15 to September 15 the field drew 0.24 to 0.75 of the observed area in 11 of 12 runs, and CSI on July 15 did
+  not improve (0.17 / 0.17). In December it over-draws (1.4 to 1.9 times). A fit with season or hour of day is the next thing to try.
+- **Found on the way: `longrange.value_map` can turn dry into 10 dBZ.** It matches the HRRR's values to the radar's by quantile. When the radar has
+  a smaller share of 0 dBZ than the HRRR, 0 maps to a positive value; in 2 of the 58 runs (2026-05-15 18:20, 2026-07-15 10:20) it was
+  10 dBZ, so the blend covered 23 and 39 times the observed area. The field and the hours were not visibly affected; the Radar layer draws the
+  blend itself. Not fixed yet.
 
 ## Open questions this research leaves
 
