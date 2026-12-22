@@ -3188,6 +3188,17 @@ outside the HRRR domain, where the blend has no coverage, and disappears at 125 
 - A fix (the target distribution itself moved from the radar forecast's to the HRRR's over the ramp) is to be developed on the development
   dates only; the held-out dates have now been used once for this question.
 
+**Development dates (24 issue times, every 7th of research/t3.py DEV), the same scores:**
+- Version 2, the value distribution moved gradually (q from 1 at 120 minutes to the first whole hour's matching member): the largest
+  change per run 14.8% median (today 19.7%), 37% at the 95th percentile (29%); FSS 92 km -0.013 at 20 and 30 dBZ. The worst runs were
+  the issues at :50, whose first whole hour is 11 minutes after 2 hours, a ramp of two frames.
+- Version 3, also running to a whole hour at least 30 minutes after 2 hours (the first one inside the ramp is not drawn): largest change
+  11.6% median (today 21.9%), 15.0% at the 95th percentile (31.7%); mean 7.5% (8.3%); 120 to 125 minutes 5.3% (16.2%). CSI 20 / 30 dBZ
+  +0.0088 [+0.0064, +0.0120] / +0.0050 [+0.0025, +0.0078]; FSS 92 km 20 / 30 dBZ -0.0175 [-0.0214, -0.0132] / -0.0282 [-0.0388,
+  -0.0182]; bias at 20 dBZ 1.15 (today 0.97). Smoother everywhere; less neighborhood skill than today's cross-fade, beyond the tolerance
+  of section 35e (about 0.01): the cross-fade averages two fields that disagree and so draws less area, while the ramp keeps the blend's
+  own (larger) area. Not yet checked on the held-out dates.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
