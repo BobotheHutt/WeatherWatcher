@@ -477,11 +477,16 @@ def main():
     now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     days = [now.date()] + ([now.date() - dt.timedelta(days=1)] if now.hour < 2 else [])
     keys = {}
-    for d in days:
-        for k in list_day(d):
-            t = key_time(k)
-            if t and t <= now:
-                keys[t] = k
+    try:
+        for d in days:
+            for k in list_day(d):
+                t = key_time(k)
+                if t and t <= now:
+                    keys[t] = k
+    except Exception as e:
+        # NOAA's listing down for longer than the retries (about 2 minutes; 2026-12-20 16:10Z, 21:05Z, 2026-12-21 17:40Z): nothing is written,
+        # so the workflow publishes nothing and the page keeps the previous radar run; the next run (5 minutes) tries again
+        print(f'::warning::the MRMS listing did not answer ({repr(e)[:160]}); the radar is not updated in this run'); return 0
     if not keys:
         print('no files found'); return 0
     t0 = max(keys)

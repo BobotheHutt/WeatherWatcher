@@ -45,11 +45,18 @@ def http(url, tries=3, pauses=None):
             time.sleep(pauses[k])
 
 
+class ListingDown(Exception):
+    """NOAA's bucket listing did not answer through every retry"""
+
+
 def list_keys(bucket, prefix):
     out, token = [], None
     while True:
         u = f'https://{bucket}.s3.amazonaws.com/?list-type=2&prefix={prefix}' + (f'&continuation-token={urllib.parse.quote(token)}' if token else '')
-        x = http(u, pauses=LIST_PAUSES).decode()
+        try:
+            x = http(u, pauses=LIST_PAUSES).decode()
+        except Exception as e:
+            raise ListingDown(f'{bucket} {prefix}: {e}')
         out += re.findall(r'<Key>([^<]+)</Key>', x)
         m = re.search(r'<NextContinuationToken>([^<]+)<', x)
         if not m:
@@ -273,4 +280,9 @@ def cloud_forecast(a, frames, imgs, XX, YY, W):
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except ListingDown as e:
+        # NOAA's listing down for longer than the retries (about 2 minutes; 2026-12-22 04:31Z): nothing is written, so the workflow uploads
+        # nothing and leaves the manifest's satellite entry, and the page keeps the previous images; the next run (5 minutes) tries again
+        print(f'::warning::the GOES listing did not answer ({e}); the cloud images are not updated in this run')
