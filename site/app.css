@@ -36,8 +36,8 @@ a { color: var(--accent); }
 #mapview { position: relative; min-width: 0; overflow: hidden; background: var(--card); }
 /* four views, one at a time: Today, Radar (the map fills the window under the header), Week, Almanac */
 body:not([data-view="almanac"]) #almv { display: none; }
-body[data-view="almanac"] :is(#alerts, #top, #next, #mapview, #weekcard, #weekrows, #hourscard) { display: none; }
-body[data-view="today"] :is(#mapview, #weekcard, #weekrows, #hourscard) { display: none; }
+body[data-view="almanac"] :is(#alerts, #top, #next, #mapview, #weekcard, #weekrows, #hourscard, #nwscard) { display: none; }
+body[data-view="today"] :is(#mapview, #weekcard, #weekrows, #hourscard, #nwscard) { display: none; }
 .wr-on #weekcard { display: none !important; }
 body[data-view="week"] :is(#alerts, #top, #next, #mapview) { display: none; }
 body[data-view="radar"] main > :not(#mapview) { display: none; }
@@ -360,14 +360,17 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 @media (max-width: 999px) { #railrow > span { width: 66px; } }
 #hours svg { display: block; }
 #hours text { font-family: inherit; font-variant-numeric: tabular-nums; }
-#daydetail { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 32px; margin-top: 14px; }
+#daydetail { margin-top: 14px; }
 #daySum { margin: 0; font-size: 15.5px; }
 .hzline { margin: 8px 0 0; padding-left: 10px; border-left: 4px solid var(--a); }
 .hzline b { color: var(--at); }
 .hzline button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13.5px; }
-#dayText p { margin: 0 0 10px; }
-#dayText a { display: block; font-size: 13.5px; font-weight: 650; color: var(--accent); text-decoration: none; }
-#dayText a:hover { text-decoration: underline; }
+#nwscard > .note { margin: 0 0 12px; }
+#nwsText { max-width: 75ch; }
+@media (min-width: 1000px) { #nwsText { max-width: none; columns: 2; column-gap: 40px; } #nwsText p { break-inside: avoid; } }
+#nwsText p { margin: 0 0 10px; }
+#nwsText b { display: block; font-size: 13.5px; font-weight: 650; }
+#nwsText a { color: var(--accent); }
 .wgrid { display: grid; }
 .wd { background: none; border: 0; padding: 8px 2px 6px; display: flex; flex-direction: column; align-items: center; gap: 1px; border-radius: 10px 10px 0 0; min-width: 0; }
 .wd[aria-pressed="true"] { background: var(--sel); }
@@ -396,8 +399,6 @@ section, #top { scroll-margin-top: calc(var(--hh, 120px) + 10px); }
 @media (max-width: 999px) {
   #rowlabels, #nextLabels { width: 66px; font-size: 11.5px; }
   :is(#rowlabels, #nextLabels) .l { display: none; } :is(#rowlabels, #nextLabels) .s { display: inline; }
-  #daydetail { display: block; }
-  #dayText { margin-top: 14px; }
   #daySum { margin-bottom: 4px; }
   .wd .wtx, .hzb em, .wrow .wmin { display: none; }
   .wd .ic { width: 30px; height: 30px; }
