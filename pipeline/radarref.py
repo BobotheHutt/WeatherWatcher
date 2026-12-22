@@ -58,10 +58,12 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
             continue
         codes = [int(img[m][cy, cx]) for m in mins]
         win = lambda m, r: int(img[m][max(0, cy - r):cy + r + 1, max(0, cx - r):cx + r + 1].max())
-        hours = []
+        hours, amts = [], []                             # each hour's chance, and what its amount is scaled by toward snow (x 50, 255 none)
+        am = lambda pr, p, sh: 255 if sh <= 0 or p < 1 else int(min(254, max(0, round(50 * pr * 100 / float(p)))))
         for k, hh in enumerate(L['hours']):
             hs = h1 + dt.timedelta(hours=k); a = (hs - t0).total_seconds() / 60
             st = [m for m in mins if a <= m < a + 60]
+            amts.append(255)
             if not hh['fit'] or a + 55 > 330:
                 hours.append(None); continue
             p = planes[ends[hs + dt.timedelta(hours=1)]][cy, cx]
@@ -74,14 +76,15 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
                     hours.append(None); continue
                 bw = lambda r: max(0, max(int(bz[i][max(0, cy - r):cy + r + 1, max(0, cx - r):cx + r + 1].max()) - 1 for i in fr)) / 10.0
                 row = np.array([[0, k, p / 100, 0, *[bw(r) for r in (0, 2, 6, 12)], 0, 0, 0]], np.float64)
-                pr = sh * fa + (1 - sh) * t3.predict(w3c, t3c.design(row, True))[0]
+                pr = t3.predict(w3c, t3c.design(row, True))[0]; amts[-1] = am(pr, p, sh); pr = sh * fa + (1 - sh) * pr
                 hours.append(int(min(100, max(0, round(pr * 100))))); continue
             f = [max(cv(win(m, r)) for m in st) for r in (0, 2, 6, 12)]
             ups = [m for m in mins if (0 if k == 0 else a1) <= m < a + 60]
             up = max(max(cv(win(m, 12)) for m in ups), f[3])
             pr = t3.predict(w3, t3.design(np.array([[0, 0, sh * fa + (1 - sh) * p / 100, *f, up, 1.0]])))[0]
+            amts[-1] = am(t3.predict(w3, t3.design(np.array([[0, 0, p / 100, *f, up, 1.0]])))[0], p, sh)
             hours.append(int(min(100, max(0, round(pr * 100)))))
-        places.append({'id': s.get('id'), 'lat': lat, 'lon': lon, 'cx': cx, 'cy': cy, 'codes': codes, 'hours': hours})
+        places.append({'id': s.get('id'), 'lat': lat, 'lon': lon, 'cx': cx, 'cy': cy, 'codes': codes, 'hours': hours, 'amounts': amts})
     json.dump({'issue': L['issue'], 'places': places}, open(out, 'w'))
     print(f'radar reference: {len(places)} places, {len(mins)} steps, {len(L["hours"])} hours')
 

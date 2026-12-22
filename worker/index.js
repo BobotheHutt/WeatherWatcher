@@ -522,7 +522,9 @@ export async function soonPart(lat, lon, radar, ctx) {
         dbz: radar && at(f, 0) ? at(f, 0) - 1 : null, dbzNear: radar ? at(f, 1) : null, code: red === 255 ? null : red, near: rn === 255 ? null : rn,
         psnow: typed ? at(f, 4) / 255 : null, pice: typed && L.iced ? at(f, 5) / 255 : null });
     }
-    const hours = L.hours.map((h, k) => ({ t: Date.parse(h.start), fit: h.fit, chance: h.fit && a[o3 + k * T * T + yx] !== 255 ? a[o3 + k * T * T + yx] : null }));
+    // toward snow the chance is that snow is falling (RESEARCH 53); amt: what the hour's amount is scaled by there (null: by the chances)
+    const amt = (k) => { const v = L.amounts ? a[o3 + (L.hours.length + k) * T * T + yx] : 255; return v === 255 ? null : v / L.amounts; };
+    const hours = L.hours.map((h, k) => ({ t: Date.parse(h.start), fit: h.fit, chance: h.fit && a[o3 + k * T * T + yx] !== 255 ? a[o3 + k * T * T + yx] : null, amt: amt(k) }));
     return [{ issue: want, series, steps, hours }, 3 * 3600];
   }, ctx);
 }

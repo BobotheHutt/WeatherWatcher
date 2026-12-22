@@ -225,6 +225,16 @@ for (const f of process.argv.slice(2)) {
   assert.equal(d.pop, 20); assert.equal(d.qpf, 0.04);              // no chance for the hour: the NBM's chance and amount stay
   assert.equal(R.now, false); assert.equal(R.rest, false);
 }
+// an hour's amount toward snow (RESEARCH 53): the scaling that comes with the hour, else the ratio of the chances; the current hour always the ratio
+{
+  const t0 = Date.parse('2026-12-21T06:00:00Z'), mk = () => Array.from({ length: 4 }, (_, i) => ({ t: t0 + i * H1, pop: 40, qpf: 0.04, snow: 0.4, thunder: 0, types: { rain: 0, snow: 1, ice: 0 } }));
+  const steps = Array.from({ length: 25 }, (_, i) => ({ minutes: 5 * i, kind: i ? 'fcst' : 'obs', src: 'precip', code: 1, near: 1, psnow: 0.9, pice: 0, dbz: null })), none = { fit: null, chance: null, amt: null };
+  const run = (amt) => { const h = mk(); radarPart(h, { issue: '2026-12-21T06:20:00Z', steps, hours: [{ fit: 't3', chance: 20, amt }, { fit: 't3c', chance: 60, amt }, none, none, none] }, t0); return h; };
+  const a = run(0.1), b = run(null), c = run(undefined);
+  assert.ok(Math.abs(a[1].snow - 0.04) < 1e-9 && Math.abs(a[2].snow - 0.04) < 1e-9 && a[2].pop === 60);
+  assert.ok(Math.abs(b[1].snow - 0.2) < 1e-9 && Math.abs(b[2].snow - 0.6) < 1e-9); assert.deepEqual(b.map((h) => h.snow), c.map((h) => h.snow));
+  assert.ok(a[0].snow > 0 && a[0].snow === b[0].snow);
+}
 // now estimated at the place (RESEARCH 52): the current hour is the estimate, the report gives the station, gust and direction, and the next hours take
 // 3/4, 1/2 and 1/4 of its difference from the next hour's forecast after the model's own change from now to then
 {

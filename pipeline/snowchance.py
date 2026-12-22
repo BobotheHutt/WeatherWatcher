@@ -5,7 +5,7 @@ often misses. Toward snow the hours' chance is corrected where the pipeline make
 
 so it changes gradually from rain to snow and rain keeps the NBM's. fall is a logistic fit on station reports, from the NBM's own fields
 (pipeline/snowchance.json): "hour" for the hours with 1-hour windows, "block" for the hours of a 6-hour window (one value for its six hours).
-Everything that reads the hours' chance reads the corrected one.
+Everything that reads the hours' chance reads the corrected one; amounts keep their scaling (pipeline/soon.py "amounts").
 """
 import os, json
 import numpy as np

@@ -3348,10 +3348,10 @@ snow (0.1960 against 0.1676, 1,008 rows): its fit saw few snow cases. So the sno
 - 50 to 70% is too high on held-out dates (47% observed).
 - A flurry counts as snow falling. The new chance is not the chance of a measured 0.01 in and is higher than the NWS chance in light snow.
 
-**What is built (2026-12-22; on the working branch).** One number is corrected where the pipeline makes it, and nothing that reads it changes. The store's
+**What is built (2026-12-22; on the working branch).** One number is corrected where the pipeline makes it, and what reads it stays as it is. The store's
 hourly chance is the shown chance above (`pipeline/snowchance.py`, `store.py`). For the radar's hours the NBM's chance is corrected the same way before
 H+1's fit, and H+2 to H+5 are (1 - w) x their fit + w x the snow chance (`pipeline/soon.py`; the hourly NBM file's `snow.bin`, `transition.py`). The
-Worker, the page and the map are not touched. A first build that added fields and formulas to the Worker and the map was undone as too large.
+page and the map are not touched. The Worker changes in one place, the amounts below. A first build that added fields and formulas to the Worker and the map was undone as too large.
 
 Radar hours (`research/snow/first.py`, `hours.py`): reruns of the real pipeline, development 11 dates, held out 8 dates, held out scored once with the
 choice fixed. Two of the held-out dates (2026-11-15 and 12-15) had been scored before for hours 2 to 5. Brier score, held out, mostly snow:
@@ -3372,6 +3372,12 @@ Later hours, days and nights (`dprep.py`, `days.py`; the same dates as the hours
 [-0.0364, -0.0076]; hours 49 to 144, with a fit on the 6-hour windows, 0.1090 / 0.0908 [-0.0253, -0.0094]. Days and nights keep their rule, never
 below the highest hour; mostly snow: days 0.2030 / 0.1759 [-0.0389, -0.0137], nights 0.1499 / 0.1333 [-0.0250, -0.0057]. Alaska, nothing refitted
 (`alaska.py`, 11 dates): 0.1608 / 0.1161 [-0.0642, -0.0264].
+
+**Amounts keep their scaling.** A dry radar hour's amount is the NBM's times our chance over the NBM's (section 48), so the corrected chance would
+raise it. Against the hourly amounts reported (`amounts.py`, snow hours 2 to 5; gauges catch snow poorly, so the totals are rough), development /
+held out: measured 23.4 / 13.4 in; as today 40.9 / 51.2 in; by the corrected chances 55.7 / 71.8 in, a larger mean error on both ([+0.0008, +0.0016]
+and [+0.0012, +0.0037] in an hour). So the radar file carries the scaling without the snow part for hours with a share of snow (`soon.py` "amounts"), and
+the Worker and the snow maps use it. The current hour keeps the ratio of its two chances.
 
 **Open.**
 - High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).

@@ -531,7 +531,8 @@ export function radarPart(hours, R, now) {
     }
     // a dry hour's amount follows its chance (RESEARCH 48): the NBM amount times our chance over the NBM's, where the NBM's is 1% or more
     // snowfall by the same ratio, so the NBM's snow-to-liquid ratio is kept (decided by the owner 2026-12-21; no hourly snowfall to test on)
-    if (!wet && p != null && h.popNbm >= 1) { const r = p / (h.popNbm / 100); h.qpf = (h.qpf || 0) * r; h.snow = (h.snow || 0) * r; }
+    // toward snow the scaling comes with the hour (R.hours amt), so the chance that snow is falling does not raise the amount (RESEARCH 53)
+    if (!wet && p != null && h.popNbm >= 1) { const r = (k >= 0 && R.hours[k] ? R.hours[k].amt : null) ?? p / (h.popNbm / 100); h.qpf = (h.qpf || 0) * r; h.snow = (h.snow || 0) * r; }
     if (p != null) { h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null; }
     if (h.thunder > h.pop) h.thunder = h.pop;
   }

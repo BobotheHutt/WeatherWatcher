@@ -47,6 +47,7 @@ for (const r of REF.places) {
   n++;
   v.steps.forEach((s, i) => { nSteps++; if (s.code !== r.codes[i]) note('step code', `${P} ${s.minutes} min: Worker ${s.code}, frame ${r.codes[i]}`); });
   v.hours.forEach((h, k) => { nHours++; if (h.chance !== r.hours[k]) note('hour chance', `${P} H+${k + 1}: Worker ${h.chance}, reference ${r.hours[k]}`); });
+  if (L.amounts) v.hours.forEach((h, k) => { const x = h.amt == null ? 255 : Math.round(h.amt * L.amounts); if (x !== r.amounts[k]) note('amount scaling', `${P} H+${k + 1}: Worker ${x}, reference ${r.amounts[k]}`); });
   if (!storePath) continue;
   const st = await storePart(r.lat, r.lon, { path: storePath }, ctx);
   if (!st) continue;

@@ -37,7 +37,8 @@ it enters H+1's fit in place of the NBM's, and H+2 to H+5 give it in place of th
 
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
                                 compressed uint8: the steps to 120 minutes, shape (steps, 6, TILE, TILE) in the order above, the
-                                steps of the change, shape (steps, 2, TILE, TILE) (pat and pnear), then the hours, shape (5, TILE, TILE)
+                                steps of the change, shape (steps, 2, TILE, TILE) (pat and pnear), then the hours, shape (5, TILE, TILE),
+                                and with "amounts" the hours' amount scaling toward snow, shape (5, TILE, TILE): value / amounts, 255 none
     radar/soon/latest.json      the file's description, the radar entry's "soon" in the manifest (pipeline/manifest.py): issue, file, tile,
                                 tiles_x, width, height, bounds (Web Mercator), steps {every, last, radar_last, precip_last} (every 5 minutes
                                 from 0 to last; from the radar and precipitation frames to radar_last, the precipitation frames alone to
@@ -54,6 +55,7 @@ TILE = 32
 R = 2
 VARS = ('at', 'near', 'pat', 'pnear', 'psnow', 'pice')
 END = 330                                              # the radar part's last step (transition.T)
+AMT = 50                                               # an hour's amount scaling, stored value = AMT x scaling
 NHOURS = 5                                             # H+1 ... H+5
 RADII = (0, 2, 6, 12)                                  # research/t3.py RADII
 RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'research', 'results')
@@ -143,7 +145,9 @@ def hour_chances(t0, codes, nbm, W=None, blend=None, snow=None):
     mins = sorted(codes)
     plan = hour_plan(t0, mins)
     shape = codes[mins[0]].shape
-    out = np.full((NHOURS,) + shape, 255, np.uint8)
+    out = np.full((NHOURS,) + shape, 255, np.uint8); amt = np.full((NHOURS,) + shape, 255, np.uint8)
+    # toward snow an hour's amount keeps its scaling (RESEARCH 48): the fit without the snow part over the NBM's chance, in steps of 0.02
+    scale = lambda pc, p, sw, cov: np.where(cov & (sw > 0) & (p >= 1), np.clip(np.rint(AMT * pc * 100 / np.maximum(p.astype(np.float32), 1)), 0, 254), 255).astype(np.uint8)
     for h in plan:
         if not h['fit']:
             continue
@@ -168,7 +172,7 @@ def hour_chances(t0, codes, nbm, W=None, blend=None, snow=None):
             base = b + [logit(np.where(p == 255, 0, p) / 100.0)]      # as fitted: the snow part is given whole below
             w = W['t3c']; j = (k - 1) * 6                # research/t3c.py design: per hour an indicator and base; the first indicator dropped
             z = w[0] + (w[j] if k > 1 else 0.0) + sum(w[j + 1 + i] * x for i, x in enumerate(base))
-            pc = (1 - sw) / (1 + np.exp(-z)) + sw * fall
+            pc = 1 / (1 + np.exp(-z)); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * fall
             out[k] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
             continue
         mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)
@@ -176,12 +180,11 @@ def hour_chances(t0, codes, nbm, W=None, blend=None, snow=None):
         f = [code_value(maximum_filter(mx, 2 * r + 1) if r else mx) for r in RADII]
         up = code_value(maximum_filter(np.max(np.stack([codes[m] for m in h['up']]), 0), 25))
         up = np.maximum(up, f[3])
-        lp = logit(pn)
-        base = [lp] + f + [up]
-        w = W['t3']; z = w[0] + sum(w[1 + i] * b for i, b in enumerate(base))   # research/t3.py design, covered hour (k = 0)
+        fz = lambda lp: W['t3'][0] + sum(W['t3'][1 + i] * b for i, b in enumerate([lp] + f + [up]))   # research/t3.py design, covered hour (k = 0)
+        amt[k] = scale(1 / (1 + np.exp(-fz(logit(np.where(p == 255, 0, p) / 100.0)))), p, sw, cov); z = fz(logit(pn))
         pc = 1 / (1 + np.exp(-z))
         out[h['k']] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
-    return out, plan
+    return out, plan, amt
 
 
 def nbm_planes(meta, planes):
@@ -243,7 +246,7 @@ def build(out_dir, long_dir, meta, nbm=None):
     codes = {s['minutes']: vals[k, 2] for k, s in enumerate(steps) if have[k]}     # the drawn code at every step, for the hours' chances
     t_steps = time.time() - t0s
     n1 = sum(s['src'] != 'transition' for s in steps)
-    hours = np.full((NHOURS, H, W), 255, np.uint8); plan = hour_plan(t0, [])
+    hours = np.full((NHOURS, H, W), 255, np.uint8); plan = hour_plan(t0, []); amt = np.full_like(hours, 255)
     if nbm is None:
         import transition
         nbm = transition.LAST_NBM or transition.nbm_chance(t0)
@@ -256,11 +259,11 @@ def build(out_dir, long_dir, meta, nbm=None):
                 bz.append(_read(pth, 'L')); bm.append(f['minutes'])
     blend = (np.stack(bz), bm) if bz else None
     if nbm is not None and len(codes) == len(steps):
-        hours, plan = hour_chances(t0, codes, nbm_planes(*nbm), blend=blend, snow=snow_planes(nbm[0]))
+        hours, plan, amt = hour_chances(t0, codes, nbm_planes(*nbm), blend=blend, snow=snow_planes(nbm[0]))
     else:
         for h in plan:
             h['fit'] = False
-    ty, tx = -(-H // TILE), -(-W // TILE)
+    ty, tx = -(-H // TILE), -(-W // TILE); snowy = bool(nbm is not None and nbm[0].get('snow_planes') is not None)
     def tile(ac):
         a, c = ac
         t = np.zeros((len(steps), 6, TILE, TILE), np.uint8); u = np.full((NHOURS, TILE, TILE), 255, np.uint8)
@@ -268,7 +271,8 @@ def build(out_dir, long_dir, meta, nbm=None):
         t[:, :, :blk.shape[2], :blk.shape[3]] = blk
         hb = hours[:, a * TILE:(a + 1) * TILE, c * TILE:(c + 1) * TILE]
         u[:, :hb.shape[1], :hb.shape[2]] = hb
-        raw = t[:n1].tobytes() + t[n1:, 2:4].tobytes() + u.tobytes()      # the change's steps carry pat and pnear only
+        q = np.full((NHOURS, TILE, TILE), 255, np.uint8); ab = amt[:, a * TILE:(a + 1) * TILE, c * TILE:(c + 1) * TILE]; q[:, :ab.shape[1], :ab.shape[2]] = ab
+        raw = t[:n1].tobytes() + t[n1:, 2:4].tobytes() + u.tobytes() + (q.tobytes() if snowy else b'')      # the change's steps carry pat and pnear only
         return zlib.compress(raw, 6)
 
     with cf.ThreadPoolExecutor(4) as ex:
@@ -291,7 +295,7 @@ def build(out_dir, long_dir, meta, nbm=None):
               'frames': [{k: s[k] for k in ('name', 'minutes', 'kind')} for s in steps if s['minutes'] <= 90],
               'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 49 (t3c)') if h['fit'] else None)}
                         for h in plan],
-              'nbm_run': (nbm[0]['run'] if nbm is not None else None), 'snow': bool(nbm is not None and nbm[0].get('snow_planes') is not None)}
+              'nbm_run': (nbm[0]['run'] if nbm is not None else None), 'snow': snowy, **({'amounts': AMT} if snowy else {})}
     os.makedirs(os.path.join(long_dir, 'radar', 'soon'), exist_ok=True)
     json.dump(latest, open(os.path.join(long_dir, 'radar', 'soon', 'latest.json'), 'w'), separators=(',', ':'))
     print(f'soon: {len(steps)} steps in {t_steps:.1f} s, {sum(h["fit"] for h in plan)} hours with a fitted chance')

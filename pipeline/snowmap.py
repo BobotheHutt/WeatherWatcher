@@ -208,18 +208,20 @@ H_MS = 3600
 
 
 def soon_arrays(raw, L):
-    """soon.bin (pipeline/soon.py) as arrays: the steps to precip_last (n1, 6, H, W), the change's steps (n2, 2, H, W), the hours (5, H, W)"""
+    """soon.bin (pipeline/soon.py) as arrays: the steps to precip_last (n1, 6, H, W), the change's steps (n2, 2, H, W), the hours (5, H, W), their amount scaling toward snow (5, H, W; 255 none)"""
     T, tx, ty, H, W = L['tile'], L['tiles_x'], L['tiles_y'], L['height'], L['width']
     S = L['steps']; n1 = S['precip_last'] // S['every'] + 1; n2 = (S['last'] - S['precip_last']) // S['every']
     offs = np.frombuffer(raw[:4 * (tx * ty + 1)], '<u4')
-    A = np.zeros((n1, 6, ty * T, tx * T), np.uint8); B = np.zeros((n2, 2, ty * T, tx * T), np.uint8); C = np.full((5, ty * T, tx * T), 255, np.uint8)
+    A = np.zeros((n1, 6, ty * T, tx * T), np.uint8); B = np.zeros((n2, 2, ty * T, tx * T), np.uint8); C = np.full((5, ty * T, tx * T), 255, np.uint8); Q = C.copy(); z = 5 * T * T
     for k in range(tx * ty):
         a, c = divmod(k, tx); b = np.frombuffer(zlib.decompress(raw[offs[k]:offs[k + 1]]), np.uint8)
         x, y = n1 * 6 * T * T, n2 * 2 * T * T
         A[:, :, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[:x].reshape(n1, 6, T, T)
         B[:, :, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[x:x + y].reshape(n2, 2, T, T)
-        C[:, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[x + y:].reshape(5, T, T)
-    return A[:, :, :H, :W], B[:, :, :H, :W], C[:, :H, :W], n1, n2
+        C[:, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[x + y:x + y + z].reshape(5, T, T)
+        if L.get('amounts'):
+            Q[:, a * T:(a + 1) * T, c * T:(c + 1) * T] = b[x + y + z:].reshape(5, T, T)
+    return A[:, :, :H, :W], B[:, :, :H, :W], C[:, :H, :W], Q[:, :H, :W], n1, n2
 
 
 def store_lcc(g):
@@ -260,7 +262,7 @@ def next_compute(data, grid, t0, ctx):
     cy = np.floor((my(b['north']) - my(lat)) / (my(b['north']) - my(b['south'])) * L['height']).astype(np.int64)
     inr = (cx >= 0) & (cy >= 0) & (cx < L['width']) & (cy < L['height'])
     cx, cy = np.clip(cx, 0, L['width'] - 1), np.clip(cy, 0, L['height'] - 1)
-    A, B, C, n1, n2 = soon_arrays(http(f"{data}/{L['file']}"), L)
+    A, B, C, Q, n1, n2 = soon_arrays(http(f"{data}/{L['file']}"), L)
     S = L['steps']; mins = [f * S['every'] for f in range(n1 + n2)]
     code = lambda f: (A[f, 2] if f < n1 else B[f - n1, 0])[cy, cx]
     snow = {}                                   # hour -> snowfall at every cell (inches; NaN outside the store)
@@ -305,7 +307,10 @@ def next_compute(data, grid, t0, ctx):
             ty = ty + np.where(wet_s[q], x / np.maximum(nw, 1), 0.0)
         v = np.where(wet & (ty >= 0.5), np.maximum(sn0, 0.1), sn0)
         dry = ~wet & np.isfinite(p) & (pop >= 1)
-        v = np.where(dry, sn0 * p / np.where(dry, pop / 100, 1), v)
+        r = p / np.where(dry, pop / 100, 1)
+        if k >= 0 and L.get('amounts'):          # toward snow the hour's own scaling, as the Worker
+            am = Q[k][cy, cx]; r = np.where(am != 255, am / L['amounts'], r)
+        v = np.where(dry, sn0 * r, v)
         changed[a] = np.where(inr, v, sn0)
     out, totals = {}, {}
     for n in (24, 48, 72):
