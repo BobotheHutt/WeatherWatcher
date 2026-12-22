@@ -59,7 +59,7 @@ and built in steps 5c and 7.
    place for the hours after 5. When step 6 was planned (12-21 20:26) the plan was approved without stating plainly that the map after
    5 hours would draw about half as much precipitation as the weather has, and far less than the HRRR frames it replaced. The one mention
    (12-21 21:58) was a paragraph inside a long message, after the build.
-2. **The plan's display rules were built as if the owner had asked for them**: the Radar button (5c) and the NBM text section (7). Both
+2. **The plan's display rules were built as if the owner had asked for them**: the Radar button (5c) and the NWS text section (7). Both
    change the look; neither was put to the owner as a look change.
 3. **Untested, and presented as a step**: whether the 50% area after 5 hours is better or worse than the HRRR frames. The old live map
    over-draws (about 3 times the observed area at 3 to 4.5 hours, RESEARCH 35e); the 50% area under-draws (about half). Neither is right,
