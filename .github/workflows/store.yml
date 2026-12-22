@@ -77,14 +77,23 @@ jobs:
         run: |
           set -e
           cd "$RUNNER_TEMP/out"
+          # one file, up to 3 tries 10 s apart: R2 can time out on a single request (2026-12-22 01:31Z, the 900 MB grid.bin).
+          # Sending a file again is safe: each version has its own folder, and nothing reads it until the pointer moves.
+          put() {
+            for t in 1 2 3; do
+              if aws s3 cp --endpoint-url "$R2" "$1" "s3://ww-data/$1" --only-show-errors --cache-control "$2"; then return 0; fi
+              [ "$t" -lt 3 ] && { echo "upload of $1 failed (try $t of 3); trying again in 10 s"; sleep 10; }
+            done
+            echo "::error::upload of $1 failed 3 times; the pointer was not moved"; return 1
+          }
           for f in $(find store -type f ! -name latest.json); do
-            aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
+            put "$f" "public, max-age=86400, immutable"
           done
           # the pointer only moves forward
           cur=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/store/latest.json - 2>/dev/null | python -c "import json,sys; print(json.load(sys.stdin)['issue'])" 2>/dev/null || true)
           new=$(python -c "import json; print(json.load(open('store/latest.json'))['issue'])")
           if [ -n "$cur" ] && [[ "$new" < "$cur" ]]; then echo "store/latest.json: $cur is newer than $new; left as is"; else
-            aws s3 cp --endpoint-url "$R2" store/latest.json s3://ww-data/store/latest.json --only-show-errors --cache-control "public, max-age=30"
+            put store/latest.json "public, max-age=30"
           fi
           python "$GITHUB_WORKSPACE/pipeline/manifest.py" store store/latest.json      # its part of the manifest (docs/SYSTEM.md 10.5)
           OLD=$(date -u -d '6 hours ago' +%Y%m%d%H%M)
