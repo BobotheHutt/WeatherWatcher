@@ -3255,6 +3255,16 @@ the hour's chance is under 20%: 55% / 25%.
   only when a run has no field, and in the Radar layer, which has no button on the page. Fixed 2026-12-22: 0 stays 0; the other
   values map as before.
 
+**The gate (2026-12-22, `pipeline/fieldcheck.py`, every radar run).** How solid the field is drawn at the 2,425 stations against the hour's
+chance there. Rain, over the 58 runs: correlation 0.61 to 0.96; drawn half solid or more with a chance under 10%, at most 6%; nothing drawn at a
+chance of 60% or more, at most 1%. Limits 0.4, 30% and 10%. Broken fields (another run's, solid everywhere, empty, mirrored, a missing file) all
+fail; one that is only drawn at half strength, or an hour or two late, mostly passes. A failed field is left out of that run.
+
+**Snow: the map and the hours disagree, and the hours are too low.** On 2026-12-22 17:16, 59% of the places where the map drew snow half solid or
+more had an hour's chance under 10%. Over the past runs, where the map drew such snow, stations reported precipitation (development / held out):
+hour's chance 0 to 5%, 16% / 30%; 5 to 10%, 41% / 43%; 10 to 30%, 51% / 57%; 30 to 60%, 89% / 86%. The hour's chance (section 49) is fitted to
+0.01 in or more, which light snow often misses. Open: the owner's decision.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)

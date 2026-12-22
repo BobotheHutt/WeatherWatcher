@@ -12,7 +12,7 @@ name: Nowcast
 # learned precipitation step's inputs there in record/present/ (for retraining). Needs the repository secrets R2_ACCESS_KEY_ID,
 # R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction).
 #
-# Four jobs (docs/AUDIT2.md C1, RESEARCH.md section 31): only "radar" is on the radar's path, and only it waits for the radar job of the
+# Five jobs (docs/AUDIT2.md C1, RESEARCH.md section 31): only "radar" is on the radar's path, and only it waits for the radar job of the
 # run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back). Each job that publishes
 # writes its own part of the manifest after its files, so the manifest never names a missing file.
 #   radar      the radar, its upload, its manifest entry ("radar"), then the station record
@@ -21,6 +21,7 @@ name: Nowcast
 #   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue (the forecast ones for each radar issue or
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
+#   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:
     - cron: '3-59/10 * * * *'
@@ -43,6 +44,8 @@ jobs:
     concurrency:
       group: nowcast
       cancel-in-progress: false
+    outputs:
+      field: ${{ steps.publish.outputs.field }}
     steps:
       # a fetch from github.com that hangs is retried after 1 minute instead of git's own 300 s (RESEARCH 31)
       - id: co
@@ -67,6 +70,7 @@ jobs:
           WW_STATIONS: ${{ runner.temp }}/stations.json      # the learned precipitation step records its inputs at these stations
         run: python pipeline/nowcast.py "$RUNNER_TEMP/out" ${{ steps.have.outputs.detail }}
       - name: Check the map and the radar part against the places, upload the run to R2, then name it in the manifest
+        id: publish
         if: steps.have.outputs.detail != ''
         run: |
           set -e
@@ -96,6 +100,9 @@ jobs:
           fi
           python pipeline/radarref.py "$o" "$d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/nbm" "$RUNNER_TEMP/radarref.json"
           node worker/radarcheck.mjs "$d" "$RUNNER_TEMP/radarref.json"
+          # the map after 2 hours at every station against those hour chances (pipeline/fieldcheck.py). A field that disagrees is taken out of
+          # meta.json, so this run is drawn as before the field and the radar is not held up; the mapcheck job then fails
+          python pipeline/fieldcheck.py "$o" "$d" "$RUNNER_TEMP/radarref.json"
           imm="public, max-age=86400, immutable"
           if [ -d "$d/radar/v2" ]; then
             aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
@@ -170,6 +177,16 @@ jobs:
           for n in $(grep -oE '[0-9]{17}-[a-z0-9]+\.json' havem.txt); do
             if [ "${n:0:14}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/manifest/v/$n" --only-show-errors || true; fi
           done
+
+  mapcheck:
+    needs: radar
+    if: needs.radar.outputs.field == 'bad'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: |
+          echo "::error::The map after 2 hours disagreed with the hours and was left out of this run (see the radar job's check step)"
+          exit 1
 
   satellite:
     runs-on: ubuntu-latest

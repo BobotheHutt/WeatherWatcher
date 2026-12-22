@@ -4,9 +4,9 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 ## 0. Start here (a new session reads this section first; last updated 2026-12-22)
 
-**Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51), in place
-of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. Next: summer storms, a gate comparing the field
-with the hours, and hours stated wet on a low chance.
+**Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51; gate `pipeline/fieldcheck.py`), in place
+of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. Next: the hours' chance in light snow (too low against the map and the reports), summer storms, and
+hours stated wet on a low chance.
 
 **What the redesign is for (the owner's words; these come before every rule below, and a rule that conflicts with them goes to the owner
 before anything is built).**
