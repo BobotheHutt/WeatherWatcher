@@ -2,11 +2,10 @@
 
 Written so a new session can continue without the earlier conversation. First written 2026-12-03; the updates below are newest first.
 
-**Start here (2026-12-18):** the only work now is finishing `docs/SYSTEM.md` Part 10 by the plan in `docs/REDESIGN.md`. Its section 0,
-"Start here", says what to read (that file, SYSTEM.md Part 10 and `docs/CONSISTENCY.md`), the current step (step 1: T1, the manifest, the
-missing checks) exactly, what is already measured, the points the owner has not decided and when to raise them, and how to work. Do not read
-every document first. A 2026-12-18 attempt at T1 priced one whole store rebuilt every hour instead of the parts the design already has, and
-presented those parts as a new proposal; it was reverted (commit cd3819f). Each session finishes one step and updates REDESIGN section 0.
+**Start here (2026-12-22):** read `CLAUDE.md` ("What the owner wants" first), then `docs/REDESIGN.md` section 0, whose "State" paragraph
+says what is live and what is left (steps 8 and 9 and the open items of `docs/PLAN.md` section 4). `docs/PLAN.md` traces the plan from the
+first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
+Do not read every document first.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2

@@ -26,8 +26,15 @@ rules", to the line before "## Sources"); `docs/CONSISTENCY.md`. That is about 4
 `docs/RESEARCH.md`, `DESIGN.md`, `AUDIT.md`, `VERIFICATION.md` or `IDEAS.md`: read only the RESEARCH sections the current step names below.
 Reading everything at the start filled a session's context before any work began (2026-12-18).
 
-**State.** Revision 4 is approved and every owner decision in section 8 is made. Step 1 (the cost measured, the manifest, the checks) is built, and step 3's store is live. The live site still has the
-mismatches of `docs/CONSISTENCY.md`; by decision C they stay until step 5. The current step is **step 5** of section 7 (step 1 done 2026-12-18, step 2 2026-12-20, steps 3 and 4 2026-12-21).
+**State (2026-12-22).** Steps 1 to 6 are built and live (step 5 2026-12-21, step 6 2026-12-22), with the owner's changes of 2026-12-22
+(`docs/AUDIT3.md`, `docs/PLAN.md`): the map after 2 hours is the radar handed over to the HRRR (RESEARCH 4 and 11), with the ramp of
+RESEARCH 50 (frames every 5 minutes from 125 minutes); the 50% map, the A3 50 change to the NBM and the Radar button are gone; the hours
+H+2 to H+5 read the blend the map draws (RESEARCH 49); the cloud cover to 48 hours and the snow maps of step 6 stay; the map's timeline is
+linear in time and plays at one rate (1x to 4x). Step 7 was not done (the owner keeps the Week view as designed). Left: **step 8**, the
+page test (Playwright), and **step 9**, the docs and About page (the About page and README were brought up to date with the map and the
+store on 2026-12-22). Open, in `docs/PLAN.md` section 4: the learned blend of all sources (SYSTEM 4.1), the probability-weighted map
+(SYSTEM Part 5), the efficiency items of `docs/AUDIT2.md` C2 and C4 to C6, the unused store map files, the map's last hour (CONSISTENCY
+row 11), the rain outside the HRRR area at 2 hours, and the radar gate on GitHub checking the hours shown (it builds no timelines there).
 
 **Done 2026-12-18:** 1a (T1, RESEARCH 31; the pass rule below corrected by the owner) and, ahead of 1c, the checks of `docs/AUDIT2.md`
 A1, A2 and A7 (live). T1's result: the hourly, days 1 to 3 and NBM parts pass every limit; **the radar part fails**: the nowcast job

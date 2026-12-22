@@ -128,11 +128,11 @@ section 4 to 6 hours, as from 2026-12-09 to 2026-12-21.
 | Checks fail the build | 10.4, step 1c, gates | **Built, live** (store, regional, radar, map, snow gates) |
 | NBM as the backbone for numbers (tested T2) | REDESIGN | **Built, live** |
 | Our hourly and day 1 to 3 corrections | DESIGN, RESEARCH 5 to 9, 13 | **Live** (before the redesign) |
-| The radar part in the timeline, fitted chances (T3, T9, T10) | REDESIGN step 5 | **Built, live**; its hours 2 to 5 hours read A3 50 while the map no longer draws it (CONSISTENCY row 11) |
+| The radar part in the timeline, fitted chances (T3, T9, T10) | REDESIGN step 5 | **Built, live**; since 2026-12-22 its steps end at 2 hours and the hours H+2 to H+5 read the blend the map draws (RESEARCH 49) |
 | The precipitation present (learned) | SYSTEM 3.2, Part 9 step 3 | **Live** (RESEARCH 20) |
 | Type probabilities | Part 9 step 4 | **Live** to 10 hours (RESEARCH 23); type shares after (4c) |
 | The record of published forecasts | Part 9 step 1 | **Live** |
-| Map: radar to 2 h, then the section 4 blend to 6 h | DESIGN, RESEARCH 4 and 11 | **Live again** (2026-12-22) |
+| Map: radar to 2 h, then the section 4 blend to 6 h | DESIGN, RESEARCH 4 and 11 | **Live again** (2026-12-22), with the ramp at 2 hours (RESEARCH 50) and one playback rate |
 | Map: probability-weighted rate (gray area) | SYSTEM Part 5 | **Not built** (50% built instead, removed) |
 | Learned blend of all sources, 0 to 72 h, continuous weights | SYSTEM 4.1, Part 9 step 7 | **Not built** (replaced by the NBM switch, then A3 50) |
 | RRFS / REFS as sources | SYSTEM 4.1 | **Not built** (recorded for scoring only) |
@@ -151,7 +151,10 @@ section 4 to 6 hours, as from 2026-12-09 to 2026-12-21.
 | Efficiency: station and alert files by the Worker's cron (C4; fixes A5, A8) | AUDIT2 | **Not built** (needs an R2 binding, owner step) |
 | Efficiency: Worker caches keyed by grid cell (C5) | AUDIT2 | **Not built** |
 | Efficiency: one file per radar run (C6) | AUDIT2 | **Not built** |
-| Efficiency: store map files no longer drawn (chance, motion, about 11 MB an hour) | this audit | **Wasted now**; stop making them or use them |
+| Efficiency: store map files no longer drawn (chance, motion, about 11 MB an hour) | this audit | **Wasted now**; stop making them or use them (their upload failed once on R2, 2026-12-22 05:31Z) |
+| Map's last hour (H+5 for issues before :35, and the hour after it) reads the NBM, not the blend | RESEARCH 49 | **Open** (CONSISTENCY row 11) |
+| Rain outside the HRRR area disappears at 2 hours (about 7% of the drawn area) | RESEARCH 50 | **Open** |
+| Radar gate on GitHub checks the hours shown (needs timelines; runs locally only) | this session | **Open** |
 | Retire `site/preview/` (a second public copy of the site) | AUDIT2 | **Not done** |
 | Owner decisions pending: A4 (day chance windows), A6 (one "high" label) | AUDIT2 | **Not decided** |
 
