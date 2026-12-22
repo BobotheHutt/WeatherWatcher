@@ -2,7 +2,24 @@
 
 Status: being built; step 1 done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
-## 0. Start here (a new session reads this section first; last updated 2026-12-21)
+## 0. Start here (a new session reads this section first; last updated 2026-12-22)
+
+**What the redesign is for (the owner's words; these come before every rule below, and a rule that conflicts with them goes to the owner
+before anything is built).**
+1. **Consistent information and efficiency, nothing else.** "Ensuring that all the information we say is consistent (no conflicting
+   info) and that we are being efficient" (2026-12-22); "No user should ever see conflicting information from us" (2026-12-19).
+2. **The site's look and layout do not change** unless the owner asks for the change: no new buttons, sections, layers, wording or
+   layouts because this plan or SYSTEM.md 10.8 mentions them. "I'm not redesigning how the site looks. That was never a part of it"
+   (2026-12-22). Step 7 broke this and was reverted; the Radar layer button of step 5c broke it.
+3. **Weather is a gray area.** Show chances and degrees, not yes-or-no cutoffs: "treat weather like a gray area and use that to our
+   advantage" (2026-12-21). Smoothing and motion on the map stay: "weather is not in pixel blocks" (2026-12-21).
+4. **A component changes what visitors see only when a test shows it is better** (the ship rule), or the owner decides after seeing the
+   evidence stated plainly, including what visitors will see differently. A result that undercuts an earlier owner decision is brought
+   back to the owner as that, not as one option among several.
+5. **A fix for something failing on the live site goes to main** once the owner has said to make it, not parked on the working branch.
+6. **The audit of 2026-12-22 (`docs/AUDIT3.md`)** records where the redesign departed from these, and the order of work the owner chose:
+   this section first, then the map after 5 hours rolled back to the HRRR frames and the Radar button removed, then the map after 5 hours
+   drawn as a chance (shaded), tested.
 
 **Read, in this order, and nothing else before starting:** this whole file; `docs/SYSTEM.md` Part 10 (the section "Part 10. Consistency
 rules", to the line before "## Sources"); `docs/CONSISTENCY.md`. That is about 450 lines and is the whole design. Do not read all of

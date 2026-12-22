@@ -5,6 +5,17 @@ other documents only when that section or the task names them; `docs/RESEARCH.md
 `docs/HANDOFF.md` holds the history, the state of everything built and the lessons; read its first paragraphs and look up the rest as needed.
 Reading every document at the start fills the session's context before the work begins.
 
+## What the owner wants (read before anything else; it overrides any plan or rule in the documents)
+
+- The redesign (`docs/REDESIGN.md`) is about consistent information (no display contradicts another) and efficiency. It is not a
+  redesign of how the site looks.
+- Do not change the site's look or layout (buttons, sections, layers, wording, layout) unless the owner asks, even when a document says
+  to. Ask first, with a picture.
+- Weather is a gray area: chances and degrees, not yes-or-no cutoffs. Smoothing and motion on the map stay.
+- A test result that undercuts an owner decision goes back to the owner, stated plainly with what visitors would see.
+- A fix for something failing on the live site goes to main once the owner has said to make it.
+- `docs/AUDIT3.md` (2026-12-22) explains why these are written here.
+
 ## Project
 
 A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that publish small files, triggered by a Cloudflare Worker. The first product is a radar-based nowcast built from NOAA MRMS. Sibling project: EarthTracker (BobotheHutt/EarthTracker), whose Worker-to-Actions pattern this repository reuses.
