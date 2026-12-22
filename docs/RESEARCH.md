@@ -3159,6 +3159,35 @@ under 10 dBZ 19,201, 0.027, 0.032, 0.031; 10 to 20 dBZ 9,024, 0.166, 0.190, 0.15
   and gives every other hour blend + NBM scored no better than live at H+2 (0.02554, minus live -0.00011 [-0.00028, +0.00007]). Built:
   blend + NBM for every hour H+2 to H+5, a wet H+2 hour included (it keeps its type, amount and times from the wet steps).
 
+## 50. T9h: a ramp from the radar forecast at 2 hours into the blend (2026-12-22): fails as built
+
+Question (the owner: the handover at 2 hours is noticeable): the map shows the radar forecast to 120 minutes, then the blend of sections
+4 and 11 at the next whole hour (50 to 60 minutes later), cross-faded. Does a ramp (`pipeline/longrange.py RAMP`, `research/t9h.py`) do
+better: frames every 5 minutes from 125 minutes to the first whole hour, the HRRR interpolated in time between its whole hours, the weight
+on the radar forecast falling linearly from 1 at 120 minutes to the blend's own at the first whole hour, probability matched as the blend
+(to the member with the larger weight)? All 74 held-out issue times, the real pipeline, scored against the MRMS composite on the map's grid
+at every 5 minutes from 125 minutes to the first whole hour; nothing tuned.
+
+| | Today's map (cross-fade) | Ramp | Ramp minus today, 95% interval |
+|---|---|---|---|
+| CSI 20 / 30 dBZ | 0.3313 / 0.2167 | 0.3362 / 0.2258 | +0.0049 [+0.0024, +0.0076] / +0.0091 [+0.0050, +0.0131] |
+| FSS 20 dBZ, 31 / 92 km | 0.6296 / 0.7438 | 0.6231 / 0.7296 | -0.0065 [-0.0104, -0.0026] / -0.0142 [-0.0195, -0.0092] |
+| FSS 30 dBZ, 31 / 92 km | 0.4999 / 0.6328 | 0.4956 / 0.6140 | -0.0043 [-0.0127, +0.0036] / -0.0188 [-0.0294, -0.0090] |
+| Drawn area changed, 120 to 125 min (median) | 14.1% | 5.9% | |
+| Largest change in the hour (median / 95th percentile of runs) | 18.9% / 77% | 25.3% / 169% | |
+
+(Bias at 20 dBZ: the ramp 1.15.) Smoothness inside the area every frame covers; a median 6.8% of the area drawn at 120 minutes lies
+outside the HRRR domain, where the blend has no coverage, and disappears at 125 minutes in both maps.
+
+**Findings.**
+- **Fails:** smoother at 2 hours (the change at 125 minutes falls from 14% to 6%), but its largest change moves to the end of the ramp
+  (the last three frames in every run) and grows, and the neighborhood skill is lower.
+- **The cause is in the ramp's matching rule:** probability matching to the member with the larger weight switches from the radar
+  forecast to the HRRR where the weight crosses one half, which in the ramp falls between two 5-minute frames; in the blend it falls
+  between whole hours and is hidden by the long step.
+- A fix (the target distribution itself moved from the radar forecast's to the HRRR's over the ramp) is to be developed on the development
+  dates only; the held-out dates have now been used once for this question.
+
 ## Open questions this research leaves
 
 1. Do satellite cloud-top cooling, lightning, surface stations or terrain height improve the radar baseline? (Add features to `hgb`, measure the change.)
