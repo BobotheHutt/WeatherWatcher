@@ -77,14 +77,16 @@ jobs:
         run: |
           set -e
           cd "$RUNNER_TEMP/out"
-          # one file, up to 3 tries 10 s apart: R2 can time out on a single request (2026-12-22 01:31Z, the 900 MB grid.bin).
-          # Sending a file again is safe: each version has its own folder, and nothing reads it until the pointer moves.
+          # one file, up to 5 tries, waiting 10, 20, 40 and 80 s between them: R2 can time out on a single request (2026-12-22 01:31Z,
+          # the 900 MB grid.bin) or answer "internal error" for more than 20 s (05:31Z). Sending a file again is safe: each version has
+          # its own folder, and nothing reads it until the pointer moves.
           put() {
-            for t in 1 2 3; do
+            w=10
+            for t in 1 2 3 4 5; do
               if aws s3 cp --endpoint-url "$R2" "$1" "s3://ww-data/$1" --only-show-errors --cache-control "$2"; then return 0; fi
-              [ "$t" -lt 3 ] && { echo "upload of $1 failed (try $t of 3); trying again in 10 s"; sleep 10; }
+              [ "$t" -lt 5 ] && { echo "upload of $1 failed (try $t of 5); trying again in $w s"; sleep $w; w=$((w * 2)); }
             done
-            echo "::error::upload of $1 failed 3 times; the pointer was not moved"; return 1
+            echo "::error::upload of $1 failed 5 times; the pointer was not moved"; return 1
           }
           for f in $(find store -type f ! -name latest.json); do
             put "$f" "public, max-age=86400, immutable"
