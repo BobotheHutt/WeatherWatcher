@@ -3385,7 +3385,7 @@ radar hours 80.2 to 78.8 in over all places and the same in every later hour; th
 against 761 s (four processes, this machine), 958 against 948 MB; the radar file 13.9 against 12.6 MB; the hourly NBM job 35 s. Every gate passes.
 
 **Against the official forecast** (`official_get.py`, `official.py`; the NWS 12-hour chance issued by 3 hours after the NBM run, 12-hour periods from 12
-to 144 h, mostly snow, held out: 13 dates, 75,748 periods at stations; no official hourly archive was found, so the hours were not compared). Brier score:
+to 144 h, mostly snow, held out: 13 dates, 75,748 periods at stations; the official hourly words are compared below). Brier score:
 
 | Against | Official | Live site | Corrected hours | Corrected hours + day formula |
 |---|---|---|---|---|
@@ -3410,6 +3410,22 @@ one, drawn solid from 10 to 50% as rain is, in place of 2 to 15% on its own chan
 Better in area, false alarms and squared error against both, and in overlap against the radar; no better in overlap against the stations. It finds less: of
 the snow reported, 11% is not drawn at all (now 4%) and 13% is faint (now 5%). Two dates overlap clearly less (2025-01-15, 0.42 to 0.28; 2026-11-15,
 0.25 to 0.17). Mixed rain and snow: overlap 0.324 / 0.317 [-0.013, -0.004]. The owner decides.
+
+**The faded map against the official forecast and NOAA's models** (`official_map_get.py`, `official_map.py`; the same reports). The official hourly weather
+grid (NDFD) is archived; it gives words, taken as slight chance 20%, chance 40%, likely 65%, certain 90%. "Adjusted": each word as often as snow was
+reported with it on development dates (13, 30, 46, 74, 83%). Held out:
+
+| | Squared error of the chance | Area drawn / observed | Found | False | Overlap | Squared error as drawn |
+|---|---|---|---|---|---|---|
+| Faded map | 0.1885 | 1.18 | 0.72 | 0.39 | 0.494 | 0.243 |
+| Map now | 0.1924 | 1.70 | 0.88 | 0.48 | 0.483 | 0.342 |
+| Official words, drawn with the same fade | 0.2061 [+0.0018, +0.0284] | 1.21 | 0.71 | 0.41 | 0.476 | 0.253 |
+| Official words, adjusted | 0.1948 [-0.0119, +0.0185] | 1.45 | 0.79 | 0.46 | 0.475 | 0.279 |
+| HRRR precipitation, yes or no | | 1.41 | 0.77 | 0.45 | 0.470 | 0.356 |
+| NBM 1-hour chance | 0.2596 [+0.0473, +0.0897] | 0.52 | 0.40 | 0.23 | 0.357 | 0.257 |
+
+Intervals are the difference from the faded map. It is about equal to the official forecast in snow: ahead of the words as they are on held-out dates (not on
+development dates, 0.1849 against 0.1911 [-0.0126, +0.0230]), level once they are adjusted (development 0.1810, slightly better than ours).
 
 **Open.**
 - High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).
