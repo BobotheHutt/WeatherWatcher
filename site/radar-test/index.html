@@ -29,7 +29,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="info" class="panel"><b>Radar as one video (test)</b><span id="run">Loading</span><span id="stat"></span><span><a href="/?radar">Open the live radar</a> to compare</span></div>
+<div id="info" class="panel"><b>Radar as video (test 2)</b><span id="run">Loading</span><span id="stat"></span><span><a href="/?radar">Open the live radar</a> to compare</span></div>
 <div id="wait" class="panel" role="status">Loading the radar video</div>
 <div id="bar" class="panel">
   <button id="play" type="button" aria-label="Play">&#9654;</button>
@@ -40,19 +40,26 @@
 </div>
 <script>
 'use strict';
-// A test: one radar run as one video (made by research/radar_video/make.py). Each video frame is one minute and holds four gray pictures: the
+// A test: one radar run as video (made by research/radar_video/). Each frame of the main video is half a minute and holds four gray pictures: the
 // reflectivity, how solid it is drawn, the share of snow and the share of ice. The graphics chip decodes the video; a small shader colors it on the map.
-const BASE = 'https://data.weatherwatcher.net/test/radar-video/', API = 'https://api.weatherwatcher.net';
+// Zoomed in, a second video holds the 1 km reflectivity of the area in view (12 overlapping areas); while the bar is dragged a third, small one shows.
+const BASE = 'https://data.weatherwatcher.net/test/radar-video/v2/', API = 'https://api.weatherwatcher.net';
 const $ = (id) => document.getElementById(id), T0 = performance.now(), q = new URLSearchParams(location.search);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const V = document.createElement('video'); let M, map, layer, started = 0, bytes = 0, seeking = null, pop = null, popTl = null, dirty = true;
-const minute = () => M ? Math.max(M.first, Math.min(M.last, M.first + V.currentTime * M.fps)) : 0;
+const V = document.createElement('video'), X = document.createElement('video'), Z = document.createElement('video'); let M, D, map, started = 0, bytes = 0, drag = false, xTo = null, zAt = null, zOn = false, zDirty = false, zShown = false, xDirty = false, pop = null, popTl = null, dirty = true;
+const rate = () => M.fps * M.step;                  // minutes of weather a second of video
+const minute = () => !M ? 0 : drag ? dragM : Math.max(M.first, Math.min(M.last, M.first + V.currentTime * rate())); let dragM = 0;
 const PAL = { rain: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'],
   snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'],
   ice: ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b', '#88183b', '#88183b', '#88183b'] };
 const lutRow = (p) => { const o = new Uint8Array(1024), c = p.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
   for (let i = 0; i < 256; i++) { const d = (i + 0.5) / 256 * 100, k = c[Math.max(0, Math.min(12, Math.floor((d - 10) / 5)))]; o.set([...k, d < 20 ? 170 : d < 30 ? 195 : 215], i * 4); } return o; };
-const FS = `precision highp float; varying vec2 v_t; uniform sampler2D u_v; uniform sampler2D u_l; uniform vec2 u_s; uniform vec4 u_q; uniform float u_c;
+const FS = `precision highp float; varying vec2 v_t; uniform sampler2D u_v; uniform sampler2D u_l; uniform vec2 u_s; uniform vec4 u_q; uniform float u_c; uniform sampler2D u_d; uniform vec4 u_dr; uniform vec2 u_ds; uniform vec4 u_r; uniform float u_dk;
+  float d3(vec2 t) {        // the 1 km video, read as smoothly
+    vec2 p = clamp(t * u_ds, vec2(1.5), u_ds - 1.5) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = i - 0.5 + w1 / g0, h1 = i + 1.5 + w3 / g1; vec4 e = vec4(max(h0, 0.5), min(h1, u_ds - 0.5));
+    return g0.y * (g0.x * texture2D(u_d, e.xy / u_ds).r + g1.x * texture2D(u_d, e.zy / u_ds).r) + g1.y * (g0.x * texture2D(u_d, e.xw / u_ds).r + g1.x * texture2D(u_d, e.zw / u_ds).r); }
   float g(vec2 o, vec2 sz, vec2 t) { return texture2D(u_v, (o + clamp(t * sz, vec2(1.0), sz - 1.0)) / u_s).r; }
   float b3(vec2 o, vec2 sz, vec2 t) {       // a smooth (cubic) reading, so cells do not show when zoomed in
     vec2 p = clamp(t * sz, vec2(1.5), sz - 1.5) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
@@ -61,7 +68,11 @@ const FS = `precision highp float; varying vec2 v_t; uniform sampler2D u_v; unif
     return g0.y * (g0.x * texture2D(u_v, e.xy / u_s).r + g1.x * texture2D(u_v, e.zy / u_s).r) + g1.y * (g0.x * texture2D(u_v, e.xw / u_s).r + g1.x * texture2D(u_v, e.zw / u_s).r); }
   void main() {
     float s = b3(vec2(0.0, 1152.0), u_q.xy, v_t); if (s < 0.02) discard;
-    float x = b3(vec2(0.0), u_q.xy, v_t) * 0.75, sn = smoothstep(0.4, 0.6, g(vec2(1760.0, 0.0), u_q.zw, v_t)), ic = smoothstep(0.45, 0.55, g(vec2(1760.0, 576.0), u_q.zw, v_t));
+    float x = b3(vec2(0.0), u_q.xy, v_t);
+    if (u_dk > 0.0) {       // where the area covers the point, fading out over its outer 6%
+      vec2 t = (mix(u_r.xy, u_r.zw, v_t) - u_dr.xy) / u_dr.zw, k = smoothstep(0.0, 0.06, min(t, 1.0 - t)); float w = u_dk * k.x * k.y;
+      if (w > 0.0) x = mix(x, max(d3(t), 0.16), w); }
+    x *= 0.75; float sn = smoothstep(0.4, 0.6, g(vec2(1760.0, 0.0), u_q.zw, v_t)), ic = smoothstep(0.45, 0.55, g(vec2(1760.0, 576.0), u_q.zw, v_t));
     vec4 c = mix(mix(texture2D(u_l, vec2(x, 0.5 / 3.0)), texture2D(u_l, vec2(x, 1.5 / 3.0)), sn), texture2D(u_l, vec2(x, 2.5 / 3.0)), ic);
     float a = c.a * smoothstep(0.02, 0.98, s) * u_c; gl_FragColor = vec4(c.rgb * a, a); }`;
 const LAYER = { id: 'radar', type: 'custom', renderingMode: '2d',
@@ -73,16 +84,20 @@ const LAYER = { id: 'radar', type: 'custom', renderingMode: '2d',
     this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([A.x, A.y, 0, 0, B.x, A.y, 1, 0, A.x, B.y, 0, 1, B.x, B.y, 1, 1]), gl.STATIC_DRAW);
     const tex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
     this.lut = tex(); const L = new Uint8Array(3072); ['rain', 'snow', 'ice'].forEach((k, i) => L.set(lutRow(PAL[k]), i * 1024)); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, L); this.vid = tex(); this.has = false;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, L); this.vid = tex(); this.sm = tex(); this.det = tex(); this.has = false; this.rect = [A.x, A.y, B.x, B.y];
   },
   render(gl, arg) {
     const mat = arg && arg.defaultProjectionData ? arg.defaultProjectionData.mainMatrix : arg;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.vid);
-    if (dirty && V.readyState >= 2) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, V); this.has = true; dirty = false; }
+    const up = (t, v) => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); };
+    if (dirty && V.readyState >= 2) { up(this.vid, V); this.has = true; dirty = false; }
+    if (xDirty && X.readyState >= 2) { up(this.sm, X); xDirty = false; this.smHas = true; }
+    if (zDirty && Z.readyState >= 2 && zOn) { up(this.det, Z); zDirty = false; zShown = true; }
+    const small = drag && this.smHas, m = minute(), dk = zOn && zShown && !small && m <= D.last ? Math.min(1, (D.last - m) / 15) : 0;        // the last 15 minutes of the 1 km video fade into the main one
     if (!this.has) return;
     const P = this.P, U = (n) => gl.getUniformLocation(P, n); gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); const a = gl.getAttribLocation(P, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, 0, 0);
     gl.uniformMatrix4fv(U('u_m'), false, mat); gl.uniform1f(U('u_dx'), Math.round((map.getCenter().lng + 95) / 360)); gl.uniform2f(U('u_s'), M.vw, M.vh); gl.uniform4f(U('u_q'), M.w, M.h, M.w >> 1, M.h >> 1); gl.uniform1f(U('u_c'), 1);
-    gl.uniform1i(U('u_v'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.uniform1i(U('u_l'), 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, small ? this.sm : this.vid); gl.uniform1i(U('u_v'), 0); gl.uniform1f(U('u_dk'), dk); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, zShown ? this.det : this.lut); gl.uniform1i(U('u_d'), 2); gl.uniform4f(U('u_r'), ...this.rect); if (D && zAt) { gl.uniform4f(U('u_dr'), D.x[zAt[0]], D.y[zAt[1]], D.sw, D.sh); gl.uniform2f(U('u_ds'), D.w, D.h); }
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.uniform1i(U('u_l'), 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
   } };
 function labels() {
   const m = Math.round(minute()), d = new Date(Date.parse(M.issued) + m * 60e3); if (document.activeElement !== $('slider') || !V.paused) $('slider').value = m;
@@ -90,12 +105,36 @@ function labels() {
   $('when').textContent = m === 0 ? 'Latest radar' : m < 0 ? `${-m} min ago` : m < 60 ? `Forecast, ${m} min` : `Forecast, ${h} h ${m % 60 ? m % 60 + ' min' : ''}`; popAt();
 }
 let shown = 0, tick0 = performance.now(), fps = 0;
-function frame() { dirty = true; shown++; map.triggerRepaint(); labels(); const n = performance.now(); if (n - tick0 > 1000) { fps = V.paused ? 0 : Math.round(shown * 1000 / (n - tick0)); shown = 0; tick0 = n; stat(); } }
+function frame() { dirty = true; zSync(); shown++; map.triggerRepaint(); labels(); const n = performance.now(); if (n - tick0 > 1000) { fps = V.paused ? 0 : Math.round(shown * 1000 / (n - tick0)); shown = 0; tick0 = n; stat(); } }
 function stat() { $('stat').textContent = `${bytes ? (bytes / 1e6).toFixed(1) + ' MB' : ''}${started ? `, ready in ${(started / 1000).toFixed(1)} s` : ''}${fps ? `, ${fps} pictures a second` : ''}`; }
 const watch = () => { if (V.requestVideoFrameCallback) { const f = () => { frame(); V.requestVideoFrameCallback(f); }; V.requestVideoFrameCallback(f); } else { let l = -1; const f = () => { if (V.currentTime !== l) { l = V.currentTime; frame(); } requestAnimationFrame(f); }; f(); } };
 function playState() { const p = !V.paused; $('play').innerHTML = p ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); }
-function seek(m) { const t = (m - M.first) / M.fps + 0.001; if (V.seeking) { seeking = t; return; } V.currentTime = t; }
-V.addEventListener('seeked', () => { frame(); if (seeking != null) { const t = seeking; seeking = null; V.currentTime = t; } });
+const vt = (m) => (m - M.first) / rate() + 0.002;
+function seek(m) { V.currentTime = vt(m); }
+V.addEventListener('seeked', () => { if (drag === 'end') drag = false; frame(); });
+// dragging: the small video follows the finger (every frame of it is a full picture, so it answers at once); on letting go the main one takes over
+function dragTo(m) { V.pause(); drag = true; dragM = m; const t = (m - M.first) / M.scrub.step / M.scrub.fps + 0.002; if (X.seeking) xTo = t; else X.currentTime = t; labels(); map.triggerRepaint(); }
+X.addEventListener('seeked', () => { xDirty = true; map.triggerRepaint(); if (xTo != null) { const t = xTo; xTo = null; X.currentTime = t; } });
+function dragEnd() { if (!drag) return; const m = dragM; drag = 'end'; seek(m); }
+// the 1 km video of the area in view, from zoom 5.6 on; it runs on the main video's clock
+const ZOOM_IN = 5.6; let zSeq = 0;
+function area() {
+  if (!D) return; if (map.getZoom() < ZOOM_IN) { zOn = false; if (!Z.paused) Z.pause(); map.triggerRepaint(); return; }
+  const b = map.getBounds(), A = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), B = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast()), sh = (c, r) => Math.max(0, Math.min(B.x, D.x[c] + D.sw) - Math.max(A.x, D.x[c])) * Math.max(0, Math.min(B.y, D.y[r] + D.sh) - Math.max(A.y, D.y[r]));
+  let best = null; D.x.forEach((_, c) => D.y.forEach((_, r) => { let v = sh(c, r); if (zAt && zAt[0] === c && zAt[1] === r) v *= 1.1; if (!best || v > best[0]) best = [v, c, r]; }));       // the area that covers most of the view; the one in use is kept unless another covers clearly more
+  if (!(best[0] > 0)) { zOn = false; return; } if (zAt && zAt[0] === best[1] && zAt[1] === best[2]) { zOn = !!zAt[2]; if (zOn) { zDirty = true; zSync(); } return; }
+  zAt = [best[1], best[2], false]; zOn = false; zShown = false; const n = ++zSeq, k = `d${zAt[0]}${zAt[1]}`;
+  (AR[k] = AR[k] || fetch(BASE + k + EXT + '?v=' + VER).then((r) => { if (!r.ok) throw new Error('area ' + r.status); return r.blob(); }).then((x) => { bytes += x.size; stat(); return URL.createObjectURL(x); }).catch((e) => { delete AR[k]; throw e; })).then((u) => { if (n !== zSeq) return; Z.src = u; Z.addEventListener('loadeddata', () => { if (n !== zSeq) return; zAt[2] = true; zOn = true; Z.currentTime = zt(); zSync(); }, { once: true }); }).catch(() => { if (n === zSeq) zAt = null; });
+}
+const AR = {}, zt = () => Math.max(0, Math.min((D.last - D.first) / (D.fps * D.step), (minute() - D.first) / (D.fps * D.step))) + 0.002;
+function zSync() {
+  if (!zOn || !D || drag === true) return; const m = minute(); if (m > D.last) { if (!Z.paused) { Z.pause(); Z.currentTime = 0.002; } return; }
+  const e = Z.currentTime - zt(); if (V.paused) { if (!Z.paused) Z.pause(); if (Math.abs(e) > 0.012 && !Z.seeking) Z.currentTime = zt(); return; }
+  if (Math.abs(e) > 0.35) { if (!Z.seeking) Z.currentTime = zt(); } else Z.playbackRate = Math.max(0.1, V.playbackRate * (1 - Math.max(-0.3, Math.min(0.3, e * 2))));       // small differences are closed by playing a little faster or slower
+  if (Z.paused) Z.play().catch(() => {});
+}
+const zFrame = () => { zDirty = true; if (map && V.paused) map.triggerRepaint(); };
+Z.addEventListener('seeked', zFrame);
 // ---- the card of a spot: its forecast from the same service as the site, with the hour the loop is showing
 async function spot(e) {
   if (pop) pop.remove(); const { lat, lng } = e.lngLat, p = pop = new maplibregl.Popup({ maxWidth: '280px', closeOnClick: false }).setLngLat(e.lngLat).setHTML('<span class="m">Loading the forecast</span>').addTo(map); popTl = null;
@@ -114,21 +153,22 @@ async function main() {
   const add = (tag, at) => new Promise((ok, no) => { const e = document.createElement(tag); Object.assign(e, at); e.crossOrigin = 'anonymous'; e.onload = ok; e.onerror = no; document.head.append(e); });
   const ml = Promise.all([add('link', { rel: 'stylesheet', href: ML.css[0], integrity: ML.css[1] }), add('script', { src: ML.js[0], integrity: ML.js[1] })]);
   M = await (await fetch(BASE + 'radar.json?v=' + VER)).json(); $('run').textContent = `One radar run, ${new Date(M.issued).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It does not update.`;
-  $('slider').min = M.first; $('slider').max = M.last; $('slider').value = 0;
+  $('slider').min = Math.round(M.first); $('slider').max = Math.round(M.last); fetch(BASE + 'detail.json?v=' + VER).then((r) => r.json()).then((x) => { D = x; if (map && map.loaded()) area(); }).catch(() => {}); $('slider').value = 0;
   Object.assign(V, { muted: true, loop: true, playsInline: true, crossOrigin: 'anonymous', preload: 'auto' }); V.setAttribute('playsinline', ''); V.setAttribute('muted', '');
   // the whole file is read once (it is small), so dragging the bar never waits for the network
-  const mp4 = V.canPlayType('video/mp4; codecs="avc1.640033"') && q.get('f') !== 'webm', get = fetch(BASE + (mp4 ? 'radar.mp4' : 'radar.webm') + '?v=' + VER).then((r) => { if (!r.ok) throw new Error('video ' + r.status); return r.blob(); });
-  const b = await get; bytes = b.size; V.src = URL.createObjectURL(b); await ml;
+  for (const v of [X, Z]) { Object.assign(v, { muted: true, playsInline: true, preload: 'auto' }); v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); }
+  EXT = V.canPlayType('video/mp4; codecs="avc1.640034"') && q.get('f') !== 'webm' ? '.mp4' : '.webm'; const file = (n) => fetch(BASE + n + EXT + '?v=' + VER).then((r) => { if (!r.ok) throw new Error('video ' + r.status); return r.blob(); });
+  const b = await file('radar'); bytes += b.size; V.src = URL.createObjectURL(b); await ml; file('scrub').then((x) => { bytes += x.size; X.src = URL.createObjectURL(x); stat(); }).catch(() => {});
   map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/positron', center: [-98, 39.5], zoom: innerWidth < 600 ? 3 : 4, minZoom: 2, maxZoom: 15, dragRotate: false, pitchWithRotate: false, attributionControl: { compact: true, customAttribution: 'Radar: NOAA MRMS' } });
   map.touchZoomRotate.disableRotation(); map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right'); map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
-  await new Promise((ok) => map.on('load', ok)); const first = map.getStyle().layers.find((l) => l.type === 'symbol'); map.addLayer(LAYER, first && first.id); map.on('click', spot);
+  await new Promise((ok) => map.on('load', ok)); const first = map.getStyle().layers.find((l) => l.type === 'symbol'); map.addLayer(LAYER, first && first.id); map.on('click', spot); map.on('moveend', area); area(); if (Z.requestVideoFrameCallback) { const f = () => { zFrame(); Z.requestVideoFrameCallback(f); }; Z.requestVideoFrameCallback(f); } else setInterval(() => { if (!Z.paused) zFrame(); }, 16);
   watch(); V.addEventListener('play', playState); V.addEventListener('pause', playState); await new Promise((ok) => { if (V.readyState >= 2) ok(); else V.addEventListener('loadeddata', ok, { once: true }); });
   $('wait').hidden = true; $('wait').style.display = 'none'; started = performance.now() - T0; seek(0); stat(); labels(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) V.play().catch(() => {}); playState();
 }
-$('play').onclick = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
-$('speed').onclick = () => { const s = [0.5, 1, 2, 4], n = s[(s.indexOf(V.playbackRate) + 1) % s.length]; V.playbackRate = n; $('speed').textContent = (n === 0.5 ? '\u00bd' : n) + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${n} times`); };
-$('now').onclick = () => { V.pause(); seek(0); }; $('slider').oninput = () => { V.pause(); seek(+$('slider').value); };
-const VER = '1', ML = {
+$('play').onclick = () => { drag = false; if (V.paused) V.play().catch(() => {}); else V.pause(); };
+$('speed').onclick = () => { const s = [0.5, 1, 2], n = s[(s.indexOf(V.playbackRate) + 1) % s.length]; V.playbackRate = n; $('speed').textContent = (n === 0.5 ? '\u00bd' : n) + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${n} times`); };
+$('now').onclick = () => { drag = false; V.pause(); seek(0); }; $('slider').oninput = () => dragTo(+$('slider').value); $('slider').onchange = dragEnd;
+let EXT = '.mp4'; const VER = '2', ML = {
   js: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js', 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj'],
   css: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css', 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V'],
 };

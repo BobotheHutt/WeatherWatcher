@@ -20,7 +20,11 @@ is not known.
 one stored run as one video of data: `research/radar_video/make.py` makes 468 frames, one a minute, each holding reflectivity, how solid it is drawn and the
 shares of snow and ice as gray pictures; the page colors them on the map in a small shader. H.264 5.4 MB (the live map: 10 MB for the whole country, 51 MB
 zoomed in, in 40 s), made in 80 s with both formats here; against the pictures it was made from 0.6 dBZ and 0.4 to 1.7% of the drawn cells differ. Files in R2 under `test/radar-video/` (put there by hand; remove them with the page). Not
-in it: hail, the 1 km detail, updates. The owner decides after trying it on a phone and a computer.
+in it: hail, updates. The owner found it smooth on their device, with a small jump each second. Version 2 the same day (`v2/`): the jump was the full
+picture stored every second (3 to 6 times the change of the frames around it), so now one at the start only, and a second small video for dragging the time
+bar; 60 frames a second in place of 30; the two switches at 2 hours and the sharper frames at each radar image evened out (no frame changes more than 1.5 times its neighbors).
+Zoomed in, a third video holds the 1 km reflectivity of the area in view, -60 to 105 minutes (`detail.py`, 12 overlapping areas, 0.05 to 0.7 MB each).
+Making it all took about 7 minutes here on 4 cores, too long for a run every 5 minutes as it is.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
