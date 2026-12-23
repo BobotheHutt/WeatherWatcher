@@ -12,7 +12,7 @@ name: Nowcast
 # learned precipitation step's inputs there in record/present/ (for retraining). Needs the repository secrets R2_ACCESS_KEY_ID,
 # R2_SECRET_ACCESS_KEY and R2_ENDPOINT (shared with the hourly correction).
 #
-# Five jobs (docs/AUDIT2.md C1, RESEARCH.md section 31): only "radar" is on the radar's path, and only it waits for the radar job of the
+# The jobs (docs/AUDIT2.md C1, RESEARCH.md section 31): only "radar" is on the radar's path, and only it waits for the radar job of the
 # run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back). Each job that publishes
 # writes its own part of the manifest after its files, so the manifest never names a missing file.
 #   radar      the radar, its upload, its manifest entry ("radar"), then the station record
@@ -21,6 +21,7 @@ name: Nowcast
 #   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue (the forecast ones for each radar issue or
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
+#   video      after the radar job: the radar loop as video for the test page (pipeline/radarvideo.py) to radar/video/; a failure leaves the last
 #   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:
@@ -177,6 +178,44 @@ jobs:
           # manifest versions as long as the radar files they name (a page holding an older one is answered from the newest)
           for n in $(grep -oE '[0-9]{17}-[a-z0-9]+\.json' havem.txt); do
             if [ "${n:0:14}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/manifest/v/$n" --only-show-errors || true; fi
+          done
+
+  # The radar loop as video for the test page site/radar-test/ (pipeline/radarvideo.py), from the run just published. On its own after the radar, so it
+  # never holds the radar up; a run that fails leaves the last video. radar/video/latest.json names the newest set, after its files (kept two hours).
+  video:
+    needs: radar
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+    concurrency:
+      group: nowcast-video
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: Key pictures and motion of the newest run
+        id: make
+        if: env.R2 != ''
+        run: |
+          set -e
+          pip install -q imageio-ffmpeg==0.8.2
+          have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/radar/video/latest.json - --only-show-errors 2> /dev/null | python -c "import json,sys; print(json.load(sys.stdin)['issued'])" 2> /dev/null || true)
+          python pipeline/radarvideo.py "$RUNNER_TEMP/video" --have "$have"
+      - name: Upload them, name them, and delete the sets past their time
+        if: steps.make.outputs.made != ''
+        run: |
+          set -e
+          n="${{ steps.make.outputs.made }}"; b=s3://ww-data/radar/video; imm="public, max-age=86400, immutable"; q="--only-show-errors"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/video/$n" "$b/$n" --recursive --exclude '*' --include '*.264' $q --content-type application/octet-stream --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/video/$n/motion.png" "$b/$n/motion.png" $q --content-type image/png --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/video/$n/keys.json" "$b/$n/keys.json" $q --content-type application/json --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/video/latest.json" "$b/latest.json" $q --content-type application/json --cache-control "public, max-age=15"
+          old=$(date -u -d '2 hours ago' +%Y%m%d%H%M%S)
+          for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
+            if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
           done
 
   # The stations' errors now, for the temperature, dew point and wind at a place at this moment (pipeline/now.py; docs/RESEARCH.md section 52). On its

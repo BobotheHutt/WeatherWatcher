@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""The radar loop as video, for the test page site/radar-test/ (docs/HANDOFF.md, 2026-12-23): key pictures and motion. Run after the nowcast has published a run; reads that run's files from the
+public bucket and writes, for the whole country and for 12 overlapping areas at 1 km, one key picture every 3 minutes from an hour back to the end of the map's forecast, compressed as video, and the
+storms' motion. The page opens the keys with the browser's video chip and makes every picture in between on the graphics chip.
+
+    python pipeline/radarvideo.py OUT [--data URL] [--have ISSUE]      nothing is made when the newest run is ISSUE; prints made=<stamp> or made= to GITHUB_OUTPUT
+
+    OUT/<stamp>/n.264, a<col><row>.264   the keys as H.264, frame after frame (sizes in keys.json), a full picture every 12 keys so any group opens by itself
+    OUT/<stamp>/motion.png               the motion every 12 minutes on a grid of 219 x 143: red and green 128 + 40 x (1 km pixels a minute, east and south)
+    OUT/<stamp>/keys.json, OUT/latest.json
+
+A key holds gray pictures side by side (gray survives every browser's color conversion): the reflectivity (0 to 75 dBZ), how solid it is drawn, the shares of snow and of ice, and hail.
+It is not one scan but the scans around its time (about 8 minutes of them, fewer at the newest), each moved to that time along a steadied motion and blended: the scans differ from one to the next, and played one
+after another the storms shake. From 106 to 126 minutes the 1 km forecast passes into the map's later field; both are moved to the key's own time. A key whose storms all but vanish from the key
+before fails the run (this happened at 100 minutes in the first version), and the last run stays."""
+import argparse, io, json, os, subprocess, sys, time, datetime as dt, concurrent.futures as cf, urllib.request
+import numpy as np, cv2
+from PIL import Image
+
+DATA = 'https://data.weatherwatcher.net/'
+DT, GOP, GW, GH, WORLD, W, H = 3, 12, 219, 143, 32768, 1750, 1143
+gx = lambda l: (l + 180) / 360 * WORLD
+gy = lambda a: (1 - np.log(np.tan(np.pi / 4 + np.radians(a) / 2)) / np.pi) / 2 * WORLD
+X0, Y0, X1, Y1 = gx(-130.), gy(55.), gx(-60.), gy(20.)
+W1, H1, TX, TY = int(X1 - X0), int(Y1 - Y0), int(X0 // 512), int(Y0 // 512)
+NX, NY = int((X1 - 1e-6) // 512) - TX + 1, int((Y1 - 1e-6) // 512) - TY + 1
+OX, OY, SC = X0 - TX * 512, Y0 - TY * 512, W / (X1 - X0)
+AX = [round(i * (W1 - 2048) / 3) // 2 * 2 for i in range(4)]; AY = [round(j * (H1 - 1664) / 2) // 2 * 2 for j in range(3)]
+SIZE = {'n': (2640, 2304), **{f'a{c}{r}': (3072, 1664) for c in range(4) for r in range(3)}}
+
+
+def http(url, tries=4):
+    for k in range(tries):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
+        except Exception:
+            if k == tries - 1:
+                raise
+            time.sleep(1 + 2 * k)
+
+
+def ss(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+
+
+class Run:
+    def __init__(self, data, base, meta):
+        self.m = m = meta; P, L, F, f = m['precip'], m['long'], m['long']['field'], m['fine']; t0 = dt.datetime.fromisoformat(m['issued'][:19]); mins = lambda s: (dt.datetime.fromisoformat(s[:19]) - t0).total_seconds() / 60
+        our = {0: P['base'] + 'regional/o0.png', **{int(n[1:]): P['base'] + f'regional/{n}.png' for n in P['frames'] if n[0] == 'f'}}
+        our.update({round(mins(e['time']), 2): e['base'] + 'regional/o0.png' for e in P.get('past', []) if -66 <= mins(e['time']) < 0})
+        fld = [(x['minutes'], F['base'] + f"regional/{x['name']}.png", L['base'] + f"flow/{x['flow']}.png" if x.get('flow') else None) for x in F['frames']]
+        need = [*our.values(), *[x[1] for x in fld], *{x[2] for x in fld if x[2]}, *[s['file'] for s in f['scans']], f['forecast']['file']]
+        with cf.ThreadPoolExecutor(16) as ex:
+            def get(p):
+                try: return p, http(data + p)
+                except Exception: return p, None              # a frame of the past hour can be gone already
+            B = dict(ex.map(get, need))
+        png = lambda p: np.array(Image.open(io.BytesIO(B[p]))).astype(np.float32); our = {k: p for k, p in our.items() if B[p]}; fld = [x for x in fld if B[x[1]]]
+        if 0 not in our or len(fld) < 8 or not B[f['forecast']['file']]: raise RuntimeError('files of the run are missing')
+        # our estimate to 2 hours (drawn, snow, ice; type weighted by the estimate) and the finished field after (solid, snow, ice, reflectivity; weighted by how solid)
+        self.OT = np.array(sorted(our)); self.O = []
+        for k in self.OT: a = png(our[k]); v = np.clip((a[..., 0] - 1) / 20, 0, 1); self.O.append(np.dstack([v, a[..., 1] / 255 * v, a[..., 2] / 255 * v]))
+        self.FT = np.array([x[0] for x in fld], float); self.F = []
+        for x in fld: a = png(x[1]); g, s = a[..., 1], a[..., 2] / 255; self.F.append(np.dstack([s, np.where(g >= 128, 0, g / 100) * s, np.where(g >= 128, (g - 128) / 127, 0) * s, np.maximum(a[..., 0] - 1, 12) * s]))
+        # the 1 km scans and forecast: reflectivity, and hail at 2 km
+        J = []
+        for s in f['scans']:
+            if B[s['file']]: b = B[s['file']]; ix = json.loads(b[8:8 + int(b[:8])]); J.append((mins(s['time']), b, ix['tiles'], ix['flow']))
+        b = B[f['forecast']['file']]; ix = json.loads(b[8:8 + int(b[:8])])
+        J += [(float(l), b, ix['frames'][str(l)], ix['flow']) for l in f['forecast'].get('leads_all', f['forecast']['leads'])]
+        def put(j):
+            M, Q = np.zeros((NY * 512, NX * 512), np.uint8), np.zeros((NY * 256, NX * 256), np.uint8); any_ = False
+            for k, (o, n) in j[2].items():
+                x, y = map(int, k.split('/')); a = np.array(Image.open(io.BytesIO(j[1][o:o + n])))[16:-16, 16:-16]; y, x = y - TY, x - TX
+                M[y * 512:y * 512 + 512, x * 512:x * 512 + 512] = a[..., 0]; hl = a[..., 1] == 204
+                if hl.any(): any_ = True; Q[y * 256:y * 256 + 256, x * 256:x * 256 + 256] = hl.reshape(256, 2, 256, 2).max((1, 3)) * 255
+            return M, Q if any_ else None
+        with cf.ThreadPoolExecutor(4) as ex: Z = list(ex.map(put, J))
+        order = np.argsort([j[0] for j in J]); self.ST = np.array([J[i][0] for i in order]); self.S = [Z[i] for i in order]
+        # the motion, 1 km pixels a minute
+        sm = lambda v: cv2.GaussianBlur(cv2.resize(v, (GW, GH), interpolation=cv2.INTER_AREA), (0, 0), 2.5); seen, mo = {}, []
+        for t, b, _, fl in J:
+            if id(b) not in seen: seen[id(b)] = sm(np.array(Image.open(io.BytesIO(b[fl[0]:sum(fl)]))).astype(np.float32)[..., :2] / 2 - 64) / 10
+            mo.append((t, seen[id(b)]))
+        for x in fld:
+            if x[2] and B[x[2]]: mo.append((x[0], sm((png(x[2])[..., :2] - 128) * .5) / 10))
+        mt = np.array([x[0] for x in mo]); dens = np.array([np.exp(-.5 * ((mt - t) / 8) ** 2).sum() for t in mt])
+        self.TT = list(range(-60, int(self.FT[-1]) + 1, DT)); self.MO = {}
+        for t in self.TT: w = np.exp(-.5 * ((mt - t) / 12) ** 2) / dens; w /= w.sum(); self.MO[t] = sum(np.float32(a) * x[1] for a, x in zip(w, mo) if a > 1e-4)
+        self.gx, self.gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
+
+    def along(self, ts, A, near, t, v, s):
+        """the pictures around minute `near`, moved along v to minute t, blended"""
+        q = np.exp(-.5 * ((ts - near) / s) ** 2); q = np.where(q > q.max() * .02, q, 0); q /= q.sum(); o = 0
+        for i in np.nonzero(q)[0]: d = np.float32(ts[i] - t); o = o + np.float32(q[i]) * cv2.remap(A[i], self.gx + d * v[..., 0], self.gy + d * v[..., 1], cv2.INTER_LINEAR)
+        return o
+
+    def coarse(self, t):
+        """how solid, snow, ice, and the later field's reflectivity with its weight"""
+        v = cv2.resize(self.MO[t], (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); k = float(ss(t, 105, 135)); n = f = None
+        if k < 1: a = self.along(self.OT, self.O, min(t, 120), t, v, 4.); q = np.maximum(a[..., 0], .02); n = (ss(a[..., 0], .38, .62), a[..., 1] / q, a[..., 2] / q)
+        if t > 100: a = self.along(self.FT, self.F, max(t, 130), t, v, 7. if t < 190 else 9.); q = np.maximum(a[..., 0], .01); f = (a[..., 0], a[..., 1] / q, a[..., 2] / q, a[..., 3] / q)
+        if n is None: return f
+        if f is None: return (*n, None)
+        so = (1 - k) * n[0] + k * f[0]; q = np.maximum(so, .01); mix = lambda a, b: ((1 - k) * n[0] * a + k * f[0] * b) / q; return so, mix(n[1], f[1]), mix(n[2], f[2]), np.where(f[0] > .02, f[3], 12)
+
+    def fine(self, t):
+        """the 1 km reflectivity over the country at minute t, and hail (0 to 1, 2 km) or None"""
+        v = cv2.resize(self.MO[t], (W1 // 4, H1 // 4), interpolation=cv2.INTER_CUBIC); s = 1.3 if abs(t) < 1.5 else 2. if t < 0 else 3.2; q = np.exp(-.5 * ((self.ST - min(t, 120)) / s) ** 2); q = np.where(q > q.max() * .03, q, 0); q /= q.sum(); ix = np.nonzero(q)[0]
+        o = np.zeros((H1, W1), np.float32); hail = any(self.S[i][1] is not None for i in ix); hl = np.zeros((H1 // 2, W1 // 2), np.float32) if hail else None; B = 512
+        for y in range(0, H1, B):
+            h = min(B, H1 - y); yy, xx = np.mgrid[y:y + h, 0:W1].astype(np.float32); vv = cv2.remap(v, xx / 4 - .375, yy / 4 - .375, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            for i in ix:
+                d = np.float32(self.ST[i] - t); lo = max(0, int(OY) + y - 140); o[y:y + h] += np.float32(q[i]) * cv2.remap(self.S[i][0][lo:int(OY) + y + h + 140], xx + np.float32(OX) + d * vv[..., 0], yy + np.float32(OY) - lo + d * vv[..., 1], cv2.INTER_LINEAR)
+        if hail:
+            yy, xx = np.mgrid[0:H1 // 2, 0:W1 // 2].astype(np.float32); vv = cv2.resize(v, (W1 // 2, H1 // 2), interpolation=cv2.INTER_LINEAR) / 2
+            for i in ix:
+                if self.S[i][1] is not None: d = np.float32(self.ST[i] - t); hl += np.float32(q[i] / 255) * cv2.remap(self.S[i][1], xx + np.float32(OX / 2) + d * vv[..., 0], yy + np.float32(OY / 2) + d * vv[..., 1], cv2.INTER_LINEAR)
+        return np.maximum(5 + (o - 1) * .5, 0), hl
+
+    def key(self, t):
+        so, sn, ic, fd = self.coarse(t); dr = (so > .02).astype(np.float32)
+        def ex(a):                                            # beyond what is drawn, the values at its edge go on, so compression has no hard step there
+            b = cv2.blur(np.dstack([a * dr, dr]).astype(np.float32), (25, 25)); return np.where(dr > 0, a, np.where(b[..., 1] > .004, b[..., 0] / np.maximum(b[..., 1], 1e-3), 0))
+        sn, ic = ex(sn), ex(ic); r = lambda x, w, h, i=cv2.INTER_AREA: cv2.resize(x.astype(np.float32), (w, h), interpolation=i); u8 = lambda x: np.rint(16 + 219 * np.clip(x, 0, 1)).astype(np.uint8)
+        kf = float(ss(t, 106, 126)); z = hl = None
+        if kf < 1: z, hl = self.fine(t); z = np.maximum(z, 10); hl = None if hl is None else hl * np.float32(1 - kf)
+        if kf > 0: g = r(np.maximum(ex(fd), 10), W1, H1, cv2.INTER_CUBIC); z = g if z is None else np.float32(1 - kf) * z + np.float32(kf) * g
+        N = np.full((2304, 2640), 16, np.uint8); zn = r(z, 1750, 1142); N[:1142, :1750] = u8(zn / 75); N[1152:2294, :1750] = u8(so[:1142]); N[:571, 1760:2635] = u8(r(sn, 875, 571)); N[576:1147, 1760:2635] = u8(r(ic, 875, 571))
+        if hl is not None: N[1152:1723, 1760:2635] = u8(r(hl, 875, 571))
+        R = {'n': N}
+        for c, x in enumerate(AX):
+            for q, y in enumerate(AY):
+                A = np.full((1664, 3072), 16, np.uint8); A[:, :2048] = u8(z[y:y + 1664, x:x + 2048] / 75)
+                def cut(a, w, h, k, i=cv2.INTER_CUBIC): s = 2048 / w; X, Y = np.meshgrid(((np.arange(w) + .5) * s + x) * k - .5, ((np.arange(h) + .5) * s + y) * k - .5); return cv2.remap(a.astype(np.float32), X.astype(np.float32), Y.astype(np.float32), i, borderMode=cv2.BORDER_REPLICATE)
+                A[:832, 2048:] = u8(cut(so, 1024, 832, SC)); A[832:1248, 2048:2560] = u8(cut(sn, 512, 416, SC)); A[832:1248, 2560:] = u8(cut(ic, 512, 416, SC))
+                if hl is not None: A[1248:, 2048:2560] = u8(cut(cv2.blur(hl, (2, 2)), 512, 416, .5, cv2.INTER_LINEAR))
+                R[f'a{c}{q}'] = A
+        return R, int(((zn >= 40) & (so[:1142] > .5)).sum())
+
+
+def frames(b):                                                # an H.264 stream cut into its pictures (each starts with an access unit delimiter)
+    i, p = [], b.find(b'\x00\x00\x00\x01\x09')
+    while p >= 0: i.append(p); p = b.find(b'\x00\x00\x00\x01\x09', p + 5)
+    return [y - x for x, y in zip(i, i[1:] + [len(b)])]
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--data', default=DATA); ap.add_argument('--have', default=''); a = ap.parse_args(); t0 = time.time(); cv2.setNumThreads(1)
+    said = lambda s: os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={s}\n')
+    p = json.loads(http(a.data + f'manifest/latest.json?t={int(t0)}'))['parts']['radar']; m = json.loads(http(a.data + p['meta']))
+    if m['issued'] == a.have: print('already made:', a.have); said(''); return
+    if not (m.get('long') or {}).get('field'): print('this run has no later field; the last video stays'); said(''); return
+    R = Run(a.data, p['base'], m); t1 = time.time(); stamp = m['issued'][:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(a.out, stamp); os.makedirs(d, exist_ok=True)
+    import imageio_ffmpeg; ff = imageio_ffmpeg.get_ffmpeg_exe(); PR = {}
+    for n, (w, h) in SIZE.items():
+        PR[n] = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-s', f'{w}x{h}', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-crf', '21', '-bf', '0', '-g', str(GOP),
+                                  '-keyint_min', str(GOP), '-sc_threshold', '0', '-x264-params', 'aud=1:ipratio=1.05:repeat-headers=1', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-f', 'h264', os.path.join(d, n + '.264')], stdin=subprocess.PIPE)
+    half = {n: bytes([128]) * (w * h // 2) for n, (w, h) in SIZE.items()}; storms = []
+    with cf.ThreadPoolExecutor(4) as ex, cf.ThreadPoolExecutor(4) as wr:
+        for i in range(0, len(R.TT), 6):
+            for K, s in ex.map(R.key, R.TT[i:i + 6]): storms.append(s); list(wr.map(lambda n: (PR[n].stdin.write(K[n].tobytes()), PR[n].stdin.write(half[n])), SIZE))
+    for q in PR.values(): q.stdin.close()
+    if any(q.wait() for q in PR.values()): raise RuntimeError('the video could not be made')
+    for i in range(1, len(storms)):
+        if storms[i - 1] >= 400 and storms[i] < .6 * storms[i - 1]: raise RuntimeError(f'storms vanish at {R.TT[i]} minutes: {storms[i - 1]} to {storms[i]} cells of 40 dBZ')
+    J = {'issued': m['issued'], 'base': f'radar/video/{stamp}/', 'first': R.TT[0], 'step': DT, 'n': len(R.TT), 'gop': GOP, 'coords': [-130, 55, -60, 20], 'files': {}, 'areas': {'x': [x / W1 for x in AX], 'y': [y / H1 for y in AY], 'w': 2048 / W1, 'h': 1664 / H1}}
+    for n in SIZE: J['files'][n] = z = frames(open(os.path.join(d, n + '.264'), 'rb').read()); assert len(z) == len(R.TT), (n, len(z))
+    ts = R.TT[::4]; A = np.full(((len(ts) + 5) // 6 * GH, 6 * GW, 3), 128, np.uint8)
+    for i, t in enumerate(ts): A[i // 6 * GH:i // 6 * GH + GH, i % 6 * GW:i % 6 * GW + GW, :2] = np.clip(np.rint(128 + 40 * R.MO[t]), 0, 255)
+    Image.fromarray(A).save(os.path.join(d, 'motion.png'), optimize=True); J['motion'] = {'every': 4, 'cols': 6, 'n': len(ts), 'gw': GW, 'gh': GH, 'scale': 40, 'px': [W1, H1]}
+    json.dump(J, open(os.path.join(d, 'keys.json'), 'w'), separators=(',', ':')); json.dump({'issued': m['issued'], 'keys': J['base'] + 'keys.json'}, open(os.path.join(a.out, 'latest.json'), 'w')); said(stamp)
+    print(f"radar video of {m['issued']}: {len(R.TT)} keys to {R.TT[-1]} min, {sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d)) / 1e6:.1f} MB; read {t1 - t0:.0f} s, all {time.time() - t0:.0f} s; storms by key {storms[::6]}")
+
+
+if __name__ == '__main__':
+    main()
