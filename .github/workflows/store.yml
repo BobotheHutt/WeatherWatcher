@@ -89,6 +89,8 @@ jobs:
             echo "::error::upload of $1 failed 5 times; the pointer was not moved"; return 1
           }
           for f in $(find store -type f ! -name latest.json); do
+            # the exact cloud cover images are for the checks above; the page reads the small ones (WebP), and these only when there are none
+            case "$f" in */cover/*.png) if [ -f "${f%.png}.webp" ]; then continue; fi ;; esac
             put "$f" "public, max-age=86400, immutable"
           done
           # the pointer only moves forward
