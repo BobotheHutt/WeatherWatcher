@@ -3398,6 +3398,19 @@ the official's own meaning. Mean chance stated: official 16%, live 15%, correcte
 worse than the official for falling snow, so the About page's claim on the daily chance is limited to rain. Rain alone (`rain.py`, days 1 to 5 with no snow share, October
 to April, 0.01 in measured): official 0.0998, ours 0.0871 [-0.0160, -0.0087] on held-out dates; the warm months are in section 25.
 
+**The map's snow faded on rain's scale** (`mapfade.py`; not built). Toward snow the map's chance becomes the mean of the logits of its own and the corrected
+one, drawn solid from 10 to 50% as rain is, in place of 2 to 15% on its own chance. Chosen on 11 development dates, scored once on 8 held-out dates,
+145 to 330 minutes, mostly snow, 21,525 reports; now / faded:
+
+| Against | Area drawn / observed | Found | False | Overlap (CSI) | Squared error |
+|---|---|---|---|---|---|
+| Station reports | 1.70 / 1.18 | 0.88 / 0.72 | 0.48 / 0.39 | 0.483 / 0.494 [-0.032, +0.029] | 0.342 / 0.243 [-0.130, -0.068] |
+| Radar precipitation flag | 2.27 / 1.57 | 0.92 / 0.82 | 0.60 / 0.48 | 0.391 / 0.467 [+0.051, +0.086] | 0.394 / 0.227 [-0.215, -0.123] |
+
+Better in area, false alarms and squared error against both, and in overlap against the radar; no better in overlap against the stations. It finds less: of
+the snow reported, 11% is not drawn at all (now 4%) and 13% is faint (now 5%). Two dates overlap clearly less (2025-01-15, 0.42 to 0.28; 2026-11-15,
+0.25 to 0.17). Mixed rain and snow: overlap 0.324 / 0.317 [-0.013, -0.004]. The owner decides.
+
 **Open.**
 - High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).
 - The map and the hours are still two fits in snow; 12% of the places above remain.
