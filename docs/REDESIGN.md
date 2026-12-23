@@ -4,11 +4,11 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 ## 0. Start here (a new session reads this section first; last updated 2026-12-22)
 
-**Newest (2026-12-23):** the map's Precipitation layer is the radar loop as video (`site/radar.js`, `pipeline/radarvideo.py`; `docs/HANDOFF.md`, "The new radar inside the real page"). Summer storms after 2 hours: RESEARCH 54, live the same day; pop-up storms nobody foresees are still not drawn. Next: hours stated wet on a low chance, page tests.
+**Newest (2026-12-23):** the map's Precipitation layer is the radar loop as video (`site/radar.js`, `pipeline/radarvideo.py`; `docs/HANDOFF.md`, "The new radar inside the real page"). Summer storms after 2 hours: RESEARCH 54, live the same day; pop-up storms nobody foresees are still not drawn. Next: page tests.
 
 **Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51; gate `pipeline/fieldcheck.py`), in place
 of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. The hours' chance in light snow
-is corrected in the pipeline (RESEARCH 53, live 2026-12-23). The map draws snow on rain's scale since the same day. Next: hours stated wet on a low chance.
+is corrected in the pipeline (RESEARCH 53, live 2026-12-23). The map draws snow on rain's scale since the same day. Closed by the owner (2026-12-23): an hour worded as rain or snow at a low chance is not a fault. Weather is a gray area (point 3 below); do not bring it up again as a disagreement.
 
 **Also 2026-12-22:** "right now" is an estimate at the place (temperature, dew point, wind; RESEARCH 52, `pipeline/now.py`, `worker/now.js`), in place of a
 copy of one airport's report, which was never tested (VERIFICATION gap 8) and made the next three hours worse. Scored daily (`scores/now/`).
