@@ -46,11 +46,13 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 
 ### The About page (the owner's wishes, 2026-12-23)
 
+- **The style, for every feature, always in this order: first the quick part for normal people, then the quick, fancy technical line.**
+  1. The quick part: the feature's name, one short line, and a sentence or two that anyone understands at a glance. No jargon.
+  2. The technical line: "The method:" and about ten words that sound like science and are exactly right. For example "motion-compensated interpolation of 1 km MRMS reflectivity, typed and gap-filled by
+     station-trained models", or EarthTracker's "multi-station tide-residual wave detection, gated by bathymetric travel time".
+  Keep the two apart: no jargon in the first, no explaining in the second. Both stay quick; no long paragraphs. Correct comes before short: use more words only when it would otherwise be wrong.
 - Written for people. Natural and plain, it sells what the site has, and every word is true. No AI word salad.
 - Say what the site does. Do not list weaknesses, limits or what it misses: a search engine quotes them as a bad review. If it cannot do something, simply do not claim it.
-- Each feature: its name, one short line anyone understands, a few plain sentences at most, then "The method:" in about ten words that sound like science and are exactly right. For example "motion-compensated
-  interpolation of 1 km MRMS reflectivity, typed and gap-filled by station-trained models", or EarthTracker's "multi-station tide-residual wave detection, gated by bathymetric travel time". Correct comes before short: use more
-  words only when it would otherwise be wrong.
 - Do not repeat what the site itself shows, such as the map's legend.
 - When the site changes, edit only the lines the change makes untrue. Leave the rest alone unless something is really wrong.
 - "How it is tested" names the methods and states the comparisons in words, without numbers or definitions; keep it true to `docs/RESEARCH.md`.
