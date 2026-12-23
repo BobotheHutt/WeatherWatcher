@@ -122,10 +122,7 @@ def main():
     data = json.loads(pathlib.Path(sys.argv[1]).read_text())
     site = pathlib.Path(sys.argv[2])
     sta = data['stations']
-    # the preview (noindex) and, once the main page uses the same shell, the main site
-    targets = [(site / 'preview', '/preview/', True)]
-    if (site / 'app.js').exists():
-        targets.append((site, '/', False))
+    targets = [(site, '/', False)]
     for d, base, noindex in targets:
         stamp(d)
         shell = (d / 'index.html').read_text()

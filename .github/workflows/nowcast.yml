@@ -21,7 +21,7 @@ name: Nowcast
 #   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue (the forecast ones for each radar issue or
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
-#   video      after the radar job: the radar loop as video for the test page (pipeline/radarvideo.py) to radar/video/; a failure leaves the last
+#   video      after the radar job: the radar loop as video for the map (pipeline/radarvideo.py) to radar/video/; a failure leaves the last
 #   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:
@@ -180,7 +180,7 @@ jobs:
             if [ "${n:0:14}" \< "$old2" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/manifest/v/$n" --only-show-errors || true; fi
           done
 
-  # The radar loop as video for the test page site/radar-test/ (pipeline/radarvideo.py), from the run just published. On its own after the radar, so it
+  # The radar loop as video for the map (pipeline/radarvideo.py; site/radar.js), from the run just published. On its own after the radar, so it
   # never holds the radar up; a run that fails leaves the last video. radar/video/latest.json names the newest set, after its files (kept two hours).
   video:
     needs: radar

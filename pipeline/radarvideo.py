@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The radar loop as video, for the test page site/radar-test/ (docs/HANDOFF.md, 2026-12-23): key pictures and motion. Run after the nowcast has published a run; reads that run's files from the
+"""The radar loop as video, for the map (site/radar.js; docs/HANDOFF.md, 2026-12-23): key pictures and motion. Run after the nowcast has published a run; reads that run's files from the
 public bucket and writes, for the whole country and for 12 overlapping areas at 1 km, one key picture every 3 minutes from an hour back to the end of the map's forecast, compressed as video, and the
 storms' motion. The page opens the keys with the browser's video chip and makes every picture in between on the graphics chip.
 

@@ -155,7 +155,7 @@ section 4 to 6 hours, as from 2026-12-09 to 2026-12-21.
 | Map's last hour (H+5 for issues before :35, and the hour after it) reads the NBM, not the blend | RESEARCH 49 | **Open** (CONSISTENCY row 11) |
 | Rain outside the HRRR area disappears at 2 hours (about 7% of the drawn area) | RESEARCH 50 | **Open** |
 | Radar gate on GitHub checks the hours shown (needs timelines; runs locally only) | this session | **Open** |
-| Retire `site/preview/` (a second public copy of the site) | AUDIT2 | **Not done** |
+| Retire `site/preview/` (a second public copy of the site) | AUDIT2 | **Done** 2026-12-23 |
 | Owner decisions pending: A4 (day chance windows), A6 (one "high" label) | AUDIT2 | **Not decided** |
 
 ## 5. What follows for the map (for the owner to decide)
