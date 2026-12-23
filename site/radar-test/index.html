@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>Radar test 5</title>
+<title>Radar test 6</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="preconnect" href="https://data.weatherwatcher.net" crossorigin>
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
@@ -41,7 +41,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="info" class="panel"><b>Radar test 5</b><span id="run"></span><span id="stat"></span>
+<div id="info" class="panel"><b>Radar test 6</b><span id="run"></span><span id="stat"></span>
   <div id="opts"><button id="col" type="button" aria-pressed="true">Smooth colors</button><button id="dark" type="button" aria-pressed="false">Dark map</button><button id="alb" type="button" aria-pressed="true">Alerts</button></div></div>
 <div id="wait" class="panel" role="status">Loading the radar</div>
 <div id="bar" class="panel">
@@ -52,7 +52,7 @@
 </div>
 <script>
 'use strict';
-// Radar test 5. The files (pipeline/radarvideo.py, a new set with every radar run) hold one key picture every 3 minutes, compressed as video, and the storms' motion. The browser's video chip opens the keys
+// Radar test 6. The files (pipeline/radarvideo.py, a new set with every radar run) hold one key picture every 3 minutes, compressed as video, and the storms' motion. The browser's video chip opens the keys
 // (WebCodecs), and the graphics chip makes every picture in between: the key before and the key after, each moved along the motion to the moment shown. So the loop runs at the
 // screen's own rate at any speed, any moment is there at once, and one complete set (reflectivity, how solid, snow, ice) is drawn: the country's, or the area's in view at 1 km.
 const DATA = 'https://data.weatherwatcher.net/', API = 'https://api.weatherwatcher.net', T0 = performance.now(), q = new URLSearchParams(location.search);

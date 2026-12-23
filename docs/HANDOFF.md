@@ -45,8 +45,13 @@ Test 5 (the owner found now to 90 minutes cartoon-like next to the rest and chos
 forecast, by bands of size, only as much as makes it vary as real radar does (`detail()`); and how solid it is drawn follows the chance from 10% to 50%, as after 2 hours, instead of a
 step at 50% (fully from 30 minutes on). Scored on 5 runs of one evening against the scans that followed (30, 45, 60 minutes; 3 runs at 60): 30 dBZ CSI 0.533, 0.476, 0.419 smooth and 0.531, 0.471, 0.410
 with detail; 40 dBZ 0.326, 0.272, 0.226 and 0.324, 0.265, 0.216; FSS (28 km) equal or slightly higher; the area of 40 dBZ over the observed 0.87, 0.87, 0.81 and 0.90, 0.99, 0.99. One run at 75
-minutes: 40 dBZ CSI 0.221 and 0.198, area 0.74 and 0.99. No interval, no other days, nothing past 75 minutes: needed before the live map uses it. OPEN: the area of 40 dBZ now falls by about half at the
-2-hour handover (4,700 to 2,400 cells; 3,250 to 2,350 without the detail), because the later field is too weak.
+minutes: 40 dBZ CSI 0.221 and 0.198, area 0.74 and 0.99. No interval, no other days, nothing past 75 minutes: needed before the live map uses it. That evening misled: its storms were growing.
+Test 6: the area of 40 dBZ halved at the 2-hour handover (4,700 to 2,400 cells). On 48 development cases of 2025 (`research/radar_video/first2h.py`) the detail made it 1.74, 1.83 and 1.92 times the
+observed at 60, 90 and 120 minutes (1.27, 1.29, 1.35 smooth), and blending the later field's pictures flattened its storms, whose own strength is about right (44 development runs, 40 dBZ:
+1.12 at 130 minutes, 0.90 at 145 to 180). So every forecast key is now set to the newest scan's strengths (`level()`: as much drawn area at each). First two hours: 40 dBZ area 0.92 to 0.98, FSS 0.654, 0.343, 0.186,
+0.126 at 30, 60, 90, 120 minutes (0.579, 0.288, 0.154, 0.102 smooth), CSI within 0.003; 30 dBZ CSI 0.009 to 0.014 lower than smooth (a real loss), FSS higher. Later field: 40 dBZ area 0.94 to 1.00 to 6 hours, CSI
+within 0.002, FSS from 0.008 higher to 0.006 lower; 45 dBZ FSS lower by up to 0.017. When storms grow or die as a whole it is off: that evening 0.54 of the observed at 90 minutes. The detail now
+goes on past 2 hours, fading out by 4, and the later field's steps of 5 dBZ are smoothed; those two are for the look and are not scored. The strong area now holds from 2,700 to 2,900 cells to 6 hours.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2

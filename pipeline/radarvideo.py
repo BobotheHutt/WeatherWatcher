@@ -62,7 +62,9 @@ class Run:
         self.OT = np.array(sorted(our)); self.O = []
         for k in self.OT: a = png(our[k]); v = np.clip((a[..., 0] - 1) / 20, 0, 1); self.O.append(np.dstack([v, a[..., 1] / 255 * v, a[..., 2] / 255 * v]))
         self.FT = np.array([x[0] for x in fld], float); self.F = []
-        for x in fld: a = png(x[1]); g, s = a[..., 1], a[..., 2] / 255; self.F.append(np.dstack([s, np.where(g >= 128, 0, g / 100) * s, np.where(g >= 128, (g - 128) / 127, 0) * s, np.maximum(a[..., 0] - 1, 12) * s]))
+        for x in fld:
+            a = png(x[1]); g, s = a[..., 1], a[..., 2] / 255; v = np.maximum(a[..., 0] - 1, 12); b = lambda q: cv2.GaussianBlur(q, (0, 0), 1.6); v = np.where(s > .02, b(v * s) / np.maximum(b(s), .01), 12)      # stored in steps of 5 dBZ: the steps smoothed
+            self.F.append(np.dstack([s, np.where(g >= 128, 0, g / 100) * s, np.where(g >= 128, (g - 128) / 127, 0) * s, v * s]))
         # the 1 km scans and forecast: reflectivity, and hail at 2 km
         J = []
         for s in f['scans']:
@@ -120,10 +122,17 @@ class Run:
         return np.maximum(5 + (o - 1) * .5, 0), hl
 
     def scan(self):                                           # the newest scan's bands, at 1 km (5 a dBZ) and at the country's 2 km
-        z = np.maximum(self.fine(0)[0], 10); self.B1 = [np.clip(np.rint(b * 5), -127, 127).astype(np.int8) for b in bands(z, 1.)[0]]; self.B2, self.m2 = bands(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), 1 / SC)
+        z = np.maximum(self.fine(0)[0], 10); self.B1 = [np.clip(np.rint(b * 5), -127, 127).astype(np.int8) for b in bands(z, 1.)[0]]; z = cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA); self.B2, self.m2 = bands(z, 1 / SC); self.N0 = above(z, self.coarse(0)[0])
 
-    def detail(self, t, z):
-        """the 1 km forecast z of minute t with the newest scan's detail, carried there along the motion"""
+    def level(self, z, so):
+        """the strengths of a key set so that as much area is at each strength as in the newest scan (from 28 dBZ, none below 18, 10 dBZ at most): blending pictures flattens the storms and the
+        detail raises them; without this the strong storms were 1.8 times too large at 90 minutes and halved at the handover"""
+        n = above(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), so); u = np.interp(-n, np.arange(len(LEVELS)) * 1e-6 - self.N0, LEVELS)
+        q = np.maximum.accumulate(LEVELS + ss(LEVELS, 18, 28) * np.clip(u - LEVELS, -10, 10)); x = np.append(LEVELS, 100.); q = np.append(q, max(q[-1], 100.)).astype(np.float32)
+        return np.interp(z, x, q).astype(np.float32)
+
+    def detail(self, t, z, part):
+        """the picture z of minute t with the newest scan's detail, carried there along the motion (part: all to 2 hours, then less, none from 4)"""
         X, Y = np.meshgrid(np.arange(GW, dtype=np.float32), np.arange(GH, dtype=np.float32)); d = np.zeros((GH, GW, 2), np.float32)
         for u in range(DT, t + 1, DT): v = np.float32(self.MO[u] * DT); d = v + cv2.remap(d, X - v[..., 0] * GW / W1, Y - v[..., 1] * GH / H1, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         q = cv2.resize(d, (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); mv = lambda a: cv2.remap(a, self.gx - q[..., 0], self.gy - q[..., 1], cv2.INTER_LINEAR)
@@ -133,7 +142,7 @@ class Run:
             lo, hi, g = max(0, int(my.min()) - 2), min(H1, int(my.max()) + 3), ss(z[y:y + h], 12, 24)
             if hi - lo < 2: continue
             for w, b in zip(S, self.B1):
-                if w > .02: o[y:y + h] += g * np.float32(w / 5) * cv2.remap(b[lo:hi].astype(np.float32), mx, my - lo, cv2.INTER_LINEAR)
+                if w * part > .02: o[y:y + h] += g * np.float32(w * part / 5) * cv2.remap(b[lo:hi].astype(np.float32), mx, my - lo, cv2.INTER_LINEAR)
         return np.maximum(o, 10)
 
     def key(self, t):
@@ -143,8 +152,9 @@ class Run:
         sn, ic = ex(sn), ex(ic); r = lambda x, w, h, i=cv2.INTER_AREA: cv2.resize(x.astype(np.float32), (w, h), interpolation=i); u8 = lambda x: np.rint(16 + 219 * np.clip(x, 0, 1)).astype(np.uint8)
         kf = float(ss(t, 106, 126)); z = hl = None
         if kf < 1: z, hl = self.fine(t); z = np.maximum(z, 10); hl = None if hl is None else hl * np.float32(1 - kf)
-        if z is not None and t > 0: z = self.detail(t, z)
         if kf > 0: g = r(np.maximum(ex(fd), 10), W1, H1, cv2.INTER_CUBIC); z = g if z is None else np.float32(1 - kf) * z + np.float32(kf) * g
+        if 0 < t < 240: z = self.detail(t, z, 1 - float(ss(t, 120, 240)))
+        if t > 0: z = self.level(z, so)
         N = np.full((2304, 2640), 16, np.uint8); zn = r(z, 1750, 1142); N[:1142, :1750] = u8(zn / 75); N[1152:2294, :1750] = u8(so[:1142]); N[:571, 1760:2635] = u8(r(sn, 875, 571)); N[576:1147, 1760:2635] = u8(r(ic, 875, 571))
         if hl is not None: N[1152:1723, 1760:2635] = u8(r(hl, 875, 571))
         R = {'n': N}
@@ -177,7 +187,7 @@ def handover(R):
     o = apart(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), f[3] * (f[0] > .02)); return float(np.median(o)) if len(o) > 2 else 0.
 
 
-# ---- the detail of the first two hours. The 1 km forecast is an average of what could happen, so its storms are smooth and too weak; the newest scan's own detail is moved along with
+# ---- the detail of the first hours. The 1 km forecast is an average of what could happen, so its storms are smooth and too weak; the newest scan's own detail is moved along with
 # the storms and added to it, in each band of sizes only as much as makes the forecast vary as the real radar does. The forecast still says where the storms are and how strong on the whole.
 BANDS = (1.5, 3., 6., 12.)                                    # km, the smoothings between which the bands lie
 
@@ -194,6 +204,13 @@ def shares(F, fm, A, am):                                     # how much of each
     o, fn, an, cn = [], max(fm.sum(), 1), max(am.sum(), 1), max((fm * am).sum(), 1)
     for f, a in zip(F, A): va, vf, c = float((a * a).sum() / an), float((f * f).sum() / fn), float((f * a).sum() / cn); o.append(min(max(0., (-c + np.sqrt(max(c * c - va * (vf - va), 0))) / max(va, 1e-6)), 1.2))
     return o
+
+
+LEVELS = np.arange(10, 75.01, .25)
+
+
+def above(z, so):                                             # how many drawn cells are at each level or stronger
+    return np.histogram(z[so > .5], np.append(LEVELS, 200))[0][::-1].cumsum()[::-1].astype(float)
 
 
 def frames(b):                                                # an H.264 stream cut into its pictures (each starts with an access unit delimiter)
