@@ -46,7 +46,7 @@ function choose() {
 }
 // ---- a run: its keys at the moment shown are opened while the run before plays on, then it takes over at the same clock time
 async function run(v) {
-  const ok = (x) => { if (!x.ok) throw new Error('radar ' + x.status); return x; }, j = await fetch(`${DATA}/${v.keys}`).then(ok).then((x) => x.json()), K = new Keys('n', 2640, 2304, 40, j); if (!(J && zin() && alone(NEXT))) K.group(Math.floor(clamp(vt(S.T || 0, j) - j.first, 0, (j.n - 1) * j.step) / j.step / j.gop)).catch(() => {});      // the keys of the moment to show, with the motion
+  const ok = (x) => { if (!x.ok) throw new Error('radar ' + x.status); return x; }, j = await fetch(`${DATA}/${v.keys}`).then(ok).then((x) => x.json()), K = new Keys('n', 2640, 2304, 40, j); K.group(Math.floor(clamp(vt(S.T || 0, j) - j.first, 0, (j.n - 1) * j.step) / j.step / j.gop)).catch(() => {});      // the keys of the moment to show, with the motion
   const b = await fetch(`${DATA}/${j.base}motion.png`).then(ok).then((x) => x.blob()); return { J: j, t: performance.now(), motion: await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), US: K, A: null };
 }
 function seek() {              // the run the page's data version names, when it is not the one drawn
@@ -55,20 +55,15 @@ function seek() {              // the run the page's data version names, when it
 }
 function follow(t0, ahead, zin) {
   const P = PEND, t = clamp(vt(t0, P.J), P.J.first, P.J.first + (P.J.n - 1) * P.J.step), S1 = zin && NEXT; if (S1 && (!P.A || P.A.name !== S1.name)) { if (P.A) P.A.drop(); P.A = area(P.J, S1.c, S1.r); }
-  const solo = S1 && alone(S1) && performance.now() - P.t < 15000; if (!solo) P.US.need(near(P.US, t, S1 ? 2 : ahead)); if (S1) P.A.need(near(P.A, t, ahead)); if ((!solo && !at(P.US, t)) || (S1 && !at(P.A, t) && performance.now() - P.t < 15000)) return;
+  P.US.need(near(P.US, t, ahead)); if (S1) P.A.need(near(P.A, t, ahead)); if (!at(P.US, t) || (S1 && !at(P.A, t) && performance.now() - P.t < 15000)) return;
   const old = [US, ...kept.values()]; J = P.J; US = P.US; MOTION = P.motion; motionNew = true; kept.clear(); AREA = NEXT = null; if (P.A) { if (S1) { kept.set(P.A.name, P.A); if (at(P.A, t)) AREA = P.A; } else P.A.drop(); } PEND = null; old.forEach((k) => k.drop()); choose();
 }
 const zin = () => map.getZoom() >= 5.4;
-// what the moment t (the map's minutes) needs is asked for, and what comes next; true when it can be drawn. Zoomed in, the area alone is fetched and opened; the country too only where it is
-// seen: before the area's first picture, past the area's edge (asked for a little before), near the zoom where it takes over, and when the area is more than LATE ms behind
-const LATE = 4000; let late = 0;
-const alone = (S1) => AREA && S1 && S1.name === AREA.name && map.getZoom() >= 6 && covers(AREA, 0.2);
+// what the moment t (the map's minutes) needs is asked for, and what comes next; true when it can be drawn
 function can(t0) {
   if (bad) return true; seek(); if (!J || !GLX) return false; const t = clamp(vt(t0), J.first, last()), z = zin(); choose(); const S1 = z && NEXT ? NEXT : US, ahead = Math.min(12, 4 + Math.ceil(5 * S.speed)); S1.need(near(S1, t, ahead));
-  if (S1 === US || at(S1, t)) late = 0; else if (!late) late = performance.now(); const behind = late && performance.now() - late > LATE;
-  if (S1 !== US) { if (!alone(S1) || behind) US.need(near(US, t, AREA && !covers(AREA) ? ahead : 2)); } else if (NEXT) NEXT.group(Math.floor(near(NEXT, t, 1)[0] / J.gop)).catch(() => {});
-  if (behind && AREA && !at(AREA, t) && at(US, t)) AREA = null;
-  if (PEND) follow(t0, ahead, z); return !!(AREA && covers(AREA) ? at(AREA, t) : at(US, t) || (AREA && at(AREA, t)));      // the picture on the screen is the clock's
+  if (S1 !== US) { if (!at(S1, t) || !covers(S1)) US.need(near(US, t, ahead)); } else if (NEXT) NEXT.group(Math.floor(near(NEXT, t, 1)[0] / J.gop)).catch(() => {});
+  if (PEND) follow(t0, ahead, z); return !!(at(US, t) || (AREA && at(AREA, t)));
 }
 setInterval(() => { for (const k of [US, ...kept.values(), PEND && PEND.US, PEND && PEND.A]) if (k) k.rest(); }, 1000);
 // ---- drawing
@@ -184,7 +179,7 @@ function setup(gl) {
 function shown(S) {
   const p = at(S, T); if (p) return p; const x = (T - J.first) / J.step; let b = null; for (const i of S.tex.keys()) if (S.tex.has(i + 1)) { const d = Math.abs(i + 0.5 - x); if (!b || d < b[0]) b = [d, i]; } return b && b[0] < 14 ? [b[1], x > b[1] ? 0.999 : 0] : null;
 }
-function covers(S, m = 0) { const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1], u = m * (B.x - A.x), v = m * (B.y - A.y); return A.x - u >= R[0] + S.x * w && B.x + u <= R[0] + (S.x + J.areas.w) * w && A.y - v >= R[1] + S.y * h && B.y + v <= R[1] + (S.y + J.areas.h) * h; }      // m: with this share of the view around it
+function covers(S) { const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1]; return A.x >= R[0] + S.x * w && B.x <= R[0] + (S.x + J.areas.w) * w && A.y >= R[1] + S.y * h && B.y <= R[1] + (S.y + J.areas.h) * h; }
 
 // ---- what app.js calls
 return {
@@ -205,7 +200,7 @@ return {
   pre(gl, m) {                 // before the map draws: opened keys into textures, then the radar into its own picture. Playing or not, a picture is wanted
     if (bad) return; if (!J || !MOTION) { seek(); return; } if (!GLX) { setup(gl); lutKey = ''; still = null; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
     const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const k of new Set(all)) if (k) for (let n = 0; n < 2 && k.queue.length; n++) GLX.take(k);
-    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin() && at(US, T)) AREA = null; drawn = GLX.radar(m);
+    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin()) AREA = null; drawn = GLX.radar(m);
     if (all.some((k) => k && k.queue.length)) again(16); else if (!ok) again(60);
   },
   render(gl, m) {              // in the map's own drawing, under the names
