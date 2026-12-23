@@ -101,7 +101,7 @@ async function manifestMeta(url, ctx) {
   const S = M.parts.sat, N = M.parts.snow;
   if (S && S.frames && S.frames.length && Date.parse(R.issue) - Date.parse(S.frames[S.frames.length - 1].time) <= 75 * 60e3) out.sat = S;
   if (N && N.products && Object.keys(N.products).length) out.snowmap = N;
-  // step 5c: the store's kind and level per hour on its own grid, for the map's 125 to 330 minutes; from the store the timeline reads (the
+  // the store's cloud cover per hour on its own grid, for the map; from the store the timeline reads (the
   // manifest's, while under 6 hours old, as timelinePart)
   const ST = M.parts.store;
   if (ST && Date.now() - Date.parse(ST.issue) < 6 * H1) {

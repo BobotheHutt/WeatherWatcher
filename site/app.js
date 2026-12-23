@@ -2023,8 +2023,7 @@ function texFromBitmap(gl, bmp, fmt) {
   for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
   return t;
 }
-// the store cell at a point of the radar rectangle (as worker/index.js lccIJ, rounded; (-1, -1) outside the grid), and a map byte's kind
-// and level in the lut's colors (pipeline/store.py reg_code: 12 x chance class + 4 x kind + level; 255 no value)
+// the store cell at a point of the radar rectangle (as worker/index.js lccIJ, rounded; (-1, -1) outside the grid)
 const STORE_GLSL = `
     vec2 storeXY(vec2 t) {      // the point in grid cells, unrounded (cell centers at whole numbers)
       float lon = radians(mix(u_mb.x, u_mb.y, t.x)), lat = 2.0 * atan(exp(mix(u_mb.z, u_mb.w, t.y))) - 1.5707963;

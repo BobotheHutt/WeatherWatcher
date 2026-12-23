@@ -62,7 +62,7 @@ jobs:
       - name: Check, place by place, what the Worker reads against the store's rules
         if: steps.done.outputs.skip != '1'
         run: node worker/storecheck.mjs "$RUNNER_TEMP/out" "$RUNNER_TEMP/ref.json" "$RUNNER_TEMP/mirror"
-      - name: Check the map's images (chance, kind, level, cloud cover) against the store as the Worker reads it (docs/REDESIGN.md steps 5c and 6)
+      - name: Check the map's cloud cover images against the store as the Worker reads it (docs/REDESIGN.md step 6)
         if: steps.done.outputs.skip != '1'
         run: |
           v=$(python -c "import json; print(json.load(open('$RUNNER_TEMP/out/store/latest.json'))['path'])")
