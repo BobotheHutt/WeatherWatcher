@@ -76,7 +76,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <ul>
     <li><b>The next 12 hours:</b> our temperature, dew point and wind were closer to what stations measured than the official forecast, at every hour.</li>
     <li><b>Days 1 to 3:</b> our temperature, dew point, wind, highs and lows beat the official forecast.</li>
-    <li><b>Chance of rain or snow:</b> our daily chance was more accurate than the official one, from today through day 6.</li>
+    <li><b>Chance of rain:</b> our daily chance was more accurate than the official one, from today through day 6.</li>
     <li><b>What is falling now:</b> we found rain and snow that radar alone missed, most of all light snow.</li>
     <li><b>Freezing rain and sleet:</b> we caught more of it than NOAA's HRRR model did, though false alarms are still common.</li>
     <li><b>Snow on the ground:</b> our map was closer to measured depths than the daily national analysis it starts from, most of all after new snow.</li>
@@ -132,7 +132,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🗓️</span><span class="fx-name">Seven-day forecast</span><span class="fx-short">One forecast behind every number</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
       <p>Every number, word and symbol for your place comes from a single hourly forecast that runs from now to day 7. That is why the hours, the days and the summary agree. It is rebuilt every hour and checked for contradictions before you see it.</p>
       <p><b>The method:</b> lead-time blending of radar, corrected models and national guidance. Radar leads the first hours of rain and snow. Our corrections lead temperature, dew point and wind to day 3. NOAA's National Blend of Models covers the rest, on a 2.5 km grid, and each source fades into the next.</p>
-      <p>The chance for a whole day is usually higher than for any one hour, because rain at any time that day counts. We adjust the daily chance to match how often it really rained or snowed in the past. Highs cover 7 AM to 7 PM, and lows 7 PM to 8 AM.</p>
+      <p>The chance for a whole day is usually higher than for any one hour, because rain at any time that day counts. We adjust the daily chance to match how often it really rained or snowed in the past. For snow, the chance counts any snow coming down, even if it melts or is too light to measure. Highs cover 7 AM to 7 PM, and lows 7 PM to 8 AM.</p>
       <p>The written forecast in each day's details comes from your local National Weather Service office, word for word.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 

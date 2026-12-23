@@ -3315,7 +3315,7 @@ from the whole station list, not only the NWS's list for the cell.
 **Not tested:** places without any instrument (the truth is always a station); sky, visibility, gusts and wind direction; how the estimate joins
 the hours after it. Reports arriving more than 10 minutes late were not simulated.
 
-## 53. The chance of snow in an hour (2026-12-22): passes on held-out dates (built, not on the site)
+## 53. The chance of snow in an hour (2026-12-22): passes on held-out dates; live 2026-12-23
 
 Section 51 left open: where the map draws snow, the hours' chance is far too low. Cause: the NBM's chance is the chance that 0.01 in or more is
 **measured** in the hour, and light snow usually falls without measuring that. For rain the difference is small: at a stated 20 to 30%, rain was
@@ -3348,7 +3348,7 @@ snow (0.1960 against 0.1676, 1,008 rows): its fit saw few snow cases. So the sno
 - 50 to 70% is too high on held-out dates (47% observed).
 - A flurry counts as snow falling. The new chance is not the chance of a measured 0.01 in and is higher than the NWS chance in light snow.
 
-**What is built (2026-12-22; on the working branch).** One number is corrected where the pipeline makes it, and what reads it stays as it is. The store's
+**What is built (live 2026-12-23, the owner's decision: the chance of snow is the chance that snow comes down, measured or not).** One number is corrected where the pipeline makes it, and what reads it stays as it is. The store's
 hourly chance is the shown chance above (`pipeline/snowchance.py`, `store.py`). For the radar's hours the NBM's chance is corrected the same way before
 H+1's fit, and H+2 to H+5 are (1 - w) x their fit + w x the snow chance (`pipeline/soon.py`; the hourly NBM file's `snow.bin`, `transition.py`). The
 page and the map are not touched. The Worker changes in one place, the amounts below. A first build that added fields and formulas to the Worker and the map was undone as too large.
@@ -3395,7 +3395,8 @@ to 144 h, mostly snow, held out: 13 dates, 75,748 periods at stations; no offici
 
 Intervals are the difference from the official. So the correction beats the official forecast for "will snow fall" and loses for "will 0.01 in be measured",
 the official's own meaning. Mean chance stated: official 16%, live 15%, corrected 18%, with the day formula 27%. In the first 48 hours the live site is slightly
-worse than the official for falling snow, so the About page's claim on the daily chance holds in snow only for measured precipitation.
+worse than the official for falling snow, so the About page's claim on the daily chance is limited to rain. Rain alone (`rain.py`, days 1 to 5 with no snow share, October
+to April, 0.01 in measured): official 0.0998, ours 0.0871 [-0.0160, -0.0087] on held-out dates; the warm months are in section 25.
 
 **Open.**
 - High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).

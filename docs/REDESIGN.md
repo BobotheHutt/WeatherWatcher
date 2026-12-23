@@ -6,7 +6,7 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 **Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51; gate `pipeline/fieldcheck.py`), in place
 of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. The hours' chance in light snow
-is corrected on the working branch, in the pipeline only (RESEARCH 53, not live). Next: summer storms, and hours stated wet on a low chance.
+is corrected in the pipeline (RESEARCH 53, live 2026-12-23). Next: snow on the map faded on rain's scale (to be tested on held-out dates), summer storms, and hours stated wet on a low chance.
 
 **Also 2026-12-22:** "right now" is an estimate at the place (temperature, dew point, wind; RESEARCH 52, `pipeline/now.py`, `worker/now.js`), in place of a
 copy of one airport's report, which was never tested (VERIFICATION gap 8) and made the next three hours worse. Scored daily (`scores/now/`).

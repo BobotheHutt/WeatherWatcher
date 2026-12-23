@@ -12,8 +12,8 @@ may differ; the run fails when the places as a whole do, by limits set well outs
     missing  places with a chance of 60% or more where nothing is drawn (past runs at most 1%; at most MAX_MISSING)
     extra    places drawn half solid or more with a chance under 10% (past runs at most 6%; at most MAX_EXTRA)
 
-Places drawn as snow are counted apart and not judged: there the hour's chance is too low (it counts 0.01 in or more, which light snow often
-misses), a known difference between the two that is the hours' to correct (RESEARCH 51).
+Places drawn as snow are counted apart and not judged: the hours' chance of snow was corrected 2026-12-23 (RESEARCH 53), the map's own is not yet;
+their limits are to be set from the runs after that.
 
 A failed field is taken out of OUT_DIR/meta.json, so the page draws the run as it did before the field (site/app.js prepMeta) and the radar
 is not held up; the result goes to GITHUB_OUTPUT (field=ok, bad or none) and the workflow's last job fails, so the run shows as failed.
