@@ -1377,13 +1377,13 @@ function addLayers() {
     layout: { 'text-field': ['get', 'housenumber'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 },
     paint: { 'text-color': S.theme === 'dark' ? '#c9d2dc' : '#46505c', 'text-halo-color': S.theme === 'dark' ? 'rgba(8,12,17,0.9)' : 'rgba(255,255,255,0.9)', 'text-halo-width': 1.2 } });
   map.addSource('motion', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  if (!map.hasImage('arrow')) {
+  if (!map.hasImage('ww-arrow')) {          // not 'arrow': the style's own icons have one, and it points right
     const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
     x.fillStyle = '#fff'; x.strokeStyle = 'rgba(0,0,0,.85)'; x.lineWidth = 2.5; x.lineJoin = 'round';
     x.beginPath(); x.moveTo(24, 3); x.lineTo(37, 22); x.lineTo(28, 22); x.lineTo(28, 45); x.lineTo(20, 45); x.lineTo(20, 22); x.lineTo(11, 22); x.closePath(); x.stroke(); x.fill();
-    map.addImage('arrow', x.getImageData(0, 0, 48, 48));
+    map.addImage('ww-arrow', x.getImageData(0, 0, 48, 48), { pixelRatio: 3.3 });
   }
-  map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 1 } });
+  map.addLayer({ id: 'motion', type: 'symbol', source: 'motion', layout: { 'icon-image': 'ww-arrow', 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.75, 30, 1.25], 'visibility': 'none' }, paint: { 'icon-opacity': 0.75 } }, firstSym);          // under the place names, and never hiding one
   arrowsVis();
   if (S.motion) setMotion();
   alLayers();
@@ -1423,7 +1423,10 @@ function tune() {
     'hillshade-accent-color': d ? 'rgba(0,0,0,0.3)' : 'rgba(70,78,90,0.15)' } }, map.getLayer('building') ? 'building' : undefined);
   if (VID) {          // the shading of the land under the water's fill, so the sea floor does not show; on the dark map light roads, since black ones cut through the radar
     if (map.getLayer('water')) map.moveLayer('water', map.getLayer('building') ? 'building' : undefined);
-    if (d) for (const [id, c] of [['highway_minor', 'rgb(62,64,70)'], ['highway_major_casing', 'rgb(95,98,105)'], ['highway_major_inner', 'rgb(52,54,60)'], ['highway_path', 'rgb(55,57,62)']]) set(id, 'line-color', z('rgba(150,168,186,0.22)', c));
+    if (d) {
+      const near = { highway_minor: 'rgb(62,64,70)', highway_major_casing: 'rgb(95,98,105)', highway_major_inner: 'rgb(52,54,60)', highway_path: 'rgb(55,57,62)', highway_motorway_casing: 'rgb(95,98,105)', highway_motorway_inner: 'rgb(52,54,60)' };
+      for (const l of map.getStyle().layers) if (l.type === 'line' && /^highway_/.test(l.id)) set(l.id, 'line-color', z(/casing/.test(l.id) ? 'rgba(150,168,186,0)' : /motorway/.test(l.id) ? 'rgba(160,176,194,0.26)' : 'rgba(150,168,186,0.15)', near[l.id] || 'rgba(150,168,186,0.15)'));
+    }
   }
   const lay = map.getStyle().layers.find((l) => l.id === 'highway_minor');
   if (lay && !map.getLayer('minor_casing')) map.addLayer({ id: 'minor_casing', type: 'line', source: lay.source, 'source-layer': lay['source-layer'], filter: lay.filter, minzoom: 13,
