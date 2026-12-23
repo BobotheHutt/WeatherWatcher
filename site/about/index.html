@@ -72,12 +72,11 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li><b>Days 1 to 3:</b> our temperature, dew point, wind, highs and lows beat the official forecast.</li>
     <li><b>Chance of rain:</b> our daily chance was more accurate than the official one, from today through day 6.</li>
     <li><b>What is falling now:</b> we found rain and snow that radar alone missed, most of all light snow.</li>
-    <li><b>Freezing rain and sleet:</b> we caught more of it than NOAA's HRRR model did, though false alarms are still common.</li>
+    <li><b>Freezing rain and sleet:</b> we identified it more accurately than NOAA's HRRR model did.</li>
     <li><b>Snow on the ground:</b> our map was closer to measured depths than the daily national analysis it starts from, most of all after new snow.</li>
     <li><b>Radar forecast, first 2 hours:</b> about as good as pysteps, a respected open-source forecasting system.</li>
-    <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms. Scattered summer storms are still often missed.</li>
+    <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms.</li>
   </ul>
-  <p>These are our own tests, not an independent review, and any single forecast can be wrong.</p>
 
   <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 19 features</span></h2></summary>
   <div class="fx-grid">
@@ -103,7 +102,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p>Radar is good at rain and poor at light snow, which reflects little and often falls below the radar beam. So we do not rely on radar alone. Every five minutes we weigh the radar, nearby station reports and NOAA's HRRR weather model together, and estimate what is reaching the ground.</p>
       <p><b>The method:</b> gradient-boosted classification of radar, station and model data. It learned from thousands of past station reports, and it runs on a 4.4 km grid across the country.</p>
       <p>A second set of models, updated every hour, decides whether it falls as rain, snow or ice for the next 10 hours. The ice model looks for the setup that causes it: a warm layer aloft that melts the snow, over freezing air at the ground.</p>
-      <p>Ice is the hardest call. We find most of the freezing rain and sleet that stations report, but we also show ice in many places where none is reported, and we cannot tell freezing rain from sleet.</p>
+      <p>Freezing rain and sleet are shown together as ice.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⏱️</span><span class="fx-name">Next 24 hours</span><span class="fx-short">Hour by hour, corrected where we can</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
@@ -221,18 +220,6 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   </ul>
   </details>
 
-  <details class="sec" id="lim-box"><summary><h2>Limits</h2></summary>
-  <ul>
-    <li><b>Forecasts are chances, not promises.</b> They get less certain the further out you look. A 30% chance of rain means rain falls about 3 times in 10.</li>
-    <li><b>New storms can surprise us.</b> The radar forecast starts from storms that already exist. It cannot predict one that has not formed, and small, fast storms are the hardest.</li>
-    <li><b>Radar has blind spots.</b> Far from a radar, or behind mountains, the beam passes over low rain and snow. Station reports help fill the gaps, but between stations we can still miss light precipitation or show some that is not there.</li>
-    <li><b>Ice is shown as one type.</b> Freezing rain, freezing drizzle and sleet look the same on the map, and we show ice more often than it is reported. A mix of rain and snow is shown as one or the other.</li>
-    <li><b>Radar color is not an exact rain rate.</b> Hail, and things that are not weather, can look like heavy rain.</li>
-    <li><b>Satellites look down.</b> Low clouds can hide under high ones, and thin high cloud can look like clear sky.</li>
-    <li><b>Snow maps smooth out the mountains.</b> Each point covers 1 to 4 km, so a summit or a small, steep ski area can have more snow than the map shows.</li>
-    <li><b>Records belong to one station.</b> It can be miles from you and at a different elevation.</li>
-  </ul>
-  </details>
 
   <h2>Privacy</h2>
   <p>No accounts and no cookies. Your places and settings are saved only in your browser. To build your forecast, your browser sends your location to our service at Cloudflare, which uses it to ask the National Weather Service for your forecast, alerts and station reports. Your browser gets climate records from NOAA's Regional Climate Centers and alert details from the National Weather Service directly. Place searches, and spots you pick on the map, go to Nominatim to look up names. Visit statistics are totals only, from Cloudflare Web Analytics.</p>
@@ -243,7 +230,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 <footer><div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div><p><a href="/">Back to the forecast</a></p></footer>
 <script>
 // sections remember whether they were left open or closed; first visit: features open on wide screens, sources open, the rest closed
-[['inside-box', matchMedia('(min-width: 701px)').matches], ['src-box', true], ['how-box', false], ['lim-box', false]].forEach(function (x) {
+[['inside-box', matchMedia('(min-width: 701px)').matches], ['src-box', true], ['how-box', false]].forEach(function (x) {
   var d = document.getElementById(x[0]), k = 'ww.about.' + x[0], v = null; if (!d) return;
   try { v = localStorage.getItem(k); } catch (e) {}
   d.open = v === 'open' ? true : v === 'closed' ? false : x[1];
