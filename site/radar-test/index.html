@@ -4,175 +4,232 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>Radar video test</title>
+<title>Radar test 3</title>
 <link rel="icon" href="/favicon.svg">
+<link rel="preconnect" href="https://data.weatherwatcher.net" crossorigin>
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <style>
-  :root { --bg: #fff; --text: #17212b; --muted: #5b6b7a; --line: #d9e1e8; --accent: #0b6bcb; }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: #eef2f6; }
+  :root { --bg: #ffffff; --text: #14202b; --muted: #56687a; --line: #d5dee6; --accent: #0b6bcb; --track: #d5dee6; --fc: #a9c9ea; --shade: 0 2px 14px rgba(20, 40, 60, .16); }
+  [data-theme="dark"] { --bg: #131b24; --text: #eef4f9; --muted: #9db0c1; --line: #2b3947; --accent: #5aa9f5; --track: #33424f; --fc: #35618c; --shade: 0 2px 14px rgba(0, 0, 0, .5); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: #dfe7ee; }
+  [data-theme="dark"] body { background: #0c1116; }
   #map { position: fixed; inset: 0; }
-  .panel { position: fixed; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 10px rgba(20, 40, 60, .14); }
-  #info { top: calc(10px + env(safe-area-inset-top)); left: 10px; padding: 9px 13px; max-width: min(340px, calc(100vw - 70px)); }
-  #info b { display: block; font-size: 15px; } #info span { display: block; font-size: 13px; color: var(--muted); } #info a { color: var(--accent); }
-  #bar { left: 50%; transform: translateX(-50%); bottom: calc(40px + env(safe-area-inset-bottom)); width: min(760px, calc(100vw - 20px)); display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
-  #bar button { min-width: 44px; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--text); font: 600 14px system-ui, sans-serif; cursor: pointer; }
-  #bar button:focus-visible, #slider:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  #slider { flex: 1; min-width: 60px; height: 40px; accent-color: var(--accent); }
-  #time { width: 124px; text-align: right; line-height: 1.25; } #time b { display: block; } #time span { font-size: 12.5px; color: var(--muted); }
-  #wait { inset: auto 0 45% 0; margin: auto; width: max-content; max-width: 90vw; padding: 10px 16px; }
-  .maplibregl-popup-content { border-radius: 12px; padding: 12px 34px 12px 14px; font: 14px/1.45 system-ui, sans-serif; color: var(--text); min-width: 190px; }
-  .maplibregl-popup-content b { font-size: 15px; } .maplibregl-popup-content .m { color: var(--muted); }
-  .maplibregl-popup-content .at { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); } .maplibregl-popup-close-button { width: 32px; height: 32px; font-size: 20px; }
-  @media (max-width: 560px) { #time { width: 92px; } #bar { gap: 6px; padding: 8px; } #now { display: none; } }
+  .panel { position: fixed; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shade); }
+  #info { top: calc(10px + env(safe-area-inset-top)); left: 10px; padding: 9px 13px; max-width: min(330px, calc(100vw - 70px)); font-size: 13px; color: var(--muted); }
+  #info b { display: block; font-size: 15px; color: var(--text); } #info span { display: block; } #info a { color: var(--accent); }
+  #opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  button { font: 600 14px system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; min-height: 40px; padding: 0 12px; cursor: pointer; }
+  #opts button { min-height: 36px; font-size: 13px; } button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  button:focus-visible, #track:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #bar { left: 50%; transform: translateX(-50%); bottom: calc(34px + env(safe-area-inset-bottom)); width: min(780px, calc(100vw - 20px)); display: flex; align-items: center; gap: 9px; padding: 9px 13px; user-select: none; -webkit-user-select: none; }
+  #play { width: 46px; padding: 0; flex: none; } #speed { width: 46px; padding: 0; flex: none; }
+  #track { position: relative; flex: 1; height: 44px; min-width: 70px; cursor: pointer; touch-action: none; border-radius: 8px; }
+  #track i { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; } #track i::after { content: ''; position: absolute; inset: 0 0 0 var(--now, 14%); background: var(--fc); }
+  #track em { position: absolute; top: 13px; width: 2px; height: 18px; margin-left: -1px; background: var(--muted); }
+  #knob { position: absolute; top: 11px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); box-shadow: 0 1px 5px rgba(0, 0, 0, .35); }
+  #time { width: 118px; flex: none; text-align: right; line-height: 1.25; font-variant-numeric: tabular-nums; } #time b { display: block; font-size: 16px; } #time span { font-size: 12.5px; color: var(--muted); }
+  #wait { inset: auto 0 46% 0; margin: auto; width: max-content; max-width: 88vw; padding: 10px 16px; }
+  .maplibregl-popup-content { background: var(--bg); color: var(--text); border-radius: 14px; padding: 12px 36px 12px 14px; font: 14px/1.45 system-ui, -apple-system, sans-serif; min-width: 200px; box-shadow: var(--shade); }
+  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--bg); } .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--bg); } .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--bg); } .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--bg); }
+  .maplibregl-popup-content b { font-size: 15px; } .maplibregl-popup-content .m { color: var(--muted); } .maplibregl-popup-content .at { margin-bottom: 7px; padding-bottom: 7px; border-bottom: 1px solid var(--line); } .maplibregl-popup-close-button { width: 36px; height: 36px; font-size: 21px; color: var(--muted); }
+  [data-theme="dark"] .maplibregl-ctrl-group { background: var(--bg); border: 1px solid var(--line); } [data-theme="dark"] .maplibregl-ctrl-group button + button { border-top-color: var(--line); } [data-theme="dark"] .maplibregl-ctrl-icon, [data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
+  [data-theme="dark"] .maplibregl-ctrl-attrib { background: var(--bg) !important; color: var(--muted); } [data-theme="dark"] .maplibregl-ctrl-attrib a { color: var(--muted); } .maplibregl-ctrl-group button { width: 38px !important; height: 38px !important; }
+  @media (max-width: 560px) { #time { width: 88px; } #time b { font-size: 15px; } #bar { gap: 7px; padding: 8px 10px; } #play, #speed { width: 42px; } }
 </style>
-<link rel="stylesheet" id="mlcss">
 </head>
 <body>
 <div id="map"></div>
-<div id="info" class="panel"><b>Radar as video (test 2)</b><span id="run">Loading</span><span id="stat"></span><span><a href="/?radar">Open the live radar</a> to compare</span></div>
-<div id="wait" class="panel" role="status">Loading the radar video</div>
+<div id="info" class="panel"><b>Radar test 3</b><span id="run">One radar run. It does not update.</span><span id="stat"></span>
+  <div id="opts"><button id="col" type="button" aria-pressed="true">Smooth colors</button><button id="dark" type="button" aria-pressed="false">Dark map</button></div></div>
+<div id="wait" class="panel" role="status">Loading the radar</div>
 <div id="bar" class="panel">
   <button id="play" type="button" aria-label="Play">&#9654;</button>
   <button id="speed" type="button" aria-label="Playback speed 1 times">1&times;</button>
-  <button id="now" type="button">Now</button>
-  <input id="slider" type="range" step="1" aria-label="Time">
+  <div id="track" role="slider" tabindex="0" aria-label="Time" aria-valuemin="-60"><i></i><em></em><div id="knob"></div></div>
   <div id="time"><b id="clock">-</b><span id="when"></span></div>
 </div>
 <script>
 'use strict';
-// A test: one radar run as video (made by research/radar_video/). Each frame of the main video is half a minute and holds four gray pictures: the
-// reflectivity, how solid it is drawn, the share of snow and the share of ice. The graphics chip decodes the video; a small shader colors it on the map.
-// Zoomed in, a second video holds the 1 km reflectivity of the area in view (12 overlapping areas); while the bar is dragged a third, small one shows.
-const BASE = 'https://data.weatherwatcher.net/test/radar-video/v2/', API = 'https://api.weatherwatcher.net';
-const $ = (id) => document.getElementById(id), T0 = performance.now(), q = new URLSearchParams(location.search);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const V = document.createElement('video'), X = document.createElement('video'), Z = document.createElement('video'); let M, D, map, started = 0, bytes = 0, drag = false, xTo = null, zAt = null, zOn = false, zDirty = false, zShown = false, xDirty = false, pop = null, popTl = null, dirty = true;
-const rate = () => M.fps * M.step;                  // minutes of weather a second of video
-const minute = () => !M ? 0 : drag ? dragM : Math.max(M.first, Math.min(M.last, M.first + V.currentTime * rate())); let dragM = 0;
-const PAL = { rain: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'],
-  snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'],
-  ice: ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b', '#88183b', '#88183b', '#88183b'] };
-const lutRow = (p) => { const o = new Uint8Array(1024), c = p.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
-  for (let i = 0; i < 256; i++) { const d = (i + 0.5) / 256 * 100, k = c[Math.max(0, Math.min(12, Math.floor((d - 10) / 5)))]; o.set([...k, d < 20 ? 170 : d < 30 ? 195 : 215], i * 4); } return o; };
-const FS = `precision highp float; varying vec2 v_t; uniform sampler2D u_v; uniform sampler2D u_l; uniform vec2 u_s; uniform vec4 u_q; uniform float u_c; uniform sampler2D u_d; uniform vec4 u_dr; uniform vec2 u_ds; uniform vec4 u_r; uniform float u_dk;
-  float d3(vec2 t) {        // the 1 km video, read as smoothly
-    vec2 p = clamp(t * u_ds, vec2(1.5), u_ds - 1.5) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
-    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
-    vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = i - 0.5 + w1 / g0, h1 = i + 1.5 + w3 / g1; vec4 e = vec4(max(h0, 0.5), min(h1, u_ds - 0.5));
-    return g0.y * (g0.x * texture2D(u_d, e.xy / u_ds).r + g1.x * texture2D(u_d, e.zy / u_ds).r) + g1.y * (g0.x * texture2D(u_d, e.xw / u_ds).r + g1.x * texture2D(u_d, e.zw / u_ds).r); }
-  float g(vec2 o, vec2 sz, vec2 t) { return texture2D(u_v, (o + clamp(t * sz, vec2(1.0), sz - 1.0)) / u_s).r; }
-  float b3(vec2 o, vec2 sz, vec2 t) {       // a smooth (cubic) reading, so cells do not show when zoomed in
-    vec2 p = clamp(t * sz, vec2(1.5), sz - 1.5) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
-    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
-    vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = i - 0.5 + w1 / g0, h1 = i + 1.5 + w3 / g1; vec4 e = vec4(o + max(h0, 0.5), o + min(h1, sz - 0.5));
-    return g0.y * (g0.x * texture2D(u_v, e.xy / u_s).r + g1.x * texture2D(u_v, e.zy / u_s).r) + g1.y * (g0.x * texture2D(u_v, e.xw / u_s).r + g1.x * texture2D(u_v, e.zw / u_s).r); }
-  void main() {
-    float s = b3(vec2(0.0, 1152.0), u_q.xy, v_t); if (s < 0.02) discard;
-    float x = b3(vec2(0.0), u_q.xy, v_t);
-    if (u_dk > 0.0) {       // where the area covers the point, fading out over its outer 6%
-      vec2 t = (mix(u_r.xy, u_r.zw, v_t) - u_dr.xy) / u_dr.zw, k = smoothstep(0.0, 0.06, min(t, 1.0 - t)); float w = u_dk * k.x * k.y;
-      if (w > 0.0) x = mix(x, max(d3(t), 0.16), w); }
-    x *= 0.75; float sn = smoothstep(0.4, 0.6, g(vec2(1760.0, 0.0), u_q.zw, v_t)), ic = smoothstep(0.45, 0.55, g(vec2(1760.0, 576.0), u_q.zw, v_t));
-    vec4 c = mix(mix(texture2D(u_l, vec2(x, 0.5 / 3.0)), texture2D(u_l, vec2(x, 1.5 / 3.0)), sn), texture2D(u_l, vec2(x, 2.5 / 3.0)), ic);
-    float a = c.a * smoothstep(0.02, 0.98, s) * u_c; gl_FragColor = vec4(c.rgb * a, a); }`;
-const LAYER = { id: 'radar', type: 'custom', renderingMode: '2d',
+// Radar test 3. The files hold one key picture every 3 minutes, compressed as video (research/radar_video/keys.py), and the storms' motion. The browser's video chip opens the keys
+// (WebCodecs), and the graphics chip makes every picture in between: the key before and the key after, each moved along the motion to the moment shown. So the loop runs at the
+// screen's own rate at any speed, any moment is there at once, and one complete set (reflectivity, how solid, snow, ice) is drawn: the country's, or the area's in view at 1 km.
+const BASE = 'https://data.weatherwatcher.net/test/radar-video/v3/', VER = '1', API = 'https://api.weatherwatcher.net', T0 = performance.now(), q = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let J, map, GLX, T = 0, playing = false, speed = 1, dragging = false, bytes = 0, ready = 0, smooth = true, dark = false, pop = null, popV = null, codec = 'avc1.640033', kind = 'files';
+const RATE = 30;            // minutes of weather a second at 1x
+const last = () => J.first + (J.n - 1) * J.step;
+
+// ---- one set of keys: its groups of 12 are fetched by range and opened as they are needed; opened keys are kept as small textures, the ones used longest ago dropped
+class Keys {
+  constructor(name, w, h, cap) { Object.assign(this, { name, w, h, cap, sizes: J[kind][name], data: [], tex: new Map(), queue: [], busy: false, err: 0 }); let o = 0; this.off = this.sizes.map((s) => { const a = o; o += s; return a; }); this.end = o; }
+  group(g) {        // the bytes of one group of keys
+    if (!this.data[g]) { const a = g * J.gop, b = Math.min(J.n, a + J.gop) - 1, x = this.off[a], y = this.off[b] + this.sizes[b];
+      this.data[g] = fetch(`${BASE}${this.name}.${kind === 'vp9' ? 'vp9' : '264'}?v=${VER}`, { headers: { Range: `bytes=${x}-${y - 1}` } }).then((r) => { if (!r.ok) throw new Error('radar ' + r.status); return r.arrayBuffer().then((u) => (r.status === 200 && u.byteLength > y - x ? u.slice(x, y) : u)); }).then((u) => { bytes += u.byteLength; return u; }).catch((e) => { delete this.data[g]; throw e; }); }
+    return this.data[g];
+  }
+  has(i) { return this.tex.has(clamp(i, 0, J.n - 1)); }
+  get(i) { const t = this.tex.get(i); if (t) { this.tex.delete(i); this.tex.set(i, t); } return t; }
+  need(list) {      // the keys wanted, in order: opens the group of the first one missing; fetches the groups after it
+    for (const i of list) { const g = Math.floor(i / J.gop); this.group(g).catch(() => {}); }
+    if (this.busy) return; const m = list.find((i) => !this.tex.has(i)); if (m == null) return; const g = Math.floor(m / J.gop); this.busy = true; this.open(g).catch((e) => { if (e.name !== 'AbortError') { this.err++; console.warn(this.name, e); if (kind === 'files' && !ready && this.err > 1 && !q.get('f')) { q.set('f', 'vp9'); location.search = q; } } if (this.dec) try { this.dec.close(); } catch (x) {} this.dec = null; }).finally(() => { this.busy = false; if (map) map.triggerRepaint(); });
+  }
+  async open(g) {
+    const u = await this.group(g); if (!this.dec) { const d = this.dec = new VideoDecoder({ output: (f) => { this.queue.push(f); map && map.triggerRepaint(); }, error: (e) => { this.dead = e; } }); d.configure({ codec, codedWidth: this.w, codedHeight: this.h, optimizeForLatency: true, hardwareAcceleration: q.get('soft') ? 'prefer-software' : 'no-preference' }); }
+    const a = g * J.gop, b = Math.min(J.n, a + J.gop), o0 = this.off[a]; for (let i = a; i < b; i++) this.dec.decode(new EncodedVideoChunk({ type: i === a ? 'key' : 'delta', timestamp: i, data: new Uint8Array(u, this.off[i] - o0, this.sizes[i]) }));
+    await this.dec.flush(); while (this.queue.length) await new Promise((ok) => setTimeout(ok, 8));
+  }
+  drop() { for (const t of this.tex.values()) GLX.free(t); this.tex.clear(); this.queue.splice(0).forEach((f) => f.close()); if (this.dec) try { this.dec.close(); } catch (e) {} this.dec = null; }
+}
+let US, AREA = null, NEXT = null; const kept = new Map();
+const near = (S, t, n) => { const i = Math.floor((t - J.first) / J.step), o = []; for (let k = 0; k < n; k++) o.push(((i + k) % J.n + J.n) % J.n); return o; };
+const at = (S, t) => { const x = clamp((t - J.first) / J.step, 0, J.n - 1.0001), i = Math.floor(x); return S.has(i) && S.has(i + 1) ? [i, x - i] : null; };
+// the area that covers most of the view; from zoom 5.4 on it takes over from the country
+function choose() {
+  if (!J || !map) return; const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1], z = map.getZoom(), a = J.areas;
+  let best = null; a.x.forEach((x, c) => a.y.forEach((y, r) => { const x0 = R[0] + x * w, y0 = R[1] + y * h; let v = Math.max(0, Math.min(B.x, x0 + a.w * w) - Math.max(A.x, x0)) * Math.max(0, Math.min(B.y, y0 + a.h * h) - Math.max(A.y, y0)); if (AREA && AREA.c === c && AREA.r === r) v *= 1.12; if (!best || v > best[0]) best = [v, c, r]; }));
+  if (z < 4.6 || !(best[0] > 0)) { NEXT = null; if (z < 4.4) AREA = null; return; }
+  const n = `a${best[1]}${best[2]}`; if (!J[kind][n]) { NEXT = AREA = null; return; } if (!kept.has(n)) { const s = new Keys(n, 3072, 1664, 26); Object.assign(s, { c: best[1], r: best[2], x: a.x[best[1]], y: a.y[best[2]] }); kept.set(n, s); while (kept.size > 3) { const k = [...kept.keys()].find((k) => k !== n && kept.get(k) !== AREA); if (!k) break; kept.get(k).drop(); kept.delete(k); } }
+  NEXT = kept.get(n);       // it is drawn once its keys at the moment shown are open; until then what is drawn stays
+}
+// ---- the clock
+let lastT = 0, held = 0;
+function step(now) {
+  const dt = Math.min(100, now - lastT) / 1000; lastT = now; requestAnimationFrame(step); if (!J || !GLX || !US) return;
+  const zin = map.getZoom() >= 5.4, S = zin && NEXT ? NEXT : US;
+  if (playing && !dragging) { let t = T + dt * RATE * speed; if (t >= last()) { held += dt; t = last(); if (held > 0.9) { held = 0; t = J.first; } } if (at(US, t) || (AREA && at(AREA, t))) T = t; map.triggerRepaint(); labels(); }
+  const ahead = Math.min(12, 4 + Math.ceil(5 * speed)); S.need(near(S, T, ahead)); if (S !== US || !zin) { if (S !== US) { if (!at(S, T)) US.need(near(US, T, ahead)); } else if (NEXT) NEXT.group(Math.floor(near(NEXT, T, 1)[0] / J.gop)).catch(() => {}); }
+  if (zin && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin) AREA = null;
+  fps(now);
+}
+let fc = 0, ft = 0; function fps(now) { if (now - ft > 1000) { $('stat').textContent = `${(bytes / 1e6).toFixed(1)} MB so far, first picture in ${(ready / 1000).toFixed(1)} s${playing ? `, ${Math.round(fc * 1000 / (now - ft))} pictures a second` : ''}`; fc = 0; ft = now; } }
+// ---- drawing
+const PAL = { rain: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'], snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'], ice: ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b', '#88183b', '#88183b', '#88183b'] };
+// the same colors as the live map, run into each other (rows 0 to 2) or as its bands (3 to 5); 512 steps from 0 to 75 dBZ
+const DARKMAP = { rain: ['#3f9f52', '#36a852', '#2fb457', '#33c566', '#f2dc3c', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#b0182f', '#a01436', '#93123a', '#93123a'], snow: ['#3e74cf', '#4a84de', '#5a94ea', '#6fa6f3', '#88b8f8', '#a3cafb', '#bedbfd', '#d6e9ff', '#e6f2ff', '#e6f2ff', '#e6f2ff', '#e6f2ff', '#e6f2ff'], ice: PAL.ice };
+function lut() {
+  const N = 512, o = new Uint8Array(N * 6 * 4), rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), lin = (c) => c.map((v) => v ** 2.2);
+  ['rain', 'snow', 'ice'].forEach((k, r) => { const c = (dark ? DARKMAP : PAL)[k].map(rgb); for (let i = 0; i < N; i++) { const d = (i + 0.5) / N * 75, u = clamp((d - 12.5) / 5, 0, 12), j = Math.min(11, Math.floor(u)); let f = u - j; if (k === 'rain' && j === 3) f = clamp((f - 0.25) / 0.5, 0, 1); const a = lin(c[j]), b = lin(c[j + 1]), s = f * f * (3 - 2 * f), m = 0.5 * f + 0.5 * s, x = a.map((v, z) => (v + (b[z] - v) * m) ** (1 / 2.2) * 255), al = (dark ? clamp(0.66 + (d - 10) / 70, 0.66, 0.92) : clamp(0.58 + (d - 10) / 60, 0.58, 0.88)) * 255; o.set([...x, al], (r * N + i) * 4);
+    const p = c[clamp(Math.floor((d - 10) / 5), 0, 12)].map((v) => v * 255); o.set([...p, d < 20 ? 170 : d < 30 ? 195 : 215], ((r + 3) * N + i) * 4); } }); return o;
+}
+const VS = '#version 300 es\nin vec4 a; uniform mat4 u_m; uniform float u_dx; out vec2 v; void main() { v = a.zw; gl_Position = u_m * vec4(a.x + u_dx, a.y, 0.0, 1.0); }';
+const FS = `#version 300 es
+precision highp float; precision highp sampler2D; in vec2 v; out vec4 o;
+uniform sampler2D u_a, u_b, u_as, u_bs, u_v, u_l; uniform vec2 u_sz; uniform vec4 u_r; uniform float u_f, u_t, u_mode, u_z, u_edge, u_soft, u_k; uniform vec4 u_mv; uniform vec2 u_mc;
+vec2 mot(vec2 p) {         // pixels of 1 km a minute, between two of the motion pictures
+  vec2 q = clamp(p * u_mv.xy, vec2(0.5), u_mv.xy - 0.5), g = vec2(textureSize(u_v, 0)); float i = floor(u_t), n = u_mc.y - 1.0, a = min(i, n), b = min(i + 1.0, n);
+  vec2 A = texture(u_v, (q + vec2(mod(a, u_mv.z), floor(a / u_mv.z)) * u_mv.xy) / g).rg, B = texture(u_v, (q + vec2(mod(b, u_mv.z), floor(b / u_mv.z)) * u_mv.xy) / g).rg; return (mix(A, B, u_t - i) * 255.0 - 128.0) / u_mv.w; }
+vec2 cub(sampler2D s, vec2 t) {        // cubic B-spline from four reads: x the reflectivity, y how solid
+  vec2 p = t * u_sz - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f, w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
+  vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = (i - 0.5 + w1 / g0) / u_sz, h1 = (i + 1.5 + w3 / g1) / u_sz;
+  return g0.y * (g0.x * texture(s, h0).rg + g1.x * texture(s, vec2(h1.x, h0.y)).rg) + g1.y * (g0.x * texture(s, vec2(h0.x, h1.y)).rg + g1.x * texture(s, h1).rg); }
+// zoomed in past a cell's own size, four of those reads around the point: the cells and the video's blocks do not show
+vec2 rd(sampler2D s, vec2 t) { if (u_soft < 0.02) return cub(s, t); vec2 e = u_soft * 0.85 / u_sz; return 0.25 * (cub(s, t + e) + cub(s, t - e) + cub(s, t + vec2(e.x, -e.y)) + cub(s, t + vec2(-e.x, e.y))); }
+vec4 col(float x, float row) { return texture(u_l, vec2(x, (row + u_mode * 3.0 + 0.5) / 6.0)); }
+void main() {
+  vec2 t = (v - u_r.xy) / u_r.zw; if (t.x < 0.0 || t.y < 0.0 || t.x > 1.0 || t.y > 1.0) discard;
+  vec2 m = mot(v) * ${'${STEP}'} / ${'${PX}'}; m = m / u_r.zw; vec2 ta = t - m * u_f, tb = t + m * (1.0 - u_f);
+  vec2 A = rd(u_a, ta), B = rd(u_b, tb), c = mix(A, B, u_f); if (c.y < 0.012) discard;
+  vec2 ty = mix(texture(u_as, ta).rg, texture(u_bs, tb).rg, u_f); float w = max(fwidth(ty.x), 0.02), sn = smoothstep(0.5 - max(0.1, w), 0.5 + max(0.1, w), ty.x), ic = smoothstep(0.44, 0.56, ty.y);
+  float x = c.x, d = x * 75.0; vec4 k;
+  if (u_mode > 0.5) {      // the live map's bands, with their edges smoothed to one pixel of the screen
+    float s = d / 5.0, fw = clamp(fwidth(s) * 0.75, 0.0001, 0.5), e = floor(s + 0.5), y = clamp((s - e) / fw, -0.5, 0.5) + 0.5; vec4 lo = mix(mix(col((e - 0.5) / 15.0, 0.0), col((e - 0.5) / 15.0, 1.0), sn), col((e - 0.5) / 15.0, 2.0), ic), hi = mix(mix(col((e + 0.5) / 15.0, 0.0), col((e + 0.5) / 15.0, 1.0), sn), col((e + 0.5) / 15.0, 2.0), ic); k = mix(lo, hi, y);
+  } else {
+    k = mix(mix(col(x, 0.0), col(x, 1.0), sn), col(x, 2.0), ic);
+    // light from the upper left on the reflectivity as if it were ground: cores stand up, light rain stays flat
+    vec2 n = vec2(-1.3, -1.3) / u_sz; float g = (mix(cub(u_a, ta - n).x, cub(u_b, tb - n).x, u_f) - mix(cub(u_a, ta + n).x, cub(u_b, tb + n).x, u_f)) * 75.0, s = clamp(g * u_k, -1.0, 1.0) * smoothstep(16.0, 34.0, d); k.rgb = s > 0.0 ? mix(k.rgb, vec3(1.0), s * 0.26) : k.rgb * (1.0 + s * 0.30);
+  }
+  float ed = u_edge > 0.5 ? smoothstep(0.0, 0.03, min(min(t.x, 1.0 - t.x), min(t.y, 1.0 - t.y))) : 1.0, a = k.a * smoothstep(0.012, 0.95, c.y) * mix(1.0, 0.62, clamp((u_z - 10.0) / 4.0, 0.0, 1.0));
+  o = vec4(k.rgb * a, a) * ed; }`;
+const PS = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D u_s; uniform vec2 u_f; uniform vec4 u_p, u_q;
+void main() { vec2 a = (u_p.xy + clamp(v * u_p.zw, vec2(0.5), u_p.zw - 0.5)) / u_f, b = (u_q.xy + clamp(v * u_q.zw, vec2(0.5), u_q.zw - 0.5)) / u_f; o = vec4(texture(u_s, a).r, texture(u_s, b).r, 0.0, 1.0); }`;
+const LAYER = () => ({ id: 'radar', type: 'custom', renderingMode: '2d',
   onAdd(m, gl) {
-    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
-    const P = this.P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec4 a; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t; void main() { v_t = a.zw; gl_Position = u_m * vec4(a.x + u_dx, a.y, 0.0, 1.0); }'));
-    gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
-    const [w, n, e, s] = M.coords, A = maplibregl.MercatorCoordinate.fromLngLat([w, n]), B = maplibregl.MercatorCoordinate.fromLngLat([e, s]);
-    this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([A.x, A.y, 0, 0, B.x, A.y, 1, 0, A.x, B.y, 0, 1, B.x, B.y, 1, 1]), gl.STATIC_DRAW);
-    const tex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
-    this.lut = tex(); const L = new Uint8Array(3072); ['rain', 'snow', 'ice'].forEach((k, i) => L.set(lutRow(PAL[k]), i * 1024)); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, L); this.vid = tex(); this.sm = tex(); this.det = tex(); this.has = false; this.rect = [A.x, A.y, B.x, B.y];
+    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const prog = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
+    const px = J.motion.px, D = prog(VS, FS.replace('${STEP}', J.step.toFixed(1)).replace('${PX}', `vec2(${px[0].toFixed(1)}, ${px[1].toFixed(1)})`)), K = prog('#version 300 es\nin vec4 a; out vec2 v; void main() { v = a.zw; gl_Position = vec4(a.xy, 0.0, 1.0); }', PS);
+    const M = maplibregl.MercatorCoordinate, A = M.fromLngLat([J.coords[0], J.coords[1]]), B = M.fromLngLat([J.coords[2], J.coords[3]]), buf = (x) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(x), gl.STATIC_DRAW); return b; };
+    const quad = buf([A.x, A.y, 0, 0, B.x, A.y, 1, 0, A.x, B.y, 0, 1, B.x, B.y, 1, 1]), full = buf([-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1]);
+    const tex = (f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f || gl.LINEAR], [gl.TEXTURE_MAG_FILTER, f || gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+    const plain = () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); };
+    gl.activeTexture(gl.TEXTURE0); plain(); const lt = tex(), mv = tex(), raw = tex(gl.NEAREST), rd = new Uint8Array(4), fb = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, mv); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, MOTION);
+    const setLut = () => { gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, lt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 6, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut()); }; setLut();
+    const attr = () => { gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); };
+    GLX = { gl, rect: [A.x, A.y, B.x, B.y], free: (t) => { gl.deleteTexture(t.m); gl.deleteTexture(t.s); }, setLut,
+      take(S) {              // an opened key: its four gray pictures into two small textures
+        const f = S.queue.shift(); if (!f) return false; const us = S === US, i = f.timestamp; if (S.tex.has(i)) { f.close(); return true; }
+        gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, raw); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, f); f.close();
+        const t = { m: tex(), s: tex() }, dim = us ? [1750, 1142, 875, 571] : [2048, 1664, 512, 416], P = us ? [[0, 0, 1750, 1142], [0, 1152, 1750, 1142], [1760, 0, 875, 571], [1760, 576, 875, 571]] : [[0, 0, 2048, 1664], [2048, 0, 1024, 832], [2048, 832, 512, 416], [2560, 832, 512, 416]];
+        gl.useProgram(K.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, full); attr(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.uniform1i(K.u.u_s, 0); gl.uniform2f(K.u.u_f, S.w, S.h);
+        [[t.m, dim[0], dim[1], P[0], P[1]], [t.s, dim[2], dim[3], P[2], P[3]]].forEach(([x, w, h, a, b]) => { gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, w, h, 0, gl.RG, gl.UNSIGNED_BYTE, null); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x, 0); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, raw); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.uniform4f(K.u.u_p, ...a); gl.uniform4f(K.u.u_q, ...b); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); });
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); S.tex.set(i, t); while (S.tex.size > S.cap) { const [k, x] = S.tex.entries().next().value; GLX.free(x); S.tex.delete(k); } return true; },
+      read(S, i, t, x, y) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); const k = S.tex.get(i), g = (tx, w, h) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); gl.readPixels(clamp(Math.floor(x * w), 0, w - 1), clamp(Math.floor(y * h), 0, h - 1), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rd); return [rd[0] / 255, rd[1] / 255]; }; const us = S === US, a = g(k.m, us ? 1750 : 2048, us ? 1142 : 1664), b = g(k.s, us ? 875 : 512, us ? 571 : 416); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return [...a, ...b]; },
+      draw(mat) {
+        const pick = [], h = shown(US), a = AREA && shown(AREA); if (a && !covers(AREA) && h) pick.push([US, h, 0]); if (a) pick.push([AREA, a, covers(AREA) ? 0 : 1]); else if (h) pick.push([US, h, 0]); if (!pick.length) return false;
+        gl.useProgram(D.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, quad); attr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
+        const u = D.u, bind = (n, t, k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(n, k); }, z = map.getZoom(), mo = J.motion;
+        gl.uniformMatrix4fv(u.u_m, false, mat); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform1f(u.u_mode, smooth ? 0 : 1); gl.uniform1f(u.u_z, z); gl.uniform1f(u.u_k, 0.11); gl.uniform4f(u.u_mv, mo.gw, mo.gh, mo.cols, mo.scale); gl.uniform2f(u.u_mc, mo.every, mo.n); bind(u.u_v, mv, 4); bind(u.u_l, lt, 5);
+        for (const [S, [i, f], e] of pick) { const A = S.get(i), B = S.get(i + 1), us = S === US; bind(u.u_a, A.m, 0); bind(u.u_b, B.m, 1); bind(u.u_as, A.s, 2); bind(u.u_bs, B.s, 3); gl.uniform2f(u.u_sz, us ? 1750 : 2048, us ? 1142 : 1664); gl.uniform4f(u.u_r, us ? 0 : S.x, us ? 0 : S.y, us ? 1 : J.areas.w, us ? 1 : J.areas.h); gl.uniform1f(u.u_f, f); gl.uniform1f(u.u_t, (i + f) / mo.every); gl.uniform1f(u.u_edge, e); gl.uniform1f(u.u_soft, clamp((z - (us ? 4.6 : 6.6)) / 1.6, 0, 1)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+        gl.activeTexture(gl.TEXTURE0); return true; } };
   },
-  render(gl, arg) {
-    const mat = arg && arg.defaultProjectionData ? arg.defaultProjectionData.mainMatrix : arg;
-    const up = (t, v) => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); };
-    if (dirty && V.readyState >= 2) { up(this.vid, V); this.has = true; dirty = false; }
-    if (xDirty && X.readyState >= 2) { up(this.sm, X); xDirty = false; this.smHas = true; }
-    if (zDirty && Z.readyState >= 2 && zOn) { up(this.det, Z); zDirty = false; zShown = true; }
-    const small = drag && this.smHas, m = minute(), dk = zOn && zShown && !small && m <= D.last ? Math.min(1, (D.last - m) / 15) : 0;        // the last 15 minutes of the 1 km video fade into the main one
-    if (!this.has) return;
-    const P = this.P, U = (n) => gl.getUniformLocation(P, n); gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); const a = gl.getAttribLocation(P, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, 0, 0);
-    gl.uniformMatrix4fv(U('u_m'), false, mat); gl.uniform1f(U('u_dx'), Math.round((map.getCenter().lng + 95) / 360)); gl.uniform2f(U('u_s'), M.vw, M.vh); gl.uniform4f(U('u_q'), M.w, M.h, M.w >> 1, M.h >> 1); gl.uniform1f(U('u_c'), 1);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, small ? this.sm : this.vid); gl.uniform1i(U('u_v'), 0); gl.uniform1f(U('u_dk'), dk); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, zShown ? this.det : this.lut); gl.uniform1i(U('u_d'), 2); gl.uniform4f(U('u_r'), ...this.rect); if (D && zAt) { gl.uniform4f(U('u_dr'), D.x[zAt[0]], D.y[zAt[1]], D.sw, D.sh); gl.uniform2f(U('u_ds'), D.w, D.h); }
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.uniform1i(U('u_l'), 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
-  } };
+  prerender() { if (lutOld) { lutOld = false; GLX.setLut(); } for (const S of new Set([US, NEXT, AREA])) if (S) for (let k = 0; k < 2 && S.queue.length; k++) GLX.take(S); if ([US, NEXT, AREA].some((S) => S && S.queue.length)) map.triggerRepaint(); },
+  render(gl, m) { if (GLX.draw(m)) { fc++; if (!ready) { ready = performance.now() - T0; $('wait').remove(); start(); } } } });
+// the keys drawn for a set: at the moment shown, or, while those open, the open pair nearest to it (when dragging, so the map always answers)
+function shown(S) {
+  const p = at(S, T); if (p) return p; const x = (T - J.first) / J.step; let b = null; for (const i of S.tex.keys()) if (S.tex.has(i + 1)) { const d = Math.abs(i + 0.5 - x); if (!b || d < b[0]) b = [d, i]; } return b && b[0] < 14 ? [b[1], x > b[1] ? 0.999 : 0] : null;
+}
+function covers(S) { const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1]; return A.x >= R[0] + S.x * w && B.x <= R[0] + (S.x + J.areas.w) * w && A.y >= R[1] + S.y * h && B.y <= R[1] + (S.y + J.areas.h) * h; }
+// ---- the bar
+let lm = null;
 function labels() {
-  const m = Math.round(minute()), d = new Date(Date.parse(M.issued) + m * 60e3); if (document.activeElement !== $('slider') || !V.paused) $('slider').value = m;
-  $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); const h = Math.floor(m / 60);
-  $('when').textContent = m === 0 ? 'Latest radar' : m < 0 ? `${-m} min ago` : m < 60 ? `Forecast, ${m} min` : `Forecast, ${h} h ${m % 60 ? m % 60 + ' min' : ''}`; popAt();
+  const p = (T - J.first) / (last() - J.first) * 100; $('knob').style.left = p + '%'; const m = Math.round(T); if (m === lm) return; lm = m; const d = new Date(Date.parse(J.issued) + m * 60e3), h = Math.floor(m / 60), tk = $('track');
+  $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); $('when').textContent = m === 0 ? 'Latest radar' : m < 0 ? `${-m} min ago` : m < 60 ? `In ${m} min` : `In ${h} h${m % 60 ? ` ${m % 60} min` : ''}`; tk.setAttribute('aria-valuenow', m); tk.setAttribute('aria-valuetext', `${$('clock').textContent}, ${$('when').textContent}`); if (popV && (m % 3 === 0 || !playing)) spotNow();
 }
-let shown = 0, tick0 = performance.now(), fps = 0;
-function frame() { dirty = true; zSync(); shown++; map.triggerRepaint(); labels(); const n = performance.now(); if (n - tick0 > 1000) { fps = V.paused ? 0 : Math.round(shown * 1000 / (n - tick0)); shown = 0; tick0 = n; stat(); } }
-function stat() { $('stat').textContent = `${bytes ? (bytes / 1e6).toFixed(1) + ' MB' : ''}${started ? `, ready in ${(started / 1000).toFixed(1)} s` : ''}${fps ? `, ${fps} pictures a second` : ''}`; }
-const watch = () => { if (V.requestVideoFrameCallback) { const f = () => { frame(); V.requestVideoFrameCallback(f); }; V.requestVideoFrameCallback(f); } else { let l = -1; const f = () => { if (V.currentTime !== l) { l = V.currentTime; frame(); } requestAnimationFrame(f); }; f(); } };
-function playState() { const p = !V.paused; $('play').innerHTML = p ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); }
-const vt = (m) => (m - M.first) / rate() + 0.002;
-function seek(m) { V.currentTime = vt(m); }
-V.addEventListener('seeked', () => { if (drag === 'end') drag = false; frame(); });
-// dragging: the small video follows the finger (every frame of it is a full picture, so it answers at once); on letting go the main one takes over
-function dragTo(m) { V.pause(); drag = true; dragM = m; const t = (m - M.first) / M.scrub.step / M.scrub.fps + 0.002; if (X.seeking) xTo = t; else X.currentTime = t; labels(); map.triggerRepaint(); }
-X.addEventListener('seeked', () => { xDirty = true; map.triggerRepaint(); if (xTo != null) { const t = xTo; xTo = null; X.currentTime = t; } });
-function dragEnd() { if (!drag) return; const m = dragM; drag = 'end'; seek(m); }
-// the 1 km video of the area in view, from zoom 5.6 on; it runs on the main video's clock
-const ZOOM_IN = 5.6; let zSeq = 0;
-function area() {
-  if (!D) return; if (map.getZoom() < ZOOM_IN) { zOn = false; if (!Z.paused) Z.pause(); map.triggerRepaint(); return; }
-  const b = map.getBounds(), A = maplibregl.MercatorCoordinate.fromLngLat(b.getNorthWest()), B = maplibregl.MercatorCoordinate.fromLngLat(b.getSouthEast()), sh = (c, r) => Math.max(0, Math.min(B.x, D.x[c] + D.sw) - Math.max(A.x, D.x[c])) * Math.max(0, Math.min(B.y, D.y[r] + D.sh) - Math.max(A.y, D.y[r]));
-  let best = null; D.x.forEach((_, c) => D.y.forEach((_, r) => { let v = sh(c, r); if (zAt && zAt[0] === c && zAt[1] === r) v *= 1.1; if (!best || v > best[0]) best = [v, c, r]; }));       // the area that covers most of the view; the one in use is kept unless another covers clearly more
-  if (!(best[0] > 0)) { zOn = false; return; } if (zAt && zAt[0] === best[1] && zAt[1] === best[2]) { zOn = !!zAt[2]; if (zOn) { zDirty = true; zSync(); } return; }
-  zAt = [best[1], best[2], false]; zOn = false; zShown = false; const n = ++zSeq, k = `d${zAt[0]}${zAt[1]}`;
-  (AR[k] = AR[k] || fetch(BASE + k + EXT + '?v=' + VER).then((r) => { if (!r.ok) throw new Error('area ' + r.status); return r.blob(); }).then((x) => { bytes += x.size; stat(); return URL.createObjectURL(x); }).catch((e) => { delete AR[k]; throw e; })).then((u) => { if (n !== zSeq) return; Z.src = u; Z.addEventListener('loadeddata', () => { if (n !== zSeq) return; zAt[2] = true; zOn = true; Z.currentTime = zt(); zSync(); }, { once: true }); }).catch(() => { if (n === zSeq) zAt = null; });
-}
-const AR = {}, zt = () => Math.max(0, Math.min((D.last - D.first) / (D.fps * D.step), (minute() - D.first) / (D.fps * D.step))) + 0.002;
-function zSync() {
-  if (!zOn || !D || drag === true) return; const m = minute(); if (m > D.last) { if (!Z.paused) { Z.pause(); Z.currentTime = 0.002; } return; }
-  const e = Z.currentTime - zt(); if (V.paused) { if (!Z.paused) Z.pause(); if (Math.abs(e) > 0.012 && !Z.seeking) Z.currentTime = zt(); return; }
-  if (Math.abs(e) > 0.35) { if (!Z.seeking) Z.currentTime = zt(); } else Z.playbackRate = Math.max(0.1, V.playbackRate * (1 - Math.max(-0.3, Math.min(0.3, e * 2))));       // small differences are closed by playing a little faster or slower
-  if (Z.paused) Z.play().catch(() => {});
-}
-const zFrame = () => { zDirty = true; if (map && V.paused) map.triggerRepaint(); };
-Z.addEventListener('seeked', zFrame);
-// ---- the card of a spot: its forecast from the same service as the site, with the hour the loop is showing
+function setPlay(on) { playing = on; held = 0; $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (map) map.triggerRepaint(); }
+function go(t) { T = clamp(t, J.first, last()); labels(); map.triggerRepaint(); }
+function start() { labels(); setPlay(!matchMedia('(prefers-reduced-motion: reduce)').matches); }
+{ const tk = $('track'); let was = false, pid = null; const to = (e) => { const r = tk.getBoundingClientRect(); go(J.first + clamp((e.clientX - r.left) / r.width, 0, 1) * (last() - J.first)); };
+  tk.addEventListener('pointerdown', (e) => { if (!J || !GLX) return; pid = e.pointerId; tk.setPointerCapture(pid); was = playing; dragging = true; to(e); }); tk.addEventListener('pointermove', (e) => { if (dragging && e.pointerId === pid) to(e); });
+  for (const n of ['pointerup', 'pointercancel']) tk.addEventListener(n, () => { if (dragging) { dragging = false; if (popV) spotNow(); if (was) setPlay(true); } });
+  tk.addEventListener('keydown', (e) => { const k = { ArrowLeft: -3, ArrowRight: 3, PageDown: -30, PageUp: 30 }[e.key]; if (k) { e.preventDefault(); setPlay(false); go(T + k); } else if (e.key === 'Home') go(J.first); else if (e.key === 'End') go(last()); }); }
+$('play').onclick = () => setPlay(!playing); $('speed').onclick = () => { const s = [0.5, 1, 2, 4]; speed = s[(s.indexOf(speed) + 1) % 4]; $('speed').textContent = (speed === 0.5 ? '\u00bd' : speed) + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${speed} times`); };
+$('col').onclick = () => { smooth = !smooth; $('col').setAttribute('aria-pressed', smooth); $('col').textContent = smooth ? 'Smooth colors' : 'Banded colors'; map.triggerRepaint(); };
+$('dark').onclick = () => { dark = !dark; $('dark').setAttribute('aria-pressed', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; const old = [US, ...kept.values()]; old.forEach((s) => s.drop()); lutOld = true; map.setStyle(STYLE(), { diff: false }); map.once('styledata', () => { const w = setInterval(() => { if (map.isStyleLoaded()) { clearInterval(w); dress(); } }, 40); }); };
+// ---- a spot: what falls there at the moment the loop shows, read from the map's own pictures, and its forecast from the same service as the site
 async function spot(e) {
-  if (pop) pop.remove(); const { lat, lng } = e.lngLat, p = pop = new maplibregl.Popup({ maxWidth: '280px', closeOnClick: false }).setLngLat(e.lngLat).setHTML('<span class="m">Loading the forecast</span>').addTo(map); popTl = null;
-  p.on('close', () => { if (pop === p) { pop = null; popTl = null; } });
-  const F = fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.text()).then((x) => x.split('\n').filter(Boolean).map(JSON.parse).find((l) => l.k === 'tl')).then((x) => x && x.v).catch(() => null);
-  const N = fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.json()).then((r) => { const a = r.address || {}; return a.city || a.town || a.village || a.county || null; }).catch(() => null);
-  const [v, n] = await Promise.all([F, N]); if (pop !== p) return; if (!v || !v.now) { p.setHTML('No forecast for this spot.'); return; }
-  const w = v.now, d = v.days[0] || {}, r = (x) => x == null ? '-' : Math.round(x) + '&deg;'; popTl = v;
-  p.setHTML(`<b>${esc(n || `${lat.toFixed(2)}, ${lng.toFixed(2)}`)}</b><br>${r(w.temp)} ${esc(w.word || '')}<br><span class="m">High ${r(d.hi)}, low ${r(d.lo)}, wind ${w.wind == null ? '-' : Math.round(w.wind)} mph</span><div class="at" id="at"></div>`); popAt();
+  if (pop) pop.remove(); const { lat, lng } = e.lngLat, p = pop = new maplibregl.Popup({ maxWidth: '290px', closeOnClick: false, focusAfterOpen: false }).setLngLat(e.lngLat).setHTML('<div class="at" id="at"></div><div id="wx" class="m">Loading the forecast</div>').addTo(map); popV = { lat, lng, tl: null }; const me = popV; p.on('close', () => { if (pop === p) { pop = null; popV = null; } }); spotNow();
+  const F = fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.text()).then((x) => x.split('\n').filter(Boolean).map(JSON.parse).find((l) => l.k === 'tl')).then((x) => x && x.v).catch(() => null), N = fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.json()).then((r) => { const a = r.address || {}; return a.city || a.town || a.village || a.county || null; }).catch(() => null);
+  const [v, n] = await Promise.all([F, N]); if (popV !== me) return; const w = v && v.now, d = v && v.days[0] || {}, r = (x) => x == null ? '-' : Math.round(x) + '&deg;'; me.tl = v; $('wx').className = ''; $('wx').innerHTML = w ? `<b>${esc(n || `${lat.toFixed(2)}, ${lng.toFixed(2)}`)}</b><br>Now ${r(w.temp)}, ${esc((w.word || '').toLowerCase())}<br><span class="m">High ${r(d.hi)}, low ${r(d.lo)}</span>` : 'No forecast for this spot.'; spotNow();
 }
-function popAt() {
-  const el = $('at'); if (!el || !popTl) return; const t = Date.parse(M.issued) + minute() * 60e3, h = popTl.hours.find((x) => t >= x.t && t < x.t + 36e5); if (!h) { el.textContent = 'This hour has passed.'; return; }
-  const ty = h.types || {}, k = (ty.ice || 0) >= 0.5 ? 'ice' : (ty.snow || 0) >= 0.5 ? 'snow' : 'rain'; el.innerHTML = `<b>${new Date(h.t).toLocaleTimeString([], { hour: 'numeric' })}</b> ${h.pop}% chance of ${k}, ${Math.round(h.temp)}&deg;`;
+function spotNow() {
+  const el = $('at'); if (!el || !popV) return; const c = maplibregl.MercatorCoordinate.fromLngLat([popV.lng, popV.lat]), R = GLX.rect, X = (c.x - R[0]) / (R[2] - R[0]), Y = (c.y - R[1]) / (R[3] - R[1]), S = AREA && at(AREA, T) && X > AREA.x && X < AREA.x + J.areas.w && Y > AREA.y && Y < AREA.y + J.areas.h ? AREA : US, p = at(S, T); if (!p || X < 0 || Y < 0 || X > 1 || Y > 1) return;
+  const g = GLX.read(S, p[1] < 0.5 ? p[0] : p[0] + 1, 0, S === US ? X : (X - S.x) / J.areas.w, S === US ? Y : (Y - S.y) / J.areas.h), dbz = g[0] * 75, k = g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', lv = k === 'snow' ? [20, 30] : [30, 40], how = dbz >= lv[1] ? 'Heavy' : dbz >= lv[0] ? 'Moderate' : 'Light', t = Date.parse(J.issued) + T * 60e3, h = popV.tl && popV.tl.hours.find((x) => t >= x.t && t < x.t + 36e5);
+  el.innerHTML = `<b>${$('clock').textContent}</b> ${g[1] < 0.1 ? 'Dry' : (g[1] < 0.5 && T > 120 ? 'Possible ' + how.toLowerCase() : how) + ' ' + (k === 'ice' ? 'freezing rain or sleet' : k)}${h ? `<br><span class="m">${h.pop}% chance in this hour</span>` : ''}`; map.triggerRepaint();
 }
+// ---- the map under it: the site's colors
+const STYLE = () => `https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}`;
+function dress() {
+  const d = dark, set = (id, k, v) => { if (map.getLayer(id)) map.setPaintProperty(id, k, v); }; set('water', 'fill-color', d ? 'rgb(26,42,64)' : 'rgb(182,205,226)'); set('waterway', 'line-color', d ? 'rgb(34,52,76)' : 'rgb(168,196,222)'); set('park', 'fill-color', d ? 'rgb(22,36,25)' : 'rgb(216,232,208)'); set('landcover_wood', 'fill-color', d ? 'rgba(38,66,40,0.45)' : 'rgba(150,190,130,0.35)'); set('landcover_wood', 'fill-opacity', 1);
+  if (!map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14, tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] });
+  if (!map.getLayer('hillshade')) map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 0.5, 14, 0.3], 'hillshade-shadow-color': d ? 'rgba(0,0,0,1)' : 'rgba(60,66,78,0.7)', 'hillshade-highlight-color': d ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.7)', 'hillshade-accent-color': d ? 'rgba(0,0,0,0.3)' : 'rgba(70,78,90,0.15)' } }, map.getLayer('building') ? 'building' : undefined);
+  const first = map.getStyle().layers.find((l) => l.type === 'symbol'); for (const l of map.getStyle().layers) if (l.type === 'symbol' && l.layout && l.layout['text-field']) { set(l.id, 'text-color', d ? '#f4f7fa' : '#0e1620'); set(l.id, 'text-halo-color', d ? 'rgba(8,12,17,0.95)' : 'rgba(255,255,255,0.95)'); set(l.id, 'text-halo-width', 1.8); }
+  if (!map.getLayer('radar')) map.addLayer(LAYER(), first && first.id); choose();
+}
+const ML = { js: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js', 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj'], css: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css', 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V'] };
+let MOTION, lutOld = false;
 async function main() {
-  const add = (tag, at) => new Promise((ok, no) => { const e = document.createElement(tag); Object.assign(e, at); e.crossOrigin = 'anonymous'; e.onload = ok; e.onerror = no; document.head.append(e); });
-  const ml = Promise.all([add('link', { rel: 'stylesheet', href: ML.css[0], integrity: ML.css[1] }), add('script', { src: ML.js[0], integrity: ML.js[1] })]);
-  M = await (await fetch(BASE + 'radar.json?v=' + VER)).json(); $('run').textContent = `One radar run, ${new Date(M.issued).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It does not update.`;
-  $('slider').min = Math.round(M.first); $('slider').max = Math.round(M.last); fetch(BASE + 'detail.json?v=' + VER).then((r) => r.json()).then((x) => { D = x; if (map && map.loaded()) area(); }).catch(() => {}); $('slider').value = 0;
-  Object.assign(V, { muted: true, loop: true, playsInline: true, crossOrigin: 'anonymous', preload: 'auto' }); V.setAttribute('playsinline', ''); V.setAttribute('muted', '');
-  // the whole file is read once (it is small), so dragging the bar never waits for the network
-  for (const v of [X, Z]) { Object.assign(v, { muted: true, playsInline: true, preload: 'auto' }); v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); }
-  EXT = V.canPlayType('video/mp4; codecs="avc1.640034"') && q.get('f') !== 'webm' ? '.mp4' : '.webm'; const file = (n) => fetch(BASE + n + EXT + '?v=' + VER).then((r) => { if (!r.ok) throw new Error('video ' + r.status); return r.blob(); });
-  const b = await file('radar'); bytes += b.size; V.src = URL.createObjectURL(b); await ml; file('scrub').then((x) => { bytes += x.size; X.src = URL.createObjectURL(x); stat(); }).catch(() => {});
-  map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/positron', center: [-98, 39.5], zoom: innerWidth < 600 ? 3 : 4, minZoom: 2, maxZoom: 15, dragRotate: false, pitchWithRotate: false, attributionControl: { compact: true, customAttribution: 'Radar: NOAA MRMS' } });
+  if (!('VideoDecoder' in window)) throw new Error('this browser is too old for the test (it needs WebCodecs)');
+  const add = (tag, x) => new Promise((ok, no) => { const e = document.createElement(tag); Object.assign(e, x); e.crossOrigin = 'anonymous'; e.onload = ok; e.onerror = no; document.head.append(e); }), ml = Promise.all([add('link', { rel: 'stylesheet', href: ML.css[0], integrity: ML.css[1] }), add('script', { src: ML.js[0], integrity: ML.js[1] })]);
+  const mo = fetch(BASE + 'motion.png?v=' + VER).then((r) => r.blob()).then((b) => { bytes += b.size; return createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); }); J = await (await fetch(BASE + 'keys.json?v=' + VER)).json();
+  const can = async (c) => { try { return (await VideoDecoder.isConfigSupported({ codec: c, codedWidth: 3072, codedHeight: 1664 })).supported; } catch (e) { return false; } }; if (q.get('f') === 'vp9' || !await can(codec)) { codec = 'vp09.00.51.08'; kind = 'vp9'; if (!await can(codec)) throw new Error('this browser cannot open the video'); }
+  $('run').textContent = `One radar run, ${new Date(J.issued).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It does not update.`; $('track').setAttribute('aria-valuemax', last()); $('track').style.setProperty('--now', -J.first / (last() - J.first) * 100 + '%'); $('track').querySelector('em').style.left = -J.first / (last() - J.first) * 100 + '%';
+  US = new Keys('n', 2640, 2304, 40); US.group(Math.floor(-J.first / J.step / J.gop)).catch(() => {}); MOTION = await mo; await ml;
+  map = new maplibregl.Map({ container: 'map', style: STYLE(), center: [-97, 38.8], zoom: innerWidth < 600 ? 3.1 : 4, minZoom: 2, maxZoom: 16, dragRotate: false, pitchWithRotate: false, fadeDuration: 150, attributionControl: { compact: true, customAttribution: 'Radar: NOAA MRMS' } });
   map.touchZoomRotate.disableRotation(); map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right'); map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
-  await new Promise((ok) => map.on('load', ok)); const first = map.getStyle().layers.find((l) => l.type === 'symbol'); map.addLayer(LAYER, first && first.id); map.on('click', spot); map.on('moveend', area); area(); if (Z.requestVideoFrameCallback) { const f = () => { zFrame(); Z.requestVideoFrameCallback(f); }; Z.requestVideoFrameCallback(f); } else setInterval(() => { if (!Z.paused) zFrame(); }, 16);
-  watch(); V.addEventListener('play', playState); V.addEventListener('pause', playState); await new Promise((ok) => { if (V.readyState >= 2) ok(); else V.addEventListener('loadeddata', ok, { once: true }); });
-  $('wait').hidden = true; $('wait').style.display = 'none'; started = performance.now() - T0; seek(0); stat(); labels(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) V.play().catch(() => {}); playState();
+  map.once('styledata', () => { dress(); requestAnimationFrame(step); }); map.on('move', choose); map.on('click', spot);
 }
-$('play').onclick = () => { drag = false; if (V.paused) V.play().catch(() => {}); else V.pause(); };
-$('speed').onclick = () => { const s = [0.5, 1, 2], n = s[(s.indexOf(V.playbackRate) + 1) % s.length]; V.playbackRate = n; $('speed').textContent = (n === 0.5 ? '\u00bd' : n) + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${n} times`); };
-$('now').onclick = () => { drag = false; V.pause(); seek(0); }; $('slider').oninput = () => dragTo(+$('slider').value); $('slider').onchange = dragEnd;
-let EXT = '.mp4'; const VER = '2', ML = {
-  js: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js', 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj'],
-  css: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css', 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V'],
-};
-main().catch((e) => { $('wait').textContent = 'The radar video could not be loaded: ' + (e && e.message || 'check the connection'); console.error(e); });
+main().catch((e) => { const w = $('wait'); if (w) w.textContent = 'The radar could not be loaded: ' + (e && e.message || 'check the connection'); console.error(e); });
 </script>
 </body>
 </html>

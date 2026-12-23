@@ -25,6 +25,13 @@ picture stored every second (3 to 6 times the change of the frames around it), s
 bar; 60 frames a second in place of 30; the two switches at 2 hours and the sharper frames at each radar image evened out (no frame changes more than 1.5 times its neighbors).
 Zoomed in, a third video holds the 1 km reflectivity of the area in view, -60 to 105 minutes (`detail.py`, 12 overlapping areas, 0.05 to 0.7 MB each).
 Making it all took about 7 minutes here on 4 cores, too long for a run every 5 minutes as it is.
+Version 3 (`v3/`, `keys.py`), after the owner found it wobbly zoomed in and asked for the best techniques: a key picture every 3 minutes (144) and the storms'
+motion, not every frame; the browser's video chip opens the keys (WebCodecs) and a shader makes each picture in between from the keys before and after, moved along the
+motion, at the screen's own rate. One complete set is drawn: the country, or from zoom 5.4 the area in view at 1 km (reflectivity, how solid, snow, ice). Each key blends the scans around
+its time moved along a steadied motion (about 8 minutes of them; closer to the one scan at the newest). The wobble was the scans differing from one to the next (points 0.234 km a frame uneven, 0.179 the
+whole storm; now 0.088 and 0.046; one picture slid along reads 0.054 and 0.027), and the outline and the colors coming from two videos; more frames a second did not
+change it. Made in 104 s here with every area to 6 hours. Smooth colors with light from the upper left, or the live map's bands; a dark map. Needs WebCodecs (Safari 16.4 or
+later, not Firefox on Android). Not in it: hail, alerts, updates.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
