@@ -415,9 +415,18 @@ export function gridIJ(g, lat, lon) {
 // the store at the place (pipeline/store.py; docs/REDESIGN.md step 3): the version's areas (the contiguous US, Alaska, Hawaii, Puerto Rico) in
 // order; in the first whose grid holds the place with a value, one tile of <area>/grid.bin by byte range (its header holds the tile offsets).
 // -> {version, nws, first, end, hours: [{t, temp, ...}], hilo, windows}; null where no area has the place
+// a read of the store that fails is tried again (3 tries, each request given 2.5 seconds; they take under 1): one failed read used to send the place to the parts before
+// the store, whose numbers differ (2026-12-22, about 1 request in 100). The last error is thrown
+export async function again(f, waits = [150, 500]) {
+  for (let k = 0; ; k++) {
+    try { return await f(); } catch (e) { if (k >= waits.length) throw e; console.log('read again', String(e)); await new Promise((ok) => setTimeout(ok, waits[k])); }
+  }
+}
+const READ = () => ({ signal: AbortSignal.timeout(2500) });
+const readJson = async (u) => { const r = await fetch(u, READ()); if (!r.ok) throw new Error(`${u.replace(DATA, '')} ${r.status}`); return r.json(); };
 export async function storePart(lat, lon, latest, ctx) {
   if (!latest) return null;
-  const root = await cached(`st/${latest.path}/meta`, async () => [await (await fetch(`${DATA}/${latest.path}/meta.json`)).json(), 86400], ctx);
+  const root = await cached(`st/${latest.path}/meta`, async () => [await readJson(`${DATA}/${latest.path}/meta.json`), 86400], ctx);
   const areas = root.domains || [{ name: 'conus', path: latest.path, grid: root.grid }];       // a version written before the areas: one
   for (const A of areas) {
     let [j, i] = gridIJ(A.grid, lat, lon); j = Math.round(j); i = Math.round(i);
@@ -428,16 +437,16 @@ export async function storePart(lat, lon, latest, ctx) {
   return null;
 }
 async function storeCell(path, j, i, ctx) {
-  const m = await cached(`st/${path}/meta`, async () => [await (await fetch(`${DATA}/${path}/meta.json`)).json(), 86400], ctx);
+  const m = await cached(`st/${path}/meta`, async () => [await readJson(`${DATA}/${path}/meta.json`), 86400], ctx);
   const T = m.tile, nt = m.tiles_x * m.tiles_y, k = Math.floor(j / T) * m.tiles_x + Math.floor(i / T);
   return cached(`st/${path}/${j},${i}`, async () => {
     const head = await cached(`st/${path}/head`, async () => {
-      const r = await fetch(`${DATA}/${path}/grid.bin`, { headers: { Range: `bytes=0-${4 * (nt + 1) - 1}` } });
+      const r = await fetch(`${DATA}/${path}/grid.bin`, { ...READ(), headers: { Range: `bytes=0-${4 * (nt + 1) - 1}` } });
       if (r.status !== 206 && r.status !== 200) throw new Error('store ' + r.status);
       return [Array.from(new Uint32Array((await r.arrayBuffer()).slice(0, 4 * (nt + 1)))), 86400];
     }, ctx);
     if (head[k + 1] === head[k]) return [null, 86400];                  // outside the NWS grid
-    const r = await fetch(`${DATA}/${path}/grid.bin`, { headers: { Range: `bytes=${head[k]}-${head[k + 1] - 1}` } });
+    const r = await fetch(`${DATA}/${path}/grid.bin`, { ...READ(), headers: { Range: `bytes=${head[k]}-${head[k + 1] - 1}` } });
     if (r.status !== 206 && r.status !== 200) throw new Error('store tile ' + r.status);
     const buf = await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
     const a = new Int16Array(buf), u = new Uint16Array(buf), c = (j % T) * T + (i % T), ns = m.hours.length;
@@ -578,10 +587,16 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   const fresh = P.store && Date.now() - Date.parse(P.store.issue) < 6 * H1;
   const E = await nowFile(P.now, ctx).catch((e) => { console.error('now file', String(e)); return null; });
   const more = E ? nearby(E, lat, lon, now).filter((x) => x.d <= 30).slice(0, 6).map((x) => ({ id: E.id[x.i], lat: E.lat[x.i], lon: E.lon[x.i], elev: E.elev[x.i] })) : [];
-  const [store, obs, radar, est] = await Promise.all([fresh ? storePart(+la, +lo, P.store, ctx).catch((e) => { console.error('store', la, lo, String(e)); return null; }) : null,
+  let why = null;               // the store could not be read (not: it does not have the place)
+  const [store, obs, radar, est] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
     soonPart(+la, +lo, P.radar, ctx).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
     nowPart(+la, +lo, fc.grid.elevation, E, now, ctx).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
+  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
+  if (why) {                    // the place's last timeline, when it is from the store and under an hour old, rather than other sources' numbers
+    const hit = c ? await c.match(key).catch(() => null) : null, g = hit ? await hit.json().catch(() => null) : null;
+    if (g && g.versions && g.versions.store && now - g.built < H1) return { ...g, stale: true, versions: { ...g.versions, why } };
+  }
   let src;
   if (store) src = { fc, store, obs, est, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   else {
@@ -589,10 +604,9 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
     src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
-  const v = buildTimeline(src, now);
-  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
+  const v = buildTimeline(src, now); if (why) v.versions.why = why;
   if (!v.checks.length) {
-    if (c) ctx.waitUntil(c.put(key, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=21600' } })));
+    if (c && !why) ctx.waitUntil(c.put(key, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=21600' } })));
     return v;
   }
   console.error('timeline checks failed', la, lo, JSON.stringify(v.checks));

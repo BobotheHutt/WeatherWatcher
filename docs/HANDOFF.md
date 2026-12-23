@@ -7,6 +7,15 @@ says what is live and what is left (steps 8 and 9 and the open items of `docs/PL
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Update 2026-12-23 (radar loop and the store's reads):** The radar loop flickered and stuttered on every pass: it holds about 58 radar images and 38
+of our frames but kept 48 and 16 as textures, went on without ours when they were not ready (the raw radar showed, snow in green), and made each image on the
+page's own thread (about 43 ms). Now the next 7 of each are made ahead, the clock never passes a moment whose frames of ours are missing, the pixels are made in
+two background threads (`DEC` in `site/app.js`), the whole-country images are all kept, and the loop starts when its first frames are ready (at most 8 s).
+Measured in a headless browser: our picture missing in 11 to 51% of drawn frames before, 0% after. The Worker: one failed read of the store sent a place to
+the parts before the store (about 1 request in 100; other numbers, and since RESEARCH 53 the old snow chances). Now 3 tries, 2.5 s each request; then the
+place's last timeline from the store when under an hour old; else those parts as before. `versions.why` in the timeline holds the reason; what sets it off
+is not known.
+
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
 under `radar/v3/<issue>/`; the page reads `/v1/manifest` and names its version in every request; the Worker no longer reads the `data` branch

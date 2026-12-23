@@ -1939,13 +1939,13 @@ function precipFrames(M = S.meta) {
 function precipTex(level, f) {        // a learned frame as a texture (red = code, green = snow share), or null while it loads
   const gl = OVERLAY.gl; if (!gl) return null;
   const k = level + '/' + f.base + f.name;
-  if (PT.tex.has(k)) return PT.tex.get(k);
+  if (PT.tex.has(k)) { const t = PT.tex.get(k); PT.tex.delete(k); PT.tex.set(k, t); return t; }      // used last, dropped last
   if (!PT.loading[k]) {
     if (!PT.blob.has(k)) PT.blob.set(k, fetch(`${DATA}/${f.base}${level}/${f.name}.png`).then((r) => { if (!r.ok) throw new Error('precip ' + r.status); return r.blob(); }));
     PT.loading[k] = PT.blob.get(k).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
       const gl = OVERLAY.gl; if (!gl) { bmp.close(); return; }
       PT.tex.set(k, texFromBitmap(gl, bmp, gl.RGB));
-      while (PT.tex.size > 16) { const [k0, t0] = PT.tex.entries().next().value; gl.deleteTexture(t0); PT.tex.delete(k0); }
+      while (PT.tex.size > (level === 'national' ? 80 : 20)) { const [k0, t0] = PT.tex.entries().next().value; gl.deleteTexture(t0); PT.tex.delete(k0); }
       if (map) map.triggerRepaint();
     }).catch(() => { PT.blob.delete(k); }).finally(() => { delete PT.loading[k]; });
     while (PT.blob.size > 120) PT.blob.delete(PT.blob.keys().next().value);
@@ -2594,10 +2594,29 @@ function texFromBitmap(gl, bmp, fmt) {
   for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
   return t;
 }
+// the pixels of a map frame, decoded and combined in two background threads, so the page does not stop while a frame is made
+const DEC = (() => {
+  const src = `onmessage = async (e) => { const { id, bs, one } = e.data; try {
+    const m = await Promise.all(bs.map((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }).catch(() => null))); if (!m[0]) throw new Error('frame');
+    const w = m[0].width, h = m[0].height, px = (b) => { if (!b) return null; const c = new OffscreenCanvas(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, w, h); b.close(); return x.getImageData(0, 0, w, h).data; };
+    const v = px(m[0]), s = px(m[1]), hh = px(m[2]), n = w * h * 4, out = new Uint8Array(n);
+    if (one) for (let i = 0; i < n; i += 4) { const g = v[i + 1]; out[i] = v[i]; out[i + 1] = g >= 128 ? (g - 128) * 2 : 0; out[i + 2] = v[i + 2]; out[i + 3] = g >= 128 ? 0 : g * 2.55; }
+    else for (let i = 0; i < n; i += 4) { out[i] = v[i]; out[i + 1] = hh ? hh[i] : 0; out[i + 3] = s ? s[i] : 0; }
+    postMessage({ id, w, h, out }, [out.buffer]); } catch (x) { postMessage({ id, err: String(x) }); } };`;
+  try {
+    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), W = [new Worker(url), new Worker(url)], wait = new Map(); let n = 0;
+    for (const w of W) w.onmessage = (e) => { const k = wait.get(e.data.id); wait.delete(e.data.id); if (e.data.err) k[1](new Error(e.data.err)); else k[0](e.data); };
+    return (bs, one) => new Promise((ok, no) => { const id = ++n; wait.set(id, [ok, no]); W[id % 2].postMessage({ id, bs, one: !!one }); });
+  } catch (e) { return null; }
+})();
 function coarseTex(level, f, M = S.meta) {        // the texture of a frame, or null while it loads (loading starts here)
   if (f.kind === 'hour') return null;             // the store's hours have no radar image (see storeHour)
   const k = level + '/' + f.name + '/' + cycId(M), gl = OVERLAY.gl; if (!gl) return null;
   if (CT.tex.has(k)) { const t = CT.tex.get(k); CT.tex.delete(k); CT.tex.set(k, t); return t; }
+  if (!CT.loading[k] && DEC) CT.loading[k] = Promise.all([blobFor(level, f.name, M), ...(f.one ? [] : ['snow', 'hail']).map((kind) => typeBlob(kind, level, f.name, M).catch(() => null))]).then((bs) => DEC(bs, f.one)).then((d) => {
+    const gl = OVERLAY.gl; if (!gl) return;
+    CT.tex.set(k, texPixels(gl, d.w, d.h, d.out)); trimTex(CT.tex, level === 'national' ? 160 : CT.cap); if (map) map.triggerRepaint();
+  }).catch(() => {}).finally(() => { delete CT.loading[k]; });
   if (!CT.loading[k]) CT.loading[k] = Promise.all([blobFor(level, f.name, M).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })),
     ...(f.one ? [] : ['snow', 'hail']).map((kind) => typeBlob(kind, level, f.name, M).then((b) => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).catch(() => null))]).then(([bmp, sb, hb]) => {
     const gl = OVERLAY.gl; if (!gl) { [bmp, sb, hb].forEach((b) => b && b.close()); return; }
@@ -2623,6 +2642,10 @@ function texLA(gl, bmp, sb, hb, one) {
   if (one) for (let i = 0; i < out.length; i += 4) { const g = v[i + 1]; out[i] = v[i]; out[i + 1] = g >= 128 ? (g - 128) * 2 : 0; out[i + 2] = v[i + 2]; out[i + 3] = g >= 128 ? 0 : g * 2.55; }
   else for (let i = 0; i < out.length; i += 4) { out[i] = v[i]; out[i + 1] = hh ? hh[i] : 0; out[i + 3] = s ? s[i] : 0; }
   [bmp, sb, hb].forEach((b) => b && b.close());
+  return texPixels(gl, w, h, out);
+}
+const trimTex = (m, cap) => { while (m.size > cap) { const [k0, t0] = m.entries().next().value, gl = OVERLAY.gl; if (gl) gl.deleteTexture(t0); m.delete(k0); } };
+function texPixels(gl, w, h, out) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
   for (const [p, q] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, q);
@@ -2923,11 +2946,18 @@ function setPlaying(on) {
   const tick = (now) => {
     // real time drives the clock: a slow frame skips ahead instead of slowing the loop (the cap only covers a return to a hidden tab)
     const dt = Math.min(400, now - last); last = now;
-    if (hold > 0) { hold -= dt; prepStart(); if (hold <= 0) S.T = S.Tmin; }
+    if (hold > 0) { hold -= dt; prepStart(); if (S.layer === 'precip') readyAhead(S.Tmax); if (hold <= 0) { if (canAdvance(S.Tmin)) S.T = S.Tmin; else hold = 1; } }
     else { const nT = Math.min(S.Tmax, S.T + dt * PLAY_RATE * S.speed); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
     showFrame(); S.raf = requestAnimationFrame(tick);
   };
   S.raf = requestAnimationFrame(tick);
+}
+// the n frames the loop reaches next, made ready before the clock gets there: ours and the 4.4 km images, past the end from the start again.
+// Zoomed in, the loop holds more frames than are kept as textures (about 38 of ours, 58 images, 8 MB each), so on every pass they are made
+// again; the whole-country images are small and all are kept
+function readyAhead(T, n = 7) {
+  const P = precipFrames(), F = S.frames, go = (L, m, fn) => { if (!L.length) return true; let i = L.findIndex((f) => m(f) > T); if (i < 0) i = L.length; let ok = true; for (let j = i; j < i + n; j++) if (!fn(L[j % L.length])) ok = false; return ok; };
+  const a = S.raw ? true : go(P, (f) => f.m, (f) => !!precipTex(S.level, f)), b = go(F, (f) => f.minutes, (f) => f.kind === 'hour' || !!coarseTex(S.level, f)); return a && b;
 }
 function canAdvance(T) {
   if (!map || !S.meta || S.layer === 'snow') return true;
@@ -2938,6 +2968,7 @@ function canAdvance(T) {
     const i = SAT.frames.indexOf(q.frames[3]); for (const f of SAT.frames.slice(i + 1, i + 3)) rd(f);
     return held(ok);
   }
+  if (S.layer === 'precip') readyAhead(T);
   const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
   if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
     const q = coarseQuad(T); if (!q) return true;
@@ -2962,9 +2993,9 @@ function held(ok, T) {
   if (ok) { FN.held = 0; return true; }
   if (!FN.held) FN.held = performance.now();
   const w = performance.now() - FN.held;
-  // the clock waits only while nothing can be drawn: where the 1 km tiles are not ready yet the 4.4 km frames are drawn for that moment,
-  // so the loop keeps one speed (the owner, 2026-12-22)
-  return T === undefined ? w > 1500 : w > 15000 || coarseDrawable(T);
+  // where the 1 km tiles are not ready yet the 4.4 km frames are drawn for that moment, so the loop keeps one speed (the owner, 2026-12-22);
+  // but never without our own frames: the map then drew the raw radar, without our snow and rain, for a moment (the flicker of 2026-12-22)
+  return T === undefined ? w > 1500 : w > 15000 || (coarseDrawable(T) && precipReady(T, S.level));
 }
 function coarseDrawable(T) {      // as renderCoarse: the loaded frames around T carry at least 0.3 of the weight
   const q = coarseQuad(T); if (!q) return true;
@@ -3025,7 +3056,7 @@ async function cycleTail(first, changed) {
     fetch(`${DATA}/${S.meta.base}motion.json`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); }).catch(() => {});
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
-    if (first && !reduceMotion) setTimeout(() => { if (S.layer !== 'snow') setPlaying(true); }, 1500);
+    if (first && !reduceMotion) { const t0 = performance.now(), go = () => { if (S.layer === 'snow' || S.playing) return; const w = performance.now() - t0; if (S.layer !== 'precip' || w > 8000 || (w > 1200 && S.mapReady && OVERLAY.gl && readyAhead(S.T - 0.01, 4) && precipReady(S.T, S.level))) setPlaying(true); else setTimeout(go, 120); }; setTimeout(go, 1200); }
   }
 }
 

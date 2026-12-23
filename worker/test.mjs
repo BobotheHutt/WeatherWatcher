@@ -1,5 +1,5 @@
 // Run with: node worker/test.mjs
-import worker, { handleFetch, dispatch, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart, soonPart } from './index.js';
+import worker, { handleFetch, dispatch, workflowsAt, metarText, trimAlerts, lccIJ, daysPart, typePart, popPart, soonPart, again } from './index.js';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 const ID1 = '20261203222500123-radar', ID2 = '20261203223000456-corr';
@@ -267,6 +267,12 @@ assert.equal(metarText(null, []), null);
   r = await get(`/v1/soon?lat=${lat}&lon=${lon}`); assert.equal(r.status, 200); assert.equal((await r.json()).issue, issue); assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
   assert.equal((await get('/v1/soon?lat=x')).status, 400);
   globalThis.fetch = prev;
+}
+// a read of the store that fails is tried again, three times in all; the last error is thrown
+{
+  let n = 0; assert.equal(await again(async () => { if (++n < 3) throw new Error('x'); return 7; }, [1, 1]), 7); assert.equal(n, 3);
+  n = 0; await assert.rejects(again(async () => { n++; throw new Error('store 503'); }, [1, 1]), /store 503/); assert.equal(n, 3);
+  n = 0; assert.equal(await again(async () => { n++; return null; }, [1, 1]), null); assert.equal(n, 1);        // a place without the store is not a failure
 }
 // every answer is kept out of search results
 for (const path of ['/', '/nothing']) assert.equal((await get(path)).headers.get('x-robots-tag'), 'noindex');
