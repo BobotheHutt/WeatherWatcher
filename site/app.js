@@ -1387,6 +1387,7 @@ function addLayers() {
   if (S.motion) setMotion();
   alLayers();
   skiLayers();
+  if (VID && !map.getLayer('radar-top')) map.addLayer(VID.top);
   tune();
   styleLabels();
 }
@@ -1481,8 +1482,9 @@ const OVERLAY = {
       quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
     this.gl = gl; this.map = m;
   },
-  prerender(gl) { if (vid()) VID.pre(gl); },
+  prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); },
   render(gl, matrix) {
+    if (VID && !vid()) VID.stale();
     if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
     const P = this.prog, z = this.map.getZoom(), mid = (COORDS[0][0] + COORDS[1][0]) / 2;
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
@@ -1497,7 +1499,7 @@ const OVERLAY = {
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
     if (S.layer === 'clouds') { this.renderClouds(gl, matrix); return; }
-    if (vid()) { VID.render(gl, matrix); if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); return; }
+    if (vid()) { VID.render(gl, matrix); return; }
     // more transparent when zoomed in: 0.82 at national view, 0.6 at zoom 9, 0.4 from zoom 15
     const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
     if (this.renderFine(gl, matrix, z, op)) return;
@@ -2444,7 +2446,7 @@ document.querySelectorAll('#snowhrs [data-h]').forEach((b) => { b.onclick = () =
 // counties they name, from vector tiles of the NWS zone shapefiles (pipeline/alertzones.py). The list comes from the Worker
 // (/v1/alerts, kept 1 minute) and is fetched again every 2 minutes while the page is shown. A tap lists the alerts at that spot.
 // Outlooks (hazardous weather, hydrologic) are not drawn: they cover large areas on most days and are not alerts in effect.
-const AL = { on: store.get('ww.alerts') !== '0', key: null, zones: null, zonesLoading: null, list: [], by: {}, at: 0, loading: false, bound: false, sel: null };
+const AL = { on: store.get('ww.alerts') !== '0', key: null, zones: null, zonesLoading: null, list: [], by: {}, at: 0, loading: false, bound: false, sel: null, st: {}, data: null };
 const AL_KINDS = ['z', 'f', 'c'], AL_SEV = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
 const alRank = (a) => hzRank(sigOf(a.e)) * 10 + (AL_SEV[a.s] || 0);
 const alCol = (a) => hzColor(sigOf(a.e), a.e);
@@ -2477,38 +2479,36 @@ function alSet() {
   } });
   AL.by = by;
   if (!map || !map.getSource('al-poly')) return;
-  for (const k of AL_KINDS) {
-    const ids = Object.keys(top[k]); if (!map.getLayer('al-' + k + '-fill')) continue;
-    const col = ids.length ? ['match', ['get', 'id'], ...ids.flatMap((id) => [id, alCol(AL.list[top[k][id]])]), 'rgba(0,0,0,0)'] : 'rgba(0,0,0,0)';
-    const filt = ids.length ? ['match', ['get', 'id'], ids, true, false] : ['==', ['get', 'id'], ''];
-    for (const t of ['fill', 'line']) {
-      const id = 'al-' + k + '-' + t;
-      map.setFilter(id, filt); map.setPaintProperty(id, t + '-color', col); if (t === 'fill') map.setPaintProperty(id, 'fill-opacity', alFillOp());
-      map.setLayoutProperty(id, 'visibility', AL.on && ids.length ? 'visible' : 'none');        // tiles of a kind load only while it is in use
-    }
+  // which shapes are drawn is a state of each (its color), so an alert that starts or ends while the loop plays rebuilds no tiles
+  if (AL.data !== AL.list) { AL.data = AL.list; map.getSource('al-poly').setData({ type: 'FeatureCollection', features: AL.list.map((a, i) => (a.g ? { type: 'Feature', id: i + 1, geometry: a.g, properties: { i, r: alRank(a) } } : null)).filter(Boolean) }); }
+  const want = {}, op = alFillOp(); if (AL.on) { AL.list.forEach((a, i) => { if (a.g && alIn(a, t)) want['poly|' + (i + 1)] = alCol(a); }); for (const k of AL_KINDS) if (map.getSource('al-' + k)) for (const id in top[k]) want[k + '|' + id] = alCol(AL.list[top[k][id]]); }
+  const st = (n, c) => { const i = n.indexOf('|'), k = n.slice(0, i), id = n.slice(i + 1); map.setFeatureState(k === 'poly' ? { source: 'al-poly', id: +id } : { source: 'al-' + k, sourceLayer: k, id }, { c }); };
+  for (const n in AL.st) if (!(n in want)) st(n, null); for (const n in want) if (AL.st[n] !== want[n]) st(n, want[n]); AL.st = want;
+  for (const k of [...AL_KINDS, 'poly']) {
+    const f = `al-${k}-fill`; if (!map.getLayer(f)) continue; const vis = AL.on && (k === 'poly' || AL.list.some((a) => (a[k] || []).length)) ? 'visible' : 'none';      // tiles of a kind load only while it is in use
+    if (map.getPaintProperty(f, 'fill-opacity') !== op) map.setPaintProperty(f, 'fill-opacity', op); for (const id of [f, `al-${k}-line`]) if (map.getLayoutProperty(id, 'visibility') !== vis) map.setLayoutProperty(id, 'visibility', vis);
   }
-  if (map.getLayer('al-poly-fill')) map.setPaintProperty('al-poly-fill', 'fill-opacity', alFillOp());
-  map.getSource('al-poly').setData({ type: 'FeatureCollection', features: AL.list.map((a, i) => a.g && alIn(a, t) ? { type: 'Feature', geometry: a.g, properties: { i, col: alCol(a), r: alRank(a) } } : null).filter(Boolean) });
-  for (const id of ['al-poly-fill', 'al-poly-line']) map.setLayoutProperty(id, 'visibility', AL.on ? 'visible' : 'none');
   if (AL.sel) alCard();
 }
 function alLayers() {
   if (!map || !map.getLayer('overlay')) return;
-  const fillOp = alFillOp(), firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
+  const C = ['to-color', ['coalesce', ['feature-state', 'c'], 'rgba(0,0,0,0)']], fillOp = alFillOp(), firstSym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
   if (!map.getSource('al-poly')) {
+    AL.st = {}; AL.data = null;
     map.addSource('al-poly', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     // fills under the radar, outlines over it and under the place names
-    map.addLayer({ id: 'al-poly-fill', type: 'fill', source: 'al-poly', layout: { visibility: 'none', 'fill-sort-key': ['get', 'r'] }, paint: { 'fill-color': ['get', 'col'], 'fill-opacity': fillOp } }, 'overlay');
+    map.addLayer({ id: 'al-poly-fill', type: 'fill', source: 'al-poly', layout: { visibility: 'none', 'fill-sort-key': ['get', 'r'] }, paint: { 'fill-color': C, 'fill-opacity': fillOp } }, 'overlay');
     map.addLayer({ id: 'al-poly-line', type: 'line', source: 'al-poly', layout: { visibility: 'none', 'line-sort-key': ['get', 'r'], 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'col'], 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 8, 2.8] } }, firstSym);
+      paint: { 'line-color': C, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 8, 2.8] } }, firstSym);
   }
   if (AL.zones && !map.getSource('al-z')) {
+    AL.st = Object.fromEntries(Object.entries(AL.st).filter(([n]) => n.startsWith('poly|')));
     for (const k of AL_KINDS) {
-      map.addSource('al-' + k, { type: 'vector', tiles: [`${DATA}/${AL.zones.base}${k}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: AL.zones.maxzoom || 8 });
-      map.addLayer({ id: `al-${k}-fill`, type: 'fill', source: 'al-' + k, 'source-layer': k, filter: ['==', ['get', 'id'], ''], layout: { visibility: 'none' },
-        paint: { 'fill-color': 'rgba(0,0,0,0)', 'fill-opacity': fillOp } }, 'al-poly-fill');
-      map.addLayer({ id: `al-${k}-line`, type: 'line', source: 'al-' + k, 'source-layer': k, filter: ['==', ['get', 'id'], ''], layout: { visibility: 'none', 'line-join': 'round' },
-        paint: { 'line-color': 'rgba(0,0,0,0)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 1.4], 'line-opacity': 0.9 } }, 'al-poly-line');
+      map.addSource('al-' + k, { type: 'vector', tiles: [`${DATA}/${AL.zones.base}${k}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: AL.zones.maxzoom || 8, promoteId: 'id' });
+      map.addLayer({ id: `al-${k}-fill`, type: 'fill', source: 'al-' + k, 'source-layer': k, layout: { visibility: 'none' },
+        paint: { 'fill-color': C, 'fill-opacity': fillOp } }, 'al-poly-fill');
+      map.addLayer({ id: `al-${k}-line`, type: 'line', source: 'al-' + k, 'source-layer': k, layout: { visibility: 'none', 'line-join': 'round' },
+        paint: { 'line-color': C, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 1.4], 'line-opacity': 0.9 } }, 'al-poly-line');
     }
   }
   alSet(); alLoad();
@@ -2915,6 +2915,10 @@ function setMarker() {
 }
 function showFrame() {
   if (!S.meta || !S.mapReady) return;
+  if (vid()) {                 // the radar alone is drawn again (radar.js show); the clock's words and the alerts when the minute changes
+    const k = Math.round(S.T) + '|' + S.meta.issued; if (k !== S.lab || !S.playing) { S.lab = k; updateLabels(); } else if (document.activeElement !== $('slider')) $('slider').value = S.T;
+    if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); if (map) VID.show(); return;
+  }
   S.idx = nearestFrame(S.T);
   updateLabels(); if (map) map.triggerRepaint();
 }
@@ -2962,6 +2966,7 @@ function setPlaying(on) {
   let last = performance.now(), hold = 0;
   const tick = (now) => {
     // real time drives the clock: a slow frame skips ahead instead of slowing the loop (the cap only covers a return to a hidden tab)
+    if (now - last < 13.5) { S.raf = requestAnimationFrame(tick); return; }        // at most about 72 pictures a second, on a screen of 120 Hz or more every second or third refresh
     const dt = Math.min(400, now - last); last = now;
     if (hold > 0) { hold -= dt; prepStart(); if (S.layer === 'precip') readyAhead(S.Tmax); if (hold <= 0) { if (canAdvance(S.Tmin)) S.T = S.Tmin; else hold = 1; } }
     else { const nT = Math.min(S.Tmax, S.T + dt * PLAY_RATE * S.speed); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }

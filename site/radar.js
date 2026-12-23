@@ -5,7 +5,8 @@
 // solid, snow, ice, hail) is drawn: the country's, or the area's in view at 1 km. The map's clock is app.js's (S.T, minutes from S.meta.issued); here it is turned into the run's own minutes.
 const VR = (() => {
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), codec = 'avc1.640033';
-let J = null, GLX = null, MOTION = null, T = 0, PEND = null, want = null, loading = false, retry = 0, lutKey = '', motionNew = false, bad = '';
+let J = null, GLX = null, MOTION = null, T = 0, PEND = null, want = null, loading = false, retry = 0, lutKey = '', motionNew = false, bad = '', still = null, taking = false, drawn = false, mat = null, timer = 0;
+const again = (ms) => { if (!timer) timer = setTimeout(() => { timer = 0; if (map && S.layer === 'precip') VR.show(); }, ms); };
 const last = () => J.first + (J.n - 1) * J.step, vt = (t, j = J) => t + (Date.parse(S.meta.issued) - Date.parse(j.issued)) / 60e3;      // the run's minutes at the map's minute t
 
 // ---- one set of keys: its groups of 12 are fetched by range and opened as they are needed; opened keys are kept as small textures, the ones used longest ago dropped
@@ -21,10 +22,10 @@ class Keys {
   get(i) { const t = this.tex.get(i); if (t) { this.tex.delete(i); this.tex.set(i, t); } return t; }
   need(list) { const J = this.J;     // the keys wanted, in order: opens the group of the first one missing; fetches the groups after it
     for (const i of list) { const g = Math.floor(i / J.gop); this.group(g).catch(() => {}); }
-    this.used = performance.now(); if (this.busy || performance.now() < this.bad) return; const m = list.find((i) => !this.tex.has(i)); if (m == null) return; const g = Math.floor(m / J.gop); this.busy = true; this.open(g).catch((e) => { if (e.name !== 'AbortError' && e.message !== 'waiting') { this.err++; this.bad = performance.now() + 2000; console.warn(this.name, e); } if (this.dec) try { this.dec.close(); } catch (x) {} this.dec = null; }).finally(() => { this.busy = false; if (map) map.triggerRepaint(); });
+    this.used = performance.now(); if (this.busy || performance.now() < this.bad) return; const m = list.find((i) => !this.tex.has(i)); if (m == null) return; const g = Math.floor(m / J.gop); this.busy = true; this.open(g).catch((e) => { if (e.name !== 'AbortError' && e.message !== 'waiting') { this.err++; this.bad = performance.now() + 2000; console.warn(this.name, e); } if (this.dec) try { this.dec.close(); } catch (x) {} this.dec = null; }).finally(() => { this.busy = false; again(0); });
   }
   async open(g) {
-    const u = await this.group(g), J = this.J; if (this.gone) return; if (!this.dec) { const d = this.dec = new VideoDecoder({ output: (f) => { if (this.gone) { f.close(); return; } this.queue.push(f); map && map.triggerRepaint(); }, error: (e) => { this.dead = e; } }); d.configure({ codec, codedWidth: this.w, codedHeight: this.h, optimizeForLatency: true, hardwareAcceleration: 'no-preference' }); }
+    const u = await this.group(g), J = this.J; if (this.gone) return; if (!this.dec) { const d = this.dec = new VideoDecoder({ output: (f) => { if (this.gone) { f.close(); return; } this.queue.push(f); again(0); }, error: (e) => { this.dead = e; } }); d.configure({ codec, codedWidth: this.w, codedHeight: this.h, optimizeForLatency: true, hardwareAcceleration: 'no-preference' }); }
     const a = g * J.gop, b = Math.min(J.n, a + J.gop), o0 = this.off[a]; for (let i = a; i < b; i++) this.dec.decode(new EncodedVideoChunk({ type: i === a ? 'key' : 'delta', timestamp: i, data: new Uint8Array(u, this.off[i] - o0, this.sizes[i]) }));
     await this.dec.flush(); while (this.queue.length) await new Promise((ok) => setTimeout(ok, 8));
   }
@@ -50,7 +51,7 @@ async function run(v) {
 }
 function seek() {              // the run the page's data version names, when it is not the one drawn
   if (!want || bad || loading || PEND || performance.now() < retry || (J && Date.parse(want.issued) <= Date.parse(J.issued))) return; loading = true;
-  run(want).then((P) => { if (J) PEND = P; else { J = P.J; US = P.US; MOTION = P.motion; } }).catch((e) => { retry = performance.now() + 5000; console.warn('radar', e); }).finally(() => { loading = false; if (map) map.triggerRepaint(); });
+  run(want).then((P) => { if (J) PEND = P; else { J = P.J; US = P.US; MOTION = P.motion; } }).catch((e) => { retry = performance.now() + 5000; console.warn('radar', e); }).finally(() => { loading = false; again(0); });
 }
 function follow(t0, ahead, zin) {
   const P = PEND, t = clamp(vt(t0, P.J), P.J.first, P.J.first + (P.J.n - 1) * P.J.step), S1 = zin && NEXT; if (S1 && (!P.A || P.A.name !== S1.name)) { if (P.A) P.A.drop(); P.A = area(P.J, S1.c, S1.r); }
@@ -118,6 +119,7 @@ function setup(gl) {
     const plain = () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); };
     gl.activeTexture(gl.TEXTURE0); plain(); const lt = tex(), mv = tex(), raw = tex(gl.NEAREST), rd = new Uint8Array(4), fb = gl.createFramebuffer(); const setMotion = () => { gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, mv); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, MOTION); }; setMotion();
     const setLut = () => { gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, lt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut()); }; setLut();
+    const R = { t: null, fb: null, w: 0, h: 0 }, L = {}, C = prog('#version 300 es\nin vec4 a; out vec2 v; void main() { v = a.zw; gl_Position = vec4(a.xy, 0.0, 1.0); }', '#version 300 es\nprecision mediump float; in vec2 v; out vec4 o; uniform sampler2D u_s; void main() { o = texture(u_s, v); }');
     const attr = () => { gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); };
     GLX = { gl, rect: [A.x, A.y, B.x, B.y], setMotion, free: (t) => { gl.deleteTexture(t.m); gl.deleteTexture(t.s); }, setLut,
       take(S) {              // an opened key: its four gray pictures into two small textures
@@ -128,6 +130,15 @@ function setup(gl) {
         [[t.m, dim[0], dim[1], P[0], P[1], gl.RG8, gl.RG], [t.s, dim[2], dim[3], P[2], P[3], gl.RGBA8, gl.RGBA]].forEach(([x, w, h, a, b, fi, fo]) => { gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, fi, w, h, 0, fo, gl.UNSIGNED_BYTE, null); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x, 0); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, raw); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.uniform4f(K.u.u_p, ...a); gl.uniform4f(K.u.u_q, ...b); gl.uniform4f(K.u.u_h, ...P[4]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); });
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); S.tex.set(i, t); while (S.tex.size > S.cap) { const [k, x] = S.tex.entries().next().value; GLX.free(x); S.tex.delete(k); } return true; },
       read(S, i, t, x, y) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); const k = S.tex.get(i), g = (tx, w, h) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); gl.readPixels(clamp(Math.floor(x * w), 0, w - 1), clamp(Math.floor(y * h), 0, h - 1), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rd); return [rd[0] / 255, rd[1] / 255, rd[2] / 255]; }; const us = S.us, a = g(k.m, us ? 1750 : 2048, us ? 1142 : 1664), b = g(k.s, us ? 875 : 512, us ? 571 : 416); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return [a[0], a[1], ...b]; },
+      radar(mat) {              // the radar at T into its own picture, no finer than it has detail: one point a CSS pixel, zoomed in two points a cell
+        const c = gl.canvas, dpr = c.width / (c.clientWidth || c.width), cell = 512 * 2 ** map.getZoom() / 32768 * (zin() ? 1 : 3.64), f = Math.min(1, 1 / dpr, 2.5 / (cell * dpr)), w = Math.max(16, Math.ceil(c.width * f)), h = Math.max(16, Math.ceil(c.height * f));
+        gl.activeTexture(gl.TEXTURE0); if (!R.t) { R.t = tex(); R.fb = gl.createFramebuffer(); } if (R.w !== w || R.h !== h) { plain(); gl.bindTexture(gl.TEXTURE_2D, R.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); R.w = w; R.h = h; }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, R.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, R.t, 0); gl.viewport(0, 0, w, h); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); const ok = GLX.draw(mat); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, c.width, c.height); return ok; },
+      put(...T_) {              // whole pictures over each other, on the canvas
+        gl.useProgram(C.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, full); attr(); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(C.u.u_s, 0);
+        for (const t of T_) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } },
+      wipe() { gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); },
+      keep(k) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, L[k] = L[k] || tex(gl.NEAREST)); gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, gl.canvas.width, gl.canvas.height, 0); return L[k]; }, L, R,
       draw(mat) {
         const pick = [], h = shown(US), a = AREA && shown(AREA); if (a && !covers(AREA) && h) pick.push([US, h, 0]); if (a) pick.push([AREA, a, covers(AREA) ? 0 : 1]); else if (h) pick.push([US, h, 0]); if (!pick.length) return false;
         gl.useProgram(D.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, quad); attr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
@@ -154,12 +165,27 @@ return {
   },
   want(meta) { if (meta && meta.video) want = meta.video; },
   stage(meta) { this.want(meta); if (!want || bad) return true; can(S.T); return !!J && J.issued === want.issued; },
-  pre(gl) {                    // before the map draws: opened keys into textures
-    if (!J || !MOTION || bad) return; if (!GLX) { setup(gl); lutKey = ''; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
-    const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const k of new Set(all)) if (k) for (let n = 0; n < 2 && k.queue.length; n++) GLX.take(k); if (all.some((k) => k && k.queue.length)) map.triggerRepaint();
+  // The map draws itself only when it changes. While it stands still, what is under the radar and what is over it (names, alert outlines, arrows) are kept as two pictures, and each picture of
+  // the loop is those two with the radar between them (frame). While the map moves, the radar is drawn within the map as any layer.
+  pre(gl, m) {                 // before the map draws: opened keys into textures, then the radar into its own picture
+    if (!J || !MOTION || bad) return; if (!GLX) { setup(gl); lutKey = ''; still = null; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
+    const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const k of new Set(all)) if (k) for (let n = 0; n < 2 && k.queue.length; n++) GLX.take(k);
+    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin()) AREA = null; drawn = GLX.radar(m);
+    if (all.some((k) => k && k.queue.length)) again(16); else if (!ok) again(60);
   },
-  render(gl, m) { const ok = can(S.T); if (!J || !GLX) return; T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin()) AREA = null; GLX.draw(m); if (!ok) setTimeout(() => map.triggerRepaint(), 60); },
-  lost() { GLX = null; for (const k of [US, ...kept.values(), PEND && PEND.US, PEND && PEND.A]) if (k) { k.tex.clear(); k.drop(); k.gone = false; } },      // the map's style was replaced: the drawing is set up again, the downloaded data stays
+  render(gl, m) {              // in the map's own drawing, under the names
+    if (!J || !GLX) return; still = null; const o = map.getLayersOrder(), last_ = o[o.length - 1] === 'radar-top'; if (!last_ && map.getLayer('radar-top')) setTimeout(() => map.getLayer('radar-top') && map.moveLayer('radar-top'), 0); taking = last_ && !map.isMoving(); if (!taking) { if (drawn) GLX.put(GLX.R.t); return; }
+    GLX.keep('under'); GLX.wipe(); mat = Float64Array.from(m);
+  },
+  top: { id: 'radar-top', type: 'custom', renderingMode: '2d', render(gl) {        // after everything else: what was drawn over the radar is kept, then all three are put together
+    if (!taking || !GLX) return; taking = false; GLX.keep('over'); GLX.wipe(); GLX.put(GLX.L.under, ...(drawn ? [GLX.R.t] : []), GLX.L.over); still = [gl.canvas.width, gl.canvas.height];
+  } },
+  stale() { still = null; },     // another layer was drawn
+  show() {                     // the moment S.T on the map: without the map drawing itself when it stands still
+    if (!GLX || !still || map.isMoving() || map._frameRequest) { map.triggerRepaint(); return; } const gl = GLX.gl, c = gl.canvas; if (still[0] !== c.width || still[1] !== c.height || gl.isContextLost()) { map.triggerRepaint(); return; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.pre(gl, mat); GLX.wipe(); GLX.put(GLX.L.under, ...(drawn ? [GLX.R.t] : []), GLX.L.over); const p = map.painter; p.context.setDirty(); p.setBaseState();
+  },
+  lost() { GLX = null; still = null; for (const k of [US, ...kept.values(), PEND && PEND.US, PEND && PEND.A]) if (k) { k.tex.clear(); k.drop(); k.gone = false; } },      // the map's style was replaced: the drawing is set up again, the downloaded data stays
   // what falls at a place at the moment shown, read from the picture drawn: '' when it is not open
   at(lat, lon) {
     if (!J || !GLX) return ''; const c = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]), R = GLX.rect, X = (c.x - R[0]) / (R[2] - R[0]), Y = (c.y - R[1]) / (R[3] - R[1]), t = clamp(vt(S.T), J.first, last()), K = AREA && at(AREA, t) && X > AREA.x && X < AREA.x + J.areas.w && Y > AREA.y && Y < AREA.y + J.areas.h ? AREA : US, p = at(K, t); if (!p || X < 0 || Y < 0 || X > 1 || Y > 1) return '';
