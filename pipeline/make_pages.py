@@ -113,7 +113,7 @@ def page(shell, base, p, c, noindex):
 
 def stamp(d):
     """Replace ?v=dev in the shell with a hash of the script and stylesheet."""
-    h = hashlib.sha256((d / 'app.js').read_bytes() + (d / 'app.css').read_bytes()).hexdigest()[:10]
+    h = hashlib.sha256(b''.join((d / f).read_bytes() for f in ('app.js', 'app.css', 'radar.js') if (d / f).exists())).hexdigest()[:10]
     f = d / 'index.html'
     f.write_text(f.read_text().replace('?v=dev', f'?v={h}'))
 

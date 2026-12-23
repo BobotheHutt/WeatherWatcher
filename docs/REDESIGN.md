@@ -4,6 +4,8 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 ## 0. Start here (a new session reads this section first; last updated 2026-12-22)
 
+**Newest (2026-12-23):** the map's Precipitation layer is the radar loop as video (`site/radar.js`, `pipeline/radarvideo.py`; `docs/HANDOFF.md`, "The new radar inside the real page"). Next: how smooth it is and the graphics card's load, then summer storms.
+
 **Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51; gate `pipeline/fieldcheck.py`), in place
 of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. The hours' chance in light snow
 is corrected in the pipeline (RESEARCH 53, live 2026-12-23). The map draws snow on rain's scale since the same day. Next: summer storms, and hours stated wet on a low chance.

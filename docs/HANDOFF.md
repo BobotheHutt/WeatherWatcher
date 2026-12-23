@@ -66,7 +66,8 @@ compression presets (files 1.9 times larger for a tenth to a quarter less time).
 **The new radar inside the real page (preview, 2026-12-23):** `/radar-test/` is now the site's own page (a copy of `site/index.html` with `site/radar.js` loaded before `app.js`; copy it again when index.html changes). `app.js` has hooks
 (`VID`, `vid()`) that do nothing on a page without radar.js; the main page has none. Only the Precipitation layer's picture is replaced: clouds, snow, ski areas, alerts, cards, arrows and full screen are app.js's. Differences the
 owner asked for: smooth colors, brighter ones on the dark map (the legend too), no sea floor; the card of a double click says what falls there at the moment shown. The page holds every view to one run: the newest manifest whose radar has its
-video (`latest.json` names a manifest `rev`), unless the video is over 15 minutes behind. An old browser gets a message, no fallback (the owner). To go live: load radar.js on index.html (and the place pages), then
+video (`latest.json` names a manifest `rev`), unless the video is over 15 minutes behind. An old browser gets a message, no fallback (the owner). **Live on the main page and the place pages
+since 2026-12-23 (the owner)**: index.html loads radar.js; to go back, take that one line out. OPEN: the owner saw it less smooth, with the graphics card working hard, on the real page than on the test page. Then
 stop making the frames only the old map drew. Summer storms after that (the owner).
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
