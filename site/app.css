@@ -416,8 +416,9 @@ footer a { color: inherit; }
 
 /* map view */
 #map { position: absolute; inset: 0; background: var(--bg); }
+#mapview { --panel: rgba(255,255,255,.985); } [data-theme="dark"] #mapview { --panel: rgba(21,29,37,.985); }
 #mapwait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
-.panel { background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow); backdrop-filter: blur(6px); }
+.panel { background: var(--panel); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow); }      /* no blur of what is behind: over the map the browser would blur it again for every picture of the loop */
 .btn { background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 11px; min-height: 34px; font-size: 13.5px; }
 .btn:hover { border-color: var(--accent); }
 .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -478,9 +479,9 @@ body:not([data-layer="snow"]) :is(#snowwhen, #snowpick, #snowscale, #snowhere, #
 #snlab span { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: visible; }
 #snowhere { font-size: 12.5px; font-weight: 600; margin-top: 3px; }
 #snowhere:empty { display: none; }
-#skicard, #alcard { position: absolute; z-index: 4; right: 12px; top: 64px; width: 312px; max-height: calc(100% - 100px); overflow-y: auto; padding: 14px 14px 12px; border-radius: 16px; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(10,25,40,.22); }
+#skicard, #alcard { position: absolute; z-index: 4; right: 12px; top: 64px; width: 312px; max-height: calc(100% - 100px); overflow-y: auto; padding: 14px 14px 12px; border-radius: 16px; background: var(--panel);  border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(10,25,40,.22); }
 #skicard[hidden], #skitip[hidden], #alcard[hidden], #altip[hidden], #pkcard[hidden], #pktip[hidden] { display: none; }
-#pkcard { position: absolute; z-index: 4; width: 270px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(10,25,40,.22); }
+#pkcard { position: absolute; z-index: 4; width: 270px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--panel);  border: 1px solid var(--line2); box-shadow: 0 10px 30px rgba(10,25,40,.22); }
 #pktip { position: absolute; z-index: 5; width: 14px; height: 14px; background: var(--panel); border: 1px solid var(--line2); transform: rotate(45deg); pointer-events: none; }
 #pktip.r { border-top: 0; border-right: 0; } #pktip.l { border-bottom: 0; border-left: 0; }
 #pkcard .pk-load { min-height: 52px; display: flex; flex-direction: column; justify-content: center; gap: 8px; color: var(--muted); }

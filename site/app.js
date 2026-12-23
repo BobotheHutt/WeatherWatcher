@@ -2467,6 +2467,7 @@ function alLoad(force) {
 function alTime() { return S.meta && S.layer !== 'snow' ? Date.parse(S.meta.issued) + S.T * 60000 : Date.now(); }
 const alIn = (a, t) => (!a.on || Date.parse(a.on) <= t) && (!a.end || Date.parse(a.end) > t);
 function alTimeChanged() {
+  if (vid() && S.playing) { const n = performance.now(); if (n - (AL.tick || 0) < 1000) return; AL.tick = n; }        // each change makes the map draw itself once
   const t = alTime(), key = AL.list.map((a, i) => (alIn(a, t) ? i : '')).join() + '|' + alFillOp();
   if (key !== AL.key) alSet();
 }
@@ -2825,6 +2826,7 @@ function arrowsVis() {
   if (!map || !map.getLayer('motion')) return;
   const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
   const on = S.arrows && S.layer === 'precip' && world * (1 - span) >= map.getCanvas().clientWidth;
+  if (VID) { VID.arrows(on && S.motion ? S.motion.vectors : null); return; }
   map.setLayoutProperty('motion', 'visibility', on ? 'visible' : 'none');
 }
 function restyle() {
@@ -2837,8 +2839,8 @@ function restyle() {
 }
 function setMotion() {
   if (!S.motion || !map || !map.getSource('motion')) return;
-  S.mT = VID ? S.T : null; S.mR = VID && VID.issued;          // with the video radar the arrows are the motion at the moment shown; at the newest scan otherwise
-  const f = S.motion.vectors.map(([lon, lat, u0, v0]) => [lon, lat, ...((VID && VID.flow(lon, lat, S.T)) || [u0, v0])]).map(([lon, lat, u, v]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { bearing: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speed: Math.hypot(u, v) } }));
+  if (VID) { arrowsVis(); return; }          // radar.js draws them, turned by the motion at the moment shown
+  const f = S.motion.vectors.map(([lon, lat, u, v]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { bearing: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speed: Math.hypot(u, v) } }));
   map.getSource('motion').setData({ type: 'FeatureCollection', features: f });
 }
 // ---- a look at another place from the map: a click opens a card with the place's name and the radar there; "Weather here" shows that place
@@ -2922,8 +2924,6 @@ function showFrame() {
   if (!S.meta || !S.mapReady) return;
   if (vid()) {                 // the radar alone is drawn again (radar.js show); the clock's words and the alerts when the minute changes
     const k = Math.round(S.T) + '|' + S.meta.issued; if (k !== S.lab || !S.playing) { S.lab = k; updateLabels(); } else if (document.activeElement !== $('slider')) $('slider').value = S.T;
-    // the arrows follow about once a second while the loop plays: each change makes the whole map draw itself once
-    if (S.arrows && S.motion && (S.mR !== VID.issued || Math.abs(S.T - (S.mT ?? 1e9)) > (S.playing ? 30 * S.speed : 3))) setMotion();
     if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); if (map) VID.show(); return;
   }
   S.idx = nearestFrame(S.T);
@@ -2973,7 +2973,6 @@ function setPlaying(on) {
   let last = performance.now(), hold = 0;
   const tick = (now) => {
     // real time drives the clock: a slow frame skips ahead instead of slowing the loop (the cap only covers a return to a hidden tab)
-    if (now - last < 13.5) { S.raf = requestAnimationFrame(tick); return; }        // at most about 72 pictures a second, on a screen of 120 Hz or more every second or third refresh
     const dt = Math.min(400, now - last); last = now;
     if (hold > 0) { hold -= dt; prepStart(); if (S.layer === 'precip') readyAhead(S.Tmax); if (hold <= 0) { if (canAdvance(S.Tmin)) S.T = S.Tmin; else hold = 1; } }
     else { const nT = Math.min(S.Tmax, S.T + dt * PLAY_RATE * S.speed); if (canAdvance(nT)) { S.T = nT; if (S.T >= S.Tmax) hold = 1600; } }
