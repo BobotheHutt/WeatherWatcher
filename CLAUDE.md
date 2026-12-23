@@ -38,11 +38,24 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 ## Site copy
 
 - Plain, scientific wording. Do not use casual phrasing or slang.
-- Welcome text is short. About is descriptive and explains the methods in correct terms, without pasting the whole algorithm.
-- Do not put test numbers or "tested on N cases" on the public site. Results belong in `docs/RESEARCH.md`. The About page's "How it is tested" section (approved by the owner) names the methods and states the comparisons in words; keep it true to `docs/RESEARCH.md` and do not add definitions of the method names.
+- Welcome text is short.
+- Do not put test numbers or "tested on N cases" on the public site. Results belong in `docs/RESEARCH.md`.
 - Do not describe an experimental component as proven. Keep the disclaimer consistent between the site and the README.
 - Do not add instructions about how to use tabs or similar filler.
 - Do not add defensive statements about what the site does not do (no ads, no tracking, no accounts, privacy reassurances, "we do not collect..."). Say nothing unless it is something the visitor needs to use the site. Exception approved by the owner: the About page's Privacy paragraph (no accounts and no cookies, what is saved in the browser, where the location is sent, and that visit statistics come from Cloudflare Web Analytics). Keep it true to what the site does.
+
+### The About page (the owner's wishes, 2026-12-23)
+
+- Written for people. Natural and plain, it sells what the site has, and every word is true. No AI word salad.
+- Say what the site does. Do not list weaknesses, limits or what it misses: a search engine quotes them as a bad review. If it cannot do something, simply do not claim it.
+- Each feature: its name, one short line anyone understands, a few plain sentences at most, then "The method:" in about ten words that sound like science and are exactly right. For example "motion-compensated
+  interpolation of 1 km MRMS reflectivity, typed and gap-filled by station-trained models", or EarthTracker's "multi-station tide-residual wave detection, gated by bathymetric travel time". Correct comes before short: use more
+  words only when it would otherwise be wrong.
+- Do not repeat what the site itself shows, such as the map's legend.
+- When the site changes, edit only the lines the change makes untrue. Leave the rest alone unless something is really wrong.
+- "How it is tested" names the methods and states the comparisons in words, without numbers or definitions; keep it true to `docs/RESEARCH.md`.
+- The Privacy paragraph and the safety notice at the bottom stay.
+- Show the owner the new wording before pushing it.
 
 ## Engineering rules
 
