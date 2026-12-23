@@ -3398,7 +3398,7 @@ the official's own meaning. Mean chance stated: official 16%, live 15%, correcte
 worse than the official for falling snow, so the About page's claim on the daily chance is limited to rain. Rain alone (`rain.py`, days 1 to 5 with no snow share, October
 to April, 0.01 in measured): official 0.0998, ours 0.0871 [-0.0160, -0.0087] on held-out dates; the warm months are in section 25.
 
-**The map's snow faded on rain's scale** (`mapfade.py`; built 2026-12-23, not live). Toward snow the map's chance becomes the mean of the logits of its own and the corrected
+**The map's snow faded on rain's scale** (`mapfade.py`; live 2026-12-23). Toward snow the map's chance becomes the mean of the logits of its own and the corrected
 one, drawn solid from 10 to 50% as rain is, in place of 2 to 15% on its own chance. Chosen on 11 development dates, scored once on 8 held-out dates,
 145 to 330 minutes, mostly snow, 21,525 reports; now / faded:
 
