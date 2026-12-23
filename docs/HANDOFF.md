@@ -52,6 +52,14 @@ observed at 60, 90 and 120 minutes (1.27, 1.29, 1.35 smooth), and blending the l
 0.126 at 30, 60, 90, 120 minutes (0.579, 0.288, 0.154, 0.102 smooth), CSI within 0.003; 30 dBZ CSI 0.009 to 0.014 lower than smooth (a real loss), FSS higher. Later field: 40 dBZ area 0.94 to 1.00 to 6 hours, CSI
 within 0.002, FSS from 0.008 higher to 0.006 lower; 45 dBZ FSS lower by up to 0.017. When storms grow or die as a whole it is off: that evening 0.54 of the observed at 90 minutes. The detail now
 goes on past 2 hours, fading out by 4, and the later field's steps of 5 dBZ are smoothed; those two are for the look and are not scored. The strong area now holds from 2,700 to 2,900 cells to 6 hours.
+Test 7: where strong storms grow and fade in the first two hours (`pipeline/growth.py`, `growth.json`; the owner asked for it). Clues: the last two hours of radar and the HRRR's own change, against where the storms would be
+had they only moved. On 47 development days (6 issue times each, months left out in turn) the regressions explain 0.23 of the squared error of the strong area near a place at 1 hour and 0.39 at 2 (3 to 6 hours 0.50 to 0.67),
+0.12 and 0.20 of it just by fading toward the mean, which is not used. The country's total could hardly be foreseen at these leads (0.03 and 0.10), so it is left alone: a night when storms grow everywhere is still drawn too weak.
+On the picture, half of the change to the storms over 30 dBZ, boxes within 1.5 degrees, chosen on 141 development forecasts (FSS 28 km at 40 dBZ +0.009 to +0.017 at 1 hour, +0.008 to +0.016 at 2). The bar was set before
+the one look at the 15ths of 2025 (36 forecasts, 12 days): FSS up with an interval above zero and CSI not down more than 0.003. It passed: 40 dBZ FSS 0.393 to 0.407 (+0.003 to +0.027) and 0.171 to 0.185
+(+0.009 to +0.019); CSI 0.096 to 0.095 and 0.038 to 0.038. The size of a region's strong area is off by 1.77 times instead of 2.01, and 2.62 instead of 3.11. Cost: the 45 dBZ area 0.94 to 0.89 and 0.87 to 0.77 of the observed. Past 2 hours
+it fades out by 3 (the later field has the HRRR's growth already; not scored). Small to the eye. The same 15ths: test 6 against the smooth forecast, 40 dBZ FSS 0.393 against 0.345 and 0.171 against 0.136; 30 dBZ CSI 0.300
+against 0.316 and 0.185 against 0.197. A download that fails leaves the strengths as in the newest scan. Scripts: `research/radar_video/growth/` (run in an empty folder with `m`, `h`, `c`, `px`: get, carry, px, fit2, app, held, coef).
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2

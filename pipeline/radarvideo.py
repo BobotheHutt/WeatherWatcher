@@ -17,6 +17,7 @@ where the 1 km forecast has them, the loop ends before the handover."""
 import argparse, io, json, os, subprocess, sys, time, datetime as dt, concurrent.futures as cf, urllib.request
 import numpy as np, cv2
 from PIL import Image
+import growth
 
 DATA = 'https://data.weatherwatcher.net/'
 DT, GOP, GW, GH, WORLD, W, H = 3, 12, 219, 143, 32768, 1750, 1143
@@ -90,7 +91,7 @@ class Run:
         mt = np.array([x[0] for x in mo]); dens = np.array([np.exp(-.5 * ((mt - t) / 8) ** 2).sum() for t in mt])
         self.TT = list(range(-60, int(self.FT[-1]) + 1, DT)); self.MO = {}
         for t in self.TT: w = np.exp(-.5 * ((mt - t) / 12) ** 2) / dens; w /= w.sum(); self.MO[t] = sum(np.float32(a) * x[1] for a, x in zip(w, mo) if a > 1e-4)
-        self.gx, self.gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
+        self.gx, self.gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32)); self.G = None
 
     def along(self, ts, A, near, t, v, s):
         """the pictures around minute `near`, moved along v to minute t, blended"""
@@ -131,11 +132,37 @@ class Run:
         q = np.maximum.accumulate(LEVELS + ss(LEVELS, 18, 28) * np.clip(u - LEVELS, -10, 10)); x = np.append(LEVELS, 100.); q = np.append(q, max(q[-1], 100.)).astype(np.float32)
         return np.interp(z, x, q).astype(np.float32)
 
-    def detail(self, t, z, part):
-        """the picture z of minute t with the newest scan's detail, carried there along the motion (part: all to 2 hours, then less, none from 4)"""
+    def moved(self, t):                                       # how far what is at each place has come since the newest scan, 1 km pixels
         X, Y = np.meshgrid(np.arange(GW, dtype=np.float32), np.arange(GH, dtype=np.float32)); d = np.zeros((GH, GW, 2), np.float32)
         for u in range(DT, t + 1, DT): v = np.float32(self.MO[u] * DT); d = v + cv2.remap(d, X - v[..., 0] * GW / W1, Y - v[..., 1] * GH / H1, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-        q = cv2.resize(d, (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); mv = lambda a: cv2.remap(a, self.gx - q[..., 0], self.gy - q[..., 1], cv2.INTER_LINEAR)
+        return d
+
+    def carried(self, t):                                     # the newest scan's strong area by 1 degree box, had it only moved
+        q = cv2.resize(self.moved(t), (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); return self.boxes(cv2.remap(self.strong, self.gx - q[..., 0], self.gy - q[..., 1], cv2.INTER_LINEAR))
+
+    def boxes(self, a): return (np.bincount(self.bi, a[:1142].ravel(), minlength=2450) / self.bn * 1e4).reshape(35, 70)
+
+    def growing(self, G):
+        """where strong storms are to grow and fade (pipeline/growth.py); without it the keys keep the newest scan's strengths everywhere"""
+        lon = -130 + (np.arange(W) + .5) / W * 70; lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * (Y0 + (np.arange(1142) + .5) / SC) / WORLD)))); r, c = np.clip(np.floor(55 - lat), 0, 34).astype(int), np.clip(np.floor(lon + 130), 0, 69).astype(int)
+        self.bi = (r[:, None] * 70 + c[None]).ravel(); self.bn = np.maximum(np.bincount(self.bi, minlength=2450), 1); self.by, self.bx = [a.astype(np.float32) for a in np.meshgrid(54.5 - lat, lon + 129.5, indexing='ij')]
+        self.strong = cv2.resize(np.float32(self.fine(0)[0] >= 40), (W, H), interpolation=cv2.INTER_AREA); n = lambda v: max(self.N0[int((v - 10) * 4)], 30.); self.fall = float(np.clip(np.log(n(37) / n(43)) / 6, .08, .3))      # the strong area's fall with each dBZ
+        self.G = [np.zeros((35, 70)), G.add(self.carried(60), 1), G.add(self.carried(120), 2)]
+
+    def grow(self, t, z, so):
+        """the storms stronger where they are to grow and weaker where they are to fade (8 dBZ at most, nothing under 30 dBZ), the country's strong area unchanged; past 2 hours less and less, none from 3"""
+        i = min(t // 60, 1); f = min(t / 60 - i, 1); part = .5 * (1 - float(ss(t, 120, 180))); near = growth.near; zc = cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA)[:1142]; on = so[:1142] > .5
+        d = np.clip(np.log(near(self.carried(t)) + 100) + (1 - f) * self.G[i] + f * self.G[i + 1] - np.log(near(self.boxes(np.float64((zc >= 40) & on))) + 100), -1.1, 1.1) * part / self.fall
+        d = cv2.remap(np.float32(d), self.bx, self.by, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE); w, n = ss(zc, 30, 38), ((zc >= 40) & on).sum(); lo, hi = -10., 10.
+        for _ in range(12):
+            m = (lo + hi) / 2
+            if (on & (zc + w * np.clip(d + m, -8, 8) >= 40)).sum() < n: lo = m
+            else: hi = m
+        D = cv2.resize(np.vstack([d, d[-1:]]), (W1, H1), interpolation=cv2.INTER_LINEAR); return z + np.float32(ss(z, 30, 38)) * np.clip(D + np.float32(m), -8, 8)
+
+    def detail(self, t, z, part):
+        """the picture z of minute t with the newest scan's detail, carried there along the motion (part: all to 2 hours, then less, none from 4)"""
+        d = self.moved(t); q = cv2.resize(d, (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); mv = lambda a: cv2.remap(a, self.gx - q[..., 0], self.gy - q[..., 1], cv2.INTER_LINEAR)
         S = shares(*bands(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), 1 / SC), [mv(b) for b in self.B2], mv(self.m2)); o = z.copy()
         for y in range(0, H1, 512):
             h = min(512, H1 - y); yy, xx = np.mgrid[y:y + h, 0:W1].astype(np.float32); e = cv2.remap(d, (xx + .5) * GW / W1 - .5, (yy + .5) * GH / H1 - .5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); mx, my = xx - e[..., 0], yy - e[..., 1]
@@ -155,6 +182,7 @@ class Run:
         if kf > 0: g = r(np.maximum(ex(fd), 10), W1, H1, cv2.INTER_CUBIC); z = g if z is None else np.float32(1 - kf) * z + np.float32(kf) * g
         if 0 < t < 240: z = self.detail(t, z, 1 - float(ss(t, 120, 240)))
         if t > 0: z = self.level(z, so)
+        if 0 < t < 180 and self.G: z = self.grow(t, z, so)
         N = np.full((2304, 2640), 16, np.uint8); zn = r(z, 1750, 1142); N[:1142, :1750] = u8(zn / 75); N[1152:2294, :1750] = u8(so[:1142]); N[:571, 1760:2635] = u8(r(sn, 875, 571)); N[576:1147, 1760:2635] = u8(r(ic, 875, 571))
         if hl is not None: N[1152:1723, 1760:2635] = u8(r(hl, 875, 571))
         R = {'n': N}
@@ -225,7 +253,7 @@ def main():
     p = json.loads(http(a.data + f'manifest/latest.json?t={int(t0)}'))['parts']['radar']; m = json.loads(http(a.data + p['meta']))
     if m['issued'] == a.have: print('already made:', a.have); said(''); return
     if not (m.get('long') or {}).get('field'): print('this run has no later field; the last video stays'); said(''); return
-    R = Run(a.data, p['base'], m); t1 = time.time(); far = handover(R)
+    gr = cf.ThreadPoolExecutor(1).submit(growth.Growth, dt.datetime.fromisoformat(m['issued'][:19])); R = Run(a.data, p['base'], m); t1 = time.time(); far = handover(R)
     if far > 14:                                              # the storms would slide or double: the loop ends before the handover instead, and goes on updating
         print(f'::warning::the later forecast has the storms {far:.0f} km from the radar forecast; the loop ends at 105 minutes'); R.TT = [t for t in R.TT if t <= 105]
     print(f'storms at the handover {far:.1f} km apart'); stamp = m['issued'][:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(a.out, stamp); os.makedirs(d, exist_ok=True)
@@ -233,7 +261,10 @@ def main():
     for n, (w, h) in SIZE.items():
         PR[n] = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-s', f'{w}x{h}', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-crf', '21', '-bf', '0', '-g', str(GOP),
                                   '-keyint_min', str(GOP), '-sc_threshold', '0', '-x264-params', 'aud=1:ipratio=1.05:repeat-headers=1', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-f', 'h264', os.path.join(d, n + '.264')], stdin=subprocess.PIPE)
-    R.scan(); was, jump = None, 0.
+    R.scan()
+    try: R.growing(gr.result(timeout=45)); print('growth: added %.2f to %.2f at 1 hour, %.2f to %.2f at 2 (logarithm of the strong area)' % (R.G[1].min(), R.G[1].max(), R.G[2].min(), R.G[2].max()))
+    except Exception as e: R.G = None; print(f'::warning::no growth in this run ({type(e).__name__}: {str(e)[:120]}); the strengths stay as in the newest scan')
+    was, jump = None, 0.
     half = {n: bytes([128]) * (w * h // 2) for n, (w, h) in SIZE.items()}; storms = []
     with cf.ThreadPoolExecutor(4) as ex, cf.ThreadPoolExecutor(4) as wr:
         for i in range(0, len(R.TT), 6):
