@@ -12,7 +12,8 @@ storms' motion. The page opens the keys with the browser's video chip and makes 
 A key holds gray pictures side by side (gray survives every browser's color conversion): the reflectivity (0 to 75 dBZ), how solid it is drawn, the shares of snow and of ice, and hail.
 It is not one scan but the scans around its time (about 8 minutes of them, fewer at the newest), each moved to that time along a steadied motion and blended: the scans differ from one to the next, and played one
 after another the storms shake. From 106 to 126 minutes the 1 km forecast passes into the map's later field; both are moved to the key's own time. A key whose storms all but vanish from the key
-before fails the run (this happened at 100 minutes in the first version), and the last run stays."""
+before, or jump away from where the motion takes them, fails the run, and the last run stays. When the later field has the storms far from
+where the 1 km forecast has them, the loop ends before the handover."""
 import argparse, io, json, os, subprocess, sys, time, datetime as dt, concurrent.futures as cf, urllib.request
 import numpy as np, cv2
 from PIL import Image
@@ -139,6 +140,25 @@ class Run:
         return R, int(((zn >= 40) & (so[:1142] > .5)).sum())
 
 
+def apart(a, b, S=150, M=24):
+    """how far (km) the storms of b are from those of a: the best match of each box of 300 km that holds storms in both (2 km pictures of dBZ, 0 where nothing is drawn)"""
+    o = []
+    for y in range(0, a.shape[0] - S, S):
+        for x in range(0, a.shape[1] - S, S):
+            A, y0, x0 = a[y:y + S, x:x + S], max(0, y - M), max(0, x - M); B = b[y0:y + S + M, x0:x + S + M]
+            if (A > 25).mean() < .03 or (B > 25).mean() < .02: continue
+            _, c, _, (i, j) = cv2.minMaxLoc(cv2.matchTemplate(np.float32(B), np.float32(A), cv2.TM_CCOEFF_NORMED))
+            if c > .35: o.append(2 * float(np.hypot(i + x0 - x, j + y0 - y)))
+    return o
+
+
+def handover(R):
+    """the 1 km forecast and the later field at 117 minutes, where one passes into the other: the middle distance between their storms (km), 0 with fewer than 3 places to compare"""
+    z, _ = R.fine(117); f = R.coarse(117)
+    if f[3] is None: return 0.
+    o = apart(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), f[3] * (f[0] > .02)); return float(np.median(o)) if len(o) > 2 else 0.
+
+
 def frames(b):                                                # an H.264 stream cut into its pictures (each starts with an access unit delimiter)
     i, p = [], b.find(b'\x00\x00\x00\x01\x09')
     while p >= 0: i.append(p); p = b.find(b'\x00\x00\x00\x01\x09', p + 5)
@@ -151,15 +171,24 @@ def main():
     p = json.loads(http(a.data + f'manifest/latest.json?t={int(t0)}'))['parts']['radar']; m = json.loads(http(a.data + p['meta']))
     if m['issued'] == a.have: print('already made:', a.have); said(''); return
     if not (m.get('long') or {}).get('field'): print('this run has no later field; the last video stays'); said(''); return
-    R = Run(a.data, p['base'], m); t1 = time.time(); stamp = m['issued'][:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(a.out, stamp); os.makedirs(d, exist_ok=True)
+    R = Run(a.data, p['base'], m); t1 = time.time(); far = handover(R)
+    if far > 14:                                              # the storms would slide or double: the loop ends before the handover instead, and goes on updating
+        print(f'::warning::the later forecast has the storms {far:.0f} km from the radar forecast; the loop ends at 105 minutes'); R.TT = [t for t in R.TT if t <= 105]
+    print(f'storms at the handover {far:.1f} km apart'); stamp = m['issued'][:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(a.out, stamp); os.makedirs(d, exist_ok=True)
     import imageio_ffmpeg; ff = imageio_ffmpeg.get_ffmpeg_exe(); PR = {}
     for n, (w, h) in SIZE.items():
         PR[n] = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-s', f'{w}x{h}', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-crf', '21', '-bf', '0', '-g', str(GOP),
                                   '-keyint_min', str(GOP), '-sc_threshold', '0', '-x264-params', 'aud=1:ipratio=1.05:repeat-headers=1', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-f', 'h264', os.path.join(d, n + '.264')], stdin=subprocess.PIPE)
+    was, jump = None, 0.
     half = {n: bytes([128]) * (w * h // 2) for n, (w, h) in SIZE.items()}; storms = []
     with cf.ThreadPoolExecutor(4) as ex, cf.ThreadPoolExecutor(4) as wr:
         for i in range(0, len(R.TT), 6):
-            for K, s in ex.map(R.key, R.TT[i:i + 6]): storms.append(s); list(wr.map(lambda n: (PR[n].stdin.write(K[n].tobytes()), PR[n].stdin.write(half[n])), SIZE))
+            for t, (K, s) in zip(R.TT[i:i + 6], ex.map(R.key, R.TT[i:i + 6])):
+                storms.append(s); z = (K['n'][:1142, :1750].astype(np.float32) - 16) / 219 * 75 * (K['n'][1152:2294, :1750] > 82)
+                if was is not None:                           # each key against the one before, moved as the page moves it
+                    v = cv2.resize(R.MO[t - DT], (W, 1142), interpolation=cv2.INTER_CUBIC) * np.float32(SC * DT); o = apart(cv2.remap(was, R.gx[:1142] - v[..., 0], R.gy[:1142] - v[..., 1], cv2.INTER_LINEAR), z, M=12); off = float(np.median(o)) if len(o) > 2 else 0.; jump = max(jump, off)
+                    if off > 8: raise RuntimeError(f'storms jump {off:.0f} km at {t} minutes')
+                was = z; list(wr.map(lambda n: (PR[n].stdin.write(K[n].tobytes()), PR[n].stdin.write(half[n])), SIZE))
     for q in PR.values(): q.stdin.close()
     if any(q.wait() for q in PR.values()): raise RuntimeError('the video could not be made')
     for i in range(1, len(storms)):
@@ -170,7 +199,7 @@ def main():
     for i, t in enumerate(ts): A[i // 6 * GH:i // 6 * GH + GH, i % 6 * GW:i % 6 * GW + GW, :2] = np.clip(np.rint(128 + 40 * R.MO[t]), 0, 255)
     Image.fromarray(A).save(os.path.join(d, 'motion.png'), optimize=True); J['motion'] = {'every': 4, 'cols': 6, 'n': len(ts), 'gw': GW, 'gh': GH, 'scale': 40, 'px': [W1, H1]}
     json.dump(J, open(os.path.join(d, 'keys.json'), 'w'), separators=(',', ':')); json.dump({'issued': m['issued'], 'keys': J['base'] + 'keys.json'}, open(os.path.join(a.out, 'latest.json'), 'w')); said(stamp)
-    print(f"radar video of {m['issued']}: {len(R.TT)} keys to {R.TT[-1]} min, {sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d)) / 1e6:.1f} MB; read {t1 - t0:.0f} s, all {time.time() - t0:.0f} s; storms by key {storms[::6]}")
+    print(f"radar video of {m['issued']}: {len(R.TT)} keys to {R.TT[-1]} min, {sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d)) / 1e6:.1f} MB; read {t1 - t0:.0f} s, all {time.time() - t0:.0f} s; largest jump {jump:.0f} km; storms by key {storms[::6]}")
 
 
 if __name__ == '__main__':

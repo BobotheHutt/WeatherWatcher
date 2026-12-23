@@ -39,6 +39,8 @@ map's list, zones and colors, those in effect at the moment shown; which are dra
 back at 1:40: the 1 km forecast had faded out (85 to 105 minutes) before the later field had faded in (554 cells of 45 dBZ to 0 to 204). Both are now moved to the key's time and
 passed over between 106 and 126 minutes, and a run whose storms drop by more than 40% from one key to the next is not published. The strongest storms still weaken over that
 half hour (631 to 200 cells), as the later field itself is weaker. The shading of the land is under the water's fill.
+Every run checks the storms' positions by itself: at 117 minutes the 1 km forecast against the later field (4 to 6 km apart in 6 runs of one evening; pushed 24 km apart on purpose it read 23). Over
+14 km the loop ends at 105 minutes and goes on updating. A run whose storms jump more than 8 km from one key to the next is not published. Not yet tried on other days or in summer storms.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
