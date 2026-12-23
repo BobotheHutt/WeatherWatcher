@@ -59,11 +59,15 @@ function follow(t0, ahead, zin) {
   const old = [US, ...kept.values()]; J = P.J; US = P.US; MOTION = P.motion; motionNew = true; kept.clear(); AREA = NEXT = null; if (P.A) { if (S1) { kept.set(P.A.name, P.A); if (at(P.A, t)) AREA = P.A; } else P.A.drop(); } PEND = null; old.forEach((k) => k.drop()); choose();
 }
 const zin = () => map.getZoom() >= 5.4;
-// what the moment t (the map's minutes) needs is asked for, and what comes next; true when it can be drawn
+// what the moment t (the map's minutes) needs is asked for, and what comes next; true when all that is on the screen can be drawn at t, so the clock never runs ahead of the storms.
+// An area more than LATE ms behind gives way to the country at the right time, and comes back when it is ready some way ahead (pre)
+const LATE = 1500; let late = 0, slow = false;
 function can(t0) {
   if (bad) return true; seek(); if (!J || !GLX) return false; const t = clamp(vt(t0), J.first, last()), z = zin(); choose(); const S1 = z && NEXT ? NEXT : US, ahead = Math.min(12, 4 + Math.ceil(5 * S.speed)); S1.need(near(S1, t, ahead));
   if (S1 !== US) { if (!at(S1, t) || !covers(S1)) US.need(near(US, t, ahead)); } else if (NEXT) NEXT.group(Math.floor(near(NEXT, t, 1)[0] / J.gop)).catch(() => {});
-  if (PEND) follow(t0, ahead, z); return !!(at(US, t) || (AREA && at(AREA, t)));
+  if (!AREA) late = 0; else if (!at(AREA, t)) late = late || performance.now(); else if (!S.playing || t0 !== S.T) late = 0;      // playing, the moment already on the screen says nothing about the next one
+  if (late && at(US, t) && (AREA !== S1 || performance.now() - late > LATE)) { AREA = null; late = 0; slow = true; }
+  if (PEND) follow(t0, ahead, z); const u = clamp(vt(t0), J.first, last()); return !!(AREA ? at(AREA, u) && (covers(AREA) || at(US, u)) : at(US, u));
 }
 setInterval(() => { for (const k of [US, ...kept.values(), PEND && PEND.US, PEND && PEND.A]) if (k) k.rest(); }, 1000);
 // ---- drawing
@@ -200,7 +204,7 @@ return {
   pre(gl, m) {                 // before the map draws: opened keys into textures, then the radar into its own picture. Playing or not, a picture is wanted
     if (bad) return; if (!J || !MOTION) { seek(); return; } if (!GLX) { setup(gl); lutKey = ''; still = null; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
     const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const k of new Set(all)) if (k) for (let n = 0; n < 2 && k.queue.length; n++) GLX.take(k);
-    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin()) AREA = null; drawn = GLX.radar(m);
+    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && AREA !== NEXT && at(NEXT, T) && (!slow || !S.playing || near(NEXT, T, 6).every((i) => NEXT.tex.has(i)))) { AREA = NEXT; slow = false; } if (!zin()) AREA = null; drawn = GLX.radar(m);
     if (all.some((k) => k && k.queue.length)) again(16); else if (!ok) again(60);
   },
   render(gl, m) {              // in the map's own drawing, under the names
