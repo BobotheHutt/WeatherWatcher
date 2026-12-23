@@ -60,6 +60,9 @@ the one look at the 15ths of 2025 (36 forecasts, 12 days): FSS up with an interv
 (+0.009 to +0.019); CSI 0.096 to 0.095 and 0.038 to 0.038. The size of a region's strong area is off by 1.77 times instead of 2.01, and 2.62 instead of 3.11. Cost: the 45 dBZ area 0.94 to 0.89 and 0.87 to 0.77 of the observed. Past 2 hours
 it fades out by 3 (the later field has the HRRR's growth already; not scored). Small to the eye. The same 15ths: test 6 against the smooth forecast, 40 dBZ FSS 0.393 against 0.345 and 0.171 against 0.136; 30 dBZ CSI 0.300
 against 0.316 and 0.185 against 0.197. A download that fails leaves the strengths as in the newest scan. Scripts: `research/radar_video/growth/` (run in an empty folder with `m`, `h`, `c`, `px`: get, carry, px, fit2, app, held, coef).
+Build time (the owner: find the best technique, no loss of quality): 188 s to 112 s here. About a tenth of the country has echo, so the 1 km steps work on blocks of 64 pixels that can hold some (`blend`, `spans`); and each
+process draws and compresses whole groups of 12 keys (`group`), since threads in one program waited on each other. Against the version before, 8 keys: no pixel differs by more than 1 of 219, 0.002% by 1. Tried and left: faster
+compression presets (files 1.9 times larger for a tenth to a quarter less time). Not done: keeping the past hour's keys from run to run, 20 of about 150, about 10 s less what fetching them takes.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
