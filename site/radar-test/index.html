@@ -3,294 +3,180 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WeatherWatcher preview: the new radar</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b6bcb'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='white' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='white'/%3E%3C/svg%3E">
 <meta name="robots" content="noindex, nofollow">
-<title>Radar test 7</title>
-<link rel="icon" href="/favicon.svg">
-<link rel="preconnect" href="https://data.weatherwatcher.net" crossorigin>
-<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
-<style>
-  :root { --bg: #ffffff; --text: #14202b; --muted: #56687a; --line: #d5dee6; --accent: #0b6bcb; --track: #d5dee6; --fc: #a9c9ea; --shade: 0 2px 14px rgba(20, 40, 60, .16); }
-  [data-theme="dark"] { --bg: #131b24; --text: #eef4f9; --muted: #9db0c1; --line: #2b3947; --accent: #5aa9f5; --track: #33424f; --fc: #35618c; --shade: 0 2px 14px rgba(0, 0, 0, .5); }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; margin: 0; overflow: hidden; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: #dfe7ee; }
-  [data-theme="dark"] body { background: #0c1116; }
-  #map { position: fixed; inset: 0; }
-  .panel { position: fixed; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shade); }
-  #info { top: calc(10px + env(safe-area-inset-top)); left: 10px; padding: 9px 13px; max-width: min(330px, calc(100vw - 70px)); font-size: 13px; color: var(--muted); }
-  #info b { display: block; font-size: 15px; color: var(--text); } #info span { display: block; } #info a { color: var(--accent); }
-  #opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
-  button { font: 600 14px system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; min-height: 40px; padding: 0 12px; cursor: pointer; }
-  #opts button { min-height: 36px; font-size: 13px; } button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-  button:focus-visible, #track:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  #bar { left: 50%; transform: translateX(-50%); bottom: calc(34px + env(safe-area-inset-bottom)); width: min(780px, calc(100vw - 20px)); display: flex; align-items: center; gap: 9px; padding: 9px 13px; user-select: none; -webkit-user-select: none; }
-  #play { width: 46px; padding: 0; flex: none; } #speed { width: 46px; padding: 0; flex: none; }
-  #track { position: relative; flex: 1; height: 44px; min-width: 70px; cursor: pointer; touch-action: none; border-radius: 8px; }
-  #track i { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; } #track i::after { content: ''; position: absolute; inset: 0 0 0 var(--now, 14%); background: var(--fc); }
-  #track em { position: absolute; top: 13px; width: 2px; height: 18px; margin-left: -1px; background: var(--muted); }
-  #knob { position: absolute; top: 11px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); box-shadow: 0 1px 5px rgba(0, 0, 0, .35); }
-  #time { width: 118px; flex: none; text-align: right; line-height: 1.25; font-variant-numeric: tabular-nums; } #time b { display: block; font-size: 16px; } #time span { font-size: 12.5px; color: var(--muted); }
-  #wait { inset: auto 0 46% 0; margin: auto; width: max-content; max-width: 88vw; padding: 10px 16px; }
-  .maplibregl-popup-content { background: var(--bg); color: var(--text); border-radius: 14px; padding: 12px 36px 12px 14px; font: 14px/1.45 system-ui, -apple-system, sans-serif; min-width: 200px; box-shadow: var(--shade); }
-  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--bg); } .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--bg); } .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--bg); } .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--bg); }
-  .al { border-left: 4px solid var(--a); padding-left: 9px; margin: 0 0 8px; } #als { max-height: 170px; overflow: auto; }
-  .maplibregl-popup-content b { font-size: 15px; } .maplibregl-popup-content .m { color: var(--muted); } .maplibregl-popup-content .at { margin-bottom: 7px; padding-bottom: 7px; border-bottom: 1px solid var(--line); } .maplibregl-popup-close-button { width: 36px; height: 36px; font-size: 21px; color: var(--muted); }
-  [data-theme="dark"] .maplibregl-ctrl-group { background: var(--bg); border: 1px solid var(--line); } [data-theme="dark"] .maplibregl-ctrl-group button + button { border-top-color: var(--line); } [data-theme="dark"] .maplibregl-ctrl-icon, [data-theme="dark"] .maplibregl-ctrl-attrib-button { filter: invert(1); }
-  [data-theme="dark"] .maplibregl-ctrl-attrib { background: var(--bg) !important; color: var(--muted); } [data-theme="dark"] .maplibregl-ctrl-attrib a { color: var(--muted); } .maplibregl-ctrl-group button { width: 38px !important; height: 38px !important; }
-  @media (max-width: 560px) { #time { width: 88px; } #time b { font-size: 15px; } #bar { gap: 7px; padding: 8px 10px; } #play, #speed { width: 42px; } }
-</style>
+<meta name="description" content="Your forecast for today and the week, corrected with live station reports. Radar with a 6-hour forecast, snow maps, alerts and local records, anywhere in the US.">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://api.weather.gov" crossorigin>
+
+<link rel="stylesheet" href="/app.css?v=r8">
 </head>
 <body>
-<div id="map"></div>
-<div id="info" class="panel"><b>Radar test 7</b><span id="run"></span><span id="stat"></span>
-  <div id="opts"><button id="col" type="button" aria-pressed="true">Smooth colors</button><button id="dark" type="button" aria-pressed="false">Dark map</button><button id="alb" type="button" aria-pressed="true">Alerts</button></div></div>
-<div id="wait" class="panel" role="status">Loading the radar</div>
-<div id="bar" class="panel">
-  <button id="play" type="button" aria-label="Play">&#9654;</button>
-  <button id="speed" type="button" aria-label="Playback speed 1 times">1&times;</button>
-  <div id="track" role="slider" tabindex="0" aria-label="Time" aria-valuemin="-60"><i></i><em></em><div id="knob"></div></div>
-  <div id="time"><b id="clock">-</b><span id="when"></span></div>
-</div>
-<script>
-'use strict';
-// Radar test 7. The files (pipeline/radarvideo.py, a new set with every radar run) hold one key picture every 3 minutes, compressed as video, and the storms' motion. The browser's video chip opens the keys
-// (WebCodecs), and the graphics chip makes every picture in between: the key before and the key after, each moved along the motion to the moment shown. So the loop runs at the
-// screen's own rate at any speed, any moment is there at once, and one complete set (reflectivity, how solid, snow, ice) is drawn: the country's, or the area's in view at 1 km.
-const DATA = 'https://data.weatherwatcher.net/', API = 'https://api.weatherwatcher.net', T0 = performance.now(), q = new URLSearchParams(location.search);
-const $ = (id) => document.getElementById(id), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let J, map, GLX, T = 0, playing = false, speed = 1, dragging = false, bytes = 0, ready = 0, smooth = true, dark = false, pop = null, popV = null, PEND = null, looked = 0;
-const codec = 'avc1.640033';
-const RATE = 30;            // minutes of weather a second at 1x
-const last = () => J.first + (J.n - 1) * J.step;
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <mask id="mm"><rect width="32" height="32" fill="#fff"/><circle cx="21" cy="10" r="8.5" fill="#000"/></mask>
+    <symbol id="su" viewBox="0 0 32 32"><g style="stroke:var(--sun)" stroke-width="2.4" stroke-linecap="round"><path d="M16 3v3M16 26v3M3 16h3M26 16h3M6.8 6.8l2.1 2.1M23.1 23.1l2.1 2.1M6.8 25.2l2.1-2.1M23.1 8.9l2.1-2.1"/></g><circle cx="16" cy="16" r="6.5" style="fill:var(--sun)"/></symbol>
+    <symbol id="mo" viewBox="0 0 32 32"><circle cx="15" cy="17" r="10" mask="url(#mm)" style="fill:var(--moon)"/></symbol>
+    <symbol id="cl" viewBox="0 0 32 32"><path d="M9.5 26h14a5.5 5.5 0 0 0 .7-10.95A8 8 0 0 0 9.3 16.3 4.9 4.9 0 0 0 9.5 26z" style="fill:var(--cloud)"/></symbol>
+    <symbol id="cd" viewBox="0 0 32 32"><path d="M9.5 26h14a5.5 5.5 0 0 0 .7-10.95A8 8 0 0 0 9.3 16.3 4.9 4.9 0 0 0 9.5 26z" style="fill:var(--cloud2)"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 32 32"><use href="#su"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 32 32"><use href="#mo"/></symbol>
+    <symbol id="i-pday" viewBox="0 0 32 32"><use href="#su" x="-5" y="-5" width="30" height="30"/><use href="#cl" x="5" y="5" width="27" height="27"/></symbol>
+    <symbol id="i-pnight" viewBox="0 0 32 32"><use href="#mo" x="-4" y="-5" width="30" height="30"/><use href="#cl" x="5" y="5" width="27" height="27"/></symbol>
+    <symbol id="i-mday" viewBox="0 0 32 32"><use href="#su" x="-3" y="-4" width="19" height="19"/><use href="#cl" x="0" y="0" width="32" height="32"/></symbol>
+    <symbol id="i-mnight" viewBox="0 0 32 32"><use href="#mo" x="-5" y="-7" width="26" height="26"/><use href="#cl" x="0" y="0" width="32" height="32"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 32 32"><use href="#cl" x="-2" y="-3" width="26" height="26"/><use href="#cd" x="3" y="2" width="30" height="30"/></symbol>
+    <symbol id="i-rain" viewBox="0 0 32 32"><use href="#cd" y="-6"/><g style="stroke:var(--rain)" stroke-width="2.2" stroke-linecap="round"><path d="M11 23l-1.5 4M16.5 23l-1.5 4M22 23l-1.5 4"/></g></symbol>
+    <symbol id="i-drizzle" viewBox="0 0 32 32"><use href="#cl" y="-6"/><g style="fill:var(--rain)"><circle cx="11" cy="25" r="1.3"/><circle cx="16.5" cy="27" r="1.3"/><circle cx="22" cy="25" r="1.3"/></g></symbol>
+    <symbol id="i-thunder" viewBox="0 0 32 32"><use href="#cd" y="-6"/><path d="M17 17l-5 8h4l-2 6 7-9h-4l2-5z" style="fill:var(--bolt)"/></symbol>
+    <symbol id="i-snow" viewBox="0 0 32 32"><use href="#cl" y="-6"/><g style="stroke:var(--snow)" stroke-width="1.5" stroke-linecap="round"><path d="M9 22.3v4.6M7.01 23.45l3.98 2.30M7.01 25.75l3.98 -2.30M23 22.3v4.6M21.01 23.45l3.98 2.30M21.01 25.75l3.98 -2.30M16 26.099999999999998v4.6M14.01 27.25l3.98 2.30M14.01 29.55l3.98 -2.30"/></g></symbol>
+    <symbol id="i-mix" viewBox="0 0 32 32"><use href="#cd" y="-6"/><g style="stroke:var(--rain)" stroke-width="2.2" stroke-linecap="round"><path d="M10 23l-1.5 4M15 23l-1.5 4"/></g><g style="stroke:var(--snow)" stroke-width="1.5" stroke-linecap="round"><path d="M21.5 22.7v5.4M19.16 24.05l4.68 2.70M19.16 26.75l4.68 -2.70"/></g></symbol>
+    <symbol id="i-fog" viewBox="0 0 32 32"><use href="#cl" y="-6"/><g style="stroke:var(--cloud2)" stroke-width="2.2" stroke-linecap="round"><path d="M7 23h18M10 27.5h14"/></g></symbol>
+    <symbol id="i-wind" viewBox="0 0 32 32"><g fill="none" style="stroke:var(--cloud2)" stroke-width="2.4" stroke-linecap="round"><path d="M4 12h15a4 4 0 1 0-4-4M4 18h20a4 4 0 1 1-4 4M4 24h9"/></g></symbol>
+  </defs>
+</svg>
 
-// ---- one set of keys: its groups of 12 are fetched by range and opened as they are needed; opened keys are kept as small textures, the ones used longest ago dropped
-class Keys {
-  constructor(name, w, h, cap, J) { Object.assign(this, { name, w, h, cap, J, us: name === 'n', bad: 0, used: 0, sizes: J.files[name], data: [], tex: new Map(), queue: [], busy: false, err: 0 }); let o = 0; this.off = this.sizes.map((s) => { const a = o; o += s; return a; }); this.end = o; }
-  group(g) {        // the bytes of one group of keys; after a failure it waits 2 seconds before asking again
-    const J = this.J; if (!this.data[g] && performance.now() < this.bad) return Promise.reject(new Error('waiting'));
-    if (!this.data[g]) { const a = g * J.gop, b = Math.min(J.n, a + J.gop) - 1, x = this.off[a], y = this.off[b] + this.sizes[b];
-      this.data[g] = fetch(`${DATA}${J.base}${this.name}.264`, { headers: { Range: `bytes=${x}-${y - 1}` } }).then((r) => { if (!r.ok) throw new Error('radar ' + r.status); return r.arrayBuffer().then((u) => (r.status === 200 && u.byteLength > y - x ? u.slice(x, y) : u)); }).then((u) => { bytes += u.byteLength; return u; }).catch((e) => { delete this.data[g]; this.bad = performance.now() + 2000; throw e; }); }
-    return this.data[g];
-  }
-  has(i) { return this.tex.has(clamp(i, 0, this.J.n - 1)); }
-  get(i) { const t = this.tex.get(i); if (t) { this.tex.delete(i); this.tex.set(i, t); } return t; }
-  need(list) { const J = this.J;     // the keys wanted, in order: opens the group of the first one missing; fetches the groups after it
-    for (const i of list) { const g = Math.floor(i / J.gop); this.group(g).catch(() => {}); }
-    this.used = performance.now(); if (this.busy || performance.now() < this.bad) return; const m = list.find((i) => !this.tex.has(i)); if (m == null) return; const g = Math.floor(m / J.gop); this.busy = true; this.open(g).catch((e) => { if (e.name !== 'AbortError' && e.message !== 'waiting') { this.err++; this.bad = performance.now() + 2000; console.warn(this.name, e); } if (this.dec) try { this.dec.close(); } catch (x) {} this.dec = null; }).finally(() => { this.busy = false; if (map) map.triggerRepaint(); });
-  }
-  async open(g) {
-    const u = await this.group(g), J = this.J; if (this.gone) return; if (!this.dec) { const d = this.dec = new VideoDecoder({ output: (f) => { if (this.gone) { f.close(); return; } this.queue.push(f); map && map.triggerRepaint(); }, error: (e) => { this.dead = e; } }); d.configure({ codec, codedWidth: this.w, codedHeight: this.h, optimizeForLatency: true, hardwareAcceleration: q.get('soft') ? 'prefer-software' : 'no-preference' }); }
-    const a = g * J.gop, b = Math.min(J.n, a + J.gop), o0 = this.off[a]; for (let i = a; i < b; i++) this.dec.decode(new EncodedVideoChunk({ type: i === a ? 'key' : 'delta', timestamp: i, data: new Uint8Array(u, this.off[i] - o0, this.sizes[i]) }));
-    await this.dec.flush(); while (this.queue.length) await new Promise((ok) => setTimeout(ok, 8));
-  }
-  rest() { if (this.dec && !this.busy && !this.queue.length && performance.now() - this.used > 3000) { try { this.dec.close(); } catch (e) {} this.dec = null; } }      // phones have only a few video chips
-  drop() { this.gone = true; for (const t of this.tex.values()) GLX.free(t); this.tex.clear(); this.queue.splice(0).forEach((f) => f.close()); if (this.dec) try { this.dec.close(); } catch (e) {} this.dec = null; }
-}
-let US, AREA = null, NEXT = null; const kept = new Map();
-const near = (S, t, n) => { const J = S.J, i = Math.floor((t - J.first) / J.step), o = []; for (let k = 0; k < n; k++) o.push(((i + k) % J.n + J.n) % J.n); return o; };
-const at = (S, t) => { const J = S.J, x = clamp((t - J.first) / J.step, 0, J.n - 1.0001), i = Math.floor(x); return S.has(i) && S.has(i + 1) ? [i, x - i] : null; };
-const area = (J, c, r) => Object.assign(new Keys(`a${c}${r}`, 3072, 1664, 26, J), { c, r, x: J.areas.x[c], y: J.areas.y[r] });
-// the area that covers most of the view; from zoom 5.4 on it takes over from the country
-function choose() {
-  if (!J || !map) return; const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1], z = map.getZoom(), a = J.areas;
-  let best = null; a.x.forEach((x, c) => a.y.forEach((y, r) => { const x0 = R[0] + x * w, y0 = R[1] + y * h; let v = Math.max(0, Math.min(B.x, x0 + a.w * w) - Math.max(A.x, x0)) * Math.max(0, Math.min(B.y, y0 + a.h * h) - Math.max(A.y, y0)); if (AREA && AREA.c === c && AREA.r === r) v *= 1.12; if (!best || v > best[0]) best = [v, c, r]; }));
-  if (z < 4.6 || !(best[0] > 0)) { NEXT = null; if (z < 4.4) AREA = null; return; }
-  const n = `a${best[1]}${best[2]}`; if (!kept.has(n)) { kept.set(n, area(J, best[1], best[2])); while (kept.size > 3) { const k = [...kept.keys()].find((k) => k !== n && kept.get(k) !== AREA); if (!k) break; kept.get(k).drop(); kept.delete(k); } }
-  NEXT = kept.get(n);       // it is drawn once its keys at the moment shown are open; until then what is drawn stays
-}
-// ---- the clock
-let lastT = 0, held = 0;
-function step(now) {
-  const dt = Math.min(100, now - lastT) / 1000; lastT = now; requestAnimationFrame(step); if (!J || !GLX || !US) return;
-  const zin = map.getZoom() >= 5.4, S = zin && NEXT ? NEXT : US;
-  if (playing && !dragging) { let t = T + dt * RATE * speed; if (t >= last()) { held += dt; t = last(); if (held > 0.9) { held = 0; t = J.first; } } if (at(US, t) || (AREA && at(AREA, t))) T = t; map.triggerRepaint(); labels(); }
-  const ahead = Math.min(12, 4 + Math.ceil(5 * speed)); S.need(near(S, T, ahead)); if (S !== US || !zin) { if (S !== US) { if (!at(S, T)) US.need(near(US, T, ahead)); } else if (NEXT) NEXT.group(Math.floor(near(NEXT, T, 1)[0] / J.gop)).catch(() => {}); }
-  if (PEND) follow(ahead, zin); for (const S of [US, ...kept.values()]) S.rest(); if (now - looked > 30000 && !document.hidden) look();
-  if (zin && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin) AREA = null;
-  fps(now);
-}
-// ---- a new run: its keys at the moment shown are opened while the old run plays on, then it takes over at the same clock time
-async function look() {
-  looked = performance.now(); if (PEND) return;
-  try { const v = await (await fetch(`${DATA}radar/video/latest.json?t=${Math.floor(Date.now() / 15000)}`)).json(); if (v.issued !== J.issued && Date.parse(v.issued) > Date.parse(J.issued)) PEND = await run(v.keys, performance.now()); } catch (e) { console.warn('update', e); }
-  runLine(); alLoad();
-}
-async function run(keys, t) { const j = await (await fetch(DATA + keys)).json(), b = await (await fetch(DATA + j.base + 'motion.png')).blob(); bytes += b.size; return { J: j, t, motion: await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), US: new Keys('n', 2640, 2304, 40, j), A: null }; }
-function follow(ahead, zin) {
-  const P = PEND, shift = (Date.parse(P.J.issued) - Date.parse(J.issued)) / 60e3, t = clamp(!playing && Math.abs(T) < 0.5 ? 0 : T - shift, P.J.first, P.J.first + (P.J.n - 1) * P.J.step), S = zin && NEXT; if (S && (!P.A || P.A.name !== S.name)) { if (P.A) P.A.drop(); P.A = area(P.J, S.c, S.r); }
-  P.US.need(near(P.US, t, ahead)); if (S) P.A.need(near(P.A, t, ahead)); const late = performance.now() - P.t > 15000; if (dragging || !at(P.US, t) || (S && !at(P.A, t) && !late)) return;
-  const old = [US, ...kept.values()]; J = P.J; US = P.US; MOTION = P.motion; motionNew = true; kept.clear(); AREA = NEXT = null; if (P.A) { if (S) { kept.set(P.A.name, P.A); if (at(P.A, t)) AREA = P.A; } else P.A.drop(); } PEND = null; old.forEach((k) => k.drop()); T = t; lm = null; choose(); bar(); labels(); map.triggerRepaint();
-}
-const hm = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-function runLine() { const age = (Date.now() - Date.parse(J.issued)) / 60e3; $('run').textContent = `Latest radar: ${hm(J.issued)}${age > 25 ? '. A newer one has not arrived yet.' : ''}`; }
-function bar() { runLine(); const p = -J.first / (last() - J.first) * 100 + '%'; $('track').setAttribute('aria-valuemax', last()); $('track').style.setProperty('--now', p); $('track').querySelector('em').style.left = p; }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && J && US) look(); });
-let fc = 0, ft = 0; function fps(now) { if (now - ft > 1000) { $('stat').textContent = `${(bytes / 1e6).toFixed(1)} MB so far, first picture in ${(ready / 1000).toFixed(1)} s${playing ? `, ${Math.round(fc * 1000 / (now - ft))} pictures a second` : ''}`; fc = 0; ft = now; } }
-// ---- drawing
-const PAL = { rain: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'], snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'], hail: ['#f45ad6', '#f45ad6', '#f45ad6', '#f45ad6', '#f45ad6', '#f04ad0', '#ee3cc6', '#e02fbb', '#d021ad', '#c4149f', '#c4149f', '#c4149f', '#c4149f'], ice: ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b', '#88183b', '#88183b', '#88183b'] };
-// the same colors as the live map, run into each other (rows 0 to 3) or as its bands (4 to 7); 512 steps from 0 to 75 dBZ
-const DARKMAP = { rain: ['#3f9f52', '#36a852', '#2fb457', '#33c566', '#f2dc3c', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#b0182f', '#a01436', '#93123a', '#93123a'], snow: ['#3e74cf', '#4a84de', '#5a94ea', '#6fa6f3', '#88b8f8', '#a3cafb', '#bedbfd', '#d6e9ff', '#e6f2ff', '#e6f2ff', '#e6f2ff', '#e6f2ff', '#e6f2ff'], ice: PAL.ice, hail: PAL.hail };
-function lut() {
-  const N = 512, o = new Uint8Array(N * 8 * 4), rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), lin = (c) => c.map((v) => v ** 2.2);
-  ['rain', 'snow', 'ice', 'hail'].forEach((k, r) => { const c = (dark ? DARKMAP : PAL)[k].map(rgb); for (let i = 0; i < N; i++) { const d = (i + 0.5) / N * 75, u = clamp((d - 12.5) / 5, 0, 12), j = Math.min(11, Math.floor(u)); let f = u - j; if (k === 'rain' && j === 3) f = clamp((f - 0.25) / 0.5, 0, 1); const a = lin(c[j]), b = lin(c[j + 1]), s = f * f * (3 - 2 * f), m = 0.5 * f + 0.5 * s, x = a.map((v, z) => (v + (b[z] - v) * m) ** (1 / 2.2) * 255), al = (dark ? clamp(0.66 + (d - 10) / 70, 0.66, 0.92) : clamp(0.58 + (d - 10) / 60, 0.58, 0.88)) * 255; o.set([...x, al], (r * N + i) * 4);
-    const p = c[clamp(Math.floor((d - 10) / 5), 0, 12)].map((v) => v * 255); o.set([...p, d < 20 ? 170 : d < 30 ? 195 : 215], ((r + 4) * N + i) * 4); } }); return o;
-}
-const VS = '#version 300 es\nin vec4 a; uniform mat4 u_m; uniform float u_dx; out vec2 v; void main() { v = a.zw; gl_Position = u_m * vec4(a.x + u_dx, a.y, 0.0, 1.0); }';
-const FS = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 v; out vec4 o;
-uniform sampler2D u_a, u_b, u_as, u_bs, u_v, u_l; uniform vec2 u_sz; uniform vec4 u_r; uniform float u_f, u_t, u_mode, u_z, u_edge, u_soft, u_k; uniform vec4 u_mv; uniform vec2 u_mc;
-vec2 mot(vec2 p) {         // pixels of 1 km a minute, between two of the motion pictures
-  vec2 q = clamp(p * u_mv.xy, vec2(0.5), u_mv.xy - 0.5), g = vec2(textureSize(u_v, 0)); float i = floor(u_t), n = u_mc.y - 1.0, a = min(i, n), b = min(i + 1.0, n);
-  vec2 A = texture(u_v, (q + vec2(mod(a, u_mv.z), floor(a / u_mv.z)) * u_mv.xy) / g).rg, B = texture(u_v, (q + vec2(mod(b, u_mv.z), floor(b / u_mv.z)) * u_mv.xy) / g).rg; return (mix(A, B, u_t - i) * 255.0 - 128.0) / u_mv.w; }
-vec2 cub(sampler2D s, vec2 t) {        // cubic B-spline from four reads: x the reflectivity, y how solid
-  vec2 p = t * u_sz - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f, w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
-  vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = (i - 0.5 + w1 / g0) / u_sz, h1 = (i + 1.5 + w3 / g1) / u_sz;
-  return g0.y * (g0.x * texture(s, h0).rg + g1.x * texture(s, vec2(h1.x, h0.y)).rg) + g1.y * (g0.x * texture(s, vec2(h0.x, h1.y)).rg + g1.x * texture(s, h1).rg); }
-// zoomed in past a cell's own size, four of those reads around the point: the cells and the video's blocks do not show
-vec2 rd(sampler2D s, vec2 t) { if (u_soft < 0.02) return cub(s, t); vec2 e = u_soft * 0.85 / u_sz; return 0.25 * (cub(s, t + e) + cub(s, t - e) + cub(s, t + vec2(e.x, -e.y)) + cub(s, t + vec2(-e.x, e.y))); }
-vec4 col(float x, float row) { return texture(u_l, vec2(x, (row + u_mode * 4.0 + 0.5) / 8.0)); }
-void main() {
-  vec2 t = (v - u_r.xy) / u_r.zw; if (t.x < 0.0 || t.y < 0.0 || t.x > 1.0 || t.y > 1.0) discard;
-  vec2 m = mot(v) * ${'${STEP}'} / ${'${PX}'}; m = m / u_r.zw; vec2 ta = t - m * u_f, tb = t + m * (1.0 - u_f);
-  vec2 A = rd(u_a, ta), B = rd(u_b, tb), c = mix(A, B, u_f); if (c.y < 0.012) discard;
-  vec3 ty = mix(texture(u_as, ta).rgb, texture(u_bs, tb).rgb, u_f); float w = max(fwidth(ty.x), 0.02), sn = smoothstep(0.5 - max(0.1, w), 0.5 + max(0.1, w), ty.x), ic = smoothstep(0.44, 0.56, ty.y);
-  float x = c.x, d = x * 75.0, hl = smoothstep(0.15, 0.35, ty.z) * smoothstep(38.0, 42.0, d) * (1.0 - sn); vec4 k;      // hail in magenta from 40 dBZ, as on the live map
-  if (u_mode > 0.5) {      // the live map's bands, with their edges smoothed to one pixel of the screen
-    float s = d / 5.0, fw = clamp(fwidth(s) * 0.75, 0.0001, 0.5), e = floor(s + 0.5), y = clamp((s - e) / fw, -0.5, 0.5) + 0.5; vec4 lo = mix(mix(col((e - 0.5) / 15.0, 0.0), col((e - 0.5) / 15.0, 1.0), sn), col((e - 0.5) / 15.0, 2.0), ic), hi = mix(mix(col((e + 0.5) / 15.0, 0.0), col((e + 0.5) / 15.0, 1.0), sn), col((e + 0.5) / 15.0, 2.0), ic); k = mix(mix(lo, hi, y), col(x, 3.0), hl);
-  } else {
-    k = mix(mix(mix(col(x, 0.0), col(x, 1.0), sn), col(x, 2.0), ic), col(x, 3.0), hl);
-    // light from the upper left on the reflectivity as if it were ground: cores stand up, light rain stays flat
-    vec2 n = vec2(-1.3, -1.3) / u_sz; float g = (mix(cub(u_a, ta - n).x, cub(u_b, tb - n).x, u_f) - mix(cub(u_a, ta + n).x, cub(u_b, tb + n).x, u_f)) * 75.0, s = clamp(g * u_k, -1.0, 1.0) * smoothstep(16.0, 34.0, d); k.rgb = s > 0.0 ? mix(k.rgb, vec3(1.0), s * 0.26) : k.rgb * (1.0 + s * 0.30);
-  }
-  float ed = u_edge > 0.5 ? smoothstep(0.0, 0.03, min(min(t.x, 1.0 - t.x), min(t.y, 1.0 - t.y))) : 1.0, a = k.a * smoothstep(0.012, 0.95, c.y) * mix(1.0, 0.62, clamp((u_z - 10.0) / 4.0, 0.0, 1.0));
-  o = vec4(k.rgb * a, a) * ed; }`;
-const PS = `#version 300 es
-precision highp float; in vec2 v; out vec4 o; uniform sampler2D u_s; uniform vec2 u_f; uniform vec4 u_p, u_q, u_h;
-void main() { vec2 a = (u_p.xy + clamp(v * u_p.zw, vec2(0.5), u_p.zw - 0.5)) / u_f, b = (u_q.xy + clamp(v * u_q.zw, vec2(0.5), u_q.zw - 0.5)) / u_f, c = (u_h.xy + clamp(v * u_h.zw, vec2(0.5), u_h.zw - 0.5)) / u_f; o = vec4(texture(u_s, a).r, texture(u_s, b).r, texture(u_s, c).r, 1.0); }`;
-const LAYER = () => ({ id: 'radar', type: 'custom', renderingMode: '2d',
-  onAdd(m, gl) {
-    const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-    const prog = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
-    const px = J.motion.px, D = prog(VS, FS.replace('${STEP}', J.step.toFixed(1)).replace('${PX}', `vec2(${px[0].toFixed(1)}, ${px[1].toFixed(1)})`)), K = prog('#version 300 es\nin vec4 a; out vec2 v; void main() { v = a.zw; gl_Position = vec4(a.xy, 0.0, 1.0); }', PS);
-    const M = maplibregl.MercatorCoordinate, A = M.fromLngLat([J.coords[0], J.coords[1]]), B = M.fromLngLat([J.coords[2], J.coords[3]]), buf = (x) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(x), gl.STATIC_DRAW); return b; };
-    const quad = buf([A.x, A.y, 0, 0, B.x, A.y, 1, 0, A.x, B.y, 0, 1, B.x, B.y, 1, 1]), full = buf([-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1]);
-    const tex = (f) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f || gl.LINEAR], [gl.TEXTURE_MAG_FILTER, f || gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
-    const plain = () => { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); };
-    gl.activeTexture(gl.TEXTURE0); plain(); const lt = tex(), mv = tex(), raw = tex(gl.NEAREST), rd = new Uint8Array(4), fb = gl.createFramebuffer(); const setMotion = () => { gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, mv); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, MOTION); }; setMotion();
-    const setLut = () => { gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, lt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut()); }; setLut();
-    const attr = () => { gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); };
-    GLX = { gl, rect: [A.x, A.y, B.x, B.y], setMotion, free: (t) => { gl.deleteTexture(t.m); gl.deleteTexture(t.s); }, setLut,
-      take(S) {              // an opened key: its four gray pictures into two small textures
-        const f = S.queue.shift(); if (!f) return false; const us = S.us, i = f.timestamp; if (S.tex.has(i)) { f.close(); return true; }
-        gl.activeTexture(gl.TEXTURE0); plain(); gl.bindTexture(gl.TEXTURE_2D, raw); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, f); f.close();
-        const t = { m: tex(), s: tex() }, dim = us ? [1750, 1142, 875, 571] : [2048, 1664, 512, 416], P = us ? [[0, 0, 1750, 1142], [0, 1152, 1750, 1142], [1760, 0, 875, 571], [1760, 576, 875, 571], [1760, 1152, 875, 571]] : [[0, 0, 2048, 1664], [2048, 0, 1024, 832], [2048, 832, 512, 416], [2560, 832, 512, 416], [2048, 1248, 512, 416]];
-        gl.useProgram(K.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, full); attr(); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.CULL_FACE); gl.colorMask(true, true, true, true); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.uniform1i(K.u.u_s, 0); gl.uniform2f(K.u.u_f, S.w, S.h);
-        [[t.m, dim[0], dim[1], P[0], P[1], gl.RG8, gl.RG], [t.s, dim[2], dim[3], P[2], P[3], gl.RGBA8, gl.RGBA]].forEach(([x, w, h, a, b, fi, fo]) => { gl.bindTexture(gl.TEXTURE_2D, x); gl.texImage2D(gl.TEXTURE_2D, 0, fi, w, h, 0, fo, gl.UNSIGNED_BYTE, null); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x, 0); gl.viewport(0, 0, w, h); gl.bindTexture(gl.TEXTURE_2D, raw); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.uniform4f(K.u.u_p, ...a); gl.uniform4f(K.u.u_q, ...b); gl.uniform4f(K.u.u_h, ...P[4]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); });
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null); S.tex.set(i, t); while (S.tex.size > S.cap) { const [k, x] = S.tex.entries().next().value; GLX.free(x); S.tex.delete(k); } return true; },
-      read(S, i, t, x, y) { gl.bindFramebuffer(gl.FRAMEBUFFER, fb); const k = S.tex.get(i), g = (tx, w, h) => { gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); gl.readPixels(clamp(Math.floor(x * w), 0, w - 1), clamp(Math.floor(y * h), 0, h - 1), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rd); return [rd[0] / 255, rd[1] / 255, rd[2] / 255]; }; const us = S.us, a = g(k.m, us ? 1750 : 2048, us ? 1142 : 1664), b = g(k.s, us ? 875 : 512, us ? 571 : 416); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return [a[0], a[1], ...b]; },
-      draw(mat) {
-        const pick = [], h = shown(US), a = AREA && shown(AREA); if (a && !covers(AREA) && h) pick.push([US, h, 0]); if (a) pick.push([AREA, a, covers(AREA) ? 0 : 1]); else if (h) pick.push([US, h, 0]); if (!pick.length) return false;
-        gl.useProgram(D.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, quad); attr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
-        const u = D.u, bind = (n, t, k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(n, k); }, z = map.getZoom(), mo = J.motion;
-        gl.uniformMatrix4fv(u.u_m, false, mat); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform1f(u.u_mode, smooth ? 0 : 1); gl.uniform1f(u.u_z, z); gl.uniform1f(u.u_k, T <= 0 ? 0.11 : 0.11 - 0.06 * Math.min(1, T / 30)); gl.uniform4f(u.u_mv, mo.gw, mo.gh, mo.cols, mo.scale); gl.uniform2f(u.u_mc, mo.every, mo.n); bind(u.u_v, mv, 4); bind(u.u_l, lt, 5);
-        for (const [S, [i, f], e] of pick) { const A = S.get(i), B = S.get(i + 1), us = S === US; bind(u.u_a, A.m, 0); bind(u.u_b, B.m, 1); bind(u.u_as, A.s, 2); bind(u.u_bs, B.s, 3); gl.uniform2f(u.u_sz, us ? 1750 : 2048, us ? 1142 : 1664); gl.uniform4f(u.u_r, us ? 0 : S.x, us ? 0 : S.y, us ? 1 : J.areas.w, us ? 1 : J.areas.h); gl.uniform1f(u.u_f, f); gl.uniform1f(u.u_t, (i + f) / mo.every); gl.uniform1f(u.u_edge, e); gl.uniform1f(u.u_soft, clamp((z - (us ? 4.6 : 6.6)) / 1.6, 0, 1)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-        gl.activeTexture(gl.TEXTURE0); return true; } };
-  },
-  prerender() { if (lutOld) { lutOld = false; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); } const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const S of new Set(all)) if (S) for (let k = 0; k < 2 && S.queue.length; k++) GLX.take(S); if (all.some((S) => S && S.queue.length)) map.triggerRepaint(); },
-  render(gl, m) { if (GLX.draw(m)) { fc++; if (!ready) { ready = performance.now() - T0; $('wait').remove(); start(); } } } });
-// the keys drawn for a set: at the moment shown, or, while those open, the open pair nearest to it (when dragging, so the map always answers)
-function shown(S) {
-  const p = at(S, T); if (p) return p; const x = (T - J.first) / J.step; let b = null; for (const i of S.tex.keys()) if (S.tex.has(i + 1)) { const d = Math.abs(i + 0.5 - x); if (!b || d < b[0]) b = [d, i]; } return b && b[0] < 14 ? [b[1], x > b[1] ? 0.999 : 0] : null;
-}
-function covers(S) { const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1]; return A.x >= R[0] + S.x * w && B.x <= R[0] + (S.x + J.areas.w) * w && A.y >= R[1] + S.y * h && B.y <= R[1] + (S.y + J.areas.h) * h; }
-// ---- the bar
-let lm = null;
-function labels() {
-  const p = (T - J.first) / (last() - J.first) * 100; $('knob').style.left = p + '%'; const m = Math.round(T); if (m === lm) return; lm = m; const d = new Date(Date.parse(J.issued) + m * 60e3), h = Math.floor(m / 60), tk = $('track');
-  $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); $('when').textContent = m === 0 ? 'Latest radar' : m < 0 ? `${-m} min ago` : m < 60 ? `In ${m} min` : `In ${h} h${m % 60 ? ` ${m % 60} min` : ''}`; tk.setAttribute('aria-valuenow', m); tk.setAttribute('aria-valuetext', `${$('clock').textContent}, ${$('when').textContent}`); alSet(); if (popV && (m % 3 === 0 || !playing)) spotNow();
-}
-function setPlay(on) { playing = on; held = 0; $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); if (map) map.triggerRepaint(); }
-function go(t) { T = clamp(t, J.first, last()); labels(); map.triggerRepaint(); }
-function start() { labels(); setPlay(!matchMedia('(prefers-reduced-motion: reduce)').matches); }
-{ const tk = $('track'); let was = false, pid = null; const to = (e) => { const r = tk.getBoundingClientRect(); go(J.first + clamp((e.clientX - r.left) / r.width, 0, 1) * (last() - J.first)); };
-  tk.addEventListener('pointerdown', (e) => { if (!J || !GLX) return; pid = e.pointerId; tk.setPointerCapture(pid); was = playing; dragging = true; to(e); }); tk.addEventListener('pointermove', (e) => { if (dragging && e.pointerId === pid) to(e); });
-  for (const n of ['pointerup', 'pointercancel']) tk.addEventListener(n, () => { if (dragging) { dragging = false; if (popV) spotNow(); if (was) setPlay(true); } });
-  tk.addEventListener('keydown', (e) => { const k = { ArrowLeft: -3, ArrowRight: 3, PageDown: -30, PageUp: 30 }[e.key]; if (k) { e.preventDefault(); setPlay(false); go(T + k); } else if (e.key === 'Home') go(J.first); else if (e.key === 'End') go(last()); }); }
-$('play').onclick = () => setPlay(!playing); $('speed').onclick = () => { const s = [0.5, 1, 2, 4]; speed = s[(s.indexOf(speed) + 1) % 4]; $('speed').textContent = (speed === 0.5 ? '\u00bd' : speed) + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${speed} times`); };
-$('col').onclick = () => { smooth = !smooth; $('col').setAttribute('aria-pressed', smooth); $('col').textContent = smooth ? 'Smooth colors' : 'Banded colors'; map.triggerRepaint(); };
-$('dark').onclick = () => { dark = !dark; $('dark').setAttribute('aria-pressed', dark); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; const old = [US, ...kept.values()]; old.forEach((s) => { s.drop(); s.gone = false; }); if (PEND) { PEND.US.drop(); if (PEND.A) PEND.A.drop(); PEND = null; } lutOld = true; map.setStyle(STYLE(), { diff: false }); map.once('styledata', () => { const w = setInterval(() => { if (map.isStyleLoaded()) { clearInterval(w); dress(); } }, 40); }); };
-// ---- a spot: what falls there at the moment the loop shows, read from the map's own pictures, and its forecast from the same service as the site
-async function spot(e) {
-  if (pop) pop.remove(); const { lat, lng } = e.lngLat, p = pop = new maplibregl.Popup({ maxWidth: '290px', closeOnClick: false, focusAfterOpen: false }).setLngLat(e.lngLat).setHTML('<div class="at" id="at"></div><div id="als"></div><div id="wx" class="m">Loading the forecast</div>').addTo(map); popV = { lat, lng, tl: null }; const me = popV; p.on('close', () => { if (pop === p) { pop = null; popV = null; } }); spotNow();
-  const F = fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.text()).then((x) => x.split('\n').filter(Boolean).map(JSON.parse).find((l) => l.k === 'tl')).then((x) => x && x.v).catch(() => null), N = fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.json()).then((r) => { const a = r.address || {}; return a.city || a.town || a.village || a.county || null; }).catch(() => null);
-  const [v, n] = await Promise.all([F, N]); if (popV !== me) return; const w = v && v.now, d = v && v.days[0] || {}, r = (x) => x == null ? '-' : Math.round(x) + '&deg;'; me.tl = v; $('wx').className = ''; $('wx').innerHTML = w ? `<b>${esc(n || `${lat.toFixed(2)}, ${lng.toFixed(2)}`)}</b><br>Now ${r(w.temp)}, ${esc((w.word || '').toLowerCase())}<br><span class="m">${[d.hi != null && `High ${r(d.hi)}`, d.lo != null && `Low ${r(d.lo)}`].filter(Boolean).join(', ')}</span>` : 'No forecast for this spot.'; spotNow();
-}
-function spotNow() {
-  const el = $('at'); if (!el || !popV) return; const al = alAt([popV.lng, popV.lat]), day = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }), ah = al.map((a) => `<div class="al" style="--a:${alCol(a)}"><b>${esc(a.e)}</b><br><span class="m">Until ${esc(day(a.end))}</span></div>`).join(''); if (popV.ah !== ah) { popV.ah = ah; $('als').innerHTML = ah; }
-  const c = maplibregl.MercatorCoordinate.fromLngLat([popV.lng, popV.lat]), R = GLX.rect, X = (c.x - R[0]) / (R[2] - R[0]), Y = (c.y - R[1]) / (R[3] - R[1]), S = AREA && at(AREA, T) && X > AREA.x && X < AREA.x + J.areas.w && Y > AREA.y && Y < AREA.y + J.areas.h ? AREA : US, p = at(S, T); if (!p || X < 0 || Y < 0 || X > 1 || Y > 1) return;
-  const g = GLX.read(S, p[1] < 0.5 ? p[0] : p[0] + 1, 0, S === US ? X : (X - S.x) / J.areas.w, S === US ? Y : (Y - S.y) / J.areas.h), dbz = g[0] * 75, hail = g[4] > 0.25 && dbz >= 40, k = g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', lv = k === 'snow' ? [20, 30] : [30, 40], how = dbz >= lv[1] ? 'Heavy' : dbz >= lv[0] ? 'Moderate' : 'Light', t = Date.parse(J.issued) + T * 60e3, h = popV.tl && popV.tl.hours.find((x) => t >= x.t && t < x.t + 36e5);
-  el.innerHTML = `<b>${$('clock').textContent}</b> ${g[1] < 0.1 ? 'Dry' : (g[1] < 0.5 && T > 15 ? 'Possible ' + how.toLowerCase() : how) + ' ' + (k === 'ice' ? 'freezing rain or sleet' : k) + (hail && k === 'rain' ? ' with hail' : '')}${h ? `<br><span class="m">${h.pop}% chance in this hour</span>` : ''}`; map.triggerRepaint();
-}
-const NWS_COL = { 'tornado warning': '#ff0000', 'extreme wind warning': '#ff8c00', 'severe thunderstorm warning': '#ffa500', 'flash flood warning': '#8b0000',
-  'flash flood statement': '#8b0000', 'severe weather statement': '#00ffff', 'hurricane warning': '#dc143c', 'tropical storm warning': '#b22222', 'storm surge warning': '#b524f7',
-  'blizzard warning': '#ff4500', 'ice storm warning': '#8b008b', 'winter storm warning': '#ff69b4', 'lake effect snow warning': '#008b8b', 'high wind warning': '#daa520',
-  'extreme heat warning': '#c71585', 'excessive heat warning': '#c71585', 'extreme cold warning': '#0000ff', 'wind chill warning': '#b0c4de', 'red flag warning': '#ff1493',
-  'flood warning': '#00ff00', 'coastal flood warning': '#228b22', 'hard freeze warning': '#9400d3', 'freeze warning': '#483d8b', 'dust storm warning': '#ffe4c4',
-  'tornado watch': '#ffff00', 'severe thunderstorm watch': '#db7093', 'flash flood watch': '#2e8b57', 'flood watch': '#2e8b57', 'hurricane watch': '#ff00ff',
-  'tropical storm watch': '#f08080', 'storm surge watch': '#db7ff7', 'winter storm watch': '#4682b4', 'high wind watch': '#b8860b', 'extreme heat watch': '#800000',
-  'excessive heat watch': '#800000', 'extreme cold watch': '#5f9ea0', 'wind chill watch': '#5f9ea0', 'fire weather watch': '#ffdead', 'freeze watch': '#00ffff', 'hard freeze watch': '#4169e1',
-  'winter weather advisory': '#7b68ee', 'wind advisory': '#d2b48c', 'lake wind advisory': '#d2b48c', 'heat advisory': '#ff7f50', 'cold weather advisory': '#afeeee',
-  'wind chill advisory': '#afeeee', 'frost advisory': '#6495ed', 'dense fog advisory': '#708090', 'dense smoke advisory': '#f0e68c', 'freezing rain advisory': '#da70d6',
-  'flood advisory': '#00ff7f', 'coastal flood advisory': '#7cfc00', 'blowing dust advisory': '#bdb76b', 'air quality alert': '#808080', 'special weather statement': '#ffe4b5',
-  'hazardous weather outlook': '#eee8aa', 'hydrologic outlook': '#90ee90', 'beach hazards statement': '#40e0d0', 'rip current statement': '#40e0d0' };
-// ---- alerts: the same list, zones and colors as the live map; those in effect at the moment shown. Which are drawn is a state of the shapes, so nothing is rebuilt while the loop plays
-const AL = { on: true, list: [], zones: null, at: -1e9, key: '', set: {}, by: {}, busy: false }, KINDS = ['z', 'f', 'c'], sigOf = (n) => /warning/i.test(n) ? 3 : /watch/i.test(n) ? 2 : /advisory|alert/i.test(n) ? 1 : 0;
-const alCol = (a) => NWS_COL[a.e.toLowerCase()] || ['#6b7a88', '#c59a00', '#e07800', '#d0202e'][sigOf(a.e)], alRank = (a) => sigOf(a.e) * 10 + ({ Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 }[a.s] || 0), alNow = () => Date.parse(J.issued) + T * 60e3, alIn = (a, t) => (!a.on || Date.parse(a.on) <= t) && (!a.end || Date.parse(a.end) > t);
-async function alLoad() {
-  if (AL.busy || performance.now() - AL.at < 110e3) return; AL.busy = true;
-  try { if (!AL.zones) AL.zones = await (await fetch(DATA + 'alerts/zones.json')).json(); const d = await (await fetch(API + '/v1/alerts')).json(); AL.list = (d.a || []).filter((a) => !/outlook/i.test(a.e) && Date.parse(a.end || 0) > Date.now()); AL.at = performance.now(); alLayers(); } catch (e) { console.warn('alerts', e); AL.at = performance.now() - 90e3; } AL.busy = false;
-}
-function alLayers() {
-  if (!map || !map.getLayer('radar') || !AL.zones) return; const sym = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id, C = ['to-color', ['coalesce', ['feature-state', 'c'], 'rgba(0,0,0,0)']], op = dark ? 0.1 : 0.08;
-  const add = (id, src, w) => { map.addSource(id, src); const L = src.type === 'vector' ? { 'source-layer': id[3] } : {}, sort = src.type === 'vector' ? {} : { 'sort-key': 1 }; map.addLayer({ id: id + '-fill', type: 'fill', source: id, ...L, layout: sort['sort-key'] ? { 'fill-sort-key': ['get', 'r'] } : {}, paint: { 'fill-color': C, 'fill-opacity': op } }, 'radar'); map.addLayer({ id: id + '-line', type: 'line', source: id, ...L, layout: { 'line-join': 'round', ...(sort['sort-key'] ? { 'line-sort-key': ['get', 'r'] } : {}) }, paint: { 'line-color': C, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, w[0], 8, w[1]] } }, sym); };
-  if (!map.getSource('al-poly')) { AL.set = {}; for (const k of KINDS) add('al-' + k, { type: 'vector', tiles: [`${DATA}${AL.zones.base}${k}/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: AL.zones.maxzoom || 8, promoteId: 'id' }, [0.6, 1.4]); add('al-poly', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }, [1.6, 2.8]); }
-  map.getSource('al-poly').setData({ type: 'FeatureCollection', features: AL.list.map((a, i) => a.g && { type: 'Feature', id: i + 1, geometry: a.g, properties: { i, r: alRank(a) } }).filter(Boolean) }); AL.key = null; alSet();
-}
-function alSet() {
-  if (!map || !map.getSource('al-poly')) return; const t = alNow(), key = AL.on + AL.list.map((a, i) => (alIn(a, t) ? i : '')).join(); if (key === AL.key) return; AL.key = key; const want = {}, top = {}; AL.by = {};
-  if (AL.on) AL.list.forEach((a, i) => { if (!alIn(a, t)) return; if (a.g) want['poly|' + (i + 1)] = alCol(a); for (const k of KINDS) for (const id of a[k] || []) { const n = k + '|' + id; (AL.by[n] = AL.by[n] || []).push(i); if (top[n] == null || alRank(a) > alRank(AL.list[top[n]])) { top[n] = i; want[n] = alCol(a); } } });
-  const st = (n, c) => { const [k, id] = n.split('|'), f = { source: 'al-' + k, id: k === 'poly' ? +id : id }; if (k !== 'poly') f.sourceLayer = k; map.setFeatureState(f, { c }); };
-  for (const n in AL.set) if (!(n in want)) st(n, null); for (const n in want) if (AL.set[n] !== want[n]) st(n, want[n]); AL.set = want;
-  for (const k of [...KINDS, 'poly']) for (const e of ['fill', 'line']) map.setLayoutProperty(`al-${k}-${e}`, 'visibility', AL.on && AL.list.some((a) => (k === 'poly' ? a.g : (a[k] || []).length)) ? 'visible' : 'none');
-}
-// the alerts in effect at a spot at the moment shown, the most serious first
-function alAt(p) {
-  if (!AL.on || !map.getSource('al-poly')) return []; const hit = new Set(), t = alNow(), L = [...KINDS, 'poly'].map((k) => `al-${k}-fill`).filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none'); if (!L.length) return [];
-  for (const f of map.queryRenderedFeatures(map.project(p), { layers: L })) { if (f.source === 'al-poly') hit.add(f.properties.i); else for (const i of AL.by[f.source[3] + '|' + f.properties.id] || []) hit.add(i); } return [...hit].map((i) => AL.list[i]).filter((a) => a && alIn(a, t)).sort((a, b) => alRank(b) - alRank(a));
-}
-$('alb').onclick = () => { AL.on = !AL.on; $('alb').setAttribute('aria-pressed', AL.on); alSet(); if (popV) spotNow(); };
-// ---- the map under it: the site's colors
-const STYLE = () => `https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}`;
-function dress() {
-  const d = dark, set = (id, k, v) => { if (map.getLayer(id)) map.setPaintProperty(id, k, v); }; set('water', 'fill-color', d ? 'rgb(26,42,64)' : 'rgb(182,205,226)'); set('waterway', 'line-color', d ? 'rgb(34,52,76)' : 'rgb(168,196,222)'); set('park', 'fill-color', d ? 'rgb(22,36,25)' : 'rgb(216,232,208)'); set('landcover_wood', 'fill-color', d ? 'rgba(38,66,40,0.45)' : 'rgba(150,190,130,0.35)'); set('landcover_wood', 'fill-opacity', 1);
-  if (d) for (const l of map.getStyle().layers) if (l.type === 'line' && /^(highway|road|tunnel|bridge|railway)/.test(l.id)) set(l.id, 'line-color', 'rgba(150,168,186,0.22)');      // black roads would cut through the radar
-  if (!map.getSource('dem')) map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14, tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] });
-  if (!map.getLayer('hillshade')) map.addLayer({ id: 'hillshade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 8, 0.5, 14, 0.3], 'hillshade-shadow-color': d ? 'rgba(0,0,0,1)' : 'rgba(60,66,78,0.7)', 'hillshade-highlight-color': d ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.7)', 'hillshade-accent-color': d ? 'rgba(0,0,0,0.3)' : 'rgba(70,78,90,0.15)' } }, map.getLayer('building') ? 'building' : undefined);
-  if (map.getLayer('water')) map.moveLayer('water', map.getLayer('building') ? 'building' : undefined);      // over the shading, so the sea floor does not show
-  const first = map.getStyle().layers.find((l) => l.type === 'symbol'); for (const l of map.getStyle().layers) if (l.type === 'symbol' && l.layout && l.layout['text-field']) { set(l.id, 'text-color', d ? '#f4f7fa' : '#0e1620'); set(l.id, 'text-halo-color', d ? 'rgba(8,12,17,0.95)' : 'rgba(255,255,255,0.95)'); set(l.id, 'text-halo-width', 1.8); }
-  if (!map.getLayer('radar')) map.addLayer(LAYER(), first && first.id); alLayers(first && first.id); choose();
-}
-const ML = { js: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js', 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj'], css: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css', 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V'] };
-let MOTION, lutOld = false, motionNew = false;
-async function main() {
-  if (!('VideoDecoder' in window)) throw new Error('this browser is too old for the test (it needs WebCodecs)');
-  const add = (tag, x) => new Promise((ok, no) => { const e = document.createElement(tag); Object.assign(e, x); e.crossOrigin = 'anonymous'; e.onload = ok; e.onerror = no; document.head.append(e); }), ml = Promise.all([add('link', { rel: 'stylesheet', href: ML.css[0], integrity: ML.css[1] }), add('script', { src: ML.js[0], integrity: ML.js[1] })]);
-  if (!(await VideoDecoder.isConfigSupported({ codec, codedWidth: 3072, codedHeight: 1664 }).catch(() => ({}))).supported) throw new Error('this browser cannot open the video');
-  const v = await (await fetch(`${DATA}radar/video/latest.json?t=${Math.floor(Date.now() / 15000)}`)).json(), P = await run(v.keys, 0); J = P.J; US = P.US; MOTION = P.motion; looked = performance.now(); bar(); US.group(Math.floor(-J.first / J.step / J.gop)).catch(() => {}); await ml;
-  map = new maplibregl.Map({ container: 'map', style: STYLE(), center: [-97, 38.8], zoom: innerWidth < 600 ? 3.1 : 4, minZoom: 2, maxZoom: 16, dragRotate: false, pitchWithRotate: false, fadeDuration: 150, attributionControl: { compact: true, customAttribution: 'Radar: NOAA MRMS' } });
-  map.touchZoomRotate.disableRotation(); map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right'); map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
-  map.once('styledata', () => { dress(); alLoad(); requestAnimationFrame(step); }); map.on('error', (e) => { if (!(e.sourceId && e.sourceId.startsWith('al-') && e.error && e.error.status === 404)) console.error(e.error || e); }); map.on('move', choose); map.on('click', spot);
-}
-main().catch((e) => { const w = $('wait'); if (w) w.textContent = 'The radar could not be loaded: ' + (e && e.message || 'check the connection'); console.error(e); });
-</script>
+<header id="hdr">
+  <div id="hdrrow" class="wrap">
+    <a id="brand" href="/"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b6bcb"/><stop offset="1" stop-color="#14a89a"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="16" r="2.6" fill="#fff"/><path d="M16 16L22.4 9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>WeatherWatcher</a>
+    <button id="placeBtn" type="button" aria-expanded="false" aria-controls="searchbar" title="Change the place"><span id="place">Choose a place</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+    <button id="hAlert" type="button" hidden></button>
+    <div id="today" hidden aria-label="Current conditions">
+      <svg id="nowIc" class="ic" aria-hidden="true"><use href="#i-cloud"/></svg><span id="nowT"></span>
+      <div class="tcell" id="nowA"><span id="nowCond"></span><span id="nowSub"></span></div>
+    </div>
+    <div class="hdrbtns">
+      <button class="tbtn ib" id="searchIc" type="button" aria-label="Search a place" aria-controls="searchbar"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button class="tbtn ib" id="setBtn" type="button" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.7a7 7 0 0 1 0 1.9l2 1.7-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6a7 7 0 0 1-1.7-.9l-2.5.9-1.7-2.9 2-1.7a7 7 0 0 1 0-1.9l-2-1.7 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 8.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z" transform="translate(0 1)"/></svg></button>
+    </div>
+    <div id="settings" class="pop" hidden role="dialog" aria-label="Settings">
+      <h4>Units</h4>
+      <div class="seg" data-set="units"><button type="button" data-v="us">&deg;F, mph, in</button><button type="button" data-v="si">&deg;C, km/h, mm</button></div>
+      <h4>Theme</h4>
+      <div class="seg" data-set="theme"><button type="button" data-v="auto">Auto</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div>
+      <h4>Radar map</h4>
+      <label class="tog">Satellite imagery <input type="checkbox" id="setSat"></label>
+      <label class="tog">Motion arrows <input type="checkbox" id="setArrows"></label>
+      <label class="tog">Color-vision-safe radar colors <input type="checkbox" id="setPalette"></label>
+    </div>
+  </div>
+  <nav id="secnav" class="wrap" aria-label="Views"><a href="#" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></a><a href="#radar" data-view="radar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></a><a href="#week" data-view="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></a><a href="#almanac" data-view="almanac"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></a></nav>
+  <div id="searchbar" hidden role="dialog" aria-label="Change the place">
+    <form id="search" role="search">
+      <input id="q" type="search" placeholder="City, address or ZIP code" aria-label="Search a place" autocomplete="off">
+    </form>
+    <button id="loc" class="plrow" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 0-6 6c0 4.5 6 10 6 10s6-5.5 6-10a6 6 0 0 0-6-6z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="8" r="2.2" fill="currentColor"/></svg>Use my location</button>
+    <div id="recent" aria-label="Your places"></div>
+  </div>
+  <div id="busy" hidden role="status" aria-label="Updating the forecast"></div>
+</header>
+<main class="wrap">
+  <p id="msg" hidden></p>
+  <div id="alerts"></div>
+
+  <div id="top">
+    <div id="intro" class="card" hidden>
+      <p style="margin:0">Forecasts for any place in the United States: the next hours, each day of the week, and live radar with a 6-hour forecast. Search for a place or use your location.</p>
+    </div>
+    <section id="now" class="card" hidden aria-label="Today">
+      <div id="nowMain">
+        <div id="hero"><svg id="heroIc" class="ic" aria-hidden="true"></svg><span id="heroT"></span><div id="heroA"><b id="heroCond"></b><div id="heroHL"></div></div></div>
+        <p id="recFlag" hidden></p>
+        <p id="headline"></p>
+        <div id="rainStrip" hidden></div>
+        <p id="todayLines"></p>
+        <div id="aheadBox" hidden><h3>Coming up</h3><ul id="ahead"></ul></div>
+      </div>
+      <div id="nowFacts"></div>
+      <p class="note" id="nowNote"></p>
+    </section>
+
+  </div>
+
+  <section id="next" class="card" hidden aria-label="Next 24 hours">
+    <div class="nexthead"><span class="nh"><h2>Next 24 hours</h2><button class="infob" type="button" data-pop="infoNext" aria-expanded="false" aria-controls="infoNext" aria-label="About this chart">i</button></span><button class="tbtn" id="moreBtn2" type="button" aria-pressed="false">More details</button></div>
+    <div id="infoNext" class="pop" hidden></div>
+    <div id="nextStrip"><div id="nextLabels" aria-hidden="true"></div><div id="nextHours"></div></div>
+  </section>
+  <div id="almv">
+    <details id="almSrc" hidden><summary></summary><ul></ul></details>
+    <p id="almMsg" class="card" hidden></p>
+    <section id="clim" class="card" hidden aria-label="Records for this date"></section>
+    <section id="alWeek" class="card" hidden aria-label="This week"></section>
+    <section id="alMonth" class="card" hidden aria-label="This month"></section>
+    <section id="alYear" class="card" hidden aria-label="This year"></section>
+    <section id="alStreak" class="card" hidden aria-label="Streaks"></section>
+    <section id="pclim" class="card" aria-label="Climate"></section>
+  </div>
+  <section id="mapview" aria-label="Radar map">
+    <div id="map" role="application" aria-label="Radar map"></div>
+    <aside id="skicard" class="panel" aria-label="Ski area" hidden></aside><i id="skitip" aria-hidden="true" hidden></i><aside id="alcard" class="panel" aria-label="Alerts" hidden></aside><i id="altip" aria-hidden="true" hidden></i><aside id="pkcard" class="panel" aria-label="Chosen spot" hidden></aside><i id="pktip" aria-hidden="true" hidden></i>
+    <div id="mapwait">Loading the radar map</div>
+    <div id="mtop">
+      <div id="mhead" class="panel">
+        <div id="mtop1"><div id="layers" role="group" aria-label="Map layer"><button type="button" data-layer="precip" aria-pressed="true">Precipitation</button><button type="button" data-layer="clouds" aria-pressed="false">Clouds</button><button type="button" data-layer="snow" aria-pressed="false">Snow</button></div><button type="button" id="legBtn" aria-expanded="true" aria-controls="mhead" title="Hide the legend" aria-label="Hide the legend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+        <div id="mtrow"><div><b id="mtitle">Precipitation</b><span id="sub"></span></div><button type="button" id="alBtn" aria-pressed="true" title="Hide alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6 21.6 20H2.4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 9.6v4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor"/></svg>Alerts</button><button type="button" id="skiBtn" aria-pressed="false" title="Show ski areas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19.5 9 7.5l3.6 6 2.4-3.6 6.5 9.6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>Ski areas</button></div>
+        <div id="ptype" aria-hidden="true"><span>Rain</span><div class="pbar" id="rscale"></div><span>Snow</span><div class="pbar" id="sscale"></div><span title="Freezing rain, freezing drizzle or sleet">Ice</span><div class="pbar" id="iscale"></div>
+          <span></span><div id="plevels"><span>Light</span><span>Moderate</span><span>Heavy</span></div><span>Hail</span><div class="pbar" id="hscale"></div></div>
+        <div id="cloudrow" aria-hidden="true"><span id="crlab">Cloud tops</span><div id="cscale"></div><span class="sl" id="crsl">low to high</span></div>
+        <div id="snowwhen"></div>
+        <div id="snowpick"><div class="seg" role="group" aria-label="Snow map"><button type="button" data-k="depth">On the ground</button><button type="button" data-k="past">Past</button><button type="button" data-k="next">Forecast</button></div><div class="seg" id="snowhrs" role="group" aria-label="Hours"><button type="button" data-h="24">24 h</button><button type="button" data-h="48">48 h</button><button type="button" data-h="72">72 h</button></div></div>
+        <div id="snowscale" aria-hidden="true"><div id="snbar"></div><div id="snlab"></div></div>
+        <div id="snowhere"></div>
+      </div>
+      <div id="mtools">
+        <button class="mb" id="home" type="button" aria-label="National view" title="National view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 12h17M12 3.5c2.6 2.6 3.6 5.5 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.5-3.6-8.5s1-5.9 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <button class="mb" id="zin" type="button" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <button class="mb" id="zout" type="button" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <button class="mb" id="fullBtn" type="button" aria-label="Full screen" title="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="fullPath" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+    </div>
+    <div id="notice" class="panel" hidden></div>
+    <div id="mbottom">
+      <div id="timeline" class="panel">
+        <button class="btn" id="play" type="button" aria-label="Play or pause">&#9654;</button>
+        <button class="btn" id="speed" type="button" aria-label="Playback speed 1 times">1&times;</button>
+        <button class="btn" id="toNow" type="button">Now</button>
+        <input id="slider" type="range" min="-60" max="90" value="0" step="0.1" aria-label="Time">
+        <div id="time"><b id="tlabel">-</b><span id="tclock"></span></div>
+      </div>
+      <div id="mcredit"><span id="radcredit">Radar: NOAA MRMS. </span><span id="goescredit">Satellite: NOAA GOES-19 and GOES-18. </span><span id="snowcredit">Snow: NOAA NOHRSC (SNODAS, National Snowfall Analysis), NOAA National Blend of Models. Ski areas: OpenSkiMap. </span><span id="alcredit">Alerts: NWS. </span><span id="satcredit" hidden>Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" rel="noopener">USGS The National Map</a>, USDA NAIP. </span>Map: <a href="https://openfreemap.org" rel="noopener">OpenFreeMap</a>, <a href="https://openmaptiles.org" rel="noopener">OpenMapTiles</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</div>
+    </div>
+  </section>
+
+  <section id="weekrows" class="card" hidden aria-label="The next 7 days"><h2>Next 7 days</h2><div id="wrows"></div></section>
+  <section id="weekcard" class="card" hidden aria-label="The next 7 days">
+    <div class="nexthead"><span class="nh"><h2>Next 7 days</h2><button class="infob" type="button" data-pop="infoWeek" aria-expanded="false" aria-controls="infoWeek" aria-label="About this chart">i</button></span></div>
+    <div id="infoWeek" class="pop" hidden></div>
+    <div id="weekgrid"></div>
+  </section>
+
+  <section id="hourscard" class="card" hidden aria-label="Hour by hour">
+    <div id="chips" role="group" aria-label="Day"></div>
+    <div id="striphead"><h3 id="dayTitle" aria-live="polite"></h3>
+      <button class="infob" type="button" data-pop="info" aria-expanded="false" aria-controls="info" aria-label="About this chart">i</button>
+      <span class="sright"><button class="tbtn" id="moreBtn" type="button" aria-pressed="false">More details</button>
+      <span class="arrows"><button class="arrow" id="prevH" type="button" aria-label="Earlier hours">&#8249;</button><button class="arrow" id="nextH" type="button" aria-label="Later hours">&#8250;</button></span></span>
+    </div>
+    <div id="info" class="pop" hidden></div>
+    <div id="strip">
+      <div id="rowlabels" aria-hidden="true"></div>
+      <div id="hours" tabindex="0" aria-label="Hourly forecast. Drag, or use the arrow keys, to move through the week."></div>
+    </div>
+    <div id="railrow" aria-hidden="true"><span></span><div id="rail"><div id="raildays"></div><div id="thumb"></div></div></div>
+    <div id="daydetail"><div><p id="daySum"></p><div id="dayHz"></div><div class="facts" id="dayFacts"></div></div><div id="dayText"></div></div>
+  </section>
+
+  <footer>
+    <div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div>
+    <p class="credits"><a href="/about/">About</a> &middot; Forecast data: NOAA National Blend of Models and National Weather Service. Radar: NOAA MRMS. Satellite: NOAA GOES. Climate records: NOAA ACIS.</p>
+  </footer>
+</main>
+<nav id="tabbar" aria-label="Views"><button type="button" data-view="today" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Today</span></button><button type="button" data-view="radar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12L18.4 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span>Radar</span></button><button type="button" data-view="week" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.5 13.5h2M11 13.5h2M14.5 13.5h2M7.5 16.8h2M11 16.8h2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Week</span></button><button type="button" data-view="almanac" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-2-1.6-4.8-2.2-8-2v13c3.2-.2 6 .4 8 2 2-1.6 4.8-2.2 8-2v-13c-3.2-.2-6 .4-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 6.5v13" stroke="currentColor" stroke-width="2"/></svg><span>Almanac</span></button></nav>
+
+<noscript><p style="text-align:center">WeatherWatcher needs JavaScript.</p></noscript>
+<script src="/radar.js?v=r8"></script>
+<script src="/app.js?v=r8"></script>
 </body>
 </html>

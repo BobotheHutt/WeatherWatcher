@@ -63,6 +63,11 @@ against 0.316 and 0.185 against 0.197. A download that fails leaves the strength
 Build time (the owner: find the best technique, no loss of quality): 188 s to 112 s here. About a tenth of the country has echo, so the 1 km steps work on blocks of 64 pixels that can hold some (`blend`, `spans`); and each
 process draws and compresses whole groups of 12 keys (`group`), since threads in one program waited on each other. Against the version before, 8 keys: no pixel differs by more than 1 of 219, 0.002% by 1. Tried and left: faster
 compression presets (files 1.9 times larger for a tenth to a quarter less time). Not done: keeping the past hour's keys from run to run, 20 of about 150, about 10 s less what fetching them takes.
+**The new radar inside the real page (preview, 2026-12-23):** `/radar-test/` is now the site's own page (a copy of `site/index.html` with `site/radar.js` loaded before `app.js`; copy it again when index.html changes). `app.js` has hooks
+(`VID`, `vid()`) that do nothing on a page without radar.js; the main page has none. Only the Precipitation layer's picture is replaced: clouds, snow, ski areas, alerts, cards, arrows and full screen are app.js's. Differences the
+owner asked for: smooth colors, brighter ones on the dark map (the legend too), no sea floor; the card of a double click says what falls there at the moment shown. The page holds every view to one run: the newest manifest whose radar has its
+video (`latest.json` names a manifest `rev`), unless the video is over 15 minutes behind. An old browser gets a message, no fallback (the owner). To go live: load radar.js on index.html (and the place pages), then
+stop making the frames only the old map drew. Summer storms after that (the owner).
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2

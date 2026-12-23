@@ -51,7 +51,9 @@ const S = {
 };
 try { S.loc = JSON.parse(store.get('ww.loc') || 'null'); if (!S.loc || !isFinite(S.loc.lat) || !isFinite(S.loc.lon)) S.loc = null; } catch (e) { S.loc = null; }
 // a place page (/weather/<slug>/) carries its place, so its address can be shared and found by search engines
-const PAGE = window.WW_PLACE || null, BASE = location.pathname.startsWith('/preview/') ? '/preview/' : '/';
+const PAGE = window.WW_PLACE || null, BASE = (location.pathname.match(/^\/(preview|radar-test)\//) || ['/'])[0];
+// the radar loop as video (radar.js), on a page that loads it before this script; null elsewhere, where the map draws the frames below. On for the Precipitation layer only
+const VID = typeof VR === 'undefined' ? null : VR, vid = () => !!VID && S.layer === 'precip' && !S.raw;
 if (PAGE) { S.loc = { lat: PAGE.lat, lon: PAGE.lon, name: `${PAGE.name}, ${PAGE.st}`, slug: PAGE.slug }; store.set('ww.loc', JSON.stringify(S.loc)); }
 let PIDX = null;   // [slug, lat, lon, name] of every place page, read once, when a search needs it
 const slugOf = (s) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -1248,8 +1250,9 @@ function clearUrls() { for (const k in S.urls) S.urls[k].then(URL.revokeObjectUR
 let metaReq = null;
 function getMeta() { if (!metaReq) metaReq = getMeta1().finally(() => { metaReq = null; }); return metaReq; }
 async function getMeta1() {
-  const r = await fetch(`${API}/v1/manifest`); if (!r.ok) throw new Error('meta ' + r.status);
-  const meta = await r.json();
+  let meta;
+  if (VID) { meta = await VID.manifest(); VID.want(meta); }
+  else { const r = await fetch(`${API}/v1/manifest`); if (!r.ok) throw new Error('meta ' + r.status); meta = await r.json(); }
   if (S.meta && (meta.rev || meta.issued) === version()) return false;
   prepMeta(meta);
   if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
@@ -1325,6 +1328,7 @@ async function stageCycle(meta) {
 // true when the new cycle can be drawn at T (in its minutes): the 4.4 km frames there and, at detail zoom, the 1 km tiles on screen
 function stageReady(meta, fineFrames, T) {
   if (S.layer !== 'precip' || !map) return true;
+  if (vid()) return VID.stage(meta);
   const F = framesOf(meta); T = Math.max(F[0].minutes, Math.min(F[F.length - 1].minutes, T));
   const q = coarseQuad(T, F); if (!q) return true;
   let ok = quadReady(q, S.level, meta);
@@ -1341,7 +1345,7 @@ function loadMap() {
   if (mapLoading) return mapLoading;
   const add = (tag, attrs) => new Promise((ok, err) => { const e = document.createElement(tag); Object.assign(e, attrs); e.crossOrigin = 'anonymous'; e.onload = ok; e.onerror = err; document.head.append(e); });
   mapLoading = Promise.all([add('link', { rel: 'stylesheet', href: MAPLIBRE.css[0], integrity: MAPLIBRE.css[1] }), add('script', { src: MAPLIBRE.js[0], integrity: MAPLIBRE.js[1] })])
-    .then(() => { startMap(); return radarCycle(true); })
+    .then(() => (VID ? VID.check() : null)).then(() => { startMap(); return radarCycle(true); })
     .catch(() => { mapLoading = null; $('mapwait').textContent = 'The map could not be loaded. Check the connection and try again.'; });
   return mapLoading;
 }
@@ -1415,6 +1419,10 @@ function tune() {
     'hillshade-shadow-color': d ? 'rgba(0,0,0,1)' : 'rgba(60,66,78,0.75)',
     'hillshade-highlight-color': d ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.7)',
     'hillshade-accent-color': d ? 'rgba(0,0,0,0.3)' : 'rgba(70,78,90,0.15)' } }, map.getLayer('building') ? 'building' : undefined);
+  if (VID) {          // the shading of the land under the water's fill, so the sea floor does not show; on the dark map light roads, since black ones cut through the radar
+    if (map.getLayer('water')) map.moveLayer('water', map.getLayer('building') ? 'building' : undefined);
+    if (d) for (const [id, c] of [['highway_minor', 'rgb(62,64,70)'], ['highway_major_casing', 'rgb(95,98,105)'], ['highway_major_inner', 'rgb(52,54,60)'], ['highway_path', 'rgb(55,57,62)']]) set(id, 'line-color', z('rgba(150,168,186,0.22)', c));
+  }
   const lay = map.getStyle().layers.find((l) => l.id === 'highway_minor');
   if (lay && !map.getLayer('minor_casing')) map.addLayer({ id: 'minor_casing', type: 'line', source: lay.source, 'source-layer': lay['source-layer'], filter: lay.filter, minzoom: 13,
     layout: lay.layout || {}, paint: { 'line-color': d ? 'rgb(30,31,34)' : 'rgb(196,196,196)', 'line-width': ['interpolate', ['exponential', 1.55], ['zoom'], 13, 2.8, 20, 23] } }, 'highway_minor');
@@ -1473,6 +1481,7 @@ const OVERLAY = {
       quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
     this.gl = gl; this.map = m;
   },
+  prerender(gl) { if (vid()) VID.pre(gl); },
   render(gl, matrix) {
     if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
     const P = this.prog, z = this.map.getZoom(), mid = (COORDS[0][0] + COORDS[1][0]) / 2;
@@ -1488,6 +1497,7 @@ const OVERLAY = {
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
     if (S.layer === 'clouds') { this.renderClouds(gl, matrix); return; }
+    if (vid()) { VID.render(gl, matrix); if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); return; }
     // more transparent when zoomed in: 0.82 at national view, 0.6 at zoom 9, 0.4 from zoom 15
     const op = z <= 5 ? 0.82 : z <= 9 ? 0.82 - (z - 5) / 4 * 0.22 : z <= 15 ? 0.6 - (z - 9) / 6 * 0.2 : 0.4;
     if (this.renderFine(gl, matrix, z, op)) return;
@@ -1734,7 +1744,7 @@ const OVERLAY = {
     const rest = lightOn ? fineTilesAll(dx).filter((t) => !draw.some((d) => d[0] === t) && !wait.includes(t)) : [];
     if (wait.length || rest.length) this.renderCoarse(gl, matrix, z, op, wait.concat(rest).map((t) => { const [x, y] = t.split('/').map(Number); return [x / n, y / n, (x + 1) / n, (y + 1) / n]; }));
   },
-  onRemove() { this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); PT.tex.clear(); PT.loading = {}; PT.blob.clear(); },
+  onRemove() { if (VID) VID.lost(); this.gl = null; this.fprog = null; this.cprog = null; this.sprog = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); this.sbuf = null; this.sbufKey = null; this.flut = null; this.flutKey = null; FN.tex.clear(); FN.flowTex.clear(); FN.empty = null; CT.tex.clear(); CT.flow.clear(); PT.tex.clear(); PT.loading = {}; PT.blob.clear(); },
 };
 // ---- 1 km files in the R2 bucket: each starts with an index, read first; then only the tiles on screen, by range requests ----
 const DETAIL_MIN = 6;                                   // the map zoom where the tiles take over from the 4.4 km image
@@ -2788,7 +2798,7 @@ function coarseProgram(gl) {
 }
 // with the view at rest: the index of every frame, the motion fields, and the compressed tiles on screen, nearest the current time first
 function prefetchFine() {
-  if (S.layer !== 'precip' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
+  if (vid() || S.layer !== 'precip' || !map || !OVERLAY.gl || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360), tok = FN.pf = (FN.pf || 0) + 1;
   // in the order the loop will play them from the current time (a new radar cycle brings a new forecast file, which playback reaches
   // within seconds), four frames at a time; a newer call (view moved, new cycle) replaces this one
@@ -2814,6 +2824,7 @@ function arrowsVis() {
   map.setLayoutProperty('motion', 'visibility', on ? 'visible' : 'none');
 }
 function restyle() {
+  if (VID) drawScale();
   if (F.data) renderAll();
   if (!map) return;
   clearUrls();
@@ -2872,14 +2883,19 @@ function pickCard() {
   const c = $('pkcard'), x = TMP.at; if (!x) return;
   const name = x.name ? esc(x.name) : x.out ? 'Outside the United States' : 'Finding the place…';
   c.innerHTML = `<div class="sk-h"><div class="sk-n"><h3>${name}</h3></div><button type="button" class="sk-x" aria-label="Close">&times;</button></div>`
-    + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || (x.wait ? '<div class="pk-load" role="status"><span>Loading the forecast</span><i class="pk-busy"></i></div>' : '<div class="pk-l">The forecast is not available here right now.</div>')}</div>`
+    + (VID ? '<div class="pk-l" id="pkAt" hidden></div>' : '') + `<div class="pk-r">${x.out ? 'Forecasts here cover the United States.' : pickWx(x) || (x.wait ? '<div class="pk-load" role="status"><span>Loading the forecast</span><i class="pk-busy"></i></div>' : '<div class="pk-l">The forecast is not available here right now.</div>')}</div>`
     + (x.ok ? `<div class="pk-b"><button type="button" class="tbtn pri" data-pk="keep">Make this my place</button></div>` : '');
-  c.hidden = false;
+  c.hidden = false; pickNow();
   c.onclick = (e) => {
     if (e.target.closest('.sk-x')) { pickClose(); return; }
     const b = e.target.closest('[data-pk]'); if (!b) return; const p = TMP.at; pickClose();
     setLocation(p.lat, p.lon, p.name, null, true);
   };
+}
+// with the video radar: what falls at the open card's spot at the moment the map shows
+function pickNow() {
+  TMP.now = 0; const el = $('pkAt'); if (!VID || !TMP.at || !el) return;
+  const w = vid() && !TMP.at.out ? VID.at(TMP.at.lat, TMP.at.lon) : ''; if (w) el.textContent = `${$('tlabel').textContent}: ${w}`; else if (vid() && !TMP.at.out) return; el.hidden = !w;
 }
 function pickClose() { TMP.at = null; TMP.seq++; $('pkcard').hidden = true; $('pkcard').innerHTML = ''; $('pktip').hidden = true; }
 function pickPlace() {      // beside the spot on wider screens (as the alert card); at the bottom on phones
@@ -2926,6 +2942,7 @@ function updateLabels() {
   $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% ${q}%, var(--model-bg) ${q}% 100%)`;
 }
 function preload() {
+  if (vid()) return;
   if (S.layer === 'clouds') { satPreload(); return; }
   if (S.layer === 'snow') return;
   const order = S.frames.map((f, i) => [Math.abs(f.minutes) + (f.minutes < 0 ? 1000 : 0), f]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
@@ -2956,6 +2973,7 @@ function setPlaying(on) {
 // Zoomed in, the loop holds more frames than are kept as textures (about 38 of ours, 58 images, 8 MB each), so on every pass they are made
 // again; the whole-country images are small and all are kept
 function readyAhead(T, n = 7) {
+  if (vid()) return VID.can(T);
   const P = precipFrames(), F = S.frames, go = (L, m, fn) => { if (!L.length) return true; let i = L.findIndex((f) => m(f) > T); if (i < 0) i = L.length; let ok = true; for (let j = i; j < i + n; j++) if (!fn(L[j % L.length])) ok = false; return ok; };
   const a = S.raw ? true : go(P, (f) => f.m, (f) => !!precipTex(S.level, f)), b = go(F, (f) => f.minutes, (f) => f.kind === 'hour' || !!coarseTex(S.level, f)); return a && b;
 }
@@ -2968,6 +2986,7 @@ function canAdvance(T) {
     const i = SAT.frames.indexOf(q.frames[3]); for (const f of SAT.frames.slice(i + 1, i + 3)) rd(f);
     return held(ok);
   }
+  if (vid()) return VID.can(T);
   if (S.layer === 'precip') readyAhead(T);
   const fineOn = S.meta.fine && map.getZoom() >= DETAIL_MIN && FN.frames.length && T <= FN.frames[FN.frames.length - 1].t + 0.01;
   if (!fineOn) {           // the 4.4 km or 17.6 km frames: the four being drawn and the motion; the next two start loading
@@ -3005,13 +3024,13 @@ function coarseDrawable(T) {      // as renderCoarse: the loaded frames around T
 // While the 2 to 6 hour frames play and in the pause at the end, nothing is drawn at 1 km: the frames that start the loop are made ready
 // again then (the texture budget cannot hold the whole hour, so they were given up on the way), as many as the budget holds.
 function prepStart() {
-  if (S.layer !== 'precip' || !map || !OVERLAY.gl || !S.meta || !S.meta.fine || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
+  if (vid() || S.layer !== 'precip' || !map || !OVERLAY.gl || !S.meta || !S.meta.fine || map.getZoom() < DETAIL_MIN || !FN.frames.length) return;
   const dx = Math.round((map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360);
   const nt = Math.max(1, fineTiles([FN.frames[0]], dx).length), k = Math.max(1, Math.min(6, Math.floor(FN.cap / nt) - 1));
   for (const fr of FN.frames.slice(0, k)) fineReady([fr], dx, true);
   const q = coarseQuad(S.Tmin); if (q) q.frames.forEach((f) => coarseTex(S.level, f));
 }
-function notice(msg) { const n = $('notice'); if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
+function notice(msg) { const n = $('notice'); if (!msg && vid()) msg = VID.bad; if (!msg) { n.hidden = true; return; } n.textContent = msg; n.hidden = false; }
 // the time range of the loop: the past hour and the forecast for precipitation, the past hour of satellite images for clouds
 function setRange() {
   if (S.layer === 'clouds' && SAT.frames.length) { S.Tmin = SAT.frames[0].t; S.Tmax = SAT.frames[SAT.frames.length - 1].t; }
@@ -3034,7 +3053,7 @@ function setLayer(l) {
 async function refreshHeadline() {
   if (!S.meta) return;
   if (S.layer === 'snow') { snowUI(); if (SKI.on) skiLoad(); return; }
-  const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date(S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
+  const issued = S.layer === 'clouds' && SAT.frames.length ? new Date(Date.parse(S.meta.issued) + SAT.nowT * 60000) : new Date((vid() && VID.issued) || S.meta.issued), age = Math.round((Date.now() - issued.getTime()) / 60000);
   // the time of the latest image is on the timeline; here only a warning when it is old
   $('sub').textContent = age > STALE_MIN ? `latest image ${age} minutes old` : '';
 }
@@ -3056,7 +3075,7 @@ async function cycleTail(first, changed) {
     fetch(`${DATA}/${S.meta.base}motion.json`).then((x) => x.json()).then((m) => { S.motion = m; setMotion(); }).catch(() => {});
     S.level = map && map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national';
     await showFrame(); preload(); refreshHeadline();
-    if (first && !reduceMotion) { const t0 = performance.now(), go = () => { if (S.layer === 'snow' || S.playing) return; const w = performance.now() - t0; if (S.layer !== 'precip' || w > 8000 || (w > 1200 && S.mapReady && OVERLAY.gl && readyAhead(S.T - 0.01, 4) && precipReady(S.T, S.level))) setPlaying(true); else setTimeout(go, 120); }; setTimeout(go, 1200); }
+    if (first && !reduceMotion && !(vid() && VID.bad)) { const t0 = performance.now(), go = () => { if (S.layer === 'snow' || S.playing) return; const w = performance.now() - t0; if (S.layer !== 'precip' || w > 8000 || (w > 1200 && S.mapReady && OVERLAY.gl && readyAhead(S.T - 0.01, 4) && (vid() || precipReady(S.T, S.level)))) setPlaying(true); else setTimeout(go, 120); }; setTimeout(go, 1200); }
   }
 }
 
@@ -3243,8 +3262,9 @@ document.querySelectorAll('#layers button').forEach((b) => { b.onclick = () => s
 $('slider').oninput = (e) => { setPlaying(false); S.T = posT(+e.target.value); showFrame(); };
 document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || !S.mapReady || S.view !== 'radar') return; if (e.key === ' ') { e.preventDefault(); setPlaying(!S.playing); } });
 function drawScale() {          // the legend: rain from 10 to 55 dBZ and snow from 0 to 45, under the words light, moderate and heavy
+  const L = VID ? VID.pal() : { rain: PALETTES[S.palette], snow: PALETTES.snow };
   const bar = (p) => p.slice(0, 10).map((c) => `<i style="background:${c}"></i>`).join('');
-  $('rscale').innerHTML = bar(PALETTES[S.palette]); $('sscale').innerHTML = bar(['#dbe8f9', '#c6dbf6', ...PALETTES.snow]);
+  $('rscale').innerHTML = bar(L.rain); $('sscale').innerHTML = bar(L.snow === PALETTES.snow ? ['#dbe8f9', '#c6dbf6', ...L.snow] : [L.snow[0], L.snow[0], ...L.snow]);
   $('iscale').innerHTML = bar(PALETTES.ice); $('hscale').innerHTML = `<i style="background:${PALETTES.hail[7]}"></i>`;
 }
 drawScale();

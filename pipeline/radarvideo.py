@@ -321,7 +321,7 @@ def main():
     global RUN, OUT, FF
     ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--data', default=DATA); ap.add_argument('--have', default=''); a = ap.parse_args(); t0 = time.time(); cv2.setNumThreads(1)
     said = lambda s: os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={s}\n')
-    p = json.loads(http(a.data + f'manifest/latest.json?t={int(t0)}'))['parts']['radar']; m = json.loads(http(a.data + p['meta']))
+    mf = json.loads(http(a.data + f'manifest/latest.json?t={int(t0)}')); p = mf['parts']['radar']; m = json.loads(http(a.data + p['meta']))
     if m['issued'] == a.have: print('already made:', a.have); said(''); return
     if not (m.get('long') or {}).get('field'): print('this run has no later field; the last video stays'); said(''); return
     gr = cf.ThreadPoolExecutor(1).submit(growth.Growth, dt.datetime.fromisoformat(m['issued'][:19])); R = Run(a.data, p['base'], m); t1 = time.time(); far = handover(R)
@@ -349,7 +349,7 @@ def main():
     ts = R.TT[::4]; A = np.full(((len(ts) + 5) // 6 * GH, 6 * GW, 3), 128, np.uint8)
     for i, t in enumerate(ts): A[i // 6 * GH:i // 6 * GH + GH, i % 6 * GW:i % 6 * GW + GW, :2] = np.clip(np.rint(128 + 40 * R.MO[t]), 0, 255)
     Image.fromarray(A).save(os.path.join(d, 'motion.png'), optimize=True); J['motion'] = {'every': 4, 'cols': 6, 'n': len(ts), 'gw': GW, 'gh': GH, 'scale': 40, 'px': [W1, H1]}
-    json.dump(J, open(os.path.join(d, 'keys.json'), 'w'), separators=(',', ':')); json.dump({'issued': m['issued'], 'keys': J['base'] + 'keys.json'}, open(os.path.join(a.out, 'latest.json'), 'w')); said(stamp)
+    json.dump(J, open(os.path.join(d, 'keys.json'), 'w'), separators=(',', ':')); json.dump({'issued': m['issued'], 'keys': J['base'] + 'keys.json', 'rev': mf['id']}, open(os.path.join(a.out, 'latest.json'), 'w')); said(stamp)
     print(f"radar video of {m['issued']}: {len(R.TT)} keys to {R.TT[-1]} min, {sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d)) / 1e6:.1f} MB; read {t1 - t0:.0f} s, all {time.time() - t0:.0f} s; largest jump {jump:.0f} km; storms by key {storms[::6]}")
 
 
