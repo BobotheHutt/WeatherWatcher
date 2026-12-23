@@ -53,6 +53,15 @@ def logit(p):
     return np.log(p / (1 - p))
 
 
+def season(C, P, snow, t0):
+    """P with the time of year: the fit says too little in summer (its chances added up to 0.8 of the rain area) and a little too much in winter at the higher chances. s is -1 in late
+    January and 1 in late July; rain only, since snow has its own correction (docs/HANDOFF.md, summer storms, 2026-12-23)"""
+    k = C.get('season')
+    if not k: return P
+    s = -math.cos(2 * math.pi * (t0.timetuple().tm_yday - 20) / 365.25); p = np.clip(P, 0.004, 0.996); l = np.log(p / (1 - p))
+    return (1 - snow) / (1 + np.exp(-(k['l'] * l + k['s'] * s + k['sl'] * s * l + k['one']))) + snow * P
+
+
 def chance(C, T, f, nbm, snow):
     """the chance of precipitation at minute T. f: the 14 inputs in the order of inputs(); C: field.json"""
     u = (min(T, C['last_lead']) - START) / 180.0
@@ -136,7 +145,7 @@ def one(I, C, T):
     near = lambda a, radii: [cv2.dilate(a.astype(np.float32), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) if r else a.astype(np.float32) for r in radii]
     snow, ice = I.type_at(T)
     f = near(V, RADII) + near(dF / 10, RADII) + near(A, RADII) + [dR / 10, near(dR / 10, (6,))[0]]
-    P = chance(C, T, f, I.nbm_at(T), snow); s_ = snow
+    P = season(C, chance(C, T, f, I.nbm_at(T), snow), snow, I.t0); s_ = snow
     if I.fall is not None:                       # snow is then drawn on rain's scale; without it, on its own (solid_snow)
         P = snow_mix(C, P, I.nbm_at(T, I.fall), snow); s_ = 0.0
     ours = smooth(0.45, 0.55, V)
@@ -204,7 +213,7 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
         raise RuntimeError('the NBM chances do not reach the frames')
     S = nbm[0].get('snow_planes')                # (chance that snow is falling, share of snow); the NBM's chance where there is none (too warm)
     fall = None if S is None else np.where((S[0] > 0) | (S[1] > 0), S[0], nbm[1])
-    I, (sx, sy) = load(long_dir, long_meta, precip, bounds, model['minutes'], model['F'], model['A'], nbm[1], ends, fall)
+    I, (sx, sy) = load(long_dir, long_meta, precip, bounds, model['minutes'], model['F'], model['A'], nbm[1], ends, fall); I.t0 = t0
     mins = frame_minutes(end); root = os.path.join(long_dir, long_meta['base'])
     for T in range(START + 5, int(round(mins[-1] / 5) * 5) + 1, 5):          # in order, before the threads
         I.trace(T)

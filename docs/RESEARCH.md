@@ -3618,3 +3618,24 @@ Section 23 (type at 2 to 6 hours):
     python3 fzra_leads.py fetch                   # HRRR forecast hours 3, 5, 7 at the stations
     python3 fzra_leads.py frzr                    # the freezing rain totals one forecast hour earlier
     python3 fzra_leads.py test --json ../data/fzra/fzra_leads.json
+
+## 54. Summer storms on the map after 2 hours: the chance with the time of year (2026-12-23): passes on held-out dates; live
+
+Section 51 left summer storms under-drawn. Measured again on the 44 development runs, against the MRMS flag, 130 to 300 minutes: from May to September the field's chances add up to 0.76 to 0.82 of the
+rain area (0.98 to 1.06 in the other months), and the area drawn half solid or more is 0.64 to 0.68 of it. Where 30 to 50% was stated it rained at 46% in summer and 36% in the rest of the year: one fit for all months splits
+the difference.
+
+**Method** (`research/onefield/sf.py`, `season_sh.py`, `season_su.py`). The logit of the chance again through a fit on it, on s = -cos of the day of the year (1 in late July, -1 in late January) and on their product; rain
+only (the share that is not snow). 2.8 million points of the 44 runs at 160 to 300 minutes, months left out in turn: Brier in summer -1.4%, other months -0.3%, chances over rain 0.81 to 0.98 and 0.95 to 1.01. Local hour of day, the
+NBM chance and the HRRR nearby, each by season, added nothing, so they are left out.
+
+**Held out**, the 15ths, 43 runs at 160 and 240 minutes, scored once with the choice fixed (the field itself had been scored on these runs before):
+
+| | Brier | CSI, half solid or more | FSS 31 km | Chances over rain | Area over rain |
+|---|---|---|---|---|---|
+| May to September, 5 days | 0.03020 / 0.02969 [-0.00073, -0.00028] | 0.275 / 0.303 [+0.016, +0.045] | 0.604 / 0.627 [+0.006, +0.048] | 0.77 / 0.94 | 0.60 / 0.82 |
+| Other months, 9 days | 0.04527 / 0.04504 [-0.00043, -0.00005] | 0.410 / 0.410 [-0.001, +0.001] | 0.671 / 0.673 [+0.000, +0.002] | 1.03 / 1.05 | 1.47 / 1.47 |
+
+**Limits.** Five summer days. It makes storms already foreseen more solid; it does not bring the ones that are not: in summer 40% of the area of 40 dBZ and more lies where no color is drawn (chance under 10%), because
+scattered storms rise where neither the radar nor the HRRR has them. The first 2 hours are not touched. The hours' own chances (section 49) were not refitted by season.
+
