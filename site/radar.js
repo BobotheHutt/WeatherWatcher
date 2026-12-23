@@ -220,11 +220,12 @@ return {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.pre(gl, mat); GLX.wipe(); GLX.put(GLX.L.under, ...(drawn ? [GLX.R.t] : [])); GLX.arrows(mat); GLX.put(GLX.L.over); const p = map.painter; p.context.setDirty(); p.setBaseState();
   },
   lost() { GLX = null; still = null; for (const k of [US, ...kept.values(), PEND && PEND.US, PEND && PEND.A]) if (k) { k.tex.clear(); k.drop(); k.gone = false; } },      // the map's style was replaced: the drawing is set up again, the downloaded data stays
-  // what falls at a place at the moment shown, read from the picture drawn: '' when it is not open
+  // what falls at a place at the moment shown, read from the picture drawn: '' when it is not open. "Possible" where it is less likely than not, as the written forecast counts it (wet from an estimate of 0.5):
+  // how solid the picture is there at 0.5 goes from a half now to full at 30 minutes (pipeline/radarvideo.py coarse), less a little for the video's compression
   at(lat, lon) {
     if (!J || !GLX) return ''; const c = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]), R = GLX.rect, X = (c.x - R[0]) / (R[2] - R[0]), Y = (c.y - R[1]) / (R[3] - R[1]), t = clamp(vt(S.T), J.first, last()), K = AREA && at(AREA, t) && X > AREA.x && X < AREA.x + J.areas.w && Y > AREA.y && Y < AREA.y + J.areas.h ? AREA : US, p = at(K, t); if (!p || X < 0 || Y < 0 || X > 1 || Y > 1) return '';
-    const g = GLX.read(K, p[1] < 0.5 ? p[0] : p[0] + 1, 0, K === US ? X : (X - K.x) / J.areas.w, K === US ? Y : (Y - K.y) / J.areas.h), z = g[0] * 75, k = g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', lv = LEVEL_DBZ[k === 'snow' ? 'snow' : 'rain'], how = z >= lv[1] ? 'heavy' : z >= lv[0] ? 'moderate' : 'light', w = `${how} ${k === 'ice' ? 'freezing rain or sleet' : k}${g[4] > 0.25 && z >= 40 && k === 'rain' ? ' with hail' : ''}`;
-    return g[1] < 0.1 ? 'dry' : g[1] < 0.5 && t > 15 ? 'possible ' + w : w;
+    const n = p[1] < 0.5 ? p[0] : p[0] + 1, u = clamp((J.first + n * J.step) / 30, 0, 1), even = 0.47 + 0.46 * u * u * (3 - 2 * u), g = GLX.read(K, n, 0, K === US ? X : (X - K.x) / J.areas.w, K === US ? Y : (Y - K.y) / J.areas.h), z = g[0] * 75, k = g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', lv = LEVEL_DBZ[k === 'snow' ? 'snow' : 'rain'], how = z >= lv[1] ? 'heavy' : z >= lv[0] ? 'moderate' : 'light', w = `${how} ${k === 'ice' ? 'freezing rain or sleet' : k}${g[4] > 0.25 && z >= 40 && k === 'rain' ? ' with hail' : ''}`;
+    return g[1] < 0.1 ? 'dry' : g[1] < even ? 'possible ' + w : w;
   },
   arrows(list) { if (list === ARROWS) return; ARROWS = list; if (map && S.mapReady) this.show(); },      // the places of the motion arrows, or null
   async check() { if (!('VideoDecoder' in window) || !(await VideoDecoder.isConfigSupported({ codec, codedWidth: 3072, codedHeight: 1664 }).catch(() => ({}))).supported) { bad = 'Your browser is out of date and cannot show the radar. Update it, or use the current Chrome, Edge or Safari.'; notice(''); } },
