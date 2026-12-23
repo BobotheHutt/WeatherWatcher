@@ -5,7 +5,7 @@
 // solid, snow, ice, hail) is drawn: the country's, or the area's in view at 1 km. The map's clock is app.js's (S.T, minutes from S.meta.issued); here it is turned into the run's own minutes.
 const VR = (() => {
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), codec = 'avc1.640033';
-let J = null, GLX = null, MOTION = null, T = 0, PEND = null, want = null, loading = false, retry = 0, lutKey = '', motionNew = false, bad = '', still = null, taking = false, drawn = false, mat = null, timer = 0;
+let J = null, GLX = null, MOTION = null, T = 0, PEND = null, want = null, loading = false, retry = 0, lutKey = '', motionNew = false, bad = '', still = null, taking = false, drawn = false, mat = null, timer = 0, flowOf = null, flowPx = null;
 const again = (ms) => { if (!timer) timer = setTimeout(() => { timer = 0; if (map && S.layer === 'precip') VR.show(); }, ms); };
 const last = () => J.first + (J.n - 1) * J.step, vt = (t, j = J) => t + (S.meta ? (Date.parse(S.meta.issued) - Date.parse(j.issued)) / 60e3 : 0);      // the run's minutes at the map's minute t
 
@@ -193,6 +193,13 @@ return {
     if (!J || !GLX) return ''; const c = maplibregl.MercatorCoordinate.fromLngLat([lon, lat]), R = GLX.rect, X = (c.x - R[0]) / (R[2] - R[0]), Y = (c.y - R[1]) / (R[3] - R[1]), t = clamp(vt(S.T), J.first, last()), K = AREA && at(AREA, t) && X > AREA.x && X < AREA.x + J.areas.w && Y > AREA.y && Y < AREA.y + J.areas.h ? AREA : US, p = at(K, t); if (!p || X < 0 || Y < 0 || X > 1 || Y > 1) return '';
     const g = GLX.read(K, p[1] < 0.5 ? p[0] : p[0] + 1, 0, K === US ? X : (X - K.x) / J.areas.w, K === US ? Y : (Y - K.y) / J.areas.h), z = g[0] * 75, k = g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', lv = LEVEL_DBZ[k === 'snow' ? 'snow' : 'rain'], how = z >= lv[1] ? 'heavy' : z >= lv[0] ? 'moderate' : 'light', w = `${how} ${k === 'ice' ? 'freezing rain or sleet' : k}${g[4] > 0.25 && z >= 40 && k === 'rain' ? ' with hail' : ''}`;
     return g[1] < 0.1 ? 'dry' : g[1] < 0.5 && t > 15 ? 'possible ' + w : w;
+  },
+  // the storms' motion at a place at the map's minute t, in m/s east and north, from the run's own motion pictures (the one that moves the loop); null when there is none yet
+  flow(lon, lat, t0) {
+    if (!J || !MOTION) return null; const m = J.motion; if (flowOf !== MOTION) { const c = document.createElement('canvas'); c.width = MOTION.width; c.height = MOTION.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(MOTION, 0, 0); flowPx = x.getImageData(0, 0, c.width, c.height).data; flowOf = MOTION; }
+    const my = (a) => (1 - Math.log(Math.tan(Math.PI / 4 + a * Math.PI / 360)) / Math.PI) / 2, X = (lon - J.coords[0]) / (J.coords[2] - J.coords[0]), Y = (my(lat) - my(J.coords[1])) / (my(J.coords[3]) - my(J.coords[1])); if (X < 0 || Y < 0 || X >= 1 || Y >= 1) return null;
+    const k = clamp((clamp(vt(t0), J.first, last()) - J.first) / J.step / m.every, 0, m.n - 1), i = Math.floor(k), f = k - i, at_ = (n, c) => flowPx[(((Math.floor(n / m.cols) * m.gh + Math.floor(Y * m.gh)) * m.cols * m.gw) + (n % m.cols) * m.gw + Math.floor(X * m.gw)) * 4 + c], v = (c) => ((1 - f) * at_(i, c) + f * at_(Math.min(i + 1, m.n - 1), c) - 128) / m.scale;
+    const ms = 40075017 * Math.cos(lat * Math.PI / 180) / 32768 / 60; return [v(0) * ms, -v(1) * ms];
   },
   async check() { if (!('VideoDecoder' in window) || !(await VideoDecoder.isConfigSupported({ codec, codedWidth: 3072, codedHeight: 1664 }).catch(() => ({}))).supported) { bad = 'Your browser is out of date and cannot show the radar. Update it, or use the current Chrome, Edge or Safari.'; notice(''); } },
 };

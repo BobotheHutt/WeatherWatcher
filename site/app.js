@@ -2837,7 +2837,8 @@ function restyle() {
 }
 function setMotion() {
   if (!S.motion || !map || !map.getSource('motion')) return;
-  const f = S.motion.vectors.map(([lon, lat, u, v]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { bearing: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speed: Math.hypot(u, v) } }));
+  S.mT = VID ? S.T : null; S.mR = VID && VID.issued;          // with the video radar the arrows are the motion at the moment shown; at the newest scan otherwise
+  const f = S.motion.vectors.map(([lon, lat, u0, v0]) => [lon, lat, ...((VID && VID.flow(lon, lat, S.T)) || [u0, v0])]).map(([lon, lat, u, v]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { bearing: (Math.atan2(u, v) * 180 / Math.PI + 360) % 360, speed: Math.hypot(u, v) } }));
   map.getSource('motion').setData({ type: 'FeatureCollection', features: f });
 }
 // ---- a look at another place from the map: a click opens a card with the place's name and the radar there; "Weather here" shows that place
@@ -2921,6 +2922,8 @@ function showFrame() {
   if (!S.meta || !S.mapReady) return;
   if (vid()) {                 // the radar alone is drawn again (radar.js show); the clock's words and the alerts when the minute changes
     const k = Math.round(S.T) + '|' + S.meta.issued; if (k !== S.lab || !S.playing) { S.lab = k; updateLabels(); } else if (document.activeElement !== $('slider')) $('slider').value = S.T;
+    // the arrows follow about once a second while the loop plays: each change makes the whole map draw itself once
+    if (S.arrows && S.motion && (S.mR !== VID.issued || Math.abs(S.T - (S.mT ?? 1e9)) > (S.playing ? 30 * S.speed : 3))) setMotion();
     if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); if (map) VID.show(); return;
   }
   S.idx = nearestFrame(S.T);
@@ -3209,7 +3212,7 @@ $('settings').onclick = (e) => {
   syncSettings();
 };
 $('setSat').onchange = (e) => { S.sat = e.target.checked; store.set('ww.sat', S.sat ? '1' : '0'); setSatellite(); };
-$('setArrows').onchange = (e) => { S.arrows = e.target.checked; store.set('ww.arrows', S.arrows ? '1' : '0'); arrowsVis(); };
+$('setArrows').onchange = (e) => { S.arrows = e.target.checked; store.set('ww.arrows', S.arrows ? '1' : '0'); setMotion(); arrowsVis(); };
 $('setPalette').onchange = (e) => { S.palette = e.target.checked ? 'safe' : 'standard'; store.set('ww.palette', S.palette); drawScale(); showFrame(); if (F.data) renderAhead(); };
 syncSettings();
 $('hAlert').onclick = () => { setView('today'); const el = document.querySelector(`#alerts details[data-id="${CSS.escape($('hAlert').dataset.alert || '')}"]`);
