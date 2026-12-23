@@ -12,8 +12,8 @@ may differ; the run fails when the places as a whole do, by limits set well outs
     missing  places with a chance of 60% or more where nothing is drawn (past runs at most 1%; at most MAX_MISSING)
     extra    places drawn half solid or more with a chance under 10% (past runs at most 6%; at most MAX_EXTRA)
 
-Places drawn as snow are counted apart and not judged: the hours' chance of snow was corrected 2026-12-23 (RESEARCH 53), the map's own is not yet;
-their limits are to be set from the runs after that.
+Places drawn as snow are judged apart, by the same limits (34 past winter runs: correlation 0.49 to 0.94, missing at most 6%, extra at most 13%;
+RESEARCH 53). Not when the run's hourly file had no chances of falling snow ("snow" false): the map and the hours then differ in snow as before.
 
 A failed field is taken out of OUT_DIR/meta.json, so the page draws the run as it did before the field (site/app.js prepMeta) and the radar
 is not held up; the result goes to GITHUB_OUTPUT (field=ok, bad or none) and the workflow's last job fails, so the run shows as failed.
@@ -26,13 +26,16 @@ MIN_CORR, MAX_MISSING, MAX_EXTRA = 0.4, 0.10, 0.30
 MIN_N = 50              # fewer places and times than this: that measure is not judged (a nearly dry country)
 
 
-def judge(s, c, snow):
-    """how solid (0 to 1) and the hour's chance (percent) at the same places and times -> (reasons it fails, the measures)"""
+def judge(s, c, snow, judged=False):
+    """how solid (0 to 1) and the hour's chance (percent) at the same places and times -> (reasons it fails, the measures). judged: the snow counts too"""
     s, c, snow = np.asarray(s, float), np.asarray(c, float), np.asarray(snow, bool)
-    k = snow & (s >= 0.5); sn = {'snow_drawn': int(k.sum()), 'snow_extra': round(float((c[k] < 10).mean()), 3) if k.any() else None}
-    s, c = s[~snow], c[~snow]
+    bad, m = limits(s[~snow], c[~snow]); bs, ms = limits(s[snow], c[snow])
+    return bad + ([f'snow: {x}' for x in bs] if judged else []), {**m, **{f'snow_{k}': v for k, v in ms.items()}}
+
+
+def limits(s, c):
     hi, dr = c >= 60, s >= 0.5
-    m = {'n': int(s.size), 'likely': int(hi.sum()), 'drawn': int(dr.sum()), 'follow': None, 'missing': None, 'extra': None, **sn}
+    m = {'n': int(s.size), 'likely': int(hi.sum()), 'drawn': int(dr.sum()), 'follow': None, 'missing': None, 'extra': None}
     bad = []
     if (hi | dr).sum() >= MIN_N:
         m['follow'] = round(float(np.corrcoef(s, c)[0, 1]), 3) if s.std() > 0 and c.std() > 0 else 0.0
@@ -67,7 +70,7 @@ def main(out_dir, long_dir, ref):
     if (meta.get('long') or {}).get('field'):
         try:
             R = json.load(open(ref)); assert R['issue'][:19] == meta['issued'][:19], 'the reference is of another run'
-            bad, m = judge(*read(meta, R, long_dir))
+            bad, m = judge(*read(meta, R, long_dir), judged=bool(meta['long']['field'].get('snow')))
         except Exception as e:
             bad, m = [f'not readable: {type(e).__name__}: {e}'], {}
         res = 'bad' if bad else 'ok'

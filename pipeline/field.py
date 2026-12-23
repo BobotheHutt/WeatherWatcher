@@ -9,9 +9,10 @@ positions, and what was drawn was neither tested nor what the hours' chances rea
            whose weights change smoothly with the lead. Inputs at the cell and the largest within 2, 6 and 12 cells: our estimate and the
            radar at 2 hours carried on along the radar's motion; the HRRR's reflectivity and its precipitation categories, both moved by the
            position correction of RESEARCH 4 and, between whole hours, along the HRRR's own motion. And the NBM's 1-hour chance. Snow has
-           its own weights (by the share of snow).
-  solid    how solid the cell is drawn: 0 below solid[0], full color from solid[1], in proportion between (snow: solid_snow; reports show
-           snow more often than its chance says, and the NBM's chance counts 0.01 in or more, which light snow often misses). From 2 hours to hand_end minutes it
+           its own weights (by the share of snow), and toward snow P is joined with the chance that snow is falling (snow_mix; the hourly NBM
+           file's snow.bin, RESEARCH 53), so snow and rain are drawn on one scale. A run without that file draws snow from solid_snow, as before
+           2026-12-23: P alone is too low there.
+  solid    how solid the cell is drawn: 0 below solid[0], full color from solid[1], in proportion between. From 2 hours to hand_end minutes it
            passes linearly from the picture at 2 hours (our estimate, drawn or not) to this. Outside the HRRR's area the radar side alone fades
            out by fade_end minutes.
   dBZ      the intensity for the color: the radar carried on and the HRRR, each where it shows precipitation, weighted as the blend
@@ -61,6 +62,12 @@ def chance(C, T, f, nbm, snow):
     return 1 / (1 + np.exp(-np.clip(z, -30, 30)))
 
 
+def snow_mix(C, P, fall, snow):
+    """toward snow, the chance joined with the chance that snow is falling (RESEARCH 53): the weighted mean of their logits"""
+    w = C['snow_mix']
+    return (1 - snow) * P + snow / (1 + np.exp(-(w * logit(P) + (1 - w) * logit(fall))))
+
+
 def solidity(C, P, snow):
     (a, b), (c, d) = C['solid'], C['solid_snow']
     a, b = a + (c - a) * snow, b + (d - b) * snow
@@ -72,11 +79,12 @@ class Inputs:
     motion (cells of this grid per 10 minutes); hours: minutes of the HRRR hours; F: their reflectivity codes, A: 1 + percent of any precipitation
     (0 outside); nbm: percent per hour (255 missing), ends: the hours' ends in minutes"""
 
-    def __init__(self, reg120, pre120, types, fc, hours, F, A, nbm, ends):
+    def __init__(self, reg120, pre120, types, fc, hours, F, A, nbm, ends, fall=None):
         self.H, self.W = reg120.shape
         self.reg, self.pre, self.types, self.fc = reg120.astype(np.float32), pre120.astype(np.float32), types, fc.astype(np.float32)
         self.hours, self.F, self.A, self.nbm, self.ends = [float(h) for h in hours], F, A, nbm, np.asarray(ends, float)
         self.gx, self.gy = np.meshgrid(np.arange(self.W, dtype=np.float32), np.arange(self.H, dtype=np.float32))
+        self.fall = fall                       # percent per hour, the chance that snow is falling; None: the hourly file has none
         self._mf, self._px = {}, {START: (self.gx.copy(), self.gy.copy())}
 
     def at(self, a, v, o):
@@ -106,10 +114,10 @@ class Inputs:
         za, zb = self.at(X[i], v, (self.hours[i] - T) / 10), self.at(X[i + 1], v, (self.hours[i + 1] - T) / 10)
         return np.maximum((1 - a) * za + a * zb - 1, 0), (za > 0.5) & (zb > 0.5)
 
-    def nbm_at(self, T):                       # the NBM 1-hour chance (0 to 1), moved between the middles of its hours
-        mid = self.ends - 30
+    def nbm_at(self, T, X=None):               # the NBM 1-hour chance (0 to 1), or X's, moved between the middles of its hours
+        X = self.nbm if X is None else X; mid = self.ends - 30
         k = max(0, min(len(mid) - 2, int(np.searchsorted(mid, T, side='right')) - 1)); a = float(np.clip((T - mid[k]) / 60, 0, 1)); v = self.mflow(self.pair(T)[0])
-        fa, fb = (np.where(self.nbm[j] == 255, 0, self.nbm[j]) for j in (k, k + 1))
+        fa, fb = (np.where(X[j] == 255, 0, X[j]) for j in (k, k + 1))
         return ((1 - a) * self.at(fa, v, (mid[k] - T) / 10) + a * self.at(fb, v, (mid[k + 1] - T) / 10)) / 100
 
     def type_at(self, T):
@@ -128,10 +136,12 @@ def one(I, C, T):
     near = lambda a, radii: [cv2.dilate(a.astype(np.float32), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) if r else a.astype(np.float32) for r in radii]
     snow, ice = I.type_at(T)
     f = near(V, RADII) + near(dF / 10, RADII) + near(A, RADII) + [dR / 10, near(dR / 10, (6,))[0]]
-    P = chance(C, T, f, I.nbm_at(T), snow)
+    P = chance(C, T, f, I.nbm_at(T), snow); s_ = snow
+    if I.fall is not None:                       # snow is then drawn on rain's scale; without it, on its own (solid_snow)
+        P = snow_mix(C, P, I.nbm_at(T, I.fall), snow); s_ = 0.0
     ours = smooth(0.45, 0.55, V)
     w = float(np.clip((C['hand_end'] - T) / (C['hand_end'] - START), 0, 1)); fade = float(np.clip((C['fade_end'] - T) / (C['fade_end'] - START), 0, 1))
-    solid = np.where(cF, w * ours + (1 - w) * solidity(C, P, snow), ours * fade) * cR
+    solid = np.where(cF, w * ours + (1 - w) * solidity(C, P, s_), ours * fade) * cR
     a = math.exp(-(T - START) / 180.0)
     qr, qf = a * np.maximum(ours, 0.02) * (dR >= 5), (1 - a) * (dF >= 5) * cF
     d = np.where(qr + qf > 0, (qr * dR + qf * dF) / np.maximum(qr + qf, 1e-6), 0)
@@ -166,7 +176,7 @@ def flow_scale(b, W, H):                       # cells of this grid per world pi
     return W / (32768 * (b['east'] - b['west']) / 360), H / (32768 * (my(b['south']) - my(b['north'])))
 
 
-def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends):
+def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends, fall=None):
     """the inputs from the run's own files, as the page would read them"""
     root, pb = os.path.join(long_dir, long_meta['base']), os.path.join(long_dir, precip['base'], 'regional')
     reg = read(os.path.join(root, 'regional', 'f120.png'), 'L'); H, W = reg.shape; types, pre = {}, None
@@ -177,7 +187,7 @@ def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends):
                 pre = a[..., 0]
     fl = cv2.resize(read(os.path.join(root, 'flow', 'fc.png'), 'RGB')[..., :2].astype(np.float32), (W, H), interpolation=cv2.INTER_LINEAR)
     sx, sy = flow_scale(bounds, W, H)
-    return Inputs(reg, pre, types, np.dstack([(fl[..., 0] - 128) * 0.5 * sx, (fl[..., 1] - 128) * 0.5 * sy]), hours, F, A, nbm, ends), (sx, sy)
+    return Inputs(reg, pre, types, np.dstack([(fl[..., 0] - 128) * 0.5 * sx, (fl[..., 1] - 128) * 0.5 * sy]), hours, F, A, nbm, ends, fall), (sx, sy)
 
 
 def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
@@ -192,7 +202,9 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
     end = model['minutes'][-1]
     if ends[0] - 30 > 130 or ends[-1] - 30 < end - 30:
         raise RuntimeError('the NBM chances do not reach the frames')
-    I, (sx, sy) = load(long_dir, long_meta, precip, bounds, model['minutes'], model['F'], model['A'], nbm[1], ends)
+    S = nbm[0].get('snow_planes')                # (chance that snow is falling, share of snow); the NBM's chance where there is none (too warm)
+    fall = None if S is None else np.where((S[0] > 0) | (S[1] > 0), S[0], nbm[1])
+    I, (sx, sy) = load(long_dir, long_meta, precip, bounds, model['minutes'], model['F'], model['A'], nbm[1], ends, fall)
     mins = frame_minutes(end); root = os.path.join(long_dir, long_meta['base'])
     for T in range(START + 5, int(round(mins[-1] / 5) * 5) + 1, 5):          # in order, before the threads
         I.trace(T)
@@ -213,5 +225,5 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
     with cf.ThreadPoolExecutor(4) as ex:
         frames = list(ex.map(job, mins))
     print(f'field: {len(frames)} frames to {mins[-1]} minutes in {time.time() - t1:.1f} s')
-    return {'base': long_meta['base'] + 'field/', 'frames': frames, 'fit': C['name'],
+    return {'base': long_meta['base'] + 'field/', 'frames': frames, 'fit': C['name'], 'snow': fall is not None,
             'encoding': 'red: 0 no coverage, else 1 + dBZ. green: 0 to 100 share of snow in percent, 128 and up freezing rain or ice pellets. blue: how solid it is drawn, 0 to 255'}

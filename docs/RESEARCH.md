@@ -3398,7 +3398,7 @@ the official's own meaning. Mean chance stated: official 16%, live 15%, correcte
 worse than the official for falling snow, so the About page's claim on the daily chance is limited to rain. Rain alone (`rain.py`, days 1 to 5 with no snow share, October
 to April, 0.01 in measured): official 0.0998, ours 0.0871 [-0.0160, -0.0087] on held-out dates; the warm months are in section 25.
 
-**The map's snow faded on rain's scale** (`mapfade.py`; not built). Toward snow the map's chance becomes the mean of the logits of its own and the corrected
+**The map's snow faded on rain's scale** (`mapfade.py`; built 2026-12-23, not live). Toward snow the map's chance becomes the mean of the logits of its own and the corrected
 one, drawn solid from 10 to 50% as rain is, in place of 2 to 15% on its own chance. Chosen on 11 development dates, scored once on 8 held-out dates,
 145 to 330 minutes, mostly snow, 21,525 reports; now / faded:
 
@@ -3409,7 +3409,13 @@ one, drawn solid from 10 to 50% as rain is, in place of 2 to 15% on its own chan
 
 Better in area, false alarms and squared error against both, and in overlap against the radar; no better in overlap against the stations. It finds less: of
 the snow reported, 11% is not drawn at all (now 4%) and 13% is faint (now 5%). Two dates overlap clearly less (2025-01-15, 0.42 to 0.28; 2026-11-15,
-0.25 to 0.17). Mixed rain and snow: overlap 0.324 / 0.317 [-0.013, -0.004]. The owner decides.
+0.25 to 0.17). Mixed rain and snow: overlap 0.324 / 0.317 [-0.013, -0.004]. The owner chose to build it.
+
+Built in `pipeline/field.py` (`snow_mix` in field.json), from the hourly NBM file's `snow.bin`; without that file the images are the same as before, byte
+for byte. On the run of 2026-12-22 22:52: snow drawn half solid or more with an hour's chance under 10%, 66% on the live site, 17% with the corrected hours,
+1.6% with the fade; rain unchanged but for rounding (at most 6% in strength, at cells with a trace of snow). Over 34 winter runs (`mapgate.py`): 0 to 13%, 0%
+in most; correlation 0.49 to 0.94; nothing drawn at a chance of 60% or more, at most 6%. So the gate (`pipeline/fieldcheck.py`) now judges snow by the
+limits it has for rain.
 
 **The faded map against the official forecast and NOAA's models** (`official_map_get.py`, `official_map.py`; the same reports). The official hourly weather
 grid (NDFD) is archived; it gives words, taken as slight chance 20%, chance 40%, likely 65%, certain 90%. "Adjusted": each word as often as snow was
