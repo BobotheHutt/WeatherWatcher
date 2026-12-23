@@ -10,7 +10,8 @@ matching method described in docs/RESEARCH.md, and writes small images and JSON 
 Output (all Web Mercator, so the browser can place the images without reprojection):
     meta.json            frame list, extent, sizes, timing
     motion.json          sparse motion vectors for the arrow layer
-    regional/*.png       4.4 km grid, one 8-bit image per frame
+    regional/*.png       4.4 km grid, one 8-bit image per frame: the strongest 1 km cell of each
+    spot/*.png           the same from now to 90 minutes with the middle value of each cell, for the strength at a place (soon.py)
     national/*.png       about 18 km grid, smoothed
 
 With --long DIR, the map's preview frames beyond 90 minutes are written to DIR for the R2 bucket (pipeline/longrange.py: radar
@@ -108,6 +109,12 @@ def raw(key):
     """one composite at full resolution: float32 values as stored (-999 = no coverage, -99 = no echo)"""
     import pygrib
     return np.asarray(pygrib.fromstring(gzip.decompress(http(f'{BASE}/{key}'))).values, dtype=np.float32)
+
+
+def spot(key):
+    """how strong the echo is at a spot, on the 4.4 km working grid: the middle one of the 4 x 4 cells of 1 km (their strongest, decode(), is the strongest nearby; RESEARCH 55)"""
+    b = np.clip(raw(key), 0, 95).reshape(875, 4, 1750, 4).transpose(0, 2, 1, 3).reshape(875, 1750, 16)
+    return np.partition(b, (7, 8), axis=-1)[..., 7:9].mean(-1).astype(np.float32)
 
 
 def flag_raw(key):
@@ -509,7 +516,8 @@ def main():
         print('missing the newest frame or the one 10 minutes earlier; nothing written'); return 0
     t_start = time.time()
     with mp.Pool(min(4, len(chosen))) as pool:
-        decoded = pool.map(decode, [keys[t] for _, t in chosen])
+        here = pool.apply_async(spot, (keys[t0],))
+        decoded = pool.map(decode, [keys[t] for _, t in chosen]); here = here.get()
     frames = {off: d for (off, _), d in zip(chosen, decoded)}
     del decoded
     t_dl = time.time() - t_start
@@ -523,6 +531,13 @@ def main():
     maps = mercator_maps()
     H, W = maps[2], maps[3]
     os.makedirs(out_dir, exist_ok=True)
+    # the strength at the spot itself, now and carried along like the frames: the written "light, moderate, heavy" and the solid bars (soon.py)
+    def emit_spot(name, z):
+        save_png(f'{out_dir}/spot/{name}.png', to_mercator(z, cov0, maps))
+    emit_spot('o0', here)
+    for L in LEADS:
+        f = cv2.remap(here, *tmaps[L], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        emit_spot(f'f{L}', prob_match(cv2.GaussianBlur(f, (0, 0), C_BLUR * L) if C_BLUR * L > 0.3 else f, f))
     listing = []
     def emit(name, lead, kind, when, z, cov):
         img = to_mercator(z, cov, maps)

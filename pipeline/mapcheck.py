@@ -3,7 +3,7 @@
     python pipeline/mapcheck.py OUT_DIR LONG_DIR STATIONS.json EXPECTED.json
 
 For every place of the list (config/stations.json) and every frame to 90 minutes, the value the map draws there: the pixel of the published
-radar frame (OUT_DIR/regional/<frame>.png) and of the precipitation estimate's frame (LONG_DIR/<precip base>regional/<frame>.png), found
+radar frame at the spot (OUT_DIR/spot/<frame>.png) and of the precipitation estimate's frame (LONG_DIR/<precip base>regional/<frame>.png), found
 with the map's own projection from meta.json (Web Mercator bounds and the regional image size; the pixel that contains the place, as the
 page's pointSeries). Part 2, pipeline/mapcheck.mjs, reads the same places from the 90-minute file with the Worker's own code (soonPart in
 worker/index.js) and fails when any value differs. The radar job runs both before it names the run in the manifest.
@@ -38,7 +38,7 @@ def main(out_dir, long_dir, stations, dest):
     imgs = {}
     for f in frames:
         n = f['name']
-        reg = np.asarray(Image.open(os.path.join(out_dir, 'regional', n + '.png')).convert('L'))
+        reg = np.asarray(Image.open(os.path.join(out_dir, 'spot', n + '.png')).convert('L'))
         red = None
         p = os.path.join(long_dir, pm.get('base', ''), 'regional', n + '.png')
         if n in pnames and os.path.exists(p):

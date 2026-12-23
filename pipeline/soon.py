@@ -10,8 +10,8 @@ Built by the nowcast run from the images it has just written, so the values are 
 each step (the "steps" of latest.json): now (o0) and 5 to 90 minutes from the radar frames and the precipitation frames, 95 to 120 minutes from
 the precipitation frames alone (at and near 0), 125 to 330 minutes from the change to the NBM (transition/, pipeline/transition.py; pat and
 pnear only, the rest 0):
-    at      the frame's byte at the cell (0 = no radar coverage, else 1 + reflectivity in dBZ)
-    near    the strongest reflectivity within 2 cells (dBZ, at least 0)
+    at      the byte at the cell of the frame's spot image (nowcast.py spot; 0 = no radar coverage, else 1 + the reflectivity at the spot in dBZ)
+    near    the strongest reflectivity within 2 cells (dBZ, at least 0), from the frame of the strongest 1 km cells
     pat     the precipitation frame's red byte at the cell (0 = no coverage, else 1 + round(20 x value)); 255 = no precipitation frame
     pnear   the largest red byte within 2 cells
     psnow   the green byte (share of snow) at the cell with the largest red byte within 2 cells (the cell itself on a tie)
@@ -237,6 +237,8 @@ def build(out_dir, long_dir, meta, nbm=None):
             if os.path.exists(p):
                 prc = _read(p, 'RGB')
         vals[k] = frame_values(reg, prc)
+        if s['src'] == 'radar':                        # how strong it is at the place itself, not the strongest 1 km cell around it (RESEARCH 55)
+            sp = _read(os.path.join(out_dir, 'spot', s['name'] + '.png'), 'L'); vals[k, 0] = sp; vals[k, 1] = np.maximum(vals[k, 1], np.maximum(sp, 1) - 1)
         if s['src'] == 'precip':
             vals[k, 0] = 0; vals[k, 1] = 0             # no radar frame past 90 minutes
         have[k] = prc is not None

@@ -3639,3 +3639,27 @@ NBM chance and the HRRR nearby, each by season, added nothing, so they are left 
 **Limits.** Five summer days. It makes storms already foreseen more solid; it does not bring the ones that are not: in summer 40% of the area of 40 dBZ and more lies where no color is drawn (chance under 10%), because
 scattered storms rise where neither the radar nor the HRRR has them. The first 2 hours are not touched. The hours' own chances (section 49) were not refitted by season.
 
+
+## 55. How strong the rain is at the place: the spot, not the strongest cell near it (2026-12-23): passes on held-out dates; live
+
+The written "light, moderate, heavy" now and the solid bars of the 90-minute strip read the 4.4 km radar frames, whose cells hold the strongest of their 4 x 4 cells of 1 km. The map shows the spot. On the
+run of 2026-12-23 19:14Z the words agreed at 84 to 88% of the spots with rain or snow, and where the text said heavy rain the map did at 30%.
+
+**Method** (`research/spotdbz.py`). At random spots with echo, the level (rain: 30 and 40 dBZ; snow: 20 and 30) of each kind of cell value against the 1 km MRMS composite of the moment, now and with the
+nowcast's own motion to 30 and 60 minutes. Development, 24 moments on the 8th and 22nd: the middle value of the 16 cells had the right level most often now (95.6%; mean 95.5, sixth strongest 95.2, strongest
+87.7). Chosen: the middle value.
+
+**Held out**, the 15ths of 2025 at 03Z and 21Z, 24 moments, scored once. Right level, strongest cell / middle value, and the difference with its 95% interval over moments:
+
+| | Now | 30 minutes | 60 minutes |
+|---|---|---|---|
+| Rain's levels | 88.2 / 95.9%, +7.6 [6.5, 8.7] | 83.2 / 89.0%, +5.8 [4.7, 7.0] | 78.6 / 85.6%, +7.0 [5.4, 8.5] |
+| Snow's levels (all echo) | 72.4 / 89.0%, +16.6 [15.7, 17.5] | | 54.6 / 62.1%, +7.6 [6.6, 8.5] |
+
+Heavy rain said and real, now: 39% / 82%. Heavy rain that was real and said: 100% / 69%. May to September, now: 84.7 / 94.3%. With it the text agrees with the map at 95 to 97% of the spots, now to 90 minutes, on
+the run above.
+
+**Live** in `pipeline/nowcast.py` (`spot`, the images `spot/`) and `pipeline/soon.py` (`at`). Everything else is as before: wet or dry, the chances, the amounts, and the strip's light bars (the strongest within
+2 cells).
+
+**Limits.** The truth is the radar itself, not a gauge. The middle value says heavy less often than it is (0.84 of the area), as the map does.
