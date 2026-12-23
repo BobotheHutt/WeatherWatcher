@@ -32,6 +32,13 @@ its time moved along a steadied motion (about 8 minutes of them; closer to the o
 whole storm; now 0.088 and 0.046; one picture slid along reads 0.054 and 0.027), and the outline and the colors coming from two videos; more frames a second did not
 change it. Made in 104 s here with every area to 6 hours. Smooth colors with light from the upper left, or the live map's bands; a dark map. Needs WebCodecs (Safari 16.4 or
 later, not Firefox on Android). Not in it: hail, alerts, updates.
+Version 4, live: `pipeline/radarvideo.py`, the job "video" of `nowcast.yml` after each radar run (its own job, so it never holds the radar up; a failure leaves the
+last set), to `radar/video/<issue>/`, named by `radar/video/latest.json`, kept two hours. The page looks every 30 seconds, opens the new run's keys at the moment shown while the old
+run plays on, then changes over at the same clock time. Hail is drawn as on the live map (from 40 dBZ, 85 to 100% of its cells), as far as the radar forecast carries it. Alerts are the live
+map's list, zones and colors, those in effect at the moment shown; which are drawn is a state of the shapes, so nothing is rebuilt while the loop plays. The owner saw red storms vanish and come
+back at 1:40: the 1 km forecast had faded out (85 to 105 minutes) before the later field had faded in (554 cells of 45 dBZ to 0 to 204). Both are now moved to the key's time and
+passed over between 106 and 126 minutes, and a run whose storms drop by more than 40% from one key to the next is not published. The strongest storms still weaken over that
+half hour (631 to 200 cells), as the later field itself is weaker. The shading of the land is under the water's fill.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
