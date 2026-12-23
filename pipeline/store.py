@@ -801,11 +801,12 @@ def compose(dom, T, V, VID, M, places, out):
         for q, nm in enumerate(names):          # row 0 is the grid's row 0 (its first point, the southwest corner)
             f_ = os.path.join(out, 'store', VID, 'cover', nm + '.png')
             Image.fromarray(cgrid[q], 'L').save(f_, optimize=True); nb['cover'] += os.path.getsize(f_)
+        small = cover_webp(cgrid, names, os.path.join(out, 'store', VID, 'cover'))
         nb['snow'], snowe = snow_file(sgrid, ngrid, [hours[k] for k in reg['snow']], [hours[k] for k in reg['near']],
                                       os.path.join(out, 'store', VID, 'snow.bin'), f'store/{VID}/snow.bin')
         del sgrid, ngrid
-        regional = {'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'cover_encoding': COVER_ENC, 'snow': snowe}
-        log(dom, 'map:', len(names), 'hours,', int((cgrid[0] != 255).sum()), 'cells,', round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
+        regional = {'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'cover_encoding': COVER_ENC, **({'cover_webp': WEBP_ENC} if small else {}), 'snow': snowe}
+        log(dom, 'map:', len(names), 'hours,', int((cgrid[0] != 255).sum()), 'cells,', round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(small / 1e6, 1), 'MB of it for the page,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
     return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
 
@@ -935,6 +936,32 @@ def lcc_ij(g, lat, lon):
 
 REG_HOURS = 54                # the map's hours after the version: a store up to 6 hours old serves the map to 48 hours after the radar's issue
 COVER_ENC = 'PNG per hour on the store grid, row 0 the first point: the cloud cover in percent (0 to 100); 255 no value'
+WEBP_ENC = 'cover/<hour>.webp, for the page: 2 x the cloud cover in percent, lossy (about 1 percent); transparent where there is no value'
+
+
+def cover_webp(G, names, d, quality=80):
+    """the cover images again for the page, about a seventh of the size: lossy WebP of 2 x the percent, the cells without a value transparent (kept exactly) and filled from their nearest
+    neighbors, so that nothing bleeds in at the edge. The exact PNGs stay, for the checks. -> bytes, or 0 (none are named, and the page reads the PNGs) when one is off by more than expected"""
+    import io
+    from PIL import Image
+    from scipy.ndimage import distance_transform_edt
+    size, blobs, key, ix = 0, [], None, None
+    for g in G:
+        no = g == 255
+        if no.all(): return 0
+        if key is None or not np.array_equal(no, key): key, ix = no, distance_transform_edt(no, return_distances=False, return_indices=True)
+        v = (g[tuple(ix)] * 2).astype(np.uint8); b = io.BytesIO()
+        Image.fromarray(np.dstack([v, v, v, np.where(no, 0, 255).astype(np.uint8)]), 'RGBA').save(b, 'WEBP', quality=quality, exact=True)
+        a = np.asarray(Image.open(io.BytesIO(b.getvalue())).convert('RGBA')); e = np.abs(a[..., 0][~no] / 2 - g[~no].astype(np.float32))
+        if not np.array_equal(a[..., 3] == 0, no) or e.mean() > 1.5 or np.percentile(e[::7], 99) > 5:
+            log(f'::warning::the small cloud cover images are not used: mean error {e.mean():.1f} percent'); return 0
+        blobs.append(b.getvalue())
+    for nm, b in zip(names, blobs):
+        with open(os.path.join(d, nm + '.webp'), 'wb') as f: f.write(b)
+        size += len(b)
+    return size
+
+
 SNOW_HOURS = 78               # the snow maps' hours after the version: the next 72 hours from a radar issue up to 6 hours after it
 NEAR_HOURS = 12               # the hours after the version where the radar part can change an hour (the issue's hour and the 5 after it)
 

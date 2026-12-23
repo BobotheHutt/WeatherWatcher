@@ -1504,13 +1504,13 @@ function detailIndex(file) {
 const SMT = { data: new Map(), loading: {}, tex: new Map(), flow: new Map(), flowLoading: {} };
 function storeHour(h, M = S.meta, sub = 'base') {        // the hour's values (one byte per cell, row 0 the grid's first row), or null while loading
   const SM = M.storemap, i = SM.hours.map(Date.parse).indexOf(h); if (i < 0 || !SM[sub]) return null;
-  const k = SM[sub] + SM.names[i];
+  const k = SM[sub] + SM.names[i], webp = sub === 'cover' && SM.cover_webp;      // the small images: 2 x the percent, transparent where there is no value
   if (SMT.data.has(k)) return SMT.data.get(k);
-  if (!SMT.loading[k]) SMT.loading[k] = fetch(`${DATA}/${k}.png`).then((r) => { if (!r.ok) throw new Error('store map ' + r.status); return r.blob(); })
+  if (!SMT.loading[k]) SMT.loading[k] = fetch(`${DATA}/${k}.${webp ? 'webp' : 'png'}`).then((r) => { if (!r.ok) throw new Error('store map ' + r.status); return r.blob(); })
     .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
       const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0);
       const d = x.getImageData(0, 0, bmp.width, bmp.height).data, a = new Uint8Array(d.length / 4); bmp.close();
-      for (let p = 0, q = 0; q < a.length; p += 4, q++) a[q] = d[p];
+      for (let p = 0, q = 0; q < a.length; p += 4, q++) a[q] = !webp ? d[p] : d[p + 3] < 128 ? 255 : (d[p] + 1) >> 1;
       SMT.data.set(k, a); while (SMT.data.size > 10) SMT.data.delete(SMT.data.keys().next().value);
       if (map) map.triggerRepaint();
     }).catch(() => {}).finally(() => { delete SMT.loading[k]; });
