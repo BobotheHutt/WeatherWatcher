@@ -151,7 +151,7 @@ section 4 to 6 hours, as from 2026-12-09 to 2026-12-21.
 | Efficiency: station and alert files by the Worker's cron (C4; fixes A5, A8) | AUDIT2 | **Not built** (needs an R2 binding, owner step) |
 | Efficiency: Worker caches keyed by grid cell (C5) | AUDIT2 | **Not built** |
 | Efficiency: one file per radar run (C6) | AUDIT2 | **Not built** |
-| Efficiency: store map files no longer drawn (chance, motion, about 11 MB an hour) | this audit | **Wasted now**; stop making them or use them (their upload failed once on R2, 2026-12-22 05:31Z) |
+| Efficiency: store map files no longer drawn (chance, motion, about 11 MB an hour) | this audit | **Removed** 2026-12-23: 99 files, 12.7 MB an hour; a full run here passed both checks, 655 s |
 | Map's last hour (H+5 for issues before :35, and the hour after it) reads the NBM, not the blend | RESEARCH 49 | **Open** (CONSISTENCY row 11) |
 | Rain outside the HRRR area disappears at 2 hours (about 7% of the drawn area) | RESEARCH 50 | **Open** |
 | Radar gate on GitHub checks the hours shown (needs timelines; runs locally only) | this session | **Open** |
