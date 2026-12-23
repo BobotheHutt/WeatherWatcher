@@ -11,7 +11,7 @@ storms' motion. The page opens the keys with the browser's video chip and makes 
 
 A key holds gray pictures side by side (gray survives every browser's color conversion): the reflectivity (0 to 75 dBZ), how solid it is drawn, the shares of snow and of ice, and hail.
 It is not one scan but the scans around its time (about 8 minutes of them, fewer at the newest), each moved to that time along a steadied motion and blended: the scans differ from one to the next, and played one
-after another the storms shake. From 106 to 126 minutes the 1 km forecast passes into the map's later field; both are moved to the key's own time. A key whose storms all but vanish from the key
+after another the storms shake. The first two hours carry the newest scan's own detail (below). From 106 to 126 minutes the 1 km forecast passes into the map's later field; both are moved to the key's own time. A key whose storms all but vanish from the key
 before, or jump away from where the motion takes them, fails the run, and the last run stays. When the later field has the storms far from
 where the 1 km forecast has them, the loop ends before the handover."""
 import argparse, io, json, os, subprocess, sys, time, datetime as dt, concurrent.futures as cf, urllib.request
@@ -97,9 +97,9 @@ class Run:
         return o
 
     def coarse(self, t):
-        """how solid, snow, ice, and the later field's reflectivity with its weight"""
+        """how solid (measured: drawn or not; from 30 minutes on faint at a chance of 10% to full at 50%, as the later field), snow, ice, and the later field's reflectivity with its weight"""
         v = cv2.resize(self.MO[t], (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); k = float(ss(t, 105, 135)); n = f = None
-        if k < 1: a = self.along(self.OT, self.O, min(t, 120), t, v, 4.); q = np.maximum(a[..., 0], .02); n = (ss(a[..., 0], .38, .62), a[..., 1] / q, a[..., 2] / q)
+        if k < 1: a = self.along(self.OT, self.O, min(t, 120), t, v, 4.); q = np.maximum(a[..., 0], .02); u = np.float32(ss(t, 0, 30)); n = ((1 - u) * ss(a[..., 0], .38, .62) + u * np.clip((a[..., 0] - .1) / .4, 0, 1), a[..., 1] / q, a[..., 2] / q)
         if t > 100: a = self.along(self.FT, self.F, max(t, 130), t, v, 7. if t < 190 else 9.); q = np.maximum(a[..., 0], .01); f = (a[..., 0], a[..., 1] / q, a[..., 2] / q, a[..., 3] / q)
         if n is None: return f
         if f is None: return (*n, None)
@@ -107,7 +107,7 @@ class Run:
 
     def fine(self, t):
         """the 1 km reflectivity over the country at minute t, and hail (0 to 1, 2 km) or None"""
-        v = cv2.resize(self.MO[t], (W1 // 4, H1 // 4), interpolation=cv2.INTER_CUBIC); s = 1.3 if abs(t) < 1.5 else 2. if t < 0 else 3.2; q = np.exp(-.5 * ((self.ST - min(t, 120)) / s) ** 2); q = np.where(q > q.max() * .03, q, 0); q /= q.sum(); ix = np.nonzero(q)[0]
+        v = cv2.resize(self.MO[t], (W1 // 4, H1 // 4), interpolation=cv2.INTER_CUBIC); s = 1.3 if abs(t) < 1.5 else 2. if t < 0 else 2.2; q = np.exp(-.5 * ((self.ST - min(t, 120)) / s) ** 2); q = np.where(q > q.max() * .03, q, 0); q /= q.sum(); ix = np.nonzero(q)[0]
         o = np.zeros((H1, W1), np.float32); hail = any(self.S[i][1] is not None for i in ix); hl = np.zeros((H1 // 2, W1 // 2), np.float32) if hail else None; B = 512
         for y in range(0, H1, B):
             h = min(B, H1 - y); yy, xx = np.mgrid[y:y + h, 0:W1].astype(np.float32); vv = cv2.remap(v, xx / 4 - .375, yy / 4 - .375, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -119,6 +119,23 @@ class Run:
                 if self.S[i][1] is not None: d = np.float32(self.ST[i] - t); hl += np.float32(q[i] / 255) * cv2.remap(self.S[i][1], xx + np.float32(OX / 2) + d * vv[..., 0], yy + np.float32(OY / 2) + d * vv[..., 1], cv2.INTER_LINEAR)
         return np.maximum(5 + (o - 1) * .5, 0), hl
 
+    def scan(self):                                           # the newest scan's bands, at 1 km (5 a dBZ) and at the country's 2 km
+        z = np.maximum(self.fine(0)[0], 10); self.B1 = [np.clip(np.rint(b * 5), -127, 127).astype(np.int8) for b in bands(z, 1.)[0]]; self.B2, self.m2 = bands(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), 1 / SC)
+
+    def detail(self, t, z):
+        """the 1 km forecast z of minute t with the newest scan's detail, carried there along the motion"""
+        X, Y = np.meshgrid(np.arange(GW, dtype=np.float32), np.arange(GH, dtype=np.float32)); d = np.zeros((GH, GW, 2), np.float32)
+        for u in range(DT, t + 1, DT): v = np.float32(self.MO[u] * DT); d = v + cv2.remap(d, X - v[..., 0] * GW / W1, Y - v[..., 1] * GH / H1, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        q = cv2.resize(d, (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); mv = lambda a: cv2.remap(a, self.gx - q[..., 0], self.gy - q[..., 1], cv2.INTER_LINEAR)
+        S = shares(*bands(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), 1 / SC), [mv(b) for b in self.B2], mv(self.m2)); o = z.copy()
+        for y in range(0, H1, 512):
+            h = min(512, H1 - y); yy, xx = np.mgrid[y:y + h, 0:W1].astype(np.float32); e = cv2.remap(d, (xx + .5) * GW / W1 - .5, (yy + .5) * GH / H1 - .5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); mx, my = xx - e[..., 0], yy - e[..., 1]
+            lo, hi, g = max(0, int(my.min()) - 2), min(H1, int(my.max()) + 3), ss(z[y:y + h], 12, 24)
+            if hi - lo < 2: continue
+            for w, b in zip(S, self.B1):
+                if w > .02: o[y:y + h] += g * np.float32(w / 5) * cv2.remap(b[lo:hi].astype(np.float32), mx, my - lo, cv2.INTER_LINEAR)
+        return np.maximum(o, 10)
+
     def key(self, t):
         so, sn, ic, fd = self.coarse(t); dr = (so > .02).astype(np.float32)
         def ex(a):                                            # beyond what is drawn, the values at its edge go on, so compression has no hard step there
@@ -126,6 +143,7 @@ class Run:
         sn, ic = ex(sn), ex(ic); r = lambda x, w, h, i=cv2.INTER_AREA: cv2.resize(x.astype(np.float32), (w, h), interpolation=i); u8 = lambda x: np.rint(16 + 219 * np.clip(x, 0, 1)).astype(np.uint8)
         kf = float(ss(t, 106, 126)); z = hl = None
         if kf < 1: z, hl = self.fine(t); z = np.maximum(z, 10); hl = None if hl is None else hl * np.float32(1 - kf)
+        if z is not None and t > 0: z = self.detail(t, z)
         if kf > 0: g = r(np.maximum(ex(fd), 10), W1, H1, cv2.INTER_CUBIC); z = g if z is None else np.float32(1 - kf) * z + np.float32(kf) * g
         N = np.full((2304, 2640), 16, np.uint8); zn = r(z, 1750, 1142); N[:1142, :1750] = u8(zn / 75); N[1152:2294, :1750] = u8(so[:1142]); N[:571, 1760:2635] = u8(r(sn, 875, 571)); N[576:1147, 1760:2635] = u8(r(ic, 875, 571))
         if hl is not None: N[1152:1723, 1760:2635] = u8(r(hl, 875, 571))
@@ -159,6 +177,25 @@ def handover(R):
     o = apart(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), f[3] * (f[0] > .02)); return float(np.median(o)) if len(o) > 2 else 0.
 
 
+# ---- the detail of the first two hours. The 1 km forecast is an average of what could happen, so its storms are smooth and too weak; the newest scan's own detail is moved along with
+# the storms and added to it, in each band of sizes only as much as makes the forecast vary as the real radar does. The forecast still says where the storms are and how strong on the whole.
+BANDS = (1.5, 3., 6., 12.)                                    # km, the smoothings between which the bands lie
+
+
+def bands(z, k):                                              # z in dBZ (10: dry), k km a cell; smoothed over the raining cells only
+    m, o, q0 = np.float32(z > 12), [], z; h, w = z.shape
+    for s in BANDS:
+        f = max(1, int(s / k / 2)); g = lambda x: cv2.GaussianBlur(cv2.resize(x, (w // f, h // f), interpolation=cv2.INTER_AREA) if f > 1 else x, (0, 0), s / k / f); q = g(z * m) / np.maximum(g(m), .02)
+        q = cv2.resize(q, (w, h), interpolation=cv2.INTER_LINEAR) if f > 1 else q; o.append((q0 - q) * m); q0 = q
+    return o, m
+
+
+def shares(F, fm, A, am):                                     # how much of each band of the scan makes the forecast vary as much as the scan
+    o, fn, an, cn = [], max(fm.sum(), 1), max(am.sum(), 1), max((fm * am).sum(), 1)
+    for f, a in zip(F, A): va, vf, c = float((a * a).sum() / an), float((f * f).sum() / fn), float((f * a).sum() / cn); o.append(min(max(0., (-c + np.sqrt(max(c * c - va * (vf - va), 0))) / max(va, 1e-6)), 1.2))
+    return o
+
+
 def frames(b):                                                # an H.264 stream cut into its pictures (each starts with an access unit delimiter)
     i, p = [], b.find(b'\x00\x00\x00\x01\x09')
     while p >= 0: i.append(p); p = b.find(b'\x00\x00\x00\x01\x09', p + 5)
@@ -179,7 +216,7 @@ def main():
     for n, (w, h) in SIZE.items():
         PR[n] = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-s', f'{w}x{h}', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '1', '-crf', '21', '-bf', '0', '-g', str(GOP),
                                   '-keyint_min', str(GOP), '-sc_threshold', '0', '-x264-params', 'aud=1:ipratio=1.05:repeat-headers=1', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-f', 'h264', os.path.join(d, n + '.264')], stdin=subprocess.PIPE)
-    was, jump = None, 0.
+    R.scan(); was, jump = None, 0.
     half = {n: bytes([128]) * (w * h // 2) for n, (w, h) in SIZE.items()}; storms = []
     with cf.ThreadPoolExecutor(4) as ex, cf.ThreadPoolExecutor(4) as wr:
         for i in range(0, len(R.TT), 6):

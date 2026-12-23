@@ -41,6 +41,12 @@ passed over between 106 and 126 minutes, and a run whose storms drop by more tha
 half hour (631 to 200 cells), as the later field itself is weaker. The shading of the land is under the water's fill.
 Every run checks the storms' positions by itself: at 117 minutes the 1 km forecast against the later field (4 to 6 km apart in 6 runs of one evening; pushed 24 km apart on purpose it read 23). Over
 14 km the loop ends at 105 minutes and goes on updating. A run whose storms jump more than 8 km from one key to the next is not published. Not yet tried on other days or in summer storms.
+Test 5 (the owner found now to 90 minutes cartoon-like next to the rest and chose this from pictures): the newest scan's own detail is carried along the motion and added to the smooth 1 km
+forecast, by bands of size, only as much as makes it vary as real radar does (`detail()`); and how solid it is drawn follows the chance from 10% to 50%, as after 2 hours, instead of a
+step at 50% (fully from 30 minutes on). Scored on 5 runs of one evening against the scans that followed (30, 45, 60 minutes; 3 runs at 60): 30 dBZ CSI 0.533, 0.476, 0.419 smooth and 0.531, 0.471, 0.410
+with detail; 40 dBZ 0.326, 0.272, 0.226 and 0.324, 0.265, 0.216; FSS (28 km) equal or slightly higher; the area of 40 dBZ over the observed 0.87, 0.87, 0.81 and 0.90, 0.99, 0.99. One run at 75
+minutes: 40 dBZ CSI 0.221 and 0.198, area 0.74 and 0.99. No interval, no other days, nothing past 75 minutes: needed before the live map uses it. OPEN: the area of 40 dBZ now falls by about half at the
+2-hour handover (4,700 to 2,400 cells; 3,250 to 2,350 without the detail), because the later field is too weak.
 
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2

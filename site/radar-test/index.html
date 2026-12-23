@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>Radar test 4</title>
+<title>Radar test 5</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="preconnect" href="https://data.weatherwatcher.net" crossorigin>
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
@@ -41,7 +41,7 @@
 </head>
 <body>
 <div id="map"></div>
-<div id="info" class="panel"><b>Radar test 4</b><span id="run"></span><span id="stat"></span>
+<div id="info" class="panel"><b>Radar test 5</b><span id="run"></span><span id="stat"></span>
   <div id="opts"><button id="col" type="button" aria-pressed="true">Smooth colors</button><button id="dark" type="button" aria-pressed="false">Dark map</button><button id="alb" type="button" aria-pressed="true">Alerts</button></div></div>
 <div id="wait" class="panel" role="status">Loading the radar</div>
 <div id="bar" class="panel">
@@ -52,7 +52,7 @@
 </div>
 <script>
 'use strict';
-// Radar test 4. The files (pipeline/radarvideo.py, a new set with every radar run) hold one key picture every 3 minutes, compressed as video, and the storms' motion. The browser's video chip opens the keys
+// Radar test 5. The files (pipeline/radarvideo.py, a new set with every radar run) hold one key picture every 3 minutes, compressed as video, and the storms' motion. The browser's video chip opens the keys
 // (WebCodecs), and the graphics chip makes every picture in between: the key before and the key after, each moved along the motion to the moment shown. So the loop runs at the
 // screen's own rate at any speed, any moment is there at once, and one complete set (reflectivity, how solid, snow, ice) is drawn: the country's, or the area's in view at 1 km.
 const DATA = 'https://data.weatherwatcher.net/', API = 'https://api.weatherwatcher.net', T0 = performance.now(), q = new URLSearchParams(location.search);
@@ -191,7 +191,7 @@ const LAYER = () => ({ id: 'radar', type: 'custom', renderingMode: '2d',
         const pick = [], h = shown(US), a = AREA && shown(AREA); if (a && !covers(AREA) && h) pick.push([US, h, 0]); if (a) pick.push([AREA, a, covers(AREA) ? 0 : 1]); else if (h) pick.push([US, h, 0]); if (!pick.length) return false;
         gl.useProgram(D.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, quad); attr(); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
         const u = D.u, bind = (n, t, k) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(n, k); }, z = map.getZoom(), mo = J.motion;
-        gl.uniformMatrix4fv(u.u_m, false, mat); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform1f(u.u_mode, smooth ? 0 : 1); gl.uniform1f(u.u_z, z); gl.uniform1f(u.u_k, 0.11); gl.uniform4f(u.u_mv, mo.gw, mo.gh, mo.cols, mo.scale); gl.uniform2f(u.u_mc, mo.every, mo.n); bind(u.u_v, mv, 4); bind(u.u_l, lt, 5);
+        gl.uniformMatrix4fv(u.u_m, false, mat); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform1f(u.u_mode, smooth ? 0 : 1); gl.uniform1f(u.u_z, z); gl.uniform1f(u.u_k, T <= 0 ? 0.11 : 0.11 - 0.06 * Math.min(1, T / 30)); gl.uniform4f(u.u_mv, mo.gw, mo.gh, mo.cols, mo.scale); gl.uniform2f(u.u_mc, mo.every, mo.n); bind(u.u_v, mv, 4); bind(u.u_l, lt, 5);
         for (const [S, [i, f], e] of pick) { const A = S.get(i), B = S.get(i + 1), us = S === US; bind(u.u_a, A.m, 0); bind(u.u_b, B.m, 1); bind(u.u_as, A.s, 2); bind(u.u_bs, B.s, 3); gl.uniform2f(u.u_sz, us ? 1750 : 2048, us ? 1142 : 1664); gl.uniform4f(u.u_r, us ? 0 : S.x, us ? 0 : S.y, us ? 1 : J.areas.w, us ? 1 : J.areas.h); gl.uniform1f(u.u_f, f); gl.uniform1f(u.u_t, (i + f) / mo.every); gl.uniform1f(u.u_edge, e); gl.uniform1f(u.u_soft, clamp((z - (us ? 4.6 : 6.6)) / 1.6, 0, 1)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
         gl.activeTexture(gl.TEXTURE0); return true; } };
   },
@@ -228,7 +228,7 @@ function spotNow() {
   const el = $('at'); if (!el || !popV) return; const al = alAt([popV.lng, popV.lat]), day = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }), ah = al.map((a) => `<div class="al" style="--a:${alCol(a)}"><b>${esc(a.e)}</b><br><span class="m">Until ${esc(day(a.end))}</span></div>`).join(''); if (popV.ah !== ah) { popV.ah = ah; $('als').innerHTML = ah; }
   const c = maplibregl.MercatorCoordinate.fromLngLat([popV.lng, popV.lat]), R = GLX.rect, X = (c.x - R[0]) / (R[2] - R[0]), Y = (c.y - R[1]) / (R[3] - R[1]), S = AREA && at(AREA, T) && X > AREA.x && X < AREA.x + J.areas.w && Y > AREA.y && Y < AREA.y + J.areas.h ? AREA : US, p = at(S, T); if (!p || X < 0 || Y < 0 || X > 1 || Y > 1) return;
   const g = GLX.read(S, p[1] < 0.5 ? p[0] : p[0] + 1, 0, S === US ? X : (X - S.x) / J.areas.w, S === US ? Y : (Y - S.y) / J.areas.h), dbz = g[0] * 75, hail = g[4] > 0.25 && dbz >= 40, k = g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', lv = k === 'snow' ? [20, 30] : [30, 40], how = dbz >= lv[1] ? 'Heavy' : dbz >= lv[0] ? 'Moderate' : 'Light', t = Date.parse(J.issued) + T * 60e3, h = popV.tl && popV.tl.hours.find((x) => t >= x.t && t < x.t + 36e5);
-  el.innerHTML = `<b>${$('clock').textContent}</b> ${g[1] < 0.1 ? 'Dry' : (g[1] < 0.5 && T > 120 ? 'Possible ' + how.toLowerCase() : how) + ' ' + (k === 'ice' ? 'freezing rain or sleet' : k) + (hail && k === 'rain' ? ' with hail' : '')}${h ? `<br><span class="m">${h.pop}% chance in this hour</span>` : ''}`; map.triggerRepaint();
+  el.innerHTML = `<b>${$('clock').textContent}</b> ${g[1] < 0.1 ? 'Dry' : (g[1] < 0.5 && T > 15 ? 'Possible ' + how.toLowerCase() : how) + ' ' + (k === 'ice' ? 'freezing rain or sleet' : k) + (hail && k === 'rain' ? ' with hail' : '')}${h ? `<br><span class="m">${h.pop}% chance in this hour</span>` : ''}`; map.triggerRepaint();
 }
 const NWS_COL = { 'tornado warning': '#ff0000', 'extreme wind warning': '#ff8c00', 'severe thunderstorm warning': '#ffa500', 'flash flood warning': '#8b0000',
   'flash flood statement': '#8b0000', 'severe weather statement': '#00ffff', 'hurricane warning': '#dc143c', 'tropical storm warning': '#b22222', 'storm surge warning': '#b524f7',
