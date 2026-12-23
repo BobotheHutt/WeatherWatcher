@@ -4,7 +4,7 @@ name: Nowcast
 # manifest (pipeline/manifest.py; docs/SYSTEM.md 10.5), which is all the site reads: one page view reads one manifest version and every
 # part at the version it names. The Cloudflare Worker starts this workflow every 5 minutes through workflow_dispatch; GitHub's own
 # schedule is only a slow backup, because scheduled runs are not reliable on this account. Each run's files, under radar/v3/<issue time>/
-# (kept three hours): meta.json, motion.json, the frames to 90 minutes (now/regional, now/national), the frames beyond 90 minutes
+# (kept three hours): meta.json, motion.json, the frames of the map after 2 hours (field/), the motion between them
 # (pipeline/longrange.py: radar extrapolation to 2 hours, then the radar handed over to the HRRR to about 6 hours), the precipitation estimate's
 # frames (precip/) and the 90-minute file for the Worker (soon.bin). The 1 km loop of the map (pipeline/fine.py): one file per MRMS scan in
 # radar/v2/scan/ (kept three hours) and one forecast file per run in radar/v2/fcst/ (kept one hour). Each run also records its radar
@@ -110,14 +110,14 @@ jobs:
             aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
               --content-type application/octet-stream --cache-control "$imm" &
           fi
+          # only what is read afterwards goes up: precip/regional, field/regional and flow (pipeline/radarvideo.py) and soon.bin (the Worker). The other
+          # frames (now/, regional/, national/, the snow and hail packs) are for the steps and checks above and stay here (docs/HANDOFF.md, 2026-12-23)
           if [ -d "$d/radar/v3" ]; then
-            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --only-show-errors \
+            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --exclude '*/national/*' --exclude "$stamp/regional/*" --exclude "$stamp/national/*" --only-show-errors \
               --content-type image/png --cache-control "$imm" &
-            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*.bin' \
+            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*/soon.bin' \
               --only-show-errors --content-type application/octet-stream --cache-control "$imm" &
           fi
-          aws s3 cp --endpoint-url "$R2" "$o/regional" "$b/now/regional" --recursive --only-show-errors --content-type image/png --cache-control "$imm" &
-          aws s3 cp --endpoint-url "$R2" "$o/national" "$b/now/national" --recursive --only-show-errors --content-type image/png --cache-control "$imm" &
           aws s3 cp --endpoint-url "$R2" "$o/motion.json" "$b/motion.json" --only-show-errors --content-type application/json --cache-control "$imm" &
           for p in $(jobs -p); do wait "$p"; done
           aws s3 cp --endpoint-url "$R2" "$o/meta.json" "$b/meta.json" --only-show-errors --content-type application/json --cache-control "$imm"
