@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Radar video test</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  :root { --bg: #fff; --text: #17212b; --muted: #5b6b7a; --line: #d9e1e8; --accent: #0b6bcb; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: #eef2f6; }
+  #map { position: fixed; inset: 0; }
+  .panel { position: fixed; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 10px rgba(20, 40, 60, .14); }
+  #info { top: calc(10px + env(safe-area-inset-top)); left: 10px; padding: 9px 13px; max-width: min(340px, calc(100vw - 70px)); }
+  #info b { display: block; font-size: 15px; } #info span { display: block; font-size: 13px; color: var(--muted); } #info a { color: var(--accent); }
+  #bar { left: 50%; transform: translateX(-50%); bottom: calc(40px + env(safe-area-inset-bottom)); width: min(760px, calc(100vw - 20px)); display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
+  #bar button { min-width: 44px; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--text); font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  #bar button:focus-visible, #slider:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #slider { flex: 1; min-width: 60px; height: 40px; accent-color: var(--accent); }
+  #time { width: 124px; text-align: right; line-height: 1.25; } #time b { display: block; } #time span { font-size: 12.5px; color: var(--muted); }
+  #wait { inset: auto 0 45% 0; margin: auto; width: max-content; max-width: 90vw; padding: 10px 16px; }
+  .maplibregl-popup-content { border-radius: 12px; padding: 12px 34px 12px 14px; font: 14px/1.45 system-ui, sans-serif; color: var(--text); min-width: 190px; }
+  .maplibregl-popup-content b { font-size: 15px; } .maplibregl-popup-content .m { color: var(--muted); }
+  .maplibregl-popup-content .at { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); } .maplibregl-popup-close-button { width: 32px; height: 32px; font-size: 20px; }
+  @media (max-width: 560px) { #time { width: 92px; } #bar { gap: 6px; padding: 8px; } #now { display: none; } }
+</style>
+<link rel="stylesheet" id="mlcss">
+</head>
+<body>
+<div id="map"></div>
+<div id="info" class="panel"><b>Radar as one video (test)</b><span id="run">Loading</span><span id="stat"></span><span><a href="/?radar">Open the live radar</a> to compare</span></div>
+<div id="wait" class="panel" role="status">Loading the radar video</div>
+<div id="bar" class="panel">
+  <button id="play" type="button" aria-label="Play">&#9654;</button>
+  <button id="speed" type="button" aria-label="Playback speed 1 times">1&times;</button>
+  <button id="now" type="button">Now</button>
+  <input id="slider" type="range" step="1" aria-label="Time">
+  <div id="time"><b id="clock">-</b><span id="when"></span></div>
+</div>
+<script>
+'use strict';
+// A test: one radar run as one video (made by research/radar_video/make.py). Each video frame is one minute and holds four gray pictures: the
+// reflectivity, how solid it is drawn, the share of snow and the share of ice. The graphics chip decodes the video; a small shader colors it on the map.
+const BASE = 'https://data.weatherwatcher.net/test/radar-video/', API = 'https://api.weatherwatcher.net';
+const $ = (id) => document.getElementById(id), T0 = performance.now(), q = new URLSearchParams(location.search);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const V = document.createElement('video'); let M, map, layer, started = 0, bytes = 0, seeking = null, pop = null, popTl = null, dirty = true;
+const minute = () => M ? Math.max(M.first, Math.min(M.last, M.first + V.currentTime * M.fps)) : 0;
+const PAL = { rain: ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a', '#8a0d2a', '#7a0a28', '#7a0a28'],
+  snow: ['#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c', '#1f3f9c'],
+  ice: ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b', '#88183b', '#88183b', '#88183b'] };
+const lutRow = (p) => { const o = new Uint8Array(1024), c = p.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+  for (let i = 0; i < 256; i++) { const d = (i + 0.5) / 256 * 100, k = c[Math.max(0, Math.min(12, Math.floor((d - 10) / 5)))]; o.set([...k, d < 20 ? 170 : d < 30 ? 195 : 215], i * 4); } return o; };
+const FS = `precision highp float; varying vec2 v_t; uniform sampler2D u_v; uniform sampler2D u_l; uniform vec2 u_s; uniform vec4 u_q; uniform float u_c;
+  float g(vec2 o, vec2 sz, vec2 t) { return texture2D(u_v, (o + clamp(t * sz, vec2(1.0), sz - 1.0)) / u_s).r; }
+  float b3(vec2 o, vec2 sz, vec2 t) {       // a smooth (cubic) reading, so cells do not show when zoomed in
+    vec2 p = clamp(t * sz, vec2(1.5), sz - 1.5) - 0.5, i = floor(p), f = p - i, f2 = f * f, f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0, w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = i - 0.5 + w1 / g0, h1 = i + 1.5 + w3 / g1; vec4 e = vec4(o + max(h0, 0.5), o + min(h1, sz - 0.5));
+    return g0.y * (g0.x * texture2D(u_v, e.xy / u_s).r + g1.x * texture2D(u_v, e.zy / u_s).r) + g1.y * (g0.x * texture2D(u_v, e.xw / u_s).r + g1.x * texture2D(u_v, e.zw / u_s).r); }
+  void main() {
+    float s = b3(vec2(0.0, 1152.0), u_q.xy, v_t); if (s < 0.02) discard;
+    float x = b3(vec2(0.0), u_q.xy, v_t) * 0.75, sn = smoothstep(0.4, 0.6, g(vec2(1760.0, 0.0), u_q.zw, v_t)), ic = smoothstep(0.45, 0.55, g(vec2(1760.0, 576.0), u_q.zw, v_t));
+    vec4 c = mix(mix(texture2D(u_l, vec2(x, 0.5 / 3.0)), texture2D(u_l, vec2(x, 1.5 / 3.0)), sn), texture2D(u_l, vec2(x, 2.5 / 3.0)), ic);
+    float a = c.a * smoothstep(0.02, 0.98, s) * u_c; gl_FragColor = vec4(c.rgb * a, a); }`;
+const LAYER = { id: 'radar', type: 'custom', renderingMode: '2d',
+  onAdd(m, gl) {
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+    const P = this.P = gl.createProgram(); gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec4 a; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t; void main() { v_t = a.zw; gl_Position = u_m * vec4(a.x + u_dx, a.y, 0.0, 1.0); }'));
+    gl.attachShader(P, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(P);
+    const [w, n, e, s] = M.coords, A = maplibregl.MercatorCoordinate.fromLngLat([w, n]), B = maplibregl.MercatorCoordinate.fromLngLat([e, s]);
+    this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([A.x, A.y, 0, 0, B.x, A.y, 1, 0, A.x, B.y, 0, 1, B.x, B.y, 1, 1]), gl.STATIC_DRAW);
+    const tex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+    this.lut = tex(); const L = new Uint8Array(3072); ['rain', 'snow', 'ice'].forEach((k, i) => L.set(lutRow(PAL[k]), i * 1024)); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, L); this.vid = tex(); this.has = false;
+  },
+  render(gl, arg) {
+    const mat = arg && arg.defaultProjectionData ? arg.defaultProjectionData.mainMatrix : arg;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.vid);
+    if (dirty && V.readyState >= 2) { gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, V); this.has = true; dirty = false; }
+    if (!this.has) return;
+    const P = this.P, U = (n) => gl.getUniformLocation(P, n); gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); const a = gl.getAttribLocation(P, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 4, gl.FLOAT, false, 0, 0);
+    gl.uniformMatrix4fv(U('u_m'), false, mat); gl.uniform1f(U('u_dx'), Math.round((map.getCenter().lng + 95) / 360)); gl.uniform2f(U('u_s'), M.vw, M.vh); gl.uniform4f(U('u_q'), M.w, M.h, M.w >> 1, M.h >> 1); gl.uniform1f(U('u_c'), 1);
+    gl.uniform1i(U('u_v'), 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.uniform1i(U('u_l'), 1); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
+  } };
+function labels() {
+  const m = Math.round(minute()), d = new Date(Date.parse(M.issued) + m * 60e3); if (document.activeElement !== $('slider') || !V.paused) $('slider').value = m;
+  $('clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); const h = Math.floor(m / 60);
+  $('when').textContent = m === 0 ? 'Latest radar' : m < 0 ? `${-m} min ago` : m < 60 ? `Forecast, ${m} min` : `Forecast, ${h} h ${m % 60 ? m % 60 + ' min' : ''}`; popAt();
+}
+let shown = 0, tick0 = performance.now(), fps = 0;
+function frame() { dirty = true; shown++; map.triggerRepaint(); labels(); const n = performance.now(); if (n - tick0 > 1000) { fps = V.paused ? 0 : Math.round(shown * 1000 / (n - tick0)); shown = 0; tick0 = n; stat(); } }
+function stat() { $('stat').textContent = `${bytes ? (bytes / 1e6).toFixed(1) + ' MB' : ''}${started ? `, ready in ${(started / 1000).toFixed(1)} s` : ''}${fps ? `, ${fps} pictures a second` : ''}`; }
+const watch = () => { if (V.requestVideoFrameCallback) { const f = () => { frame(); V.requestVideoFrameCallback(f); }; V.requestVideoFrameCallback(f); } else { let l = -1; const f = () => { if (V.currentTime !== l) { l = V.currentTime; frame(); } requestAnimationFrame(f); }; f(); } };
+function playState() { const p = !V.paused; $('play').innerHTML = p ? '&#10074;&#10074;' : '&#9654;'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); }
+function seek(m) { const t = (m - M.first) / M.fps + 0.001; if (V.seeking) { seeking = t; return; } V.currentTime = t; }
+V.addEventListener('seeked', () => { frame(); if (seeking != null) { const t = seeking; seeking = null; V.currentTime = t; } });
+// ---- the card of a spot: its forecast from the same service as the site, with the hour the loop is showing
+async function spot(e) {
+  if (pop) pop.remove(); const { lat, lng } = e.lngLat, p = pop = new maplibregl.Popup({ maxWidth: '280px', closeOnClick: false }).setLngLat(e.lngLat).setHTML('<span class="m">Loading the forecast</span>').addTo(map); popTl = null;
+  p.on('close', () => { if (pop === p) { pop = null; popTl = null; } });
+  const F = fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.text()).then((x) => x.split('\n').filter(Boolean).map(JSON.parse).find((l) => l.k === 'tl')).then((x) => x && x.v).catch(() => null);
+  const N = fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=12&lat=${lat.toFixed(4)}&lon=${lng.toFixed(4)}`).then((r) => r.json()).then((r) => { const a = r.address || {}; return a.city || a.town || a.village || a.county || null; }).catch(() => null);
+  const [v, n] = await Promise.all([F, N]); if (pop !== p) return; if (!v || !v.now) { p.setHTML('No forecast for this spot.'); return; }
+  const w = v.now, d = v.days[0] || {}, r = (x) => x == null ? '-' : Math.round(x) + '&deg;'; popTl = v;
+  p.setHTML(`<b>${esc(n || `${lat.toFixed(2)}, ${lng.toFixed(2)}`)}</b><br>${r(w.temp)} ${esc(w.word || '')}<br><span class="m">High ${r(d.hi)}, low ${r(d.lo)}, wind ${w.wind == null ? '-' : Math.round(w.wind)} mph</span><div class="at" id="at"></div>`); popAt();
+}
+function popAt() {
+  const el = $('at'); if (!el || !popTl) return; const t = Date.parse(M.issued) + minute() * 60e3, h = popTl.hours.find((x) => t >= x.t && t < x.t + 36e5); if (!h) { el.textContent = 'This hour has passed.'; return; }
+  const ty = h.types || {}, k = (ty.ice || 0) >= 0.5 ? 'ice' : (ty.snow || 0) >= 0.5 ? 'snow' : 'rain'; el.innerHTML = `<b>${new Date(h.t).toLocaleTimeString([], { hour: 'numeric' })}</b> ${h.pop}% chance of ${k}, ${Math.round(h.temp)}&deg;`;
+}
+async function main() {
+  const add = (tag, at) => new Promise((ok, no) => { const e = document.createElement(tag); Object.assign(e, at); e.crossOrigin = 'anonymous'; e.onload = ok; e.onerror = no; document.head.append(e); });
+  const ml = Promise.all([add('link', { rel: 'stylesheet', href: ML.css[0], integrity: ML.css[1] }), add('script', { src: ML.js[0], integrity: ML.js[1] })]);
+  M = await (await fetch(BASE + 'radar.json?v=' + VER)).json(); $('run').textContent = `One radar run, ${new Date(M.issued).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It does not update.`;
+  $('slider').min = M.first; $('slider').max = M.last; $('slider').value = 0;
+  Object.assign(V, { muted: true, loop: true, playsInline: true, crossOrigin: 'anonymous', preload: 'auto' }); V.setAttribute('playsinline', ''); V.setAttribute('muted', '');
+  // the whole file is read once (it is small), so dragging the bar never waits for the network
+  const mp4 = V.canPlayType('video/mp4; codecs="avc1.640033"') && q.get('f') !== 'webm', get = fetch(BASE + (mp4 ? 'radar.mp4' : 'radar.webm') + '?v=' + VER).then((r) => { if (!r.ok) throw new Error('video ' + r.status); return r.blob(); });
+  const b = await get; bytes = b.size; V.src = URL.createObjectURL(b); await ml;
+  map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/positron', center: [-98, 39.5], zoom: innerWidth < 600 ? 3 : 4, minZoom: 2, maxZoom: 15, dragRotate: false, pitchWithRotate: false, attributionControl: { compact: true, customAttribution: 'Radar: NOAA MRMS' } });
+  map.touchZoomRotate.disableRotation(); map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right'); map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
+  await new Promise((ok) => map.on('load', ok)); const first = map.getStyle().layers.find((l) => l.type === 'symbol'); map.addLayer(LAYER, first && first.id); map.on('click', spot);
+  watch(); V.addEventListener('play', playState); V.addEventListener('pause', playState); await new Promise((ok) => { if (V.readyState >= 2) ok(); else V.addEventListener('loadeddata', ok, { once: true }); });
+  $('wait').hidden = true; $('wait').style.display = 'none'; started = performance.now() - T0; seek(0); stat(); labels(); if (!matchMedia('(prefers-reduced-motion: reduce)').matches) V.play().catch(() => {}); playState();
+}
+$('play').onclick = () => { if (V.paused) V.play().catch(() => {}); else V.pause(); };
+$('speed').onclick = () => { const s = [0.5, 1, 2, 4], n = s[(s.indexOf(V.playbackRate) + 1) % s.length]; V.playbackRate = n; $('speed').textContent = (n === 0.5 ? '\u00bd' : n) + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${n} times`); };
+$('now').onclick = () => { V.pause(); seek(0); }; $('slider').oninput = () => { V.pause(); seek(+$('slider').value); };
+const VER = '1', ML = {
+  js: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js', 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj'],
+  css: ['https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css', 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V'],
+};
+main().catch((e) => { $('wait').textContent = 'The radar video could not be loaded: ' + (e && e.message || 'check the connection'); console.error(e); });
+</script>
+</body>
+</html>

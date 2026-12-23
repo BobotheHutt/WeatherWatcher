@@ -16,6 +16,12 @@ the parts before the store (about 1 request in 100; other numbers, and since RES
 place's last timeline from the store when under an hour old; else those parts as before. `versions.why` in the timeline holds the reason; what sets it off
 is not known.
 
+**Radar as one video, a test (2026-12-23):** the owner asked for a smarter way than building the loop in the browser. `site/radar-test/` (not linked, noindex) plays
+one stored run as one video of data: `research/radar_video/make.py` makes 468 frames, one a minute, each holding reflectivity, how solid it is drawn and the
+shares of snow and ice as gray pictures; the page colors them on the map in a small shader. H.264 5.4 MB (the live map: 10 MB for the whole country, 51 MB
+zoomed in, in 40 s), made in 80 s with both formats here; against the pictures it was made from 0.6 dBZ and 0.4 to 1.7% of the drawn cells differ. Files in R2 under `test/radar-video/` (put there by hand; remove them with the page). Not
+in it: hail, the 1 km detail, updates. The owner decides after trying it on a phone and a computer.
+
 **Update 2026-12-18:** live on main. The manifest (REDESIGN step 1b, `docs/SYSTEM.md` 10.5): each publishing job writes its own entry of
 `manifest/latest.json` in R2 (`pipeline/manifest.py`, conditional writes, RESEARCH 32); the radar run's frames, motion and meta are in R2
 under `radar/v3/<issue>/`; the page reads `/v1/manifest` and names its version in every request; the Worker no longer reads the `data` branch
