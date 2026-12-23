@@ -110,13 +110,22 @@ jobs:
             aws s3 cp --endpoint-url "$R2" "$d/radar/v2" s3://ww-data/radar/v2 --recursive --exclude '*' --include '*.bin' --only-show-errors \
               --content-type application/octet-stream --cache-control "$imm" &
           fi
-          # only what is read afterwards goes up: precip/regional, field/regional and flow (pipeline/radarvideo.py) and soon.bin (the Worker). The other
-          # frames (now/, regional/, national/, the snow and hail packs) are for the steps and checks above and stay here (docs/HANDOFF.md, 2026-12-23)
-          if [ -d "$d/radar/v3" ]; then
-            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*.bin' --exclude '*/national/*' --exclude "$stamp/regional/*" --exclude "$stamp/national/*" --only-show-errors \
-              --content-type image/png --cache-control "$imm" &
-            aws s3 cp --endpoint-url "$R2" "$d/radar/v3" s3://ww-data/radar/v3 --recursive --exclude '*' --include '*/soon.bin' \
-              --only-show-errors --content-type application/octet-stream --cache-control "$imm" &
+          # only what is read afterwards goes up: the frames the video step reads (pipeline/radarvideo.py) as one file (pipeline/bundle.py: 5 uploads a run
+          # instead of 77), the newest estimate (the next hour's runs read it) and soon.bin (the Worker). If the bundle cannot be made, the frames go up one
+          # by one. The other frames (regional/, national/, the snow and hail packs) are for the steps and checks above and stay here
+          if [ -d "$d/radar/v3/$stamp" ]; then
+            aws configure set default.s3.multipart_threshold 128MB
+            if python pipeline/bundle.py "$d" "$o/meta.json" "$stamp"; then
+              aws s3 cp --endpoint-url "$R2" "$d/radar/v3/$stamp/frames.tar" "$b/frames.tar" --only-show-errors --content-type application/x-tar --cache-control "$imm" &
+              aws s3 cp --endpoint-url "$R2" "$d/radar/v3/$stamp/precip/regional/o0.png" "$b/precip/regional/o0.png" --only-show-errors --content-type image/png --cache-control "$imm" &
+            else
+              echo "::warning::the frames are uploaded one by one"
+              aws s3 cp --endpoint-url "$R2" "$d/radar/v3/$stamp" "$b" --recursive --exclude '*' --include 'precip/regional/*' --include 'field/regional/*' --include 'flow/*' --only-show-errors \
+                --content-type image/png --cache-control "$imm" &
+            fi
+            if [ -f "$d/radar/v3/$stamp/soon.bin" ]; then
+              aws s3 cp --endpoint-url "$R2" "$d/radar/v3/$stamp/soon.bin" "$b/soon.bin" --only-show-errors --content-type application/octet-stream --cache-control "$imm" &
+            fi
           fi
           aws s3 cp --endpoint-url "$R2" "$o/motion.json" "$b/motion.json" --only-show-errors --content-type application/json --cache-control "$imm" &
           for p in $(jobs -p); do wait "$p"; done
