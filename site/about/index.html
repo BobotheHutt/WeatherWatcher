@@ -45,12 +45,6 @@ ul { padding-left: 22px; }
 a { color: var(--accent); }
 .lede { color: var(--muted); font-size: 17px; margin-top: 4px; }
 .note { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 20px 0; }
-.scale { display: flex; height: 12px; flex: 1; border-radius: 3px; overflow: hidden; margin: 3px 0; }
-.scalerow { display: flex; align-items: center; gap: 8px; max-width: 420px; font-size: 13px; font-weight: 600; } .scalerow > span { flex: none; width: 40px; }
-.scale.hail { flex: none; width: 20%; margin-left: calc((100% - 48px) * 0.6); }
-.scalerow .scalelabels { flex: 1; display: grid; grid-template-columns: 4fr 2fr 3fr 1fr; } .scalerow .scalelabels.dbz { font-size: 12px; } .scalerow .scalelabels.dbz span:last-child { text-align: right; white-space: nowrap; }
-.scale i { flex: 1; }
-.scalelabels { font-size: 13px; color: var(--muted); }
 footer { padding: 28px 16px 40px; color: var(--muted); font-size: 14px; }
 .disc { --dbg: #fff8e6; display: flex; gap: 10px; align-items: flex-start; background: var(--dbg); border: 1px solid #e8b54a; border-radius: 12px; padding: 12px 16px; font-size: 13.5px; line-height: 1.5; color: #4a3a12; }
 .disc svg { flex: none; width: 18px; height: 18px; margin-top: 1px; color: #c98a00; } .disc p { margin: 0; } .disc b { color: #6b4b00; } .disc a { color: #6b4b00; text-decoration: underline; }
@@ -81,7 +75,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li><b>Freezing rain and sleet:</b> we caught more of it than NOAA's HRRR model did, though false alarms are still common.</li>
     <li><b>Snow on the ground:</b> our map was closer to measured depths than the daily national analysis it starts from, most of all after new snow.</li>
     <li><b>Radar forecast, first 2 hours:</b> about as good as pysteps, a respected open-source forecasting system.</li>
-    <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms. Scattered summer storms that pop up on their own are still often missed.</li>
+    <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms. Scattered summer storms are still often missed.</li>
   </ul>
   <p>These are our own tests, not an independent review, and any single forecast can be wrong.</p>
 
@@ -148,25 +142,13 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The whole national radar network on one map</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
-      <p>NOAA merges the country's weather radars into one picture about every two minutes. We pick up the newest every five minutes, so what you see is usually about 10 minutes old. Zoomed in, you get the full detail, about 1 km. The loop moves smoothly because your device draws every moment between the radar pictures, following the storms' motion.</p>
-      <p>Green, yellow and red are rain, blue is snow, rose is freezing rain or sleet, and magenta is hail mixed with rain. We add the light precipitation radar misses in the palest color, and fade radar echoes that do not appear to be reaching the ground.</p>
-      <p><b>The method:</b> MRMS reflectivity, typed and gap-filled by station-trained models. Reflectivity, in dBZ, is how strongly rain or snow bounces the radar beam back. Snow reflects less than rain, so its scale starts lower. For the loop, the scans around each moment are moved along the measured motion and blended, then sent as video, one picture for every 3 minutes of weather. Your graphics chip fills in the rest by motion-compensated interpolation. This needs an up-to-date browser.</p>
-      <div class="scalerow"><span>Rain</span><div class="scale" aria-hidden="true" id="scale"></div></div>
-      <div class="scalerow"><span>Snow</span><div class="scale" aria-hidden="true" id="sscale"></div></div>
-      <div class="scalerow"><span>Ice</span><div class="scale" aria-hidden="true" id="iscale"></div></div>
-      <div class="scalerow"><span>Hail</span><div class="scale hail" aria-hidden="true"><i style="background:#e02fbb"></i></div></div>
-      <div class="scalerow"><span></span><div class="scalelabels"><span>Light</span><span>Moderate</span><span>Heavy</span></div></div>
-      <div class="scalerow"><span></span><div class="scalelabels dbz"><span>Rain: 10</span><span>30</span><span>40</span><span>60 dBZ</span></div></div>
-      <div class="scalerow"><span></span><div class="scalelabels dbz"><span>Snow: 0</span><span>20</span><span>30</span><span>50 dBZ</span></div></div>
-      <p>The shaded area is outside radar coverage. On the dark map, rain and snow use brighter colors. A color-vision-safe rain scale is in the settings.</p>
+      <p>NOAA merges the country's weather radars into one picture about every two minutes. Your device draws every moment in between, so storms glide instead of jump. We add the light precipitation radar misses, and fade echoes that do not appear to be reaching the ground.</p>
+      <p><b>The method:</b> motion-compensated interpolation of 1 km MRMS reflectivity, typed and gap-filled by station-trained models.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🧭</span><span class="fx-name">Radar forecast</span><span class="fx-short">Where the rain and snow are going, to 6 hours</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
-      <p><b>The first 2 hours follow the radar.</b> We measure how the rain and snow are moving, then carry them forward along that path. We also estimate where strong storms are likely to grow or fade, and make them stronger or weaker there. It still cannot see a storm that has not formed yet.</p>
-      <p><b>The method:</b> trajectory-traced optical-flow extrapolation with probability matching. In other words, track the motion, follow it, and keep the storms as strong as the newest radar shows. The fine detail of the newest radar is carried along, so it shows what the storms look like, not exactly where each core will be. Growth and fading come from ridge regression on the last two hours of radar and the HRRR's own trend, region by region.</p>
-      <p><b>From 2 to 6 hours, weather models gradually take over.</b> For every point on the map we work out the chance that something is falling, using the radar forecast, NOAA's HRRR model, the National Blend of Models and the time of year. We also shift the HRRR's rain and snow to line up with where radar shows it now. On the whole forecast, solid color means more likely, faint color means less likely, and the color itself shows how heavy.</p>
-      <p><b>The method:</b> lead-weighted logistic blending of radar and model guidance. The chances for those hours in your forecast come from the same sources.</p>
-      <p>The arrows show which way storms are moving at the time the map shows.</p>
+      <p>For the first 2 hours we follow the storms on radar and estimate which ones will grow or fade. From 2 to 6 hours, weather models gradually take over. Solid color means more likely, faint color means less likely.</p>
+      <p><b>The method:</b> optical-flow extrapolation with regional growth regression, then lead-weighted logistic blending with the HRRR and NBM.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Real clouds from space, then the forecast</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
@@ -202,7 +184,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚙️</span><span class="fx-name">Place and display</span><span class="fx-short">Make it yours</span></summary>
-      <p>Search for any place in the United States or use your location. Keep up to five favorites, and your last five other places are remembered too. Double-click anywhere on the map for the weather at that spot, including what is falling there at the time the map shows.</p>
+      <p>Search for any place in the United States or use your location. Keep up to five favorites, and your last five other places are remembered too. Double-click anywhere on the map for the weather at that spot.</p>
       <p>Choose US or metric units and a light, dark or automatic theme. On the map, choose precipitation, clouds or snow, and add satellite imagery, motion arrows or color-vision-safe radar colors. Every page has its own address, so you can share exactly what you see.</p>
     </details>
 
@@ -234,7 +216,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <ul>
     <li><b>GitHub does the heavy computing.</b> Every 5 minutes it reads the newest radar and satellite data and builds the radar forecast. Every hour it checks the models against stations and rebuilds the forecast. Four times a day it rebuilds days 1 to 3, and every week it retrains the models behind the correction.</li>
     <li><b>Cloudflare keeps it on time and close to you.</b> It starts each job on schedule, refreshes the map's alerts every minute, puts together the forecast for your place, and serves it all from a data center near you.</li>
-    <li><b>Your browser draws the page.</b> The map, the motion and the charts are drawn on your device. The most detailed radar is downloaded only for the area you zoom in on.</li>
+    <li><b>Your browser draws the page.</b> The map, the motion and the charts are drawn on your device.</li>
     <li><b>If something breaks, the page keeps going.</b> If one of our corrections is missing, you get the forecast without it. If a new forecast fails its checks, you get the last good one. If the radar is late, the page tells you how old it is.</li>
   </ul>
   </details>
@@ -242,7 +224,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <details class="sec" id="lim-box"><summary><h2>Limits</h2></summary>
   <ul>
     <li><b>Forecasts are chances, not promises.</b> They get less certain the further out you look. A 30% chance of rain means rain falls about 3 times in 10.</li>
-    <li><b>New storms can surprise us.</b> For the first 2 hours the radar forecast moves what is already there. It can lean toward growing or fading, but it cannot predict a storm that has not formed or a sudden change of course, and small, fast storms are the hardest.</li>
+    <li><b>New storms can surprise us.</b> The radar forecast starts from storms that already exist. It cannot predict one that has not formed, and small, fast storms are the hardest.</li>
     <li><b>Radar has blind spots.</b> Far from a radar, or behind mountains, the beam passes over low rain and snow. Station reports help fill the gaps, but between stations we can still miss light precipitation or show some that is not there.</li>
     <li><b>Ice is shown as one type.</b> Freezing rain, freezing drizzle and sleet look the same on the map, and we show ice more often than it is reported. A mix of rain and snow is shown as one or the other.</li>
     <li><b>Radar color is not an exact rain rate.</b> Hail, and things that are not weather, can look like heavy rain.</li>
@@ -260,10 +242,6 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 </main>
 <footer><div class="disc" role="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--dbg)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--dbg)"/></svg><p><b>Informational &amp; Educational Use Only:</b> WeatherWatcher shows forecasts, alerts and radar from official agencies (the National Weather Service and NOAA), but it is <b>not</b> an official forecast or warning service. For life-safety decisions, rely on the National Weather Service (<a href="https://www.weather.gov" rel="noopener">weather.gov</a>), its warnings, and your local emergency management.</p></div><p><a href="/">Back to the forecast</a></p></footer>
 <script>
-var bar = function (id, c) { document.getElementById(id).innerHTML = c.map(function (x) { return '<i style="background:' + x + '"></i>'; }).join(''); };
-bar('scale', ['#b2e5a4', '#80d27c', '#4cbb5a', '#249d45', '#f7e03a', '#f7ae2c', '#f2732a', '#e2382a', '#c41d25', '#a3122a']);
-bar('iscale', ['#f7bfcd', '#f3a3b8', '#ee87a2', '#e66b8c', '#da5077', '#c93a63', '#b42a52', '#9d1f45', '#88183b', '#88183b']);
-bar('sscale', ['#dbe8f9', '#c6dbf6', '#a9c8f0', '#8cb3e8', '#6f9be0', '#5684d6', '#3f6ccb', '#2f5bbd', '#264daf', '#2145a3']);
 // sections remember whether they were left open or closed; first visit: features open on wide screens, sources open, the rest closed
 [['inside-box', matchMedia('(min-width: 701px)').matches], ['src-box', true], ['how-box', false], ['lim-box', false]].forEach(function (x) {
   var d = document.getElementById(x[0]), k = 'ww.about.' + x[0], v = null; if (!d) return;
