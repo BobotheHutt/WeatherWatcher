@@ -7,7 +7,7 @@ const VR = (() => {
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), codec = 'avc1.640033';
 let J = null, GLX = null, MOTION = null, T = 0, PEND = null, want = null, loading = false, retry = 0, lutKey = '', motionNew = false, bad = '', still = null, taking = false, drawn = false, mat = null, timer = 0;
 const again = (ms) => { if (!timer) timer = setTimeout(() => { timer = 0; if (map && S.layer === 'precip') VR.show(); }, ms); };
-const last = () => J.first + (J.n - 1) * J.step, vt = (t, j = J) => t + (Date.parse(S.meta.issued) - Date.parse(j.issued)) / 60e3;      // the run's minutes at the map's minute t
+const last = () => J.first + (J.n - 1) * J.step, vt = (t, j = J) => t + (S.meta ? (Date.parse(S.meta.issued) - Date.parse(j.issued)) / 60e3 : 0);      // the run's minutes at the map's minute t
 
 // ---- one set of keys: its groups of 12 are fetched by range and opened as they are needed; opened keys are kept as small textures, the ones used longest ago dropped
 class Keys {
@@ -46,12 +46,12 @@ function choose() {
 }
 // ---- a run: its keys at the moment shown are opened while the run before plays on, then it takes over at the same clock time
 async function run(v) {
-  const j = await (await fetch(`${DATA}/${v.keys}`)).json(), b = await (await fetch(`${DATA}/${j.base}motion.png`)).blob();
-  return { J: j, t: performance.now(), motion: await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), US: new Keys('n', 2640, 2304, 40, j), A: null };
+  const ok = (x) => { if (!x.ok) throw new Error('radar ' + x.status); return x; }, j = await fetch(`${DATA}/${v.keys}`).then(ok).then((x) => x.json()), K = new Keys('n', 2640, 2304, 40, j); K.group(Math.floor(clamp(vt(S.T || 0, j) - j.first, 0, (j.n - 1) * j.step) / j.step / j.gop)).catch(() => {});      // the keys of the moment to show, with the motion
+  const b = await fetch(`${DATA}/${j.base}motion.png`).then(ok).then((x) => x.blob()); return { J: j, t: performance.now(), motion: await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), US: K, A: null };
 }
 function seek() {              // the run the page's data version names, when it is not the one drawn
   if (!want || bad || loading || PEND || performance.now() < retry || (J && Date.parse(want.issued) <= Date.parse(J.issued))) return; loading = true;
-  run(want).then((P) => { if (J) PEND = P; else { J = P.J; US = P.US; MOTION = P.motion; } }).catch((e) => { retry = performance.now() + 5000; console.warn('radar', e); }).finally(() => { loading = false; again(0); });
+  run(want).then((P) => { if (J) PEND = P; else { J = P.J; US = P.US; MOTION = P.motion; } }).catch((e) => { retry = performance.now() + 5000; setTimeout(seek, 5100); console.warn('radar', e); }).finally(() => { loading = false; again(0); });
 }
 function follow(t0, ahead, zin) {
   const P = PEND, t = clamp(vt(t0, P.J), P.J.first, P.J.first + (P.J.n - 1) * P.J.step), S1 = zin && NEXT; if (S1 && (!P.A || P.A.name !== S1.name)) { if (P.A) P.A.drop(); P.A = area(P.J, S1.c, S1.r); }
@@ -159,16 +159,18 @@ return {
   // the version of the site's data to show: the newest whose radar run has its video, so that the map and every other view stay on one run. A video more than 15 minutes behind does not hold the rest back
   async manifest() {
     const get = async (m) => { const r = await fetch(`${API}/v1/manifest${m ? '?m=' + m : ''}`); if (!r.ok) throw new Error('meta ' + r.status); return r.json(); };
-    const [M, v] = await Promise.all([get(), fetch(`${DATA}/radar/video/latest.json?t=${Math.floor(Date.now() / 15000)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)]); let out = M;
+    const early = (v) => { if (!J && !want && v && mapLoading) { want = v; seek(); } return v; };      // the first run is fetched at once
+    const [M, v] = await Promise.all([get(), fetch(`${DATA}/radar/video/latest.json?t=${Math.floor(Date.now() / 15000)}`).then((r) => (r.ok ? r.json() : null)).then(early).catch(() => null)]); let out = M;
     if (v && v.rev && v.issued !== M.issued && Math.abs(Date.parse(M.issued) - Date.parse(v.issued)) < 15 * 60e3) { const o = await get(v.rev).catch(() => null); if (o && o.issued === v.issued) out = o; }
     out.video = v; return out;
   },
   want(meta) { if (meta && meta.video) want = meta.video; },
+  start: () => seek(),
   stage(meta) { this.want(meta); if (!want || bad) return true; can(S.T); return !!J && J.issued === want.issued; },
   // The map draws itself only when it changes. While it stands still, what is under the radar and what is over it (names, alert outlines, arrows) are kept as two pictures, and each picture of
   // the loop is those two with the radar between them (frame). While the map moves, the radar is drawn within the map as any layer.
-  pre(gl, m) {                 // before the map draws: opened keys into textures, then the radar into its own picture
-    if (!J || !MOTION || bad) return; if (!GLX) { setup(gl); lutKey = ''; still = null; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
+  pre(gl, m) {                 // before the map draws: opened keys into textures, then the radar into its own picture. Playing or not, a picture is wanted
+    if (bad) return; if (!J || !MOTION) { seek(); return; } if (!GLX) { setup(gl); lutKey = ''; still = null; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
     const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const k of new Set(all)) if (k) for (let n = 0; n < 2 && k.queue.length; n++) GLX.take(k);
     const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && at(NEXT, T)) AREA = NEXT; if (!zin()) AREA = null; drawn = GLX.radar(m);
     if (all.some((k) => k && k.queue.length)) again(16); else if (!ok) again(60);

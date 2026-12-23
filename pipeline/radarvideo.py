@@ -5,7 +5,7 @@ storms' motion. The page opens the keys with the browser's video chip and makes 
 
     python pipeline/radarvideo.py OUT [--data URL] [--have ISSUE]      nothing is made when the newest run is ISSUE; prints made=<stamp> or made= to GITHUB_OUTPUT
 
-    OUT/<stamp>/n.264, a<col><row>.264   the keys as H.264, frame after frame (sizes in keys.json), a full picture every 12 keys so any group opens by itself
+    OUT/<stamp>/n.264, a<col><row>.264   the keys as H.264, frame after frame (sizes in keys.json), a full picture every 10 keys so any group opens by itself; the newest scan is the first of its group, so it shows after opening two keys
     OUT/<stamp>/motion.png               the motion every 12 minutes on a grid of 219 x 143: red and green 128 + 40 x (1 km pixels a minute, east and south)
     OUT/<stamp>/keys.json, OUT/latest.json
 
@@ -20,7 +20,7 @@ from PIL import Image
 import growth
 
 DATA = 'https://data.weatherwatcher.net/'
-DT, GOP, GW, GH, WORLD, W, H = 3, 12, 219, 143, 32768, 1750, 1143
+DT, GOP, GW, GH, WORLD, W, H = 3, 10, 219, 143, 32768, 1750, 1143
 gx = lambda l: (l + 180) / 360 * WORLD
 gy = lambda a: (1 - np.log(np.tan(np.pi / 4 + np.radians(a) / 2)) / np.pi) / 2 * WORLD
 X0, Y0, X1, Y1 = gx(-130.), gy(55.), gx(-60.), gy(20.)

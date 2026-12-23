@@ -1347,6 +1347,7 @@ function loadMap() {
   mapLoading = Promise.all([add('link', { rel: 'stylesheet', href: MAPLIBRE.css[0], integrity: MAPLIBRE.css[1] }), add('script', { src: MAPLIBRE.js[0], integrity: MAPLIBRE.js[1] })])
     .then(() => (VID ? VID.check() : null)).then(() => { startMap(); return radarCycle(true); })
     .catch(() => { mapLoading = null; $('mapwait').textContent = 'The map could not be loaded. Check the connection and try again.'; });
+  if (VID) getMeta().then(() => VID.start()).catch(() => {});        // the radar is fetched while the map's own script loads
   return mapLoading;
 }
 const COORDS = [[-130, 55], [-60, 55], [-60, 20], [-130, 20]];

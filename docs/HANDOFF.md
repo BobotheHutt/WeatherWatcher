@@ -70,7 +70,9 @@ video (`latest.json` names a manifest `rev`), unless the video is over 15 minute
 since 2026-12-23 (the owner)**: index.html loads radar.js; to go back, take that one line out. The owner saw it less smooth, with the graphics card working
 hard: the whole map drew itself again for every picture of the loop. Now, while the map stands still, what is under the radar and what is over it are kept as two pictures and only the radar is drawn between them (`radar.js` `show`, the layer
 `radar-top`, which must stay the last layer; it uses `map.painter` and `map._frameRequest` of MapLibre 4.7.1, so test it when that version changes). The radar is drawn at one point a CSS pixel, fewer when zoomed in past its cells; at most about 72 pictures a second;
-the words and alerts change with the minute; which alerts are drawn is a feature state, not a filter. 93 drawing calls a picture became 9 to 11, the pictures the same to the pixel. Not measured on a real graphics card. Watched live for 8 minutes: the
+the words and alerts change with the minute; which alerts are drawn is a feature state, not a filter. 93 drawing calls a picture became 9 to 11, the pictures the same to the pixel. Not measured on a real graphics card. With animations turned off in the system nothing was fetched until
+play was pressed (the owner waited 30 s): `pre` now asks for the run itself. First picture 6.9 s to 2.9 s here without a video chip: the run is fetched while the map's script loads, and a group of keys is 10, so the newest scan is the first of its
+group and two keys are opened, not ten. Watched live for 8 minutes: the
 map, the page and Today on one run at 43 of 44 checks (the other while Today reloaded); the page was a run behind the newest radar at 28 of them, waiting for the loop. Then
 stop making the frames only the old map drew. Summer storms after that (the owner).
 
