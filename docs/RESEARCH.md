@@ -3384,6 +3384,19 @@ unchanged; hours with no snow changed at 220 of 284,982; mostly snow hours' mean
 radar hours 80.2 to 78.8 in over all places and the same in every later hour; the end of "Coming up" moved at 242 of 1,866 places. The store took 750 s
 against 761 s (four processes, this machine), 958 against 948 MB; the radar file 13.9 against 12.6 MB; the hourly NBM job 35 s. Every gate passes.
 
+**Against the official forecast** (`official_get.py`, `official.py`; the NWS 12-hour chance issued by 3 hours after the NBM run, 12-hour periods from 12
+to 144 h, mostly snow, held out: 13 dates, 75,748 periods at stations; no official hourly archive was found, so the hours were not compared). Brier score:
+
+| Against | Official | Live site | Corrected hours | Corrected hours + day formula |
+|---|---|---|---|---|
+| Snow falling at any routine report (30% of periods) | 0.1602 | 0.1631 | 0.1495 [-0.0163, -0.0045] | 0.1248 [-0.0510, -0.0170] |
+| the same, first 48 h | 0.1334 | 0.1409 [+0.0003, +0.0147] | 0.1194 [-0.0259, -0.0034] | 0.0983 [-0.0586, -0.0099] |
+| 0.01 in or more measured (9%) | 0.0785 | 0.0763 [-0.0041, -0.0002] | 0.0850 [+0.0027, +0.0123] | 0.1368 [+0.0337, +0.0853] |
+
+Intervals are the difference from the official. So the correction beats the official forecast for "will snow fall" and loses for "will 0.01 in be measured",
+the official's own meaning. Mean chance stated: official 16%, live 15%, corrected 18%, with the day formula 27%. In the first 48 hours the live site is slightly
+worse than the official for falling snow, so the About page's claim on the daily chance holds in snow only for measured precipitation.
+
 **Open.**
 - High chances of snow in hours 2 to 5 are still too high on held-out dates: 50 to 70% stated, 43% snowing (development 57%).
 - The map and the hours are still two fits in snow; 12% of the places above remain.
