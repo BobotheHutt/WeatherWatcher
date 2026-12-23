@@ -14,7 +14,7 @@ It is not one scan but the scans around its time (about 8 minutes of them, fewer
 after another the storms shake. The first two hours carry the newest scan's own detail (below). From 106 to 126 minutes the 1 km forecast passes into the map's later field; both are moved to the key's own time. A key whose storms all but vanish from the key
 before, or jump away from where the motion takes them, fails the run, and the last run stays. When the later field has the storms far from
 where the 1 km forecast has them, the loop ends before the handover."""
-import argparse, io, multiprocessing as mp, json, os, subprocess, sys, time, datetime as dt, concurrent.futures as cf, urllib.request
+import argparse, io, multiprocessing as mp, json, os, subprocess, sys, tarfile, time, datetime as dt, concurrent.futures as cf, urllib.request
 import numpy as np, cv2
 from PIL import Image
 import growth
@@ -91,8 +91,14 @@ class Run:
         our.update({round(mins(e['time']), 2): e['base'] + 'regional/o0.png' for e in P.get('past', []) if -66 <= mins(e['time']) < 0})
         fld = [(x['minutes'], F['base'] + f"regional/{x['name']}.png", L['base'] + f"flow/{x['flow']}.png" if x.get('flow') else None) for x in F['frames']]
         need = [*our.values(), *[x[1] for x in fld], *{x[2] for x in fld if x[2]}, *[s['file'] for s in f['scans']], f['forecast']['file']]
+        have = {}                                              # the run's own frames come in one file (pipeline/bundle.py); without it, one by one
+        if m.get('bundle'):
+            try:
+                with tarfile.open(fileobj=io.BytesIO(http(data + m['bundle']))) as t: have = {x.name: t.extractfile(x).read() for x in t if x.isfile()}
+            except Exception as e: print(f'::warning::the bundle of frames could not be read ({type(e).__name__})')
         with cf.ThreadPoolExecutor(16) as ex:
             def get(p):
+                if p in have: return p, have[p]
                 try: return p, http(data + p)
                 except Exception: return p, None              # a frame of the past hour can be gone already
             B = dict(ex.map(get, need))
