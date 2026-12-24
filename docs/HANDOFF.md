@@ -7,6 +7,12 @@ says what is live and what is left (steps 8 and 9 and the open items of `docs/PL
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Ideas for the new radar (2026-12-24, brainstorm with the owner; nothing approved):** (1) the map at this very minute, storms carried on from the last scan (`research/radar_field/nowtest.py`, 6 development days: right place, CSI at 20 / 40 dBZ,
+0.58 / 0.32 for the scan left as it is and 0.70 / 0.42 carried 10 minutes, 0.53 / 0.25 and 0.65 / 0.36 at 15; better on every day). (2) The stations' own sweeps as they happen: `unidata-nexrad-level2-chunks` (public) had pieces 0 to 2 s old, a new one every 2 to
+4 s; quality control, joining stations and the way to the browser are not looked into. (3) "What is coming to you": the path the weather takes to a place, drawn on the map with its minutes, so no loop has to be played. A single line is too sure: the one
+example (Ann Arbor, 2026-08-22 22:04Z, a strong storm due in 60 to 70 minutes) stayed dry, the storm passed within about 20 km; it has to be a widening fan with chances, tested first. (4) A view that rides along with one storm. Left: 3D of the country (too heavy), a phone
+view of the sky (exists: Radar Vision POV, Tornado Vision).
+
 **Prototype 2026-12-24 (the radar as one moving picture; not on the site):** the owner still feels the loop loading: `site/radar.js` keeps 40 of about 145 opened pictures (30 on phones), so every pass opens them again. True video (tests 1
 and 2 of 2026-12-23) was left because it wobbled zoomed in; the causes were the scans' jitter and outlines and colors from two videos, both since solved, so it is still open too. `research/radar_field/`: `pack.py` draws
 the newest run's keys with `radarvideo.py` and keeps 29 to 31 of them soft (4 km), the past hour's scans at 1 km as tiles, the motion and each place's path since the newest scan; `index.html` and `field.js` work out any moment from
