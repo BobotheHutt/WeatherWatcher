@@ -2056,7 +2056,7 @@ const STORE_GLSL = `
       float k = floor(v / 4.0), lv = v - 4.0 * k, z = k > 0.5 && k < 1.5 ? 5.0 + 10.0 * lv : 15.0 + 10.0 * lv;
       return texture2D(u_lut, vec2(z / 100.0, (k < 0.5 ? 0.5 : k < 1.5 ? 1.5 : 3.5) / 4.0));
     }`;
-function arrowsVis() {          // radar.js draws the motion arrows, turned by the motion at the moment shown
+function arrowsVis() {          // radar-field.js draws the motion arrows, turned by the motion at the moment shown
   if (!map) return; const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
   VID.arrows(S.arrows && S.motion && world * (1 - span) >= map.getCanvas().clientWidth ? S.motion.vectors : null);
 }
@@ -2124,7 +2124,7 @@ function pickCard() {
     setLocation(p.lat, p.lon, p.name, null, true);
   };
 }
-// with the video radar: what falls at the open card's spot at the moment the map shows
+// what falls at the open card's spot at the moment the map shows
 function pickNow() {
   TMP.now = 0; const el = $('pkAt'); if (!TMP.at || !el) return;
   const w = vid() && !TMP.at.out ? VID.at(TMP.at.lat, TMP.at.lon) : ''; if (w) el.textContent = `${$('tlabel').textContent}: ${w}`; else if (vid() && !TMP.at.out) return; el.hidden = !w;
@@ -2147,7 +2147,7 @@ function setMarker() {
 }
 function showFrame() {
   if (!S.meta || !S.mapReady) return;
-  if (vid()) {                 // the radar alone is drawn again (radar.js show); the clock's words and the alerts when the minute changes
+  if (vid()) {                 // the radar alone is drawn again (radar-field.js show); the clock's words and the alerts when the minute changes
     const k = Math.round(S.T) + '|' + S.meta.issued; if (k !== S.lab || !S.playing) { S.lab = k; updateLabels(); } else if (document.activeElement !== $('slider')) $('slider').value = S.T;
     if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); if (map) VID.show(); return;
   }

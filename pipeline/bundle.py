@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The frames of a radar run that only the video step reads (pipeline/radarvideo.py), in one file, so that a run uploads a few files instead of about 75 (every upload counts toward the bucket's free ones).
+"""The frames of a radar run that the map's picture is made from (pipeline/radarmap.py), in one file, so that a run uploads a few files instead of about 75 (every upload counts toward the bucket's free ones).
 
     python pipeline/bundle.py LONG_DIR OUT_DIR/meta.json STAMP
 
