@@ -108,6 +108,7 @@ async function manifestMeta(url, ctx) {
     const root = await cached(`st/${ST.path}/meta`, async () => [await (await fetch(`${DATA}/${ST.path}/meta.json`)).json(), 86400], ctx).catch(() => null);
     if (root && root.map) out.storemap = { issue: ST.issue, ...root.map };
   }
+  if (M.parts.field) { const { issue, base, index, rev } = M.parts.field; out.field = { issue, base, index, rev }; }      // the new radar's picture (pipeline/radarfield.py)
   const pinned = asked && asked === M.id;
   return reply(JSON.stringify(out), 'application/json', pinned ? 'public, max-age=86400, immutable' : 'public, max-age=10');
 }
@@ -537,6 +538,35 @@ export async function soonPart(lat, lon, radar, ctx) {
     return [{ issue: want, series, steps, hours }, 3 * 3600];
   }, ctx);
 }
+// ---- one source for the map and the words (pipeline/radarfield.py; docs/HANDOFF.md, 2026-12-24) -----------------------------------------
+// The manifest's part "field": the picture the map draws, and place.bin, what that picture shows at every 1 km spot every 5 minutes to 2 hours. The steps of the place come from it, so the words, the strip and the
+// hours are wet or dry, light or heavy, rain or snow exactly as the map draws the spot; the hours' chances stay those of the same run's soon.bin (soonPart). null when there is none: the radar part is then as before
+// Off until the owner turns the new radar on: only a request that asks for it (&pic=1, the test page) reads the picture; every other answer is as before
+const PICTURE = false;
+const SAID = { 0: 1, 1: 6, 2: 21 };        // dry, possible, falling, as the precipitation frames' codes: 11 and more counts as falling
+export async function placePart(lat, lon, F, ctx) {
+  const D = F && F.place; if (!D || !F.soon) return null;
+  const v = await soonPart(lat, lon, { soon: F.soon }, ctx); if (!v || !v.steps) return v;
+  const b = F.soon.bounds, x = Math.floor((lon - b.west) / (b.east - b.west) * D.width), y = Math.floor((mercY(b.north) - mercY(lat)) / (mercY(b.north) - mercY(b.south)) * D.height), T = D.tile, Q = T / 4, n = D.steps[2];
+  if (x < 0 || y < 0 || x >= D.width || y >= D.height) return v;
+  const S = await cached(`pl/${D.issue}/${x},${y}`, async () => {
+    const get = async (a, l) => { const r = await fetch(`${DATA}/${D.file}`, { headers: { Range: `bytes=${a}-${a + l - 1}` } }); if (r.status !== 206) throw new Error('place ' + r.status); return r; };
+    const k = Math.floor(y / T) * D.tiles_x + Math.floor(x / T), I = new Uint32Array(await (await get(8 * k, 8)).arrayBuffer()), r = await get(I[0], I[1]);
+    const a = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), i = (y % T) * T + (x % T), j = Math.floor((y % T) / 4) * Q + Math.floor((x % T) / 4);
+    return [Array.from({ length: n }, (_, s) => [a[s * T * T + i], a[n * T * T + s * Q * Q + j]]), 3 * 3600];
+  }, ctx);
+  const steps = v.steps.map((s) => {
+    const q = S[(s.minutes - D.steps[0]) / D.steps[1]]; if (!q) return s; const [c, m] = q, radar = s.dbz != null || s.dbzNear != null;
+    if (c === 255) return { ...s, code: 0, near: m >> 7 ? 21 : 0, dbz: null, dbzNear: radar ? m & 127 : null, psnow: null, pice: null };
+    const st = c >> 4 & 3, kd = c >> 6; return { ...s, code: SAID[st], near: m >> 7 ? 21 : st ? 6 : 1, dbz: s.minutes <= F.soon.steps.radar_last ? (st ? (c & 15) * 5 : 0) : null, dbzNear: s.minutes <= F.soon.steps.radar_last ? m & 127 : null, psnow: kd === 1 ? 1 : 0, pice: kd === 2 ? 1 : 0 };
+  });
+  return { ...v, steps, picture: D.issue };
+}
+// the radar part of a place: from the picture, unless there is none or it is more than 15 minutes behind the newest radar run
+export function radarOf(lat, lon, P, ctx, pic = PICTURE) {
+  const F = pic ? P.field : null, late = F && P.radar ? Date.parse(P.radar.issue) - Date.parse(F.issue) : 0;
+  return F && F.place && late <= 15 * 60e3 ? placePart(lat, lon, F, ctx).catch((e) => { console.error('place part', lat, lon, String(e)); return soonPart(lat, lon, P.radar, ctx); }) : soonPart(lat, lon, P.radar, ctx);
+}
 function soon(url, ctx) {
   const lat = +url.searchParams.get('lat'), lon = +url.searchParams.get('lon');
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return new Response('lat and lon required', { status: 400, headers: CORS });
@@ -575,11 +605,11 @@ export function forecast(url, ctx) {
   const { readable, writable } = new TransformStream(), w = writable.getWriter(), enc = new TextEncoder();
   const send = (k, p) => p.then((v) => ({ k, v }), (e) => ({ k, err: String((e && e.message) || e) })).then((x) => w.write(enc.encode(JSON.stringify(x) + '\n')));
   const M = manifest(url.searchParams.get('m'), ctx);
-  ctx.waitUntil(Promise.all([send('tl', M.then((m) => timelinePart(la, lo, lat, lon, ctx, Date.now(), m))), send('alerts', alertsPart(la, lo, ctx))])
+  ctx.waitUntil(Promise.all([send('tl', M.then((m) => timelinePart(la, lo, lat, lon, ctx, Date.now(), m, PICTURE || url.searchParams.get('pic') === '1'))), send('alerts', alertsPart(la, lo, ctx))])
     .finally(() => w.close().catch(() => {})));
   return new Response(readable, { headers: { ...CORS, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
-export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null) {
+export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null, pic = PICTURE) {
   M = M || await manifest(null, ctx);
   const P = M.parts, fc = await fcPart(la, lo, ctx);
   // the store (docs/REDESIGN.md step 3; the contiguous US, Alaska, Hawaii and Puerto Rico) where it has the place and is under 6 hours old;
@@ -590,9 +620,9 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   let why = null;               // the store could not be read (not: it does not have the place)
   const [store, obs, radar, est] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
-    soonPart(+la, +lo, P.radar, ctx).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
+    radarOf(+la, +lo, P, ctx, pic).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
     nowPart(+la, +lo, fc.grid.elevation, E, now, ctx).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
-  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}`);
+  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}${pic && !PICTURE ? '/pic' : ''}`);
   if (why) {                    // the place's last timeline, when it is from the store and under an hour old, rather than other sources' numbers
     const hit = c ? await c.match(key).catch(() => null) : null, g = hit ? await hit.json().catch(() => null) : null;
     if (g && g.versions && g.versions.store && now - g.built < H1) return { ...g, stale: true, versions: { ...g.versions, why } };

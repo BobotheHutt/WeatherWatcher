@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: '22'
       - name: Tests
-        run: node worker/test.mjs && node worker/timeline.test.mjs
+        run: node worker/test.mjs && node worker/timeline.test.mjs && node worker/place.test.mjs
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
