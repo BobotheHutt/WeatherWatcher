@@ -44,20 +44,45 @@ A static weather site (weatherwatcher.net, GitHub Pages) plus pipelines that pub
 - Do not add instructions about how to use tabs or similar filler.
 - Do not add defensive statements about what the site does not do (no ads, no tracking, no accounts, privacy reassurances, "we do not collect..."). Say nothing unless it is something the visitor needs to use the site. Exception approved by the owner: the About page's Privacy paragraph (no accounts and no cookies, what is saved in the browser, where the location is sent, and that visit statistics come from Cloudflare Web Analytics). Keep it true to what the site does.
 
-### The About page (the owner's wishes, 2026-12-23)
+### The About page (the owner's wishes; read all of this before touching or judging the page)
 
-- **The style, for every feature, always in this order: first the quick part for normal people, then the quick, fancy technical line.**
-  1. The quick part: the feature's name, one short line, and a sentence or two that anyone understands at a glance. No jargon.
-  2. The technical line: "The method:" and about ten words that sound like science and are exactly right. For example "motion-compensated interpolation of 1 km MRMS reflectivity, typed and gap-filled by
-     station-trained models", or EarthTracker's "multi-station tide-residual wave detection, gated by bathymetric travel time".
-  Keep the two apart: no jargon in the first, no explaining in the second. Both stay quick; no long paragraphs. Correct comes before short: use more words only when it would otherwise be wrong.
-- Written for people. Natural and plain, it sells what the site has, and every word is true. No AI word salad.
+**What it is for: it sells what we do.** It is where the owner brags about the methods behind the site. It is not documentation, not a change log and not a list of facts to keep from being false.
+
+**Every feature has two parts, always in this order:**
+
+1. **The simple part.** The feature's name, one short line, then one or two sentences that anyone understands at a glance. Vague is fine; no jargon and no explaining how it works.
+2. **The brag.** "The method:" and one quick phrase of about ten to fifteen words, made of the real technical names of the methods we use. It should sound impressive and be exactly right. No explaining.
+
+The model to copy (the radar map, approved by the owner 2026-12-24):
+
+> Storms glide across the map in one smooth motion, and new radar fades in while you watch. We add the light rain and snow radar misses, and fade echoes that don't appear to reach the ground.
+>
+> **The method:** GPU-accelerated semi-Lagrangian advection, motion-vector frame synthesis and sparse-tile rendering of 1 km MRMS radar.
+
+**When something new is built or the site changes, ask two questions, not one:**
+
+1. Is any line now untrue? Fix it.
+2. **Did we build something worth bragging about that the page does not brag about?** If so, propose a new simple part and a new method phrase, without being asked. "Nothing on the page is false" is not an answer to "is the page right?".
+
+**How to write the brag:** list the methods really used in the new work, read from the code, not from memory. Take the two to four most impressive. Give each its proper technical name (what an engineer or scientist would call it). Join them in one phrase, with what they work on at the end. Check that every
+term is literally true of the code. A method that another feature already brags about can be left out.
+
+**Mistakes made on 2026-12-24, not to be repeated:**
+
+- After the radar was completely rebuilt, saying that the page was correct because no line was false.
+- Proposing a four-sentence simple part. One or two sentences.
+- Then adding only "real-time GPU" to the old phrase. The brag names the new methods.
+- Making the owner explain the page again. Everything needed is here.
+
+**Other rules:**
+
+- Natural and plain, for people. No AI word salad. Every word is true. Correct comes before short: use more words only when it would otherwise be wrong.
 - Say what the site does. Do not list weaknesses, limits or what it misses: a search engine quotes them as a bad review. If it cannot do something, simply do not claim it.
 - Do not repeat what the site itself shows, such as the map's legend.
-- When the site changes, edit only the lines the change makes untrue. Leave the rest alone unless something is really wrong.
+- Leave the entries of features that did not change alone, unless something is really wrong. Some older entries are longer than this; that is not a reason to write long ones, and not a reason to rewrite them unasked.
 - "How it is tested" names the methods and states the comparisons in words, without numbers or definitions; keep it true to `docs/RESEARCH.md`.
 - The Privacy paragraph and the safety notice at the bottom stay.
-- Show the owner the new wording before pushing it.
+- Show the owner the new wording before pushing it: only the wording itself, as it will read on the page, not an essay about it.
 
 ## Engineering rules
 
