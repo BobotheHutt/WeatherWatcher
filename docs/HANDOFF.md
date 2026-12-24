@@ -7,6 +7,11 @@ says what is live and what is left (steps 8 and 9 and the open items of `docs/PL
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Update 2026-12-24 (dry places on the map, fixed):** from about 30 to 105 minutes ahead the map's place card said "possible light rain" at every dry place under radar, over a very faint tint. The estimate's stored
+values are the chance + 0.5 - the model's threshold (0.375), so a chance of 0 is 0.125, and the video began to draw at 0.1. It now begins at a chance of 10% (0.225; `radarvideo.py` `self.low`, from the
+threshold in the run's meta.json), as the owner chose for the later hours. On 8 days of station reports precipitation fell at 8% of the places at 0.20 and 12% at 0.25. The faint edges around real rain are narrower;
+where it says rain or snow, the storms' strength and everything after about 2.5 hours are unchanged (one run compared at 11 moments).
+
 **Update 2026-12-23 (radar loop and the store's reads):** The radar loop flickered and stuttered on every pass: it holds about 58 radar images and 38
 of our frames but kept 48 and 16 as textures, went on without ours when they were not ready (the raw radar showed, snow in green), and made each image on the
 page's own thread (about 43 ms). Now the next 7 of each are made ahead, the clock never passes a moment whose frames of ours are missing, the pixels are made in

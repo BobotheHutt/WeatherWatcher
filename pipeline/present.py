@@ -514,7 +514,7 @@ def build(long_dir, t0, list_day, tmaps, leads, cov0, maps, model, stations, bea
         save_png(os.path.join(long_dir, base, 'national', nm + '.png'), np.dstack([nr, ng, nb]))
     info.update(seconds_predict=round(t2 - t1 - info['seconds_download'] - info['seconds_inputs'], 1), seconds_total=round(time.time() - t1, 1))
     print('present:', info)
-    return {'base': base, 'frames': list(names), 'time': t0.isoformat() + 'Z', 'method': 'learned', 'model': model.get('name'),
+    return {'base': base, 'frames': list(names), 'time': t0.isoformat() + 'Z', 'method': 'learned', 'model': model.get('name'), 'threshold': float(model['threshold']),
             'encoding': 'red: 0 = no coverage; otherwise 1 + round(20 x value); value = probability of precipitation now, moved so '
                         'that the decision threshold is at 0.5. green: share of snow, 0 to 255. blue: freezing rain or ice pellets, probability moved so that '
                         'the decision threshold is at 128, 0 to 255', 'info': info}
