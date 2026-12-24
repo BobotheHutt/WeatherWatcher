@@ -7,6 +7,12 @@ says what is live and what is left (steps 8 and 9 and the open items of `docs/PL
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Better ways to draw the new radar (2026-12-24, brainstorm on the radar itself, as the owner asked; tests here without a graphics card):** (1) **frame generation as VR and games do** (`research/radar_field/field_slide.js`): the costly picture is worked out
+about ten times a second for a moment just ahead, a strip a frame, over a slightly larger area, and every frame between slides two of them along the motion. Zoomed in 137 to 78 ms a frame at 1x and 133 to 93 at 4x (worst 206 to 114, 189 to 113), 0.03 and 0.19 dBZ from the
+full drawing; no gain on the country view (41 to 46 ms). Keep. (2) **Storms as shared life curves in a frame that moves with them**, in place of pictures of moments (`tests/curves.py`, two summer days): 12 curves for 0 to 6 hours are 0.5 dBZ off where the
+prototype keeps 23 pictures, the past hour needs 8 of 11: about half the memory for the forecast at several times the reading. Left; compressed picture formats give the same half for nothing. (3) Not tried: the radar on its own thread (OffscreenCanvas), compressed
+textures (BC4 on PCs, EAC on phones), and with the memory saved every scan of the past hour for its edges. Judged not worth it now: WebGPU (not everywhere), a small neural network on the chip (training for every run), true video (pictures opened in time again).
+
 **Ideas for the new radar (2026-12-24, brainstorm with the owner; **set aside by the owner the same day: outside the goal, do not propose them again**):** (1) the map at this very minute, storms carried on from the last scan (`research/radar_field/nowtest.py`, 6 development days: right place, CSI at 20 / 40 dBZ,
 0.58 / 0.32 for the scan left as it is and 0.70 / 0.42 carried 10 minutes, 0.53 / 0.25 and 0.65 / 0.36 at 15; better on every day). (2) The stations' own sweeps as they happen: `unidata-nexrad-level2-chunks` (public) had pieces 0 to 2 s old, a new one every 2 to
 4 s; quality control, joining stations and the way to the browser are not looked into. (3) "What is coming to you": the path the weather takes to a place, drawn on the map with its minutes, so no loop has to be played. A single line is too sure: the one
