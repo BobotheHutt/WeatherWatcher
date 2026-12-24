@@ -94,7 +94,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag ours">our calculation</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌧️</span><span class="fx-name">The next 90 minutes</span><span class="fx-short">When it starts, and when it stops</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
-      <p>When rain or snow is close, a strip on the Today page shows what to expect at your place for the next 90 minutes. Solid bars are what we expect right where you are. Light bars are the strongest within about 10 km, because a storm that drifts slightly off course can hit you or miss you.</p>
+      <p>See what's headed for your place, read from the same picture the radar map draws. Solid bars are right where you are, and light bars are the strongest within about 10 km.</p>
       <p><b>The method:</b> radar motion for the timing, station-trained models for what is falling.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 
@@ -141,8 +141,8 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The whole national radar network on one map</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
-      <p>NOAA merges the country's weather radars into one picture about every two minutes. Your device draws every moment in between, so storms glide instead of jump. We add the light precipitation radar misses, and fade echoes that do not appear to be reaching the ground.</p>
-      <p><b>The method:</b> motion-compensated interpolation of 1 km MRMS reflectivity, typed and gap-filled by station-trained models.</p>
+      <p>Storms glide across the map in one smooth motion, and new radar fades in while you watch. We add the light rain and snow radar misses, and fade echoes that don't appear to reach the ground.</p>
+      <p><b>The method:</b> real-time GPU motion-compensated interpolation of 1 km MRMS reflectivity, typed and gap-filled by station-trained models.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🧭</span><span class="fx-name">Radar forecast</span><span class="fx-short">Where the rain and snow are going, to 6 hours</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
