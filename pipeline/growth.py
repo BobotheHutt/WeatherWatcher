@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where the strong storms (40 dBZ and more) grow and where they fade in the next two hours, for the radar video (pipeline/radarvideo.py; docs/HANDOFF.md, test 7).
+"""Where the strong storms (40 dBZ and more) grow and where they fade in the next two hours, for the radar map (pipeline/radarmap.py; docs/HANDOFF.md, test 7).
 
 For each 1 degree box, the area of strong storms within about 1.5 degrees: ridge regressions (pipeline/growth.json, fitted at 1 and 2 hours) of how it will differ from where the storms would be if they
 only moved. Clues: the change over the last 1 and 2 hours there and in the country (MRMS), what the HRRR started two hours earlier does with its own storms there and in the country, and how it compares with the radar.

@@ -1,5 +1,5 @@
 'use strict';
-// The radar as one moving picture, drawn inside the map (site/app.js calls VR; radar.js, the loop as video, has the same calls and is kept ready: index.html names one of the two). The files come with every radar run
+// The radar as one moving picture, drawn inside the map (site/app.js calls VR). The files come with every radar run
 // (pipeline/radarfield.py). Everything the loop shows is on the graphics chip before it plays, and any moment is worked out from it: the two nearest times, each moved along the storms' motion to the moment
 // shown, and after now the newest scan's fine detail carried along its path. Nothing is opened or loaded for a moment, so nothing can be late; what arrives while it plays (sharp.bin) only sharpens it.
 // The written forecast of a place is read from this same picture (place.bin; worker/index.js placePart), and so is what a tapped spot says.
