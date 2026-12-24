@@ -21,7 +21,7 @@ button { font: 600 16px system-ui, sans-serif; color: var(--ink); background: no
 button:hover { background: #263040; } button:focus-visible, input:focus-visible { outline: 3px solid var(--on); outline-offset: -3px; }
 #bar { left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom)); width: min(820px, calc(100vw - 20px)); padding: 8px 12px 10px; }
 .row { display: flex; align-items: center; gap: 8px; } .row + .row { margin-top: 2px; flex-wrap: wrap; }
-#bar button { border: 1px solid var(--line); } #play { width: 52px; } #speed { width: 52px; }
+#bar button { border: 1px solid var(--line); } #detail { font-size: 15px; padding: 0 12px; } #play { width: 52px; } #speed { width: 52px; }
 #track { flex: 1; position: relative; height: 44px; } #time { width: 100%; height: 44px; margin: 0; accent-color: var(--on); cursor: pointer; }
 #nowmark { position: absolute; top: 3px; width: 2px; height: 9px; background: var(--ink); pointer-events: none; }
 #clock { width: 132px; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.2; } #clock b, #clock span { display: block; } #clock span { font-size: 14px; color: var(--soft); }
@@ -40,8 +40,8 @@ label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; p
 <div id="spot" class="box" hidden></div>
 <div id="bar" class="box">
   <div class="row"><button id="play" aria-label="Play">&#9654;</button><button id="speed" aria-label="Playback speed 1 times">1&times;</button><div id="track"><i id="nowmark"></i><input id="time" type="range" step="0.1" aria-label="Time"></div><div id="clock"><b>-</b><span></span></div></div>
-  <div class="row"><label><input type="checkbox" id="vr" checked> VR-style drawing</label><label><input type="checkbox" id="light"> Storm lighting</label><label><input type="checkbox" id="bolt"> Lightning, past hour</label></div>
+  <div class="row"><button id="detail" aria-label="How finely the storms are drawn">Detail 70%</button><label><input type="checkbox" id="vr" checked> VR-style drawing</label><label><input type="checkbox" id="light"> Storm lighting</label><label><input type="checkbox" id="bolt"> Lightning, past hour</label></div>
 </div>
-<script src="field.js"></script>
+<script src="field.js?v=2"></script>
 </body>
 </html>
