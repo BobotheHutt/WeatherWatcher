@@ -7,6 +7,15 @@ says what is live and what is left (steps 8 and 9 and the open items of `docs/PL
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Update 2026-12-24 (scoring what the map shows; on the working branch, not on main):** the daily scores after 2 hours graded pictures the map stopped drawing on
+2026-12-22, and the video was never graded. `pipeline/radarvideo.py` now also writes what its keys show at every station (`record/map/`, about 32 times a run, 84 KB, 25 MB a day), read
+where the page reads a place; `pipeline/score_map.py` grades it daily against station reports (`scores/map/`): faint color as a part, by lead and region, how often it rained by how solid it
+was drawn, the kind, against staying put and against the pictures of before 2026-12-22. The videos are the same to the byte with and without the record; a failed record never stops the video.
+Tested on made-up maps and on 8 runs of one morning; the first day's score is final a day after the day ends (`--last 2`).
+**Found by it, live, not fixed (waiting for the owner):** the estimate stores a chance of 0 as 0.125 (0.5 minus the model's threshold 0.375, `present.predict`), and from 0 to 30 minutes on the video begins
+to draw at 0.1 (`radarvideo.py coarse`). So every dry place under radar is about 12% solid from 30 to about 105 minutes: a very faint tint (about 4% of the full color's strength), and the map's place card says "possible
+light rain" there (`radar.js at`, dry only under 0.1 solid) while the written forecast says none.
+
 **Update 2026-12-23 (radar loop and the store's reads):** The radar loop flickered and stuttered on every pass: it holds about 58 radar images and 38
 of our frames but kept 48 and 16 as textures, went on without ours when they were not ready (the raw radar showed, snow in green), and made each image on the
 page's own thread (about 43 ms). Now the next 7 of each are made ahead, the clock never passes a moment whose frames of ours are missing, the pixels are made in

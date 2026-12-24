@@ -8,6 +8,9 @@ storms' motion. The page opens the keys with the browser's video chip and makes 
     OUT/<stamp>/n.264, a<col><row>.264   the keys as H.264, frame after frame (sizes in keys.json), a full picture every 10 keys so any group opens by itself; the newest scan is the first of its group, so it shows after opening two keys
     OUT/<stamp>/motion.png               the motion every 12 minutes on a grid of 219 x 143: red and green 128 + 40 x (1 km pixels a minute, east and south)
     OUT/<stamp>/keys.json, OUT/latest.json
+    OUT/record/map/YYYYmmdd/<stamp>.npz  what the keys show at every station of config/stations.json, for the daily scoring (pipeline/score_map.py): `minutes` (every 15 from now, the end, and the key
+                                         nearest to each hour of the older blend), `shown` (minutes, 4: how solid, snow, ice, reflectivity, stations), the keys' own gray values (16 + 219 x value;
+                                         reflectivity / 75 dBZ at 1 km; 0 off the map). A record that fails is left out; the video is published all the same
 
 A key holds gray pictures side by side (gray survives every browser's color conversion): the reflectivity (0 to 75 dBZ), how solid it is drawn, the shares of snow and of ice, and hail.
 It is not one scan but the scans around its time (about 8 minutes of them, fewer at the newest), each moved to that time along a steadied motion and blended: the scans differ from one to the next, and played one
@@ -298,6 +301,43 @@ def frames(b):                                                # an H.264 stream 
 
 
 RUN = OUT = FF = None                                         # the run, seen by every process that draws
+SPOTS, WHEN = None, ()                                        # where the record reads the keys (spots()), and at which minutes
+
+
+def spots(st):
+    """for every station its cells in the gray pictures of a key, the ones the page reads there (site/radar.js at): the country's picture (how solid; snow and ice) and, for the 1 km reflectivity, the
+    area it lies deepest in -> (inside, cells of the country's picture, half cells, area names, their cells)"""
+    X, Y = [(np.array(v) - a) / (b - a) for v, a, b in ((gx(np.array([s['lon'] for s in st], float)), X0, X1), (gy(np.array([s['lat'] for s in st], float)), Y0, Y1))]
+    ok = (X >= 0) & (X < 1) & (Y >= 0) & (Y < 1); cell = lambda u, v, w, h: (np.clip((v * h).astype(int), 0, h - 1), np.clip((u * w).astype(int), 0, w - 1))
+    best, area, ay, ax = np.full(len(st), -1.), np.zeros(len(st), int), np.zeros(len(st), int), np.zeros(len(st), int); names = [f'a{c}{q}' for c in range(4) for q in range(3)]
+    for i, n in enumerate(names):
+        u, v = (X * W1 - AX[int(n[1])]) / 2048, (Y * H1 - AY[int(n[2])]) / 1664; d = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)); m = d > best; y, x = cell(u, v, 2048, 1664); best[m], area[m], ay[m], ax[m] = d[m], i, y[m], x[m]
+    return ok, cell(X, Y, 1750, 1142), cell(X, Y, 875, 571), names, area, (ay, ax)
+
+
+def seen(t, K):                                               # the record of one key, {t: (4, stations)}: how solid, snow, ice, reflectivity; {} when it fails, so the video goes on
+    try:
+      ok, (y, x), (hy, hx), names, area, (ay, ax) = SPOTS; N = K['n']; z = np.zeros(len(ok), np.uint8)
+      for i, n in enumerate(names): m = area == i; z[m] = K[n][ay[m], ax[m]]
+      return {t: np.where(ok, np.stack([N[1152 + y, x], N[hy, 1760 + hx], N[576 + hy, 1760 + hx], z]), 0).astype(np.uint8)}
+    except Exception as e: print(f'::warning::the map at {t} minutes was not recorded ({type(e).__name__}: {str(e)[:120]})'); return {}
+
+
+def recording(data, m):
+    """what the record needs, before the keys are drawn; without it (the station list not there) there is none"""
+    global SPOTS, WHEN
+    try:
+        st = json.loads(http(data + 'config/stations.json', 2)); old = [x['minutes'] for x in m['long'].get('frames', []) if x.get('kind') == 'model']
+        near = [min(RUN.TT, key=lambda t: abs(t - x)) for x in old if x <= RUN.TT[-1]]; WHEN = sorted({t for t in RUN.TT if t >= 0 and t % 15 == 0} | {RUN.TT[-1]} | set(near)); SPOTS = spots(st); return [s['id'] for s in st]
+    except Exception as e: SPOTS, WHEN = None, (); print(f'::warning::no record of the map in this run ({type(e).__name__}: {str(e)[:120]})')
+
+
+def record(out, stamp, issued, ids, got):
+    try:
+        t = sorted(got); p = os.path.join(out, 'record', 'map', stamp[:8], stamp + '.npz'); os.makedirs(os.path.dirname(p), exist_ok=True)
+        if t != list(WHEN): raise RuntimeError('keys are missing from the record')
+        np.savez_compressed(p, ids=np.array(ids), minutes=np.array(t, np.int16), shown=np.stack([got[k] for k in t]), issued=np.array(issued)); print(f'record of the map: {len(t)} times, {len(ids)} stations, {os.path.getsize(p) / 1e3:.0f} KB')
+    except Exception as e: print(f'::warning::the record of the map failed ({type(e).__name__}: {str(e)[:120]})')
 
 
 def drawn(N): return (N[:1142, :1750].astype(np.float32) - 16) / 219 * 75 * (N[1152:2294, :1750] > 82)
@@ -309,9 +349,10 @@ def off(was, z, t):                                           # km the storms ar
 
 def group(g):
     """one group of keys, drawn and compressed: a group opens by itself, so each process makes whole ones and the files are the groups one after another"""
-    cv2.setNumThreads(1); T = RUN.TT[g * GOP:(g + 1) * GOP]; Y = {n: [] for n in SIZE}; storms, jumps, first, was = [], [], None, None
+    cv2.setNumThreads(1); T = RUN.TT[g * GOP:(g + 1) * GOP]; Y = {n: [] for n in SIZE}; storms, jumps, first, was, got = [], [], None, None, {}
     for t in T:
         K, s = RUN.key(t); storms.append(s); z = drawn(K['n']); jumps.append(off(was, z, t) if was is not None else 0.); first, was = z if first is None else first, z
+        if t in WHEN: got.update(seen(t, K))
         for n in SIZE: Y[n].append(K[n])
     for n, (w, h) in SIZE.items():
         half = bytes([128]) * (w * h // 2)
@@ -320,7 +361,7 @@ def group(g):
         for y in Y.pop(n): q.stdin.write(y.data); q.stdin.write(half)
         q.stdin.close()
         if q.wait(): raise RuntimeError('the video could not be made')
-    return g, storms, jumps, first, was
+    return g, storms, jumps, first, was, got
 
 
 def main():
@@ -338,10 +379,11 @@ def main():
     R.scan()
     try: R.growing(gr.result(timeout=45)); print('growth: added %.2f to %.2f at 1 hour, %.2f to %.2f at 2 (logarithm of the strong area)' % (R.G[1].min(), R.G[1].max(), R.G[2].min(), R.G[2].max()))
     except Exception as e: R.G = None; print(f'::warning::no growth in this run ({type(e).__name__}: {str(e)[:120]}); the strengths stay as in the newest scan')
-    n = -(-len(R.TT) // GOP); done = {}
+    ids = recording(a.data, m); n = -(-len(R.TT) // GOP); done = {}
     with mp.get_context('fork').Pool(min(4, os.cpu_count() or 4)) as pool:      # the groups that take longest (the first hours of the forecast) first
         for g, *x in pool.imap_unordered(group, sorted(range(n), key=lambda g: (not 0 <= R.TT[g * GOP] + GOP * DT <= 260, g))): done[g] = x
     storms, jumps = [x for g in range(n) for x in done[g][0]], [x for g in range(n) for x in done[g][1]]
+    got = {t: v for x in done.values() for t, v in x[4].items()}
     for g in range(1, n): jumps[g * GOP] = off(done[g - 1][3], done[g][2], R.TT[g * GOP])
     jump = max(jumps)
     if jump > 8: raise RuntimeError(f'storms jump {jump:.0f} km at {R.TT[jumps.index(jump)]} minutes')
@@ -355,7 +397,9 @@ def main():
     ts = R.TT[::4]; A = np.full(((len(ts) + 5) // 6 * GH, 6 * GW, 3), 128, np.uint8)
     for i, t in enumerate(ts): A[i // 6 * GH:i // 6 * GH + GH, i % 6 * GW:i % 6 * GW + GW, :2] = np.clip(np.rint(128 + 40 * R.MO[t]), 0, 255)
     Image.fromarray(A).save(os.path.join(d, 'motion.png'), optimize=True); J['motion'] = {'every': 4, 'cols': 6, 'n': len(ts), 'gw': GW, 'gh': GH, 'scale': 40, 'px': [W1, H1]}
-    json.dump(J, open(os.path.join(d, 'keys.json'), 'w'), separators=(',', ':')); json.dump({'issued': m['issued'], 'keys': J['base'] + 'keys.json', 'rev': mf['id']}, open(os.path.join(a.out, 'latest.json'), 'w')); said(stamp)
+    json.dump(J, open(os.path.join(d, 'keys.json'), 'w'), separators=(',', ':')); json.dump({'issued': m['issued'], 'keys': J['base'] + 'keys.json', 'rev': mf['id']}, open(os.path.join(a.out, 'latest.json'), 'w'))
+    said(stamp)
+    if ids: record(a.out, stamp, m['issued'], ids, got)
     print(f"radar video of {m['issued']}: {len(R.TT)} keys to {R.TT[-1]} min, {sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d)) / 1e6:.1f} MB; read {t1 - t0:.0f} s, all {time.time() - t0:.0f} s; largest jump {jump:.0f} km; storms by key {storms[::6]}")
 
 

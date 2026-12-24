@@ -14,11 +14,12 @@ What is scored (precipitation yes or no; the page counts 20 dBZ and more as prec
     persist    the radar now carried unchanged to every lead (the baseline a forecast must beat)
     page       lead 0 only: the page's reflectivity rule at the station itself (at >= 20 dBZ, or near >= 20 dBZ when the station's report
                says it is precipitating); the page used it until 2026-12-13 and still does when a run has no flag frames
-    flag       runs with flag frames (record.py pat, pnear): the MRMS flag's precipitating share >= 0.5 at the place, now and carried along
+    flag       runs with estimate frames (record.py pat, pnear; the learned estimate since 2026-12-13, the MRMS flag before): value >= 0.5 at the place, now and carried along
                the motion to 90 minutes
     flagpersist  the flag now carried unchanged (its baseline)
     pageflag   lead 0 only: what the page says with the flag frames (precipNow: share >= 0.5 at the place, or within about 10 km when the
                station's report says it is precipitating)
+After 2 hours radar and flag are the pictures the map drew until 2026-12-22; what it shows now is scored by pipeline/score_map.py.
 Groups: all reports; "snow": reports of snow or of no precipitation (the other types left out); "light": reports of light precipitation
 or of none (moderate and heavy left out); the West (west of 105 W), the Plains (105 W
 to 90 W), the East.
@@ -183,8 +184,9 @@ def summary(days):
 def markdown(s):
     pct = lambda x: f'{100 * x[0]:.0f}% [{100 * x[1]:.0f}, {100 * x[2]:.0f}]'
     L = [f"### Precipitation against station reports ({len(s['days'])} days, {s['days'][0]} to {s['days'][-1]})", '',
-         'Precipitation yes or no at 20 dBZ (MRMS flag rows: a precipitating share of 0.5), against the station report nearest the valid time. "Now" is the radar at a place without a station; '
-         'the page row is what the page says at the station itself. Intervals: 95% over days.', '']
+         'Precipitation yes or no at 20 dBZ ("our estimate" rows: the learned estimate at 0.5), against the station report nearest the valid time. "Now" is the radar at a place without a station; '
+         'the page row is what the page says at the station itself. Intervals: 95% over days.', '',
+         'After 2 hours these rows are the pictures the map drew until 2026-12-22, kept for comparison; what the map shows now is scored in the next table (pipeline/score_map.py).', '']
     for g, nm in (('all', 'All reports'), ('snow', 'Snow or no precipitation'), ('light', 'Light or no precipitation'), ('west', 'West of 105 W')):
         G = s['groups'].get(g, {})
         if not G:
@@ -204,11 +206,11 @@ def markdown(s):
                 L.append(f"| now, page at the station (20 dBZ rule) | {p['rows']} | {pct(p['csi'])} | {pct(p['pod'])} | {pct(p['far'])} | {p['bias'][0]:.2f} | | |")
             if 'flag' in e:
                 r = e['flag']; ps = pct(e['flagpersist']['csi']) if 'flagpersist' in e else ''; df = e.get('flag_minus_persist_csi')
-                L.append(f"| {b}, MRMS flag | {r['rows']} | {pct(r['csi'])} | {pct(r['pod'])} | {pct(r['far'])} | {r['bias'][0]:.2f} | {ps} | "
+                L.append(f"| {b}, our estimate | {r['rows']} | {pct(r['csi'])} | {pct(r['pod'])} | {pct(r['far'])} | {r['bias'][0]:.2f} | {ps} | "
                          + (f'{df[0]:+.3f} [{df[1]:+.3f}, {df[2]:+.3f}]' if df else '') + ' |')
             if b == 'now' and 'pageflag' in e:
                 p = e['pageflag']
-                L.append(f"| now, page at the station (flag rule) | {p['rows']} | {pct(p['csi'])} | {pct(p['pod'])} | {pct(p['far'])} | {p['bias'][0]:.2f} | | |")
+                L.append(f"| now, page at the station (our estimate) | {p['rows']} | {pct(p['csi'])} | {pct(p['pod'])} | {pct(p['far'])} | {p['bias'][0]:.2f} | | |")
         L.append('')
     return '\n'.join(L) + '\n'
 

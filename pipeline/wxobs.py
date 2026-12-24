@@ -11,6 +11,7 @@ Reports come from the Iowa Environmental Mesonet's METAR archive (routine and sp
 (it refuses parallel bursts). With cache_dir, the table is kept as cache_dir/YYYYmmdd.npz (once the day is over
 by 3 hours, so late reports are in) and read from there next time. With csv, the
 IEM output (columns station, valid, wxcodes, metar) is read from that gzip file instead of fetched (research reuse).
+With WW_WX_TODAY (a directory) set, a day not over yet is kept there, so that the scripts of one job fetch it once.
 The same rules as research/premise_report.py (RESEARCH.md section 16).
 """
 import os, io, csv, gzip, datetime as dt
@@ -74,6 +75,9 @@ def table(day, stations, cache_dir=None, csv=None):
     fn = os.path.join(cache_dir, f'{day:%Y%m%d}.npz') if cache_dir else None
     if fn and os.path.exists(fn):
         return dict(np.load(fn))
+    today = os.environ.get('WW_WX_TODAY') if fn and not csv else None; tf = os.path.join(today, f'{day:%Y%m%d}.npz') if today else None
+    if tf and os.path.exists(tf):
+        return dict(np.load(tf))
     idx = {s['id']: i for i, s in enumerate(stations)}
     rows = []
     if csv:
@@ -93,4 +97,7 @@ def table(day, stations, cache_dir=None, csv=None):
     if fn and day + dt.timedelta(days=1, hours=3) < dt.datetime.now(dt.timezone.utc).replace(tzinfo=None):   # only whole days
         os.makedirs(cache_dir, exist_ok=True)
         np.savez_compressed(fn, **T)
+    elif tf:
+        os.makedirs(today, exist_ok=True)
+        np.savez_compressed(tf, **T)
     return T
