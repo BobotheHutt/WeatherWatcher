@@ -11,7 +11,9 @@ Do not read every document first.
 and 2 of 2026-12-23) was left because it wobbled zoomed in; the causes were the scans' jitter and outlines and colors from two videos, both since solved, so it is still open too. `research/radar_field/`: `pack.py` draws
 the newest run's keys with `radarvideo.py` and keeps 29 to 31 of them soft (4 km), the past hour's scans at 1 km as tiles, the motion and each place's path since the newest scan; `index.html` and `field.js` work out any moment from
 that on the graphics chip, so nothing is opened while it plays, one set serves every zoom, and what loads late only sharpens. Page pixels against today's keys at 7 moments not kept: 0.27 to 0.51 dBZ, at most 0.1% off by 5 or more, wet or
-dry different at 0.5 to 2.8% of the wet area; the 40 dBZ area is 0.73 to 0.90 of today's (blending flattens peaks: open). 5.1 MB for the country at 1 km (today 4.2 MB, plus up to 3.5 for each area); 238 MB of graphics memory.
+dry different at 0.5 to 2.8% of the wet area. The strongest cores were 0.73 to 0.90 of today's area (blending flattens them); with a curve of strengths for every time (`curves` in pack.py) 0.91 to 1.05 over the country and 1.00 to 1.13
+zoomed in, one moment of ten 0.69 (195 minutes, between two pictures 30 minutes apart: open). Lowering the storms' resolution on slow devices was tried and left: no clear gain. The owner (PC, in Claude's side panel): smoother than the live
+radar, 29 pictures a second, the same as here without a graphics card, so whether their chip draws it is not known (the page now names the chip). Lightning: not needed now; perhaps alone with the storms hidden. 5.1 MB for the country at 1 km (today 4.2 MB, plus up to 3.5 for each area); 238 MB of graphics memory.
 Two switches the owner asked to see: light and shadow from the storms' heights (MRMS echo tops), and GOES lightning of the past hour. One winter run; no live updates, alerts or arrows; its own plain map. Shown to the owner as a private page
 to try on their PC and phone; their word decides. `base.cjs` makes the map lines from us-atlas, world-atlas and all-the-cities.
 

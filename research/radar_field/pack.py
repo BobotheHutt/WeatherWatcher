@@ -64,6 +64,11 @@ def curve(a):
     from scipy.ndimage import spline_filter; return np.clip(np.rint(spline_filter(a.astype(np.float32), 3, mode='nearest')), 0, 255).astype(np.uint8)
 
 
+def wet(O):
+    """where anything is drawn near a time, by 32 km (and 64 km around it, for the motion between times): elsewhere the page draws nothing and reads nothing"""
+    m = [cv2.dilate(cv2.dilate((a > 1).astype(np.uint8), np.ones((8, 8), np.uint8), anchor=(0, 0))[::8, ::8], np.ones((5, 5), np.uint8)) * 255 for a in O]; return np.stack(m)
+
+
 def blocks(a):
     """the blocks of 64 with echo, side by side with 8 cells around each, so that a tile is 5 x 5 of the compression's own blocks and what it smears over a tile's edge is never read -> (atlas, table: column + 1 and row of each block, 0 none)"""
     h, w = -(-H1 // 64), -(-W1 // 64); p = np.pad(a, ((8, h * 64 - H1 + 8), (8, w * 64 - W1 + 8)), mode='edge'); m = cv2.dilate(p, np.ones((80, 80), np.uint8), anchor=(0, 0))[:h * 64:64, :w * 64:64][:h, :w] > code(np.float32(12)); Y, X = np.nonzero(m)
@@ -130,7 +135,7 @@ def main(out):
     def pk(a):                                                # each picture as its steps from the cell before (the first of a row: from the row above), low bytes then high bytes
         a = np.moveaxis(a, 3, 1).astype(np.int32); q = np.diff(a, axis=3, prepend=0); q[..., 0] = np.diff(a[..., 0], axis=2, prepend=0); q = q.astype('<i2').tobytes(); return zlib.compress(q[::2] + q[1::2], 9)
     H = E.result()
-    s1 = put('soft', [('motion', pk(mo)), ('moved', pk(di))] + [(f'O{i}', webp(curve(O[t]), 60)) for i, t in enumerate(T)] + [(f'L{i}', webp(curve(L[t]), 65)) for i, t in enumerate(T)] + [(f'Y{i}', webp(Y[t], 60)) for i, t in enumerate(T)] + [(f'E{i}', webp(h, 60)) for i, h in enumerate(H)])
+    ix['wet'] = [199, 130]; s1 = put('soft', [('motion', pk(mo)), ('moved', pk(di)), ('wet', zlib.compress(wet([O[t] for t in T]).tobytes(), 9))] + [(f'O{i}', webp(curve(O[t]), 60)) for i, t in enumerate(T)] + [(f'L{i}', webp(curve(L[t]), 65)) for i, t in enumerate(T)] + [(f'Y{i}', webp(Y[t], 60)) for i, t in enumerate(T)] + [(f'E{i}', webp(h, 60)) for i, h in enumerate(H)])
     print('soft parts, KB:', {n: round(sum(v[1] for k, v in ix['soft'].items() if k.startswith(n)) / 1e3) for n in ('motion', 'moved', 'O', 'L', 'Y', 'E')})
     B = {i: blocks(K[T[i]][0]) for i in range(n0 + 1)}; ix['atlas'] = [4080, max(a.shape[0] for a, _ in B.values())]; ix['table'] = [B[0][1].shape[1], B[0][1].shape[0]]
     s2 = put('sharp', [x for i in [n0, *range(n0 - 1, -1, -1)] for x in ((f'P{i}', zlib.compress(B[i][1].tobytes(), 9)), (f'S{i}', webp(B[i][0], 70)))])
