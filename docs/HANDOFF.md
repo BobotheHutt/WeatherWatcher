@@ -14,6 +14,9 @@ in real play about a third less a frame, nothing gained while dragging or zoomin
 prototype keeps 23 pictures, the past hour needs 8 of 11: about half the memory for the forecast at several times the reading. Left; compressed picture formats give the same half for nothing. (3) Not tried: the radar on its own thread (OffscreenCanvas), compressed
 textures (BC4 on PCs, EAC on phones), and with the memory saved every scan of the past hour for its edges. Judged not worth it now: WebGPU (not everywhere), a small neural network on the chip (training for every run), true video (pictures opened in time again).
 
+**The test page (2026-12-24, asked for by the owner; on main, e97804d):** `weatherwatcher.net/radar-test/`, not linked, noindex: the prototype outside Claude, since in Claude's side panel the owner's PC stayed near 29 pictures a second with the new
+drawing on or off. One saved summer run; its data is in R2 under `test/radar-field/1/` (put there by hand; a new set goes in a new number, the files are cached a day). Remove both when the new radar is on the site.
+
 **Ideas for the new radar (2026-12-24, brainstorm with the owner; **set aside by the owner the same day: outside the goal, do not propose them again**):** (1) the map at this very minute, storms carried on from the last scan (`research/radar_field/nowtest.py`, 6 development days: right place, CSI at 20 / 40 dBZ,
 0.58 / 0.32 for the scan left as it is and 0.70 / 0.42 carried 10 minutes, 0.53 / 0.25 and 0.65 / 0.36 at 15; better on every day). (2) The stations' own sweeps as they happen: `unidata-nexrad-level2-chunks` (public) had pieces 0 to 2 s old, a new one every 2 to
 4 s; quality control, joining stations and the way to the browser are not looked into. (3) "What is coming to you": the path the weather takes to a place, drawn on the map with its minutes, so no loop has to be played. A single line is too sure: the one
