@@ -11,13 +11,15 @@ const last = () => J.first + (J.n - 1) * J.step, vt = (t, j = J) => t + (S.meta 
 
 // ---- one set of keys: its groups of 12 are fetched by range and opened as they are needed; opened keys are kept as small textures, the ones used longest ago dropped
 class Keys {
-  constructor(name, w, h, cap, J) { Object.assign(this, { name, w, h, cap, J, us: name === 'n', bad: 0, used: 0, sizes: J.files[name], data: [], tex: new Map(), queue: [], busy: false, err: 0 }); let o = 0; this.off = this.sizes.map((s) => { const a = o; o += s; return a; }); this.end = o; }
+  constructor(name, w, h, cap, J) { Object.assign(this, { name, w, h, cap, J, us: name === 'n', bad: 0, used: 0, sizes: J.files[name], data: [], got: [], fly: 0, tex: new Map(), queue: [], busy: false, err: 0 }); let o = 0; this.off = this.sizes.map((s) => { const a = o; o += s; return a; }); this.end = o; }
   group(g) {        // the bytes of one group of keys; after a failure it waits 2 seconds before asking again
     const J = this.J; if (!this.data[g] && performance.now() < this.bad) return Promise.reject(new Error('waiting'));
     if (!this.data[g]) { const a = g * J.gop, b = Math.min(J.n, a + J.gop) - 1, x = this.off[a], y = this.off[b] + this.sizes[b];
-      this.data[g] = fetch(`${DATA}/${J.base}${this.name}.264`, { headers: { Range: `bytes=${x}-${y - 1}` } }).then((r) => { if (!r.ok) throw new Error('radar ' + r.status); return r.arrayBuffer().then((u) => (r.status === 200 && u.byteLength > y - x ? u.slice(x, y) : u)); }).catch((e) => { delete this.data[g]; this.bad = performance.now() + 2000; throw e; }); }
+      this.fly++; this.data[g] = fetch(`${DATA}/${J.base}${this.name}.264`, { headers: { Range: `bytes=${x}-${y - 1}` } }).then((r) => { if (!r.ok) throw new Error('radar ' + r.status); return r.arrayBuffer().then((u) => (r.status === 200 && u.byteLength > y - x ? u.slice(x, y) : u)); }).then((u) => { this.got[g] = true; return u; }).catch((e) => { delete this.data[g]; this.bad = performance.now() + 2000; throw e; }).finally(() => { this.fly--; }); }
     return this.data[g];
   }
+  // while the loop plays, the rest of it is fetched in the order it comes, three groups at a time; true once all of it is here
+  fill(t) { const J = this.J, n = Math.ceil(J.n / J.gop), g0 = Math.floor(clamp((t - J.first) / J.step, 0, J.n - 1) / J.gop); let all = true; for (let k = 0; k < n; k++) { const g = (g0 + k) % n; if (!this.got[g]) all = false; if (!this.data[g] && this.fly < 3 && performance.now() >= this.bad) this.group(g).catch(() => {}); } return all; }
   has(i) { return this.tex.has(clamp(i, 0, this.J.n - 1)); }
   get(i) { const t = this.tex.get(i); if (t) { this.tex.delete(i); this.tex.set(i, t); } return t; }
   need(list) { const J = this.J;     // the keys wanted, in order: opens the group of the first one missing; fetches the groups after it
@@ -32,42 +34,50 @@ class Keys {
   rest() { if (this.dec && !this.busy && !this.queue.length && performance.now() - this.used > 3000) { try { this.dec.close(); } catch (e) {} this.dec = null; } }      // phones have only a few video chips
   drop() { this.gone = true; if (GLX) for (const t of this.tex.values()) GLX.free(t); this.tex.clear(); this.queue.splice(0).forEach((f) => f.close()); if (this.dec) try { this.dec.close(); } catch (e) {} this.dec = null; }
 }
+// opened keys kept of a set (about 8 MB each on the graphics chip; fewer on phones), and how many are opened ahead of the moment shown: 2.5 seconds of the loop, as far as they fit beside the group being opened
+const CAP = matchMedia('(pointer: coarse)').matches ? 30 : 40, reach = (K) => Math.min(K.cap - 12, Math.ceil(25 * S.speed));
 let US, AREA = null, NEXT = null; const kept = new Map();
 const near = (S, t, n) => { const J = S.J, i = Math.floor((t - J.first) / J.step), o = []; for (let k = 0; k < n; k++) o.push(((i + k) % J.n + J.n) % J.n); return o; };
 const at = (S, t) => { const J = S.J, x = clamp((t - J.first) / J.step, 0, J.n - 1.0001), i = Math.floor(x); return S.has(i) && S.has(i + 1) ? [i, x - i] : null; };
-const area = (J, c, r) => Object.assign(new Keys(`a${c}${r}`, 3072, 1664, 26, J), { c, r, x: J.areas.x[c], y: J.areas.y[r] });
+const area = (J, c, r) => Object.assign(new Keys(`a${c}${r}`, 3072, 1664, CAP, J), { c, r, x: J.areas.x[c], y: J.areas.y[r] });
 // the area that covers most of the view; from zoom 5.4 on it takes over from the country
 function choose() {
   if (!J || !map || !GLX) return; const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1], z = map.getZoom(), a = J.areas;
   let best = null; a.x.forEach((x, c) => a.y.forEach((y, r) => { const x0 = R[0] + x * w, y0 = R[1] + y * h; let v = Math.max(0, Math.min(B.x, x0 + a.w * w) - Math.max(A.x, x0)) * Math.max(0, Math.min(B.y, y0 + a.h * h) - Math.max(A.y, y0)); if (AREA && AREA.c === c && AREA.r === r) v *= 1.12; if (!best || v > best[0]) best = [v, c, r]; }));
-  if (z < 4.6 || !(best[0] > 0)) { NEXT = null; if (z < 4.4) AREA = null; return; }
+  if (z < 4.6 || !(best[0] > 0)) { NEXT = null; return; }
   const n = `a${best[1]}${best[2]}`; if (!kept.has(n)) { kept.set(n, area(J, best[1], best[2])); while (kept.size > 3) { const k = [...kept.keys()].find((k) => k !== n && kept.get(k) !== AREA); if (!k) break; kept.get(k).drop(); kept.delete(k); } }
   NEXT = kept.get(n);       // it is drawn once its keys at the moment shown are open; until then what is drawn stays
 }
 // ---- a run: its keys at the moment shown are opened while the run before plays on, then it takes over at the same clock time
 async function run(v) {
-  const ok = (x) => { if (!x.ok) throw new Error('radar ' + x.status); return x; }, j = await fetch(`${DATA}/${v.keys}`).then(ok).then((x) => x.json()), K = new Keys('n', 2640, 2304, 40, j); K.group(Math.floor(clamp(vt(S.T || 0, j) - j.first, 0, (j.n - 1) * j.step) / j.step / j.gop)).catch(() => {});      // the keys of the moment to show, with the motion
+  const ok = (x) => { if (!x.ok) throw new Error('radar ' + x.status); return x; }, j = await fetch(`${DATA}/${v.keys}`).then(ok).then((x) => x.json()), K = new Keys('n', 2640, 2304, 40, j); if (!(J && alone(NEXT))) K.group(Math.floor(clamp(vt(S.T || 0, j) - j.first, 0, (j.n - 1) * j.step) / j.step / j.gop)).catch(() => {});      // the keys of the moment to show, with the motion
   const b = await fetch(`${DATA}/${j.base}motion.png`).then(ok).then((x) => x.blob()); return { J: j, t: performance.now(), motion: await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }), US: K, A: null };
 }
 function seek() {              // the run the page's data version names, when it is not the one drawn
   if (!want || bad || loading || PEND || performance.now() < retry || (J && Date.parse(want.issued) <= Date.parse(J.issued))) return; loading = true;
   run(want).then((P) => { if (J) PEND = P; else { J = P.J; US = P.US; MOTION = P.motion; } }).catch((e) => { retry = performance.now() + 5000; setTimeout(seek, 5100); console.warn('radar', e); }).finally(() => { loading = false; again(0); });
 }
-function follow(t0, ahead, zin) {
-  const P = PEND, t = clamp(vt(t0, P.J), P.J.first, P.J.first + (P.J.n - 1) * P.J.step), S1 = zin && NEXT; if (S1 && (!P.A || P.A.name !== S1.name)) { if (P.A) P.A.drop(); P.A = area(P.J, S1.c, S1.r); }
-  P.US.need(near(P.US, t, ahead)); if (S1) P.A.need(near(P.A, t, ahead)); if (!at(P.US, t) || (S1 && !at(P.A, t) && performance.now() - P.t < 15000)) return;
+function follow(t0, zin) {      // the new run takes over once what comes next in it is open too, so that the loop goes on without a stop (after 15 seconds, once the moment itself is)
+  const P = PEND, t = clamp(vt(t0, P.J), P.J.first, P.J.first + (P.J.n - 1) * P.J.step), S1 = zin && NEXT, wait = performance.now() - P.t < 15000, solo = S1 && alone(S1) && wait; if (S1 && (!P.A || P.A.name !== S1.name)) { if (P.A) P.A.drop(); P.A = area(P.J, S1.c, S1.r); }
+  const M = S1 ? P.A : P.US, next = near(M, t, S.playing ? Math.min(12, reach(M)) : 2); M.need(next); if (S.playing) M.fill(t); if (M !== P.US && !solo) P.US.need(near(P.US, t, 2));
+  if ((!solo && !at(P.US, t)) || (wait && !next.every((i) => M.tex.has(i)))) return;
   const old = [US, ...kept.values()]; J = P.J; US = P.US; MOTION = P.motion; motionNew = true; kept.clear(); AREA = NEXT = null; if (P.A) { if (S1) { kept.set(P.A.name, P.A); if (at(P.A, t)) AREA = P.A; } else P.A.drop(); } PEND = null; old.forEach((k) => k.drop()); choose();
 }
 const zin = () => map.getZoom() >= 5.4;
 // what the moment t (the map's minutes) needs is asked for, and what comes next; true when all that is on the screen can be drawn at t, so the clock never runs ahead of the storms.
 // An area more than LATE ms behind gives way to the country at the right time, and comes back when it is ready some way ahead (pre)
 const LATE = 1500; let late = 0, slow = false;
+// zoomed in with one area over the whole screen: the country is not seen
+const alone = (S1) => !!(GLX && AREA && S1 && S1.name === AREA.name && map.getZoom() >= 6 && covers(AREA, 0.2));
 function can(t0) {
-  if (bad) return true; seek(); if (!J || !GLX) return false; const t = clamp(vt(t0), J.first, last()), z = zin(); choose(); const S1 = z && NEXT ? NEXT : US, ahead = Math.min(12, 4 + Math.ceil(5 * S.speed)); S1.need(near(S1, t, ahead));
-  if (S1 !== US) { if (!at(S1, t) || !covers(S1)) US.need(near(US, t, ahead)); } else if (NEXT) NEXT.group(Math.floor(near(NEXT, t, 1)[0] / J.gop)).catch(() => {});
+  if (bad) return true; seek(); if (!J || !GLX) return false; const t = clamp(vt(t0), J.first, last()), z = zin(); choose(); const S1 = z && NEXT ? NEXT : US, next = near(S1, t, S.playing ? reach(S1) : 9); S1.need(next);
+  // the country under an area is opened only where it is seen, or about to be, or while the area is behind: two videos at once slow each other. Its bytes are fetched after the area's (fill)
+  if (S1 !== US) { if (!alone(S1) || (late && performance.now() - late > 500)) US.need(near(US, t, AREA && !covers(AREA) ? reach(US) : 2)); }
+  else if (NEXT) NEXT.group(Math.floor(near(NEXT, t, 1)[0] / J.gop)).catch(() => {});
+  if (S.playing && S1.fill(t) && S1 !== US) US.fill(t);
   if (!AREA) late = 0; else if (!at(AREA, t)) late = late || performance.now(); else if (!S.playing || t0 !== S.T) late = 0;      // playing, the moment already on the screen says nothing about the next one
   if (late && at(US, t) && (AREA !== S1 || performance.now() - late > LATE)) { AREA = null; late = 0; slow = true; }
-  if (PEND) follow(t0, ahead, z); const u = clamp(vt(t0), J.first, last()); return !!(AREA ? at(AREA, u) && (covers(AREA) || at(US, u)) : at(US, u));
+  if (PEND) follow(t0, z); const u = clamp(vt(t0), J.first, last()); return !!(AREA ? at(AREA, u) && (covers(AREA) || at(US, u)) : at(US, u));
 }
 setInterval(() => { for (const k of [US, ...kept.values(), PEND && PEND.US, PEND && PEND.A]) if (k) k.rest(); }, 1000);
 // ---- drawing
@@ -183,7 +193,7 @@ function setup(gl) {
 function shown(S) {
   const p = at(S, T); if (p) return p; const x = (T - J.first) / J.step; let b = null; for (const i of S.tex.keys()) if (S.tex.has(i + 1)) { const d = Math.abs(i + 0.5 - x); if (!b || d < b[0]) b = [d, i]; } return b && b[0] < 14 ? [b[1], x > b[1] ? 0.999 : 0] : null;
 }
-function covers(S) { const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1]; return A.x >= R[0] + S.x * w && B.x <= R[0] + (S.x + J.areas.w) * w && A.y >= R[1] + S.y * h && B.y <= R[1] + (S.y + J.areas.h) * h; }
+function covers(S, m = 0) { const b = map.getBounds(), M = maplibregl.MercatorCoordinate, A = M.fromLngLat(b.getNorthWest()), B = M.fromLngLat(b.getSouthEast()), R = GLX.rect, w = R[2] - R[0], h = R[3] - R[1], u = m * (B.x - A.x), v = m * (B.y - A.y); return A.x - u >= R[0] + S.x * w && B.x + u <= R[0] + (S.x + J.areas.w) * w && A.y - v >= R[1] + S.y * h && B.y + v <= R[1] + (S.y + J.areas.h) * h; }      // m: with this share of the view around it
 
 // ---- what app.js calls
 return {
@@ -204,7 +214,7 @@ return {
   pre(gl, m) {                 // before the map draws: opened keys into textures, then the radar into its own picture. Playing or not, a picture is wanted
     if (bad) return; if (!J || !MOTION) { seek(); return; } if (!GLX) { setup(gl); lutKey = ''; still = null; } const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; GLX.setLut(); } if (motionNew) { motionNew = false; GLX.setMotion(); }
     const all = [US, NEXT, AREA, PEND && PEND.US, PEND && PEND.A]; for (const k of new Set(all)) if (k) for (let n = 0; n < 2 && k.queue.length; n++) GLX.take(k);
-    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && AREA !== NEXT && at(NEXT, T) && (!slow || !S.playing || near(NEXT, T, 6).every((i) => NEXT.tex.has(i)))) { AREA = NEXT; slow = false; } if (!zin()) AREA = null; drawn = GLX.radar(m);
+    const ok = can(S.T); T = clamp(vt(S.T), J.first, last()); if (zin() && NEXT && AREA !== NEXT && at(NEXT, T) && (!slow || !S.playing || near(NEXT, T, 6).every((i) => NEXT.tex.has(i)))) { AREA = NEXT; slow = false; } if (!zin() && at(US, T)) AREA = null; drawn = GLX.radar(m);
     if (all.some((k) => k && k.queue.length)) again(16); else if (!ok) again(60);
   },
   render(gl, m) {              // in the map's own drawing, under the names
