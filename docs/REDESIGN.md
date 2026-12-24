@@ -16,8 +16,8 @@ dry places that said "possible light rain" on the map is on main (3167e13). Next
 **The owner's goal for the radar (2026-12-24, their words):** "radar that is accurate and plays, not chippy, no long loading, using new optimized methods". New features are outside it.
 
 **The new radar, where it stands (2026-12-24; prototype on the working branch, `research/radar_field/`, `docs/HANDOFF.md`):** the owner finds it smoother than the live one; step 1 (summer storms) passed. **Step 2 is on main (2026-12-24, 77bd5c2), off for visitors:
-its live runs work (69 s). Step 3, the hidden page `/radar-test/`, is built and on main: the owner tries it;
-next the hours after 2 from one source, then step 4 (the owner decides); one source for the map and the words, approved by the owner, is in it:** 2, make its files with every radar run beside the current video, never holding it up, each run checked against today's keys, built and timed on the working branch first (it changes
+its live runs work (69 s). Step 3, the hidden page `/radar-test/`, and step 4 are done: **the new radar is live for everyone (2026-12-24)**;
+next the hours after 2 from one source, then step 5 (stop making the video) at the owner's word; one source for the map and the words, approved by the owner, is in it:** 2, make its files with every radar run beside the current video, never holding it up, each run checked against today's keys, built and timed on the working branch first (it changes
 `nowcast.yml`: ask before it goes live). 3, a hidden page of the real site (map, alerts, arrows, tapping a spot, live updates that fade in). 4, the owner uses both and decides; the old one kept ready. 5, remove the video (about 34 keys
 drawn a run instead of 150). Before it is live: never stops to load, looks as today, agrees with the written forecast, works on the owner's phone. Lightning off at first; perhaps a view of it alone. Storm lighting a switch.
 
