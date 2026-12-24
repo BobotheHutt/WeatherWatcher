@@ -111,22 +111,11 @@ def page(shell, base, p, c, noindex):
     return s
 
 
-def trial(d):
-    """radar-test/: the main page itself with the new radar (radar-field.js) in place of the video radar, for the owner to try; not linked and not for search engines. Made from the shell, so the two cannot drift apart."""
-    s = (d / 'index.html').read_text()
-    s = sub1(s, r'<script id="toPlace">.*?</script>\n', '')
-    s = sub1(s, r'<link rel="canonical"', '<meta name="robots" content="noindex, nofollow">\n<link rel="canonical"')
-    s = sub1(s, r'/radar\.js\?', '/radar-field.js?')
-    (d / 'radar-test').mkdir(exist_ok=True)
-    (d / 'radar-test' / 'index.html').write_text(s)
-
-
 def stamp(d):
     """Replace ?v=dev in the shell with a hash of the script and stylesheet."""
     h = hashlib.sha256(b''.join((d / f).read_bytes() for f in ('app.js', 'app.css', 'radar.js', 'radar-field.js') if (d / f).exists())).hexdigest()[:10]
     f = d / 'index.html'
     f.write_text(f.read_text().replace('?v=dev', f'?v={h}'))
-    trial(d)
 
 
 def main():

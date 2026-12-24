@@ -49,7 +49,7 @@ const S = {
 try { S.loc = JSON.parse(store.get('ww.loc') || 'null'); if (!S.loc || !isFinite(S.loc.lat) || !isFinite(S.loc.lon)) S.loc = null; } catch (e) { S.loc = null; }
 // a place page (/weather/<slug>/) carries its place, so its address can be shared and found by search engines
 const PAGE = window.WW_PLACE || null, BASE = '/';
-// the radar loop as video (radar.js, loaded before this script): the picture of the Precipitation layer
+// the radar loop (radar-field.js, loaded before this script): the picture of the Precipitation layer
 const VID = VR, vid = () => S.layer === 'precip';
 if (PAGE) { S.loc = { lat: PAGE.lat, lon: PAGE.lon, name: `${PAGE.name}, ${PAGE.st}`, slug: PAGE.slug }; store.set('ww.loc', JSON.stringify(S.loc)); }
 let PIDX = null;   // [slug, lat, lon, name] of every place page, read once, when a search needs it
@@ -2327,7 +2327,7 @@ function setLocation(lat, lon, name, slug = null, stay = false) {
   // a favorite is not added to the recent places; the place left behind stays in them (current place plus the five shown)
   if (name && !isFav(S.loc)) store.set('ww.recent', JSON.stringify([plain(S.loc), ...recentList().filter((x) => !samePlace(x, S.loc) && !isFav(x))].slice(0, RECENT_MAX + 1)));
   // a place with its own page opens that page; any other place opens the main page, so the address always matches the place shown
-  if (slug && !VID.test && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
+  if (slug && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
   if (!slug && PAGE) { location.assign(BASE + (stay ? '#' + S.view : '')); return; }
   S.day = null; F.data = null;
   $('place').textContent = name || 'Your location'; $('q').value = ''; $('q').blur(); openSearch(false);

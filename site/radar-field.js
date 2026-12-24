@@ -1,5 +1,5 @@
 'use strict';
-// The radar as one moving picture, drawn inside the map (site/app.js calls VR, as it does radar.js, whose place this file takes on the page that loads it). The files come with every radar run
+// The radar as one moving picture, drawn inside the map (site/app.js calls VR; radar.js, the loop as video, has the same calls and is kept ready: index.html names one of the two). The files come with every radar run
 // (pipeline/radarfield.py). Everything the loop shows is on the graphics chip before it plays, and any moment is worked out from it: the two nearest times, each moved along the storms' motion to the moment
 // shown, and after now the newest scan's fine detail carried along its path. Nothing is opened or loaded for a moment, so nothing can be late; what arrives while it plays (sharp.bin) only sharpens it.
 // The written forecast of a place is read from this same picture (place.bin; worker/index.js placePart), and so is what a tapped spot says.
@@ -17,10 +17,13 @@ class Run {
   constructor(v) { Object.assign(this, { v, I: null, X: null, WET: null, sharp: [], sharpTo: [], uploads: [], Q: [], NX: null, SC: null, zWas: -1, sqKey: '', sqN: 0, ready: false, gone: false, got: 0, all: 0, tiles: new Map() }); this.done = this.read(); }
   async read() {
     const r = await fetch(`${DATA}/${this.v.index}`); if (!r.ok) throw new Error('radar ' + r.status); this.I = await r.json(); this.I.issued = this.v.issue; for (let i = 0; i <= this.I.n0; i++) this.sharp[i] = this.sharpTo[i] = 0;
-    await this.load('soft'); this.ready = true; again(0); this.load('sharp').catch((e) => console.warn('radar detail', e));
+    await this.load('soft'); this.ready = true; again(0); this.fine();
+  }
+  async fine() {                // the 1 km detail; without it (after three tries) the run is drawn as it is
+    for (let k = 0; k < 3 && !this.gone; k++) { try { await this.load('sharp'); return; } catch (e) { console.warn('radar detail', e); await new Promise((ok) => setTimeout(ok, 4000)); } } this.dull = true;
   }
   async load(name) {
-    const I = this.I, r = await fetch(`${DATA}/${this.v.base}${name}.bin`); if (!r.ok) throw new Error('radar ' + r.status); const parts = Object.entries(I[name]).sort((a, b) => a[1][0] - b[1][0]), n = parts.reduce((s, x) => s + x[1][1], 0), buf = new Uint8Array(n), rd = r.body.getReader(), jobs = []; let have = 0, k = 0;
+    const I = this.I, r = await fetch(`${DATA}/${this.v.base}${name}.bin`, { signal: AbortSignal.timeout(120e3) }); if (!r.ok) throw new Error('radar ' + r.status); const parts = Object.entries(I[name]).sort((a, b) => a[1][0] - b[1][0]), n = parts.reduce((s, x) => s + x[1][1], 0), buf = new Uint8Array(n), rd = r.body.getReader(), jobs = []; let have = 0, k = 0;
     for (;;) { const { done, value } = await rd.read(); if (this.gone) { rd.cancel().catch(() => {}); throw new Error('dropped'); } if (value) { buf.set(value.subarray(0, Math.max(0, n - have)), have); have += value.length; }
       while (k < parts.length && parts[k][1][0] + parts[k][1][1] <= have) { const [id, [o, l]] = parts[k++]; jobs.push(this.open(id, buf.slice(o, o + l)).then((f) => new Promise((ok) => { this.uploads.push(() => { f(); ok(); }); again(0); }))); } if (done) break; }
     if (k < parts.length) throw new Error('radar short'); await Promise.all(jobs);
@@ -49,10 +52,10 @@ class Run {
 }
 function seek() {              // the run the page's data version names, when it is not the one drawn
   if (!want || bad || NEW || performance.now() < retry || (J && Date.parse(want.issue) <= Date.parse(J.v.issue))) return;
-  const R = NEW = new Run(want); R.done.catch((e) => { if (NEW === R) NEW = null; R.drop(); retry = performance.now() + 5000; setTimeout(seek, 5100); console.warn('radar', e); }); if (!J) J = R;
+  const R = NEW = new Run(want); R.done.catch((e) => { if (NEW === R) NEW = null; if (J === R) J = null; R.drop(); retry = performance.now() + 5000; setTimeout(seek, 5100); console.warn('radar', e); }); if (!J) J = R;
 }
 // a new run takes over once all that the loop needs of it is on the graphics chip, and the newest scan at 1 km; the two are drawn over each other for a moment, so nothing jumps
-function follow() { if (!NEW || !NEW.ready || NEW.uploads.length || !G) return; if (J === NEW) { NEW = null; return; } if (!NEW.sharpTo[NEW.I.n0]) return; if (OLD) OLD.drop(); NEW.sharp[NEW.I.n0] = 1; OLD = J; J = NEW; NEW = null; fadeAt = performance.now(); }
+function follow() { if (!NEW || !NEW.ready || NEW.uploads.length || !G) return; if (J === NEW) { NEW = null; return; } if (!NEW.sharpTo[NEW.I.n0] && !NEW.dull) return; if (OLD) OLD.drop(); NEW.sharp[NEW.I.n0] = NEW.sharpTo[NEW.I.n0]; OLD = J; J = NEW; NEW = null; fadeAt = performance.now(); }
 const can = () => { seek(); return !!bad || !!(J && J.ready && G && !(J === NEW && J.uploads.length)); };      // any moment can be drawn once the run is here
 
 // ---- drawing
@@ -178,7 +181,7 @@ function timing() { const now = performance.now(), dt = now - before; before = n
 
 // ---- what app.js calls
 return {
-  pal, can, query: '&pic=1', test: location.pathname.startsWith('/radar-test'), get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
+  pal, can, query: '&pic=1', get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
   // the version of the site's data to show: the newest, with the times and the motion of the radar run its picture is of, so that the map's clock and every view that follows it stay on one run
   async manifest() {
     const get = async (m) => { const r = await fetch(`${API}/v1/manifest${m ? '?m=' + m : ''}`); if (!r.ok) throw new Error('meta ' + r.status); return r.json(); }, M = await get(), F = M.field; if (!F) { if (!J) { bad = 'The radar is not available right now. Try again in a few minutes.'; notice(''); } return M; }
