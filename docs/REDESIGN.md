@@ -10,8 +10,8 @@ place card says "possible" under 0.5; the loop loads and opens well ahead; the d
 
 **Waiting for the owner's word:** how the radar loop feels on the owner's PC since "loads ahead" (if it still slows: which speed, and zoomed in or not; that points to opening the video, not the download).
 
-**2026-12-24, two things waiting for the owner** (`docs/HANDOFF.md`, first update): the daily scoring of what the map shows is built and tested on the working branch, not on main; and
-the map's place card says "possible light rain" at dry places from about 30 to 105 minutes ahead (live, not fixed).
+**2026-12-24, waiting for the owner** (`docs/HANDOFF.md`, first two updates): the daily scoring of what the map shows is built and tested on the working branch, not on main. The fix for
+dry places that said "possible light rain" on the map is built and tested, for main.
 
 **What is left, in the order suggested to the owner (nothing here is approved yet):**
 1. **Solved, checked 2026-12-24:** the map against the hours about 5 to 6 hours ahead (CONSISTENCY row 11). Not checked in summer; the gate (`pipeline/fieldcheck.py`) still skips these hours.

@@ -12,9 +12,12 @@ Do not read every document first.
 where the page reads a place; `pipeline/score_map.py` grades it daily against station reports (`scores/map/`): faint color as a part, by lead and region, how often it rained by how solid it
 was drawn, the kind, against staying put and against the pictures of before 2026-12-22. The videos are the same to the byte with and without the record; a failed record never stops the video.
 Tested on made-up maps and on 8 runs of one morning; the first day's score is final a day after the day ends (`--last 2`).
-**Found by it, live, not fixed (waiting for the owner):** the estimate stores a chance of 0 as 0.125 (0.5 minus the model's threshold 0.375, `present.predict`), and from 0 to 30 minutes on the video begins
-to draw at 0.1 (`radarvideo.py coarse`). So every dry place under radar is about 12% solid from 30 to about 105 minutes: a very faint tint (about 4% of the full color's strength), and the map's place card says "possible
-light rain" there (`radar.js at`, dry only under 0.1 solid) while the written forecast says none.
+It found the dry places of the next update.
+
+**Update 2026-12-24 (dry places on the map, fixed):** from about 30 to 105 minutes ahead the map's place card said "possible light rain" at every dry place under radar, over a very faint tint. The estimate's stored
+values are the chance + 0.5 - the model's threshold (0.375), so a chance of 0 is 0.125, and the video began to draw at 0.1. It now begins at a chance of 10% (0.225; `radarvideo.py` `self.low`, from the
+threshold in the run's meta.json), as the owner chose for the later hours. On 8 days of station reports precipitation fell at 8% of the places at 0.20 and 12% at 0.25. The faint edges around real rain are narrower;
+where it says rain or snow, the storms' strength and everything after about 2.5 hours are unchanged (one run compared at 11 moments).
 
 **Update 2026-12-23 (radar loop and the store's reads):** The radar loop flickered and stuttered on every pass: it holds about 58 radar images and 38
 of our frames but kept 48 and 16 as textures, went on without ours when they were not ready (the raw radar showed, snow in green), and made each image on the

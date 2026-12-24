@@ -107,6 +107,9 @@ class Run:
             B = dict(ex.map(get, need))
         png = lambda p: np.array(Image.open(io.BytesIO(B[p]))).astype(np.float32); our = {k: p for k, p in our.items() if B[p]}; fld = [x for x in fld if B[x[1]]]
         if 0 not in our or len(fld) < 8 or not B[f['forecast']['file']]: raise RuntimeError('files of the run are missing')
+        # a chance of 10% in the estimate's stored values, which are the chance + 0.5 - the model's threshold (present.predict): a dry place holds 0.125, not 0. On 8 days of station
+        # reports (2026-12-14 to 22) precipitation fell at 8% of the places at 0.20 and 12% at 0.25. Without the learned estimate (the MRMS flag's share) 0.1
+        self.low = .6 - float(P.get('threshold', .375)) if P.get('method') == 'learned' else .1
         # our estimate to 2 hours (drawn, snow, ice; type weighted by the estimate) and the finished field after (solid, snow, ice, reflectivity; weighted by how solid)
         self.OT = np.array(sorted(our)); self.O = []
         for k in self.OT: a = png(our[k]); v = np.clip((a[..., 0] - 1) / 20, 0, 1); self.O.append(np.dstack([v, a[..., 1] / 255 * v, a[..., 2] / 255 * v]))
@@ -152,7 +155,7 @@ class Run:
     def coarse(self, t):
         """how solid (measured: drawn or not; from 30 minutes on faint at a chance of 10% to full at 50%, as the later field), snow, ice, and the later field's reflectivity with its weight"""
         v = cv2.resize(self.MO[t], (W, H), interpolation=cv2.INTER_CUBIC) * np.float32(SC); k = float(ss(t, 105, 135)); n = f = None
-        if k < 1: a = self.along(self.OT, self.O, min(t, 120), t, v, 4.); q = np.maximum(a[..., 0], .02); u = np.float32(ss(t, 0, 30)); n = ((1 - u) * ss(a[..., 0], .38, .62) + u * np.clip((a[..., 0] - .1) / .4, 0, 1), a[..., 1] / q, a[..., 2] / q)
+        if k < 1: a = self.along(self.OT, self.O, min(t, 120), t, v, 4.); q = np.maximum(a[..., 0], .02); u = np.float32(ss(t, 0, 30)); n = ((1 - u) * ss(a[..., 0], .38, .62) + u * np.clip((a[..., 0] - self.low) / (.5 - self.low), 0, 1), a[..., 1] / q, a[..., 2] / q)
         if t > 100: a = self.along(self.FT, self.F, max(t, 130), t, v, 7. if t < 190 else 9.); q = np.maximum(a[..., 0], .01); f = (a[..., 0], a[..., 1] / q, a[..., 2] / q, a[..., 3] / q)
         if n is None: return f
         if f is None: return (*n, None)
