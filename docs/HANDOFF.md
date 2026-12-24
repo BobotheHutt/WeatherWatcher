@@ -17,7 +17,8 @@ textures (BC4 on PCs, EAC on phones), and with the memory saved every scan of th
 **The test page (2026-12-24, asked for by the owner; on main, e97804d):** `weatherwatcher.net/radar-test/`, not linked, noindex: the prototype outside Claude, since in Claude's side panel the owner's PC stayed near 29 pictures a second with the new
 drawing on or off. One saved summer run; its data is in R2 under `test/radar-field/1/` (put there by hand; a new set goes in a new number, the files are cached a day). Remove both when the new radar is on the site.
 There, full window, the owner's PC made 17 to 18 pictures a second, 20 to 22 with the VR-style drawing (still "very smooth" to them), so the drawing holds it back; the page cannot name the chip there: they use Brave, which hides it, and think they keep hardware acceleration off because they game (not confirmed). If so, their PC draws and opens video without its graphics card,
-as the tests here do, and the radar has to run well that way. Then two cuts, measured here at 1900 x 950
+as the tests here do, and the radar has to run well that way. **With the graphics card drawing (RTX 4070 Ti, 2026-12-24): 238 pictures a second, longest gap 4 ms, the same zoomed in or not and with every setting**, so as fast as a 240 Hz screen shows; loop ready in 1.3 s. Still to be seen: the new version
+on that PC without the card, a phone, and the live radar on the same setting. Then two cuts, measured here at 1900 x 950
 without a graphics card: nothing is drawn outside the 32 km squares that can hold weather (country 101 to 59 ms a picture, zoomed in 144 to 140), and the storms are drawn on 70% of the points each way and stretched (34 and 74 ms; at 50%, 20 and 43, but small storms
 fade on the country view). The picture is the same at 100%; at 70% 0.2 to 1.5% of the pixels differ by more than 24 of 255. The page's own button changes the detail.
 
