@@ -142,7 +142,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">📡</span><span class="fx-name">Radar map</span><span class="fx-short">The whole national radar network on one map</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
       <p>Storms glide across the map in one smooth motion, and new radar fades in while you watch. We add the light rain and snow radar misses, and fade echoes that don't appear to reach the ground.</p>
-      <p><b>The method:</b> real-time GPU motion-compensated interpolation of 1 km MRMS reflectivity, typed and gap-filled by station-trained models.</p>
+      <p><b>The method:</b> GPU-accelerated semi-Lagrangian advection, motion-vector frame synthesis and sparse-tile rendering of 1 km MRMS radar.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span> <span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🧭</span><span class="fx-name">Radar forecast</span><span class="fx-short">Where the rain and snow are going, to 6 hours</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
