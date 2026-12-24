@@ -22,6 +22,7 @@ name: Nowcast
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 #   video      after the radar job: the radar loop as video for the map (pipeline/radarvideo.py) to radar/video/; a failure leaves the last
+#   field      after the radar job: the radar as one moving picture and the place forecast read from it (pipeline/radarfield.py) to radar/field/; not read by the site yet
 #   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:
@@ -235,6 +236,42 @@ jobs:
         run: |
           if [ ! -d "$RUNNER_TEMP/video/record" ]; then echo "::warning::no record of the map in this run"; exit 0; fi
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/video/record" s3://ww-data/record --recursive --only-show-errors --content-type application/octet-stream
+
+  # The radar as one moving picture, and the place forecast read from it (pipeline/radarfield.py): beside the video, on its own after the radar, so it holds up neither. A run that fails, or whose picture is not
+  # the key it stands for, leaves the last one. Nothing on the site reads it yet but the test page (worker/index.js PICTURE). Kept three hours, as the manifest versions that name it
+  field:
+    needs: radar
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+    concurrency:
+      group: nowcast-field
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: The picture of the newest run, checked, and the place forecast from it
+        id: make
+        if: env.R2 != ''
+        run: |
+          set -e
+          have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - --only-show-errors | python -c "import json,sys; print((json.load(sys.stdin)['parts'].get('field') or {}).get('issue') or '')" || true)
+          python pipeline/radarfield.py "$RUNNER_TEMP/field" --have "$have"
+      - name: Upload it, name it in the manifest, and delete the sets past their time
+        if: steps.make.outputs.made != ''
+        run: |
+          set -e
+          n="${{ steps.make.outputs.made }}"; b=s3://ww-data/radar/field; imm="public, max-age=86400, immutable"; q="--only-show-errors"; aws configure set default.s3.multipart_threshold 128MB
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/field/$n" "$b/$n" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/field/$n/index.json" "$b/$n/index.json" $q --content-type application/json --cache-control "$imm"
+          python pipeline/manifest.py field "$RUNNER_TEMP/field/entry.json"
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S)
+          for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
+            if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
+          done
 
   # The stations' errors now, for the temperature, dew point and wind at a place at this moment (pipeline/now.py; docs/RESEARCH.md section 52). On its
   # own, so that it neither waits for the radar nor holds it up; a run that fails leaves the last file, whose reports count until 90 minutes old.
