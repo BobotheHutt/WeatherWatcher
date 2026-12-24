@@ -38,6 +38,10 @@ def tops(t0, T):
     return o
 
 
+def busiest(z):                                               # the 1000 x 800 km with the most strong echo, for the check at 1 km
+    a = cv2.boxFilter((z > 118).astype(np.float32)[::20, ::20], -1, (50, 40), normalize=False, borderType=cv2.BORDER_CONSTANT)[20:-20, 25:-25]; y, x = np.unravel_index(a.argmax(), a.shape); return [int(x * 20), int(y * 20)]
+
+
 def lightning(t0):
     import h5py; J = []
     for b in GLM:
@@ -68,6 +72,28 @@ def blocks(a):
     return A, P
 
 
+LEV = np.arange(10, 75.01, .25); NODES = np.arange(10, 75.01, 2.5)
+
+
+def curves(T, n0, K, L, O, g, D, MO):
+    """what to add to each strength so that as much area is at each strength as today's radar has: blending two pictures flattens the cores (the 40 dBZ area was 0.73 to 0.90 of today's). At every kept
+    time and halfway between two, for the 1 km picture and the 4 km one; the area at each strength halfway is taken as the mean of its neighbors', so no further key is drawn. From 28 dBZ, none below 18"""
+    Y, X = np.mgrid[1:H1:3, 1:W1:3].astype(np.float32); at = lambda a, x, y: cv2.remap(a, x, y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32); lo = lambda a, x, y: cv2.remap(a.astype(np.float32), (x + .5) * LW / W1 - .5, (y + .5) * LH / H1 - .5, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    grid = lambda m, k=1: cv2.remap(np.float32(m), (X + .5) * 219 / W1 - .5, (Y + .5) * 143 / H1 - .5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); near = lambda q, t: q[min(q, key=lambda u: abs(u - t))]
+    above = lambda z, on: np.histogram((z[on] * 65 / 255 + 10), np.append(LEV, 200))[0][::-1].cumsum()[::-1].astype(float); have = {t: [above(at(K[t][0], X, Y), lo(O[t], X, Y) > 128), above(lo(L[t], X, Y), lo(O[t], X, Y) > 128)] for t in T}
+    def one(c):
+        i, h = divmod(c, 2); j = min(i + 1, len(T) - 1); f = h / 2; t = T[i] * (1 - f) + T[j] * f; v = grid(near(MO, t)); A, B = [(X + v[..., 0] * (u - t), Y + v[..., 1] * (u - t)) for u in (T[i], T[j])]; on = (1 - f) * lo(O[T[i]], *A) + f * lo(O[T[j]], *B) > 128
+        soft = (1 - f) * lo(L[T[i]], *A) + f * lo(L[T[j]], *B); fine = soft
+        if t <= 0: fine = (1 - f) * at(K[T[i]][0], *A) + f * at(K[T[j]][0], *B)
+        else: d = grid(near(D, t)); fine = soft + ((1 - f) * g[i] + f * g[j]) * (at(K[0][0], X - d[..., 0], Y - d[..., 1]) - lo(L[0], X - d[..., 0], Y - d[..., 1]))
+        o = []
+        for q, z in enumerate((fine, soft)):
+            n, want = above(z, on), (1 - f) * have[T[i]][q] + f * have[T[j]][q]; e = np.arange(len(LEV)) * 1e-6; u = np.interp(-n, e - want, LEV); w = LEV + V.ss(LEV, 18, 28) * np.clip(u - LEV, -8, 8) * (want > 20); w = np.maximum.accumulate(w); o.append(np.round(np.interp(NODES, LEV, w - LEV), 2).tolist())
+        return o
+    with cf.ThreadPoolExecutor(4) as ex: R = list(ex.map(one, range(2 * len(T) - 1)))
+    return [r[q] for q in (0, 1) for r in R]
+
+
 def main(out):
     t1 = time.time(); os.makedirs(out, exist_ok=True); cv2.setNumThreads(1); mf = json.loads(V.http(V.DATA + 'manifest/latest.json')); p = mf['parts']['radar']; m = json.loads(V.http(V.DATA + p['meta'])); t0 = dt.datetime.fromisoformat(m['issued'][:19])
     bg = cf.ThreadPoolExecutor(3); G = bg.submit(growth.Growth, t0); R = V.Run(V.DATA, p['base'], m); V.RUN = R; R.scan()
@@ -82,17 +108,19 @@ def main(out):
     det = K[0][0].astype(np.float32) - up(L[0]); g = [1.] * (n0 + 1)
     def carried(t): d = cv2.resize(D[t], (W1, H1), interpolation=cv2.INTER_LINEAR); return cv2.remap(det, gx - d[..., 0], gy - d[..., 1], cv2.INTER_LINEAR)
     for t in T[n0 + 1:]: r = K[t][0].astype(np.float32) - up(L[t]); c = carried(t); k = K[t][1] > 100; k = cv2.resize(k.astype(np.uint8), (W1, H1), interpolation=cv2.INTER_NEAREST) > 0; g.append(round(float(np.clip((r * c)[k].sum() / max((c * c)[k].sum(), 1), 0, 1.5)), 3))
+    C = curves(T, n0, K, L, O, g, D, R.MO); nc = len(C) // 2
     # ---- as the page will draw it, against today's keys at moments that were not kept
     def make(t):
         i = max(j for j in range(len(T) - 1) if T[j] <= t); a, b = T[i], T[i + 1]; f = (t - a) / (b - a); v = cv2.resize(R.MO[t], (W1, H1), interpolation=cv2.INTER_LINEAR); mv = lambda q, u: cv2.remap(q, gx + v[..., 0] * (u - t), gy + v[..., 1] * (u - t), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); src = (lambda u: K[u][0].astype(np.float32)) if t < 0 else (lambda u: up(L[u])); z = (1 - f) * mv(src(a), a) + f * mv(src(b), b)
         if t > 0: z = z + ((1 - f) * g[i] + f * g[i + 1]) * carried(t)
+        c = 2 * (i + f); j = int(min(c, nc - 2)); off = (1 - c + j) * np.array(C[j]) + (c - j) * np.array(C[j + 1]); z = z + np.interp(z * 65 / 255 + 10, NODES, off).astype(np.float32) * 255 / 65
         return z, (1 - f) * mv(up(O[a]), a) + f * mv(up(O[b]), b)
     edge = lambda a, k: float(np.hypot(cv2.Sobel(a, cv2.CV_32F, 1, 0), cv2.Sobel(a, cv2.CV_32F, 0, 1))[k].mean())
     print('minute: mean difference dBZ, share off by over 5 dBZ, wet or dry differs (of the wet area), sharpness against today, 40 dBZ area against today')
     for t in check: z, s = make(t); q = K[t][0].astype(np.float32); o = up(K[t][1]); k = np.maximum(s, o) > 76; e = np.abs(z - q)[k] * 65 / 255; st = lambda a, b: ((a >= 118) & (b > 128)).sum(); print(f'  {t:4d}: {e.mean():.2f}  {(e > 5).mean():.3f}  {(((s > 128) != (o > 128))[k]).mean():.3f}  {edge(z, k) / edge(q, k):.2f}  {st(z, s) / max(st(q, o), 1):.2f}')
     print('detail kept', g)
     # ---- the files
-    ix = {'issued': m['issued'], 't': T, 'n0': n0, 'g': g, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'coords': [-130, 55, -60, 20], 'flash': F.result(), 'soft': {}, 'sharp': {}}
+    ix = {'issued': m['issued'], 't': T, 'n0': n0, 'g': g, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'coords': [-130, 55, -60, 20], 'curve': C, 'flash': F.result(), 'soft': {}, 'sharp': {}}
     def put(name, parts):
         o = 0
         with open(os.path.join(out, name + '.bin'), 'wb') as f:
@@ -106,7 +134,7 @@ def main(out):
     print('soft parts, KB:', {n: round(sum(v[1] for k, v in ix['soft'].items() if k.startswith(n)) / 1e3) for n in ('motion', 'moved', 'O', 'L', 'Y', 'E')})
     B = {i: blocks(K[T[i]][0]) for i in range(n0 + 1)}; ix['atlas'] = [4080, max(a.shape[0] for a, _ in B.values())]; ix['table'] = [B[0][1].shape[1], B[0][1].shape[0]]
     s2 = put('sharp', [x for i in [n0, *range(n0 - 1, -1, -1)] for x in ((f'P{i}', zlib.compress(B[i][1].tobytes(), 9)), (f'S{i}', webp(B[i][0], 70)))])
-    json.dump(ix, open(os.path.join(out, 'index.json'), 'w'), separators=(',', ':')); np.savez_compressed(os.path.join(out, 'truth.npz'), t=check, z=np.stack([down(K[t][0]) for t in check]), o=np.stack([down(K[t][1]) for t in check]))
+    json.dump(ix, open(os.path.join(out, 'index.json'), 'w'), separators=(',', ':')); np.savez_compressed(os.path.join(out, 'truth.npz'), t=check, z=np.stack([down(K[t][0]) for t in check]), o=np.stack([down(K[t][1]) for t in check]), at=(cut := busiest(K[0][0])), f=np.stack([K[t][0][cut[1]:cut[1] + 800, cut[0]:cut[0] + 1000] for t in check]), fo=np.stack([cv2.resize(K[t][1], (W1, H1))[cut[1]:cut[1] + 800, cut[0]:cut[0] + 1000] for t in check]))
     gpu = (LW * LH * 2 + YW * YH * 3) * len(T) + LW * LH * len(H) + ix['atlas'][0] * ix['atlas'][1] * (n0 + 1); print(f'soft {s1 / 1e6:.2f} MB, sharp {s2 / 1e6:.2f} MB (the newest scan {(ix["sharp"][f"S{n0}"][1]) / 1e3:.0f} KB), index {os.path.getsize(os.path.join(out, "index.json")) / 1e3:.0f} KB; graphics memory {gpu / 1e6:.0f} MB; lightning flashes {len(ix["flash"])}; {time.time() - t1:.0f} s')
 
 
