@@ -100,7 +100,7 @@ def curves(T, n0, K, L, O, g, D, MO):
 
 
 def main(out):
-    t1 = time.time(); os.makedirs(out, exist_ok=True); cv2.setNumThreads(1); mf = json.loads(V.http(V.DATA + 'manifest/latest.json')); p = mf['parts']['radar']; m = json.loads(V.http(V.DATA + p['meta'])); t0 = dt.datetime.fromisoformat(m['issued'][:19])
+    t1 = time.time(); os.makedirs(out, exist_ok=True); cv2.setNumThreads(1); V.DATA = os.environ.get('WW_FIELD_DATA', V.DATA); mf = json.loads(V.http(V.DATA + 'manifest/latest.json')); p = mf['parts']['radar']; m = json.loads(V.http(V.DATA + p['meta'])); t0 = dt.datetime.fromisoformat(m['issued'][:19])
     bg = cf.ThreadPoolExecutor(3); G = bg.submit(growth.Growth, t0); R = V.Run(V.DATA, p['base'], m); V.RUN = R; R.scan()
     try: R.growing(G.result(timeout=45))
     except Exception as e: R.G = None; print('no growth:', e)
