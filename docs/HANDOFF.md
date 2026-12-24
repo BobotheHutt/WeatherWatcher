@@ -16,6 +16,9 @@ textures (BC4 on PCs, EAC on phones), and with the memory saved every scan of th
 
 **The test page (2026-12-24, asked for by the owner; on main, e97804d):** `weatherwatcher.net/radar-test/`, not linked, noindex: the prototype outside Claude, since in Claude's side panel the owner's PC stayed near 29 pictures a second with the new
 drawing on or off. One saved summer run; its data is in R2 under `test/radar-field/1/` (put there by hand; a new set goes in a new number, the files are cached a day). Remove both when the new radar is on the site.
+There, full window, the owner's PC made 17 to 18 pictures a second, 20 to 22 with the VR-style drawing (still "very smooth" to them), so the drawing holds it back; which chip draws is not known yet. Then two cuts, measured here at 1900 x 950
+without a graphics card: nothing is drawn outside the 32 km squares that can hold weather (country 101 to 59 ms a picture, zoomed in 144 to 140), and the storms are drawn on 70% of the points each way and stretched (34 and 74 ms; at 50%, 20 and 43, but small storms
+fade on the country view). The picture is the same at 100%; at 70% 0.2 to 1.5% of the pixels differ by more than 24 of 255. The page's own button changes the detail.
 
 **Ideas for the new radar (2026-12-24, brainstorm with the owner; **set aside by the owner the same day: outside the goal, do not propose them again**):** (1) the map at this very minute, storms carried on from the last scan (`research/radar_field/nowtest.py`, 6 development days: right place, CSI at 20 / 40 dBZ,
 0.58 / 0.32 for the scan left as it is and 0.70 / 0.42 carried 10 minutes, 0.53 / 0.25 and 0.65 / 0.36 at 15; better on every day). (2) The stations' own sweeps as they happen: `unidata-nexrad-level2-chunks` (public) had pieces 0 to 2 s old, a new one every 2 to
