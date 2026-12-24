@@ -7,6 +7,14 @@ says what is live and what is left (steps 8 and 9 and the open items of `docs/PL
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Prototype 2026-12-24 (the radar as one moving picture; not on the site):** the owner still feels the loop loading: `site/radar.js` keeps 40 of about 145 opened pictures (30 on phones), so every pass opens them again. True video (tests 1
+and 2 of 2026-12-23) was left because it wobbled zoomed in; the causes were the scans' jitter and outlines and colors from two videos, both since solved, so it is still open too. `research/radar_field/`: `pack.py` draws
+the newest run's keys with `radarvideo.py` and keeps 29 to 31 of them soft (4 km), the past hour's scans at 1 km as tiles, the motion and each place's path since the newest scan; `index.html` and `field.js` work out any moment from
+that on the graphics chip, so nothing is opened while it plays, one set serves every zoom, and what loads late only sharpens. Page pixels against today's keys at 7 moments not kept: 0.27 to 0.51 dBZ, at most 0.1% off by 5 or more, wet or
+dry different at 0.5 to 2.8% of the wet area; the 40 dBZ area is 0.73 to 0.90 of today's (blending flattens peaks: open). 5.1 MB for the country at 1 km (today 4.2 MB, plus up to 3.5 for each area); 238 MB of graphics memory.
+Two switches the owner asked to see: light and shadow from the storms' heights (MRMS echo tops), and GOES lightning of the past hour. One winter run; no live updates, alerts or arrows; its own plain map. Shown to the owner as a private page
+to try on their PC and phone; their word decides. `base.cjs` makes the map lines from us-atlas, world-atlas and all-the-cities.
+
 **Update 2026-12-24 (scoring what the map shows; on the working branch, not on main):** the daily scores after 2 hours graded pictures the map stopped drawing on
 2026-12-22, and the video was never graded. `pipeline/radarvideo.py` now also writes what its keys show at every station (`record/map/`, about 32 times a run, 84 KB, 25 MB a day), read
 where the page reads a place; `pipeline/score_map.py` grades it daily against station reports (`scores/map/`): faint color as a part, by lead and region, how often it rained by how solid it
