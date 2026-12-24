@@ -10,6 +10,18 @@ place card says "possible" under 0.5; the loop loads and opens well ahead; the d
 
 **Waiting for the owner's word:** how the radar loop feels on the owner's PC since "loads ahead" (if it still slows: which speed, and zoomed in or not; that points to opening the video, not the download).
 
+**2026-12-24, waiting for the owner** (`docs/HANDOFF.md`, first two updates): the daily scoring of what the map shows is built and tested on the working branch, not on main. The fix for
+dry places that said "possible light rain" on the map is on main (3167e13). Next, as the owner asked: the radar loop's smoothness (it still stops to load).
+
+**The owner's goal for the radar (2026-12-24, their words):** "radar that is accurate and plays, not chippy, no long loading, using new optimized methods". New features are outside it.
+
+**The new radar, where it stands (2026-12-24; prototype on the working branch, `research/radar_field/`, `docs/HANDOFF.md`):** the owner finds it smoother than the live one; step 1 (summer storms) passed. **Step 2 is on main (2026-12-24, 77bd5c2), off for visitors:
+its live runs work (69 s). Step 3, the hidden page `/radar-test/`, and step 4 are done: **the new radar is live for everyone (2026-12-24)**;
+the hours after 2 were checked and are in step with the map (HANDOFF);
+next step 5 (stop making the video) at the owner's word; one source for the map and the words, approved by the owner, is in it:** 2, make its files with every radar run beside the current video, never holding it up, each run checked against today's keys, built and timed on the working branch first (it changes
+`nowcast.yml`: ask before it goes live). 3, a hidden page of the real site (map, alerts, arrows, tapping a spot, live updates that fade in). 4, the owner uses both and decides; the old one kept ready. 5, remove the video (about 34 keys
+drawn a run instead of 150). Before it is live: never stops to load, looks as today, agrees with the written forecast, works on the owner's phone. Lightning off at first; perhaps a view of it alone. Storm lighting a switch.
+
 **What is left, in the order suggested to the owner (nothing here is approved yet):**
 1. **Solved, checked 2026-12-24:** the map against the hours about 5 to 6 hours ahead (CONSISTENCY row 11). Not checked in summer; the gate (`pipeline/fieldcheck.py`) still skips these hours.
 2. Page tests (Playwright), step 8: never built.
