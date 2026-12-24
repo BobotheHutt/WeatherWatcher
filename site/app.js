@@ -137,7 +137,7 @@ async function getJSON(u, tries = 3) {
 // The Worker's /v1/forecast: one request, one line per part as each is ready; calls part(k, value) for each part it has
 async function apiForecast(lat, lon, part) {
   const m = S.meta && S.meta.rev ? `&m=${encodeURIComponent(S.meta.rev)}` : '';    // the manifest version the page shows (docs/SYSTEM.md 10.5)
-  const r = await fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${m}`);
+  const r = await fetch(`${API}/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${m}${VID.query || ''}`);
   if (!r.ok || !r.body) throw new Error('forecast ' + r.status);
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
   for (;;) {
@@ -2327,7 +2327,7 @@ function setLocation(lat, lon, name, slug = null, stay = false) {
   // a favorite is not added to the recent places; the place left behind stays in them (current place plus the five shown)
   if (name && !isFav(S.loc)) store.set('ww.recent', JSON.stringify([plain(S.loc), ...recentList().filter((x) => !samePlace(x, S.loc) && !isFav(x))].slice(0, RECENT_MAX + 1)));
   // a place with its own page opens that page; any other place opens the main page, so the address always matches the place shown
-  if (slug && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
+  if (slug && !VID.test && (!PAGE || PAGE.slug !== slug)) { location.assign(`${BASE}weather/${slug}/`); return; }
   if (!slug && PAGE) { location.assign(BASE + (stay ? '#' + S.view : '')); return; }
   S.day = null; F.data = null;
   $('place').textContent = name || 'Your location'; $('q').value = ''; $('q').blur(); openSearch(false);
@@ -2477,7 +2477,7 @@ function refreshDue(back) {
 }
 function partsMoved() {
   const a = S.meta && S.meta.manifest && S.meta.manifest.issues, b = P.tl && P.tl.versions && P.tl.versions.issues;
-  return !!a && ['corr', 'days', 'type', 'pop', 'radar', 'store'].some((k) => (a[k] || null) !== ((b && b[k]) || null));
+  return !!a && ['corr', 'days', 'type', 'pop', 'radar', 'store', ...(VID.query ? ['field'] : [])].some((k) => (a[k] || null) !== ((b && b[k]) || null));
 }
 // the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
 async function checkVersion() {
