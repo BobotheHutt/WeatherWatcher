@@ -11,7 +11,7 @@ place card says "possible" under 0.5; the loop loads and opens well ahead; the d
 **Waiting for the owner's word:** how the radar loop feels on the owner's PC since "loads ahead" (if it still slows: which speed, and zoomed in or not; that points to opening the video, not the download).
 
 **What is left, in the order suggested to the owner (nothing here is approved yet):**
-1. Check the map against the hours about 5 to 6 hours ahead (CONSISTENCY row 11; older than RESEARCH 51, so it may be solved).
+1. **Solved, checked 2026-12-24:** the map against the hours about 5 to 6 hours ahead (CONSISTENCY row 11). Not checked in summer; the gate (`pipeline/fieldcheck.py`) still skips these hours.
 2. Page tests (Playwright), step 8: never built.
 3. Clouds: the owner finds the forecast still for 6 hours, then fast. Never revisited.
 4. Rain outside the HRRR's area disappearing at 2 hours (RESEARCH 50): recheck, may be solved.
@@ -59,7 +59,7 @@ linear in time and plays at one rate (1x to 4x). Step 7 was not done (the owner 
 page test (Playwright), and **step 9**, the docs and About page (the About page and README were brought up to date with the map and the
 store on 2026-12-22). Open, in `docs/PLAN.md` section 4: the learned blend of all sources (SYSTEM 4.1), the probability-weighted map
 (SYSTEM Part 5), the efficiency items of `docs/AUDIT2.md` C2 and C4 to C6, the unused store map files, the map's last hour (CONSISTENCY
-row 11), the rain outside the HRRR area at 2 hours, and the radar gate on GitHub checking the hours shown (it builds no timelines there).
+row 11; solved, checked 2026-12-24), the rain outside the HRRR area at 2 hours, and the radar gate on GitHub checking the hours shown (it builds no timelines there).
 
 **Done 2026-12-18:** 1a (T1, RESEARCH 31; the pass rule below corrected by the owner) and, ahead of 1c, the checks of `docs/AUDIT2.md`
 A1, A2 and A7 (live). T1's result: the hourly, days 1 to 3 and NBM parts pass every limit; **the radar part fails**: the nowcast job
