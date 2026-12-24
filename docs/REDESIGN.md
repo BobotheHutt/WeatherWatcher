@@ -2,9 +2,25 @@
 
 Status: being built; step 1 done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
-## 0. Start here (a new session reads this section first; last updated 2026-12-22)
+## 0. Start here (a new session reads this section first; last updated 2026-12-23)
 
-**Newest (2026-12-23):** the map's Precipitation layer is the radar loop as video (`site/radar.js`, `pipeline/radarvideo.py`; `docs/HANDOFF.md`, "The new radar inside the real page"). Summer storms after 2 hours: RESEARCH 54, live the same day; pop-up storms nobody foresees are still not drawn. Next: page tests.
+**Newest (2026-12-23, evening): where things stand.** The map's Precipitation layer is the radar loop as video (`site/radar.js`, `pipeline/radarvideo.py`; `docs/HANDOFF.md`, "The new radar inside the real page"). Done
+and live the same day: the old map's code, `/preview/` and `/radar-test/` removed; radar runs upload 5 files (one bundle); cloud forecast images as WebP; the written rain strength is the spot's own (RESEARCH 55); the map's
+place card says "possible" under 0.5; the loop loads and opens well ahead; the day's chance of precipitation is kept every morning and scored (RESEARCH 56, first live score 2027-01-01).
+
+**Waiting for the owner's word:** how the radar loop feels on the owner's PC since "loads ahead" (if it still slows: which speed, and zoomed in or not; that points to opening the video, not the download).
+
+**What is left, in the order suggested to the owner (nothing here is approved yet):**
+1. Check the map against the hours about 5 to 6 hours ahead (CONSISTENCY row 11; older than RESEARCH 51, so it may be solved).
+2. Page tests (Playwright), step 8: never built.
+3. Clouds: the owner finds the forecast still for 6 hours, then fast. Never revisited.
+4. Rain outside the HRRR's area disappearing at 2 hours (RESEARCH 50): recheck, may be solved.
+5. About 1% of forecast requests could not read the store: read what `versions.why` recorded.
+Later: about a month of rain-chance scores before touching that formula (the middle ran low in December); summer storms in summer.
+
+**The owner on loading (2026-12-23):** "when i say the rule of our site must always have consistent information being displayed, no conflicts, I'm not including loading ... loading at different times is not a conflict." Make
+loading faster, or show that it is still going on; do not treat it as a break of the consistency rule. **Phones and PCs run the same radar code.** Smaller radar pieces and reusing the past hour were looked at for phones and
+dropped by the owner.
 
 **Latest (2026-12-22, evening):** after 2 hours the map draws one finished field, decided in the pipeline (`pipeline/field.py`, RESEARCH 51; gate `pipeline/fieldcheck.py`), in place
 of the blend under our estimate. Shipped by the owner's decision; passed the held-out check. The hours' chance in light snow
