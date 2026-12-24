@@ -3663,3 +3663,31 @@ the run above.
 2 cells).
 
 **Limits.** The truth is the radar itself, not a gauge. The middle value says heavy less often than it is (0.84 of the area), as the map does.
+
+## 56. The day's chance of precipitation since launch, and its daily scoring (2026-12-23)
+
+Section 25 chose the chance for a whole day on past dates. The daily scoring since launch compared only the official 12-hour chances with the NBM's, not the day's chance the site shows.
+
+**From now on** the chance shown for each day is kept every morning at the stations (`worker/recordpop.mjs`, the store job, the first version from 11 UTC; `record/pop/YYYYmmdd.json`), built with the Worker's own
+code: at six towns it was the live site's for days 1 to 6. `pipeline/score_pop.py` scores it 8 days later against the highest official 12-hour chance touching the day (`days_shown` in `scores/pop/summary.json`). Today's
+chance is kept without the radar part. The first record is of 2026-12-24, its score of 2027-01-01.
+
+**December so far**, recomputed with the same formula from the NBM run of 06 UTC (not the recorded chances; days from 06 UTC to 06 UTC), mornings of December 5 to 15. Brier score, ours / official, and the difference
+with its 95% interval over mornings:
+
+| Day | Rows | Ours / official | Ours minus official |
+|---|---|---|---|
+| rest of today (without the radar) | 24,240 | 0.0926 / 0.1083 | -0.0157 [-0.0221, -0.0098] |
+| 1 | 21,793 | 0.1000 / 0.1240 | -0.0240 [-0.0369, -0.0125] |
+| 2 | 21,815 | 0.0987 / 0.1194 | -0.0207 [-0.0318, -0.0105] |
+| 3 | 21,698 | 0.1047 / 0.1104 | -0.0056 [-0.0172, +0.0060] |
+| 4 | 21,721 | 0.1087 / 0.1106 | -0.0019 [-0.0091, +0.0057] |
+| 5 | 21,723 | 0.1105 / 0.1086 | +0.0019 [-0.0082, +0.0131] |
+| 6 | 21,128 | 0.1141 / 0.1141 | +0.0001 [-0.0055, +0.0054] |
+| 1 to 6 | 129,878 | 0.1061 / 0.1145 | -0.0084 [-0.0102, -0.0068] |
+
+Better to day 2, no clear difference from day 3 on in these mornings (section 25's held-out dates: better on every day to 6). In the middle ours was too low: 35 to 44% verified 50%, 45 to 54% 60%; the official one
+was too high from 75% (75 to 84% verified 67%). Eleven neighboring mornings are few, and their days overlap.
+
+**A fix to the truth:** a day counts, wet or dry, only when at least 90% of its hours were reported. Before (section 25 too), a day with missing reports still counted when an hour was wet; on 2026-12-16, 22 to 01 UTC,
+few stations reported anywhere, which left mostly wet stations for that day.

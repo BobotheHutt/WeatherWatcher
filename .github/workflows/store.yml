@@ -72,6 +72,18 @@ jobs:
         run: |
           v=$(python -c "import json; print(json.load(open('$RUNNER_TEMP/out/store/latest.json'))['path'])")
           python pipeline/cloudcheck.py "$RUNNER_TEMP/out" "$v" pipeline/storeplaces.json 3000 || echo "cloud check did not run"
+      - name: Keep the chances of precipitation shown this morning, for scoring (once a day, the first version from 11 UTC; docs/RESEARCH.md 56)
+        if: steps.done.outputs.skip != '1'
+        continue-on-error: true      # the record never holds up the forecast
+        timeout-minutes: 3
+        run: |
+          read -r day hour <<< "$(python -c "import json; o='$RUNNER_TEMP/out/'; c=json.load(open(o+json.load(open(o+'store/latest.json'))['path']+'/meta.json'))['composed']; print(c[:10].replace('-',''), int(c[11:13]))")"
+          if [ "$hour" -lt 11 ] || [ "$hour" -gt 14 ]; then echo "not the morning version"; exit 0; fi
+          k="record/pop/$day.json"
+          if aws s3api head-object --endpoint-url "$R2" --bucket ww-data --key "$k" > /dev/null 2>&1; then echo "$k is there"; exit 0; fi
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
+          node worker/recordpop.mjs "$RUNNER_TEMP/out" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/pop.json"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/pop.json" "s3://ww-data/$k" --only-show-errors --content-type application/json
       - name: Upload (the pointer last), and delete versions older than 6 hours
         if: steps.done.outputs.skip != '1'
         run: |

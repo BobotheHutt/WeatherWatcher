@@ -7,7 +7,7 @@ name: Daily scoring
 # shows both tables. The published precipitation products (the radar now, the radar forecast and the blend to 6 hours, from the record
 # each radar run writes, record/radar/) are scored against what stations reported falling (pipeline/score_precip.py: scores/precip/;
 # the station reports are kept in archive/wx/). The official 12-hour chance of precipitation shown for the week is scored against measured
-# precipitation next to the NBM's, for the issue day 8 days back (pipeline/score_pop.py: scores/pop/; hourly amounts kept in archive/p01/). Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
+# precipitation next to the NBM's, for the issue day 8 days back (pipeline/score_pop.py: scores/pop/, with the chance the site showed for whole days, kept each morning in record/pop/; hourly amounts kept in archive/p01/). Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
 # are in the archive; GitHub's schedule is a backup. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
 on:
   schedule:
@@ -64,6 +64,8 @@ jobs:
           aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/precip/daily/ "$RUNNER_TEMP/out/scores/precip/daily/" --only-show-errors
           aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/pop/daily/ "$RUNNER_TEMP/out/scores/pop/daily/" --only-show-errors
           aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/p01/ "$RUNNER_TEMP/p01/" --only-show-errors
+          d=$(date -u -d '8 days ago' +%Y%m%d); mkdir -p "$RUNNER_TEMP/shown"      # the chances the site showed that morning (store.yml)
+          aws s3 cp --endpoint-url "$R2" "s3://ww-data/record/pop/$d.json" "$RUNNER_TEMP/shown/$d.json" --only-show-errors 2>/dev/null || echo "no record of the chances shown on $d"
       - name: Score
         if: steps.cfg.outputs.skip != '1'
         run: |
@@ -72,7 +74,7 @@ jobs:
             --maxmin "$RUNNER_TEMP/maxmin" --stations "$RUNNER_TEMP/stations.json"
           python pipeline/score_precip.py "$RUNNER_TEMP/record" "$RUNNER_TEMP/out" --stations "$RUNNER_TEMP/stations.json" \
             --wx "$RUNNER_TEMP/wx" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" || echo "precipitation scoring failed"
-          python pipeline/score_pop.py "$RUNNER_TEMP/out" --stations "$RUNNER_TEMP/stations.json" --p01 "$RUNNER_TEMP/p01" \
+          python pipeline/score_pop.py "$RUNNER_TEMP/out" --stations "$RUNNER_TEMP/stations.json" --p01 "$RUNNER_TEMP/p01" --record "$RUNNER_TEMP/shown" \
             --window 30 --md "$GITHUB_STEP_SUMMARY" || echo "chance of precipitation scoring failed"
       - name: Upload
         if: steps.cfg.outputs.skip != '1'

@@ -16,6 +16,10 @@ grid point of each grid.
 Scores: Brier score of each forecast, the official minus the NBM (negative: the official is better) with a 95% interval over issue days,
 and the reliability table (observed frequency by forecast bin).
 
+The whole days (docs/RESEARCH.md 56): the chance the site showed for each local day at the stations, as recorded that morning (worker/recordpop.mjs, record/pop/YYYYmmdd.json), against the highest official
+12-hour chance among the periods that touch the day (what the page would show with the official ones), newest at least 10 minutes before. Truth: 0.01 inch or more in any hour of the day, where at least 90%
+of its hours were reported. Lead 0 is what is left of today, without the radar. In the daily file as "days", in the summary as "days_shown" (ours minus official: negative means ours is better).
+
 Writes scores/pop/daily/YYYYmmdd.json (sums by period: rows, Brier sums, events, and reliability counts) and scores/pop/summary.json.
 An issue day is complete 8 days later; without --days the newest complete one (8 days ago) is scored. P01_DIR caches the hourly amounts
 per UTC day (YYYYmmdd.npz), written once the day has been over for 3 hours.
@@ -181,6 +185,55 @@ def score_day(D, stations, cache):
     return res
 
 
+def score_shown(D, stations, cache, rec):
+    """the chances shown for whole days against the official ones -> {lead: sums}, or None without a record"""
+    if not rec or not os.path.exists(rec):
+        return None
+    R = json.load(open(rec)); T = dt.datetime.strptime(R['composed'], '%Y-%m-%dT%H:%MZ')
+    if T.date() != D.date():
+        raise RuntimeError(f"the record is of {R['composed']}")
+    ix = {s['id']: i for i, s in enumerate(stations)}; n = len(stations); t0 = dt.datetime(1970, 1, 1)
+    ends = [D + dt.timedelta(hours=24 + 12 * k) for k in range(NP)]
+    off, used = official(T, ends, np.array([s['lat'] for s in stations]), np.array([s['lon'] for s in stations]))
+    P = [np.load(f)['p'] if os.path.exists(f) else np.full((24, n), np.nan, np.float32) for f in (os.path.join(cache, f'{D + dt.timedelta(days=k):%Y%m%d}.npz') for k in range(9))]
+    P = np.concatenate(P); h0 = int((D - t0).total_seconds() // 3600); e_ = np.array([int((e - t0).total_seconds() // 3600) for e in ends]); S = {}
+    for sid, days in zip(R['ids'], R['days']):
+        i = ix.get(sid)
+        if i is None:
+            continue
+        for a, b, v in days:
+            k = round((a - days[0][0]) / 24 + 0.49) if a != days[0][0] else 0
+            H = P[a - h0:b - h0, i]; got = np.isfinite(H).sum(); o = off[(e_ - 12 < b) & (e_ > a), i]
+            o = o[np.isfinite(o)]                              # the official chances end at 00 UTC of the seventh day, inside day 6
+            if b - h0 > len(P) or not len(o) or got < 0.9 * (b - a):      # wet or dry, a day counts only when it was reported: else only its wet stations would be left
+                continue
+            yes = bool((H >= 0.01).any())
+            y = float(yes); f = (v, float(o.max())); q = S.setdefault(str(k), {'n': 0, 'events': 0, 'bs_ours': 0., 'bs_official': 0., 'rel_ours': np.zeros((len(BINS) - 1, 2), int), 'rel_official': np.zeros((len(BINS) - 1, 2), int)})
+            q['n'] += 1; q['events'] += int(yes)
+            for nm, x in zip(('ours', 'official'), f):
+                q['bs_' + nm] += (x / 100 - y) ** 2; q['rel_' + nm][min(np.searchsorted(BINS, x, side='right') - 1, len(BINS) - 2)] += (1, int(yes))
+    for q in S.values():
+        for nm in ('rel_ours', 'rel_official'): q[nm] = q[nm].tolist()
+    return {'composed': R['composed'], 'version': R['version'], 'official_files': used, 'leads': S}
+
+
+def summary_shown(days):
+    rows = [d['days'] for d in days if d.get('days')]
+    if not rows:
+        return None
+    rng = np.random.default_rng(0); out = {'days': len(rows), 'first': rows[0]['composed'], 'last': rows[-1]['composed'], 'leads': {}}
+    for k in [str(i) for i in range(7)] + ['1 to 6']:
+        A = np.array([np.sum([[q['n'], q['events'], q['bs_ours'], q['bs_official']] for j, q in r['leads'].items() if j == k or (k == '1 to 6' and j != '0')] or [[0] * 4], 0) for r in rows], float); A = A[A[:, 0] > 0]
+        if not len(A):
+            continue
+        g = lambda x: (x[:, 2].sum() - x[:, 3].sum()) / x[:, 0].sum(); s = [g(A[rng.integers(0, len(A), len(A))]) for _ in range(NBOOT)]; t = A.sum(0)
+        out['leads'][k] = {'n': int(t[0]), 'freq': round(t[1] / t[0], 4), 'bs_ours': round(t[2] / t[0], 5), 'bs_official': round(t[3] / t[0], 5),
+                           'ours_minus_official': [round(float(x), 5) for x in (g(A), np.percentile(s, 2.5), np.percentile(s, 97.5))]}
+        for nm in ('rel_ours', 'rel_official'):
+            out['leads'][k][nm] = np.sum([q[nm] for r in rows for j, q in r['leads'].items() if j == k or (k == '1 to 6' and j != '0')], 0).tolist()
+    return out
+
+
 def summary(days):
     out = {'days': [d['day'] for d in days], 'groups': {}}
     for g in ('all', 'west', 'east'):
@@ -202,6 +255,9 @@ def summary(days):
                          'official_minus_nbm': [round(float((a.sum() - b.sum()) / n.sum()), 5), round(float(np.percentile(s, 2.5)), 5), round(float(np.percentile(s, 97.5)), 5)],
                          'rel_official': np.sum([r['rel_official'] for r in rows], 0).tolist(), 'rel_nbm': np.sum([r['rel_nbm'] for r in rows], 0).tolist()}
         out['groups'][g] = G
+    shown = summary_shown(days)
+    if shown:
+        out['days_shown'] = shown
     return out
 
 
@@ -214,13 +270,19 @@ def markdown(s):
         d = e['official_minus_nbm']
         L.append(f"| {k} (day {(int(k) + 1) // 2}) | {e['n']} | {100 * e['freq']:.0f}% | {e['bs_official']:.4f} | {e['bs_nbm']:.4f} | "
                  f"{e['bss_official']:.3f} | {e['bss_nbm']:.3f} | {d[0]:+.4f} [{d[1]:+.4f}, {d[2]:+.4f}] |")
+    q = s.get('days_shown')
+    if q:
+        L += ['', f"### The chance shown for whole days against the official one ({q['days']} mornings, {q['first'][:10]} to {q['last'][:10]})", '',
+              'Brier score, lower is better; ours minus official with a 95% interval over mornings (negative: ours is better). Day 0 is what is left of today, without the radar.', '',
+              '| Day | Rows | Wet | Ours | Official | Ours minus official |', '|---|---|---|---|---|---|']
+        L += ['| %s | %d | %.0f%% | %.4f | %.4f | %+.4f [%+.4f, %+.4f] |' % (k, e['n'], 100 * e['freq'], e['bs_ours'], e['bs_official'], *e['ours_minus_official']) for k, e in q['leads'].items()]
     return '\n'.join(L) + '\n'
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('out'); ap.add_argument('--stations', required=True); ap.add_argument('--p01', required=True)
-    ap.add_argument('--days'); ap.add_argument('--window', type=int, default=30); ap.add_argument('--md')
+    ap.add_argument('--record', help='folder of YYYYmmdd.json, the chances shown (worker/recordpop.mjs)'); ap.add_argument('--days'); ap.add_argument('--window', type=int, default=30); ap.add_argument('--md')
     a = ap.parse_args()
     stations = json.load(open(a.stations))
     today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
@@ -231,6 +293,10 @@ def main():
             r = score_day(d, stations, a.p01)
         except Exception as e:
             print('failed', f'{d:%Y-%m-%d}', repr(e)[:300]); continue
+        try:
+            r['days'] = score_shown(d, stations, a.p01, a.record and os.path.join(a.record, f'{d:%Y%m%d}.json'))
+        except Exception as e:
+            print('the chances shown: failed', f'{d:%Y-%m-%d}', repr(e)[:300]); r['days'] = None
         json.dump(r, open(os.path.join(ddir, f'{d:%Y%m%d}.json'), 'w'), separators=(',', ':'))
         print('scored', r['day'], r['official_files'], flush=True)
     files = sorted(glob.glob(os.path.join(ddir, '*.json')))
