@@ -3,10 +3,10 @@
 
     python pack.py OUT_DIR          reads the newest run as pipeline/radarvideo.py does and draws its keys with that code (so the picture is today's), then keeps only:
 
-soft.bin    at the times of `t` (every 6 minutes of the past hour, every 15 to 3 hours, then every 30): the reflectivity and how solid it is drawn at 1/4 of the 1 km grid, snow, ice and hail at 1/16;
+soft.bin    at the times of `t` (every 6 minutes of the past hour, then KEPT): the reflectivity and how solid it is drawn at 1/4 of the 1 km grid, snow, ice and hail at 1/16;
             the height of the storms (MRMS 18 dBZ echo top) at the past times; the motion, and how far everything has come since the newest scan. All of it is needed before the loop plays
 sharp.bin   the 1 km reflectivity of the past hour and now, only the blocks of 64 with echo (each with 8 cells of its neighbors around it), the newest first. It sharpens the picture as it comes
-index.json  where each part lies, the times, how much of the newest scan's fine detail belongs at each time (`g`), lightning (GOES GLM) of the past hour
+index.json  where each part lies, the times, how much of the newest scan's fine detail belongs at each time (`g`), how many lightning flashes flash.bin holds (GOES GLM, the past hour)
 
 A moment t between two times: both moved along the motion to t and blended; after now, plus g x the newest scan's own detail (what it has beyond its soft picture) carried along its whole path."""
 import sys, os, json, io, re, gzip, time, zlib, datetime as dt, multiprocessing as mp, concurrent.futures as cf
@@ -77,6 +77,7 @@ def blocks(a):
     return A, P
 
 
+KEPT = (6, 12, 21, 30, 45, 60, 75, 90, 102, 111, 120, 132, 150, 165, 180, 204, 228, 252, 279, 309, 339, 369)      # closer where the picture itself changes: how solid it is drawn just after now, the passing into the later field near 2 hours
 LEV = np.arange(10, 75.01, .25); NODES = np.arange(10, 75.01, 2.5)
 
 
@@ -104,8 +105,8 @@ def main(out):
     bg = cf.ThreadPoolExecutor(3); G = bg.submit(growth.Growth, t0); R = V.Run(V.DATA, p['base'], m); V.RUN = R; R.scan()
     try: R.growing(G.result(timeout=45))
     except Exception as e: R.G = None; print('no growth:', e)
-    end = R.TT[-1]; past = list(range(-60, 1, 6)); T = past + [t for t in list(range(15, 181, 15)) + list(range(210, end, 30)) if t < end - 9] + [end]; n0 = len(past) - 1
-    check = [t for t in (-57, -33, -3, 9, 24, 54, 84, 114, 129, 159, 195, 255, 315) if t < end]; E, F = bg.submit(tops, t0, past), bg.submit(lightning, t0)
+    end = R.TT[-1]; past = list(range(-60, 1, 6)); T = past + [t for t in KEPT if t < end - 9] + [end]; n0 = len(past) - 1
+    check = [t for t in (-57, -33, -3, 9, 24, 54, 84, 114, 126, 141, 159, 192, 216, 264, 324) if t < end]; E, F = bg.submit(tops, t0, past), bg.submit(lightning, t0)
     with mp.get_context('fork').Pool(3) as pool: K = {k[0]: k[1:] for k in pool.imap_unordered(key, T + check)}
     print(f'{m["issued"]}: {len(T)} times kept of {len(R.TT)}; keys drawn at {time.time() - t1:.0f} s')
     down = lambda a, w=LW, h=LH: cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA); L = {t: down(K[t][0]) for t in T}; O = {t: down(K[t][1]) for t in T}; Y = {t: np.vstack([down(a, YW, YH) for a in K[t][2]]) for t in T}
@@ -125,7 +126,7 @@ def main(out):
     for t in check: z, s = make(t); q = K[t][0].astype(np.float32); o = up(K[t][1]); k = np.maximum(s, o) > 76; e = np.abs(z - q)[k] * 65 / 255; st = lambda a, b: ((a >= 118) & (b > 128)).sum(); print(f'  {t:4d}: {e.mean():.2f}  {(e > 5).mean():.3f}  {(((s > 128) != (o > 128))[k]).mean():.3f}  {edge(z, k) / edge(q, k):.2f}  {st(z, s) / max(st(q, o), 1):.2f}')
     print('detail kept', g)
     # ---- the files
-    ix = {'issued': m['issued'], 't': T, 'n0': n0, 'g': g, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'coords': [-130, 55, -60, 20], 'curve': C, 'flash': F.result(), 'soft': {}, 'sharp': {}}
+    ix = {'issued': m['issued'], 't': T, 'n0': n0, 'g': g, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'coords': [-130, 55, -60, 20], 'curve': C, 'flashes': len(F.result()), 'soft': {}, 'sharp': {}}
     def put(name, parts):
         o = 0
         with open(os.path.join(out, name + '.bin'), 'wb') as f:
@@ -139,8 +140,9 @@ def main(out):
     print('soft parts, KB:', {n: round(sum(v[1] for k, v in ix['soft'].items() if k.startswith(n)) / 1e3) for n in ('motion', 'moved', 'O', 'L', 'Y', 'E')})
     B = {i: blocks(K[T[i]][0]) for i in range(n0 + 1)}; ix['atlas'] = [4080, max(a.shape[0] for a, _ in B.values())]; ix['table'] = [B[0][1].shape[1], B[0][1].shape[0]]
     s2 = put('sharp', [x for i in [n0, *range(n0 - 1, -1, -1)] for x in ((f'P{i}', zlib.compress(B[i][1].tobytes(), 9)), (f'S{i}', webp(B[i][0], 70)))])
+    np.array([(round((x[0] + 60) * 1000), round(x[1] * 65535), round(x[2] * 65535)) for x in F.result()], '<u2').tofile(os.path.join(out, 'flash.bin'))      # read only when lightning is asked for
     json.dump(ix, open(os.path.join(out, 'index.json'), 'w'), separators=(',', ':')); np.savez_compressed(os.path.join(out, 'truth.npz'), t=check, z=np.stack([down(K[t][0]) for t in check]), o=np.stack([down(K[t][1]) for t in check]), at=(cut := busiest(K[0][0])), f=np.stack([K[t][0][cut[1]:cut[1] + 800, cut[0]:cut[0] + 1000] for t in check]), fo=np.stack([cv2.resize(K[t][1], (W1, H1))[cut[1]:cut[1] + 800, cut[0]:cut[0] + 1000] for t in check]))
-    gpu = (LW * LH * 2 + YW * YH * 3) * len(T) + LW * LH * len(H) + ix['atlas'][0] * ix['atlas'][1] * (n0 + 1); print(f'soft {s1 / 1e6:.2f} MB, sharp {s2 / 1e6:.2f} MB (the newest scan {(ix["sharp"][f"S{n0}"][1]) / 1e3:.0f} KB), index {os.path.getsize(os.path.join(out, "index.json")) / 1e3:.0f} KB; graphics memory {gpu / 1e6:.0f} MB; lightning flashes {len(ix["flash"])}; {time.time() - t1:.0f} s')
+    gpu = (LW * LH * 2 + YW * YH * 3) * len(T) + LW * LH * len(H) + ix['atlas'][0] * ix['atlas'][1] * (n0 + 1); print(f'soft {s1 / 1e6:.2f} MB, sharp {s2 / 1e6:.2f} MB (the newest scan {(ix["sharp"][f"S{n0}"][1]) / 1e3:.0f} KB), index {os.path.getsize(os.path.join(out, "index.json")) / 1e3:.0f} KB; graphics memory {gpu / 1e6:.0f} MB; lightning flashes {ix["flashes"]}; {time.time() - t1:.0f} s')
 
 
 if __name__ == '__main__': main(sys.argv[1])

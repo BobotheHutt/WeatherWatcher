@@ -14,6 +14,10 @@ that on the graphics chip, so nothing is opened while it plays, one set serves e
 dry different at 0.5 to 2.8% of the wet area. The strongest cores were 0.73 to 0.90 of today's area (blending flattens them); with a curve of strengths for every time (`curves` in pack.py) 0.91 to 1.05 over the country and 1.00 to 1.13
 zoomed in, one moment of ten 0.69 (195 minutes, between two pictures 30 minutes apart: open). Lowering the storms' resolution on slow devices was tried and left: no clear gain. The owner (PC, in Claude's side panel): smoother than the live
 radar, 29 pictures a second, the same as here without a graphics card, so whether their chip draws it is not known (the page now names the chip). Lightning: not needed now; perhaps alone with the storms hidden. 5.1 MB for the country at 1 km (today 4.2 MB, plus up to 3.5 for each area); 238 MB of graphics memory.
+**Summer storms (2026-12-24, passed):** `summer.py` makes a past
+run again with the live pipeline (development dates; the past hour's outlines from the MRMS flag). 2026-07-08 20:05Z, 08-08 20:05Z and 08-22 22:05Z against today's keys, first with 31 times kept: 0.36 to 0.93 dBZ, at most 1% off by 5 or more, the 40 dBZ area
+0.95 to 1.02 except 0.78 and 0.88 at 195 minutes; wet or dry different by 5 to 10% just after now and near 2 hours. With 34 times (`KEPT`; 07-08 and 08-22): 3% and 2 to 4%, cores 0.94 to 1.02 everywhere; the past hour stays at 7 to 8% (storms between two scans 6
+minutes apart). The page itself on 08-22: 0.53 to 1.10 dBZ, cores 0.99 to 1.06. 5.8 MB, 263 MB of graphics memory. 50,000 to 80,000 lightning flashes an hour (0.5 MB): `flash.bin`, read only when switched on.
 Two switches the owner asked to see: light and shadow from the storms' heights (MRMS echo tops), and GOES lightning of the past hour. One winter run; no live updates, alerts or arrows; its own plain map. Shown to the owner as a private page
 to try on their PC and phone; their word decides. `base.cjs` makes the map lines from us-atlas, world-atlas and all-the-cities.
 

@@ -71,7 +71,11 @@ function setup() {
   X = { S: arr(gl.R8, ...I.atlas, I.n0 + 1), P: arr(gl.RG8UI, ...I.table, I.n0 + 1, gl.NEAREST), L: arr(gl.R8, ...I.low, n), O: arr(gl.R8, ...I.low, n), Y: arr(gl.R8, I.types[0], I.types[1] * 3, n), E: arr(gl.R8, ...I.low, I.n0 + 1), l: tex(gl.TEXTURE_2D, gl.LINEAR) };
   X.C = tex(gl.TEXTURE_2D, gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, 27, I.curve.length, 0, gl.RED, gl.FLOAT, new Float32Array(I.curve.flat())); gl.bindTexture(gl.TEXTURE_2D, X.l);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut()); for (let i = 0; i <= I.n0; i++) sharp[i] = sharpTo[i] = 0;
-  if (I.flash.length) { points = gl.createVertexArray(); gl.bindVertexArray(points); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(I.flash.flatMap((f) => [f[1], f[2], f[0]])), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); nPoints = I.flash.length; }
+}
+let asked = false;
+async function flashes() {       // lightning is read only when it is asked for: a summer hour has up to 80,000 flashes
+  if (asked) return; asked = true; const q = new Uint16Array(await (await fetch('data/flash.bin')).arrayBuffer()), f = new Float32Array(q.length); for (let i = 0; i < q.length; i += 3) { f[i] = q[i + 1] / 65535; f[i + 1] = q[i + 2] / 65535; f[i + 2] = q[i] / 1000 - 60; }
+  points = gl.createVertexArray(); gl.bindVertexArray(points); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, f, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); nPoints = q.length / 3; dirty = true;
 }
 function targets(w, h) { if (vw === w && vh === h) return; vw = w; vh = h; if (F1) { gl.deleteFramebuffer(F1); gl.deleteTexture(X.d); gl.deleteTexture(X.e); } F1 = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, F1); ['d', 'e'].forEach((k, i) => { X[k] = tex(gl.TEXTURE_2D, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, 1, deep ? gl.RGBA16F : gl.RGBA8, w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, X[k], 0); }); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); }
 const scale = () => 512 * 2 ** cam.z, size = () => [cv.clientWidth, cv.clientHeight];
@@ -155,7 +159,7 @@ map.addEventListener('wheel', (e) => { e.preventDefault(); zAt = [e.clientX, e.c
 const step = (d) => { const [w, h] = size(); zAt = [w / 2, h / 2]; zTo = clamp((zTo ?? cam.z) + d, 2.6, 10.5); }; $('in').onclick = () => step(1); $('out').onclick = () => step(-1);
 const home = () => { const [w, h] = size(); cam.x = 0.2292; cam.z = clamp(Math.log2(Math.min(w / 0.172, (h - 130) / 0.108) / 512), 2.6, 5); cam.y = 0.3795 + 55 / scale(); zTo = null; vx = vy = 0; moved = true; }; $('us').onclick = home;
 $('play').onclick = () => play(!playing); $('speed').onclick = () => { speed = speed % 4 + 1; $('speed').textContent = speed + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${speed} times`); }; $('time').oninput = () => { if (playing) play(false); hold = 0; T = +$('time').value; dirty = true; };
-$('light').onchange = () => { lightTo = $('light').checked ? 1 : 0; dirty = true; }; $('bolt').onchange = () => { dirty = true; }; addEventListener('resize', () => { moved = true; });
+$('light').onchange = () => { lightTo = $('light').checked ? 1 : 0; dirty = true; }; $('bolt').onchange = () => { dirty = true; if ($('bolt').checked && I) flashes().catch((e) => { asked = false; console.error(e); }); }; addEventListener('resize', () => { moved = true; });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && !/BUTTON|INPUT/.test(e.target.tagName)) { e.preventDefault(); play(!playing); } });
 cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ready = false; say('The graphics chip ran out of memory or was reset. Reload the page.'); });
 window.PROTO = { get T() { return T; }, set(t) { T = t; dirty = true; }, cam, ready: () => ready && sharp.every((x) => x === 1), values(w, h) { targets(w, h); }, gl, frame: () => F1, draw, dims: () => [vw, vh], view, moved() { moved = true; } };
