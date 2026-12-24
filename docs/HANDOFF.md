@@ -29,7 +29,7 @@ live; the rest are values on a threshold. The tap has to read the middle of the 
 **Not yet one source:** the map after 2 hours and the hours' chances H+2 to H+5, still two fits.
 
 **Step 5: the video radar is taken out (2026-12-24, the owner: "stop making the old radar"; rebuilt properly at their word, not patched).** `pipeline/radarmap.py` is the map's picture at any minute (the forecast science of `radarvideo.py`, without the video layout: no 12 overlapping areas, no
-video rounding, no unpacking); `radarfield.py` packs it. The video job, `site/radar.js` and the encoding are gone; the cleanup job deletes the last sets. The video's own check that storms neither vanish nor jump from one picture to the next is kept (`steady`; at most 3 km and at least 0.91 left on four runs,
+video rounding, no unpacking); `radarfield.py` packs it. The video job, `site/radar.js` and the encoding are gone; the cleanup job deletes the last sets. The video's own check that storms neither vanish nor jump from one picture to the next is kept (`steady`; at most 3 km and at least 0.87 left on five runs,
 limits 8 km and 0.6). Against the version before: the drawings differ by rounding (at most 0.17 dBZ) except in a strip of one pixel at the right edge, which the areas did not cover; words and map the same at 3,563 of 3,570. 80 to 89 s and 10 to 11 GB of memory here, as before (GitHub's machines for a public
 repository have 16 GB and are free). **To go back** now means reverting the commit. **The daily map scoring is dropped by the owner:** the map is drawn from the data that is already scored; its code was taken off the branch.
 

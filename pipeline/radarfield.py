@@ -25,7 +25,7 @@ KEPT = (6, 12, 21, 30, 45, 60, 75, 90, 102, 111, 120, 132, 150, 165, 180, 204, 2
 LEV, NODES = np.arange(10, 75.01, .25), np.arange(10, 75.01, 2.5)
 STEPS, TILE = tuple(range(0, 121, 5)), 64
 Drawn = collections.namedtuple('Drawn', 'dbz solid low_dbz low_solid types storms'); RUN = None      # RUN: the run, seen by every process that draws
-LIMITS = {'dbz': 1.5, 'wet': .06, 'strong': (.8, 1.25), 'jump': 8, 'left': .6}         # the mean difference where drawn, the share of the wet area that is wet in one and dry in the other, the area of 40 dBZ against the map's; km the storms may be from where the motion takes them, and the share of them that must be left, from one time to the next (on four runs at most 3 km and at least 0.91)
+LIMITS = {'dbz': 1.5, 'wet': .06, 'strong': (.8, 1.25), 'jump': 8, 'left': .6}         # the mean difference where drawn, the share of the wet area that is wet in one and dry in the other, the area of 40 dBZ against the map's; km the storms may be from where the motion takes them, and the share of them that must be left, from one time to the next (on five runs at most 3 km and at least 0.87)
 DRY, POSSIBLE, WET, NONE = 0, 1, 2, 255
 code = lambda z: np.rint((np.clip(z, 10, 75) - 10) / 65 * 255).astype(np.uint8)
 webp = lambda a, q: cv2.imencode('.webp', a, [cv2.IMWRITE_WEBP_QUALITY, q])[1].tobytes()
