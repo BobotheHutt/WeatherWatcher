@@ -55,6 +55,9 @@ void main() {
   vec3 now = s > 0.0 ? mix(k.rgb, vec3(1.0), s * 0.26) : k.rgb * (1.0 + s * 0.30);
   float lit = 0.50 + 0.72 * max(dif, 0.0); vec3 deep = k.rgb * lit * (1.0 - 0.52 * shade) * (1.0 - 0.35 * occ); deep = mix(deep, vec3(1.0), 0.22 * smoothstep(0.80, 1.0, dif) * smoothstep(3.0, 10.0, e.g * 20.0));
   float al = k.a * smoothstep(0.012, 0.95, c.y) * mix(1.0, 0.62, clamp((u_zoom - 10.0) / 4.0, 0.0, 1.0)); al = mix(al, min(1.0, al * 1.12), u_light); o = vec4(mix(now, deep, u_light) * al, al); }`;
+const RS = HEAD + `in vec2 v; layout(location = 0) out vec4 o; layout(location = 1) out vec4 o1; uniform sampler2D u_d0, u_e0, u_d1, u_e1; uniform sampler3D u_M; uniform vec4 u_view, u_v0, u_v1, u_t; uniform vec2 u_size;
+void main() { vec2 p = u_view.xy + vec2(v.x, 1.0 - v.y) * u_view.zw, m = textureLod(u_M, vec3(p / u_size, u_t.w), 0.0).rg, a = (p + m * u_t.x - u_v0.xy) / u_v0.zw, b = (p + m * u_t.y - u_v1.xy) / u_v1.zw; a.y = 1.0 - a.y; b.y = 1.0 - b.y;
+  o = mix(texture(u_d0, a), texture(u_d1, b), u_t.z); if (o.g == 0.0) { o1 = vec4(0.0); return; } o1 = mix(texture(u_e0, a), texture(u_e1, b), u_t.z); }`;
 const BV = HEAD + 'layout(location = 0) in vec3 a; uniform vec4 u_view; uniform vec2 u_size; uniform float u_T, u_px; out float b; void main() { float g = u_T - a.z; b = g < 0.0 || g > 5.0 ? 0.0 : exp(-g / 1.1); vec2 p = (a.xy * u_size - u_view.xy) / u_view.zw; gl_Position = b > 0.0 ? vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0) : vec4(3.0); gl_PointSize = u_px; }';
 const BF = HEAD + 'in float b; out vec4 o; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, g = exp(-r * r * 7.0) * 0.55 + exp(-r * r * 90.0); o = vec4(vec3(0.80, 0.88, 1.0) * g * b * (1.0 - smoothstep(0.8, 1.0, r)), 0.0); }';
 const prog = (vs, fs) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(x)); gl.attachShader(p, x); } gl.linkProgram(p); const u = {}; for (let i = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
@@ -66,7 +69,7 @@ const deep = !!gl && !!(gl.getExtension('EXT_color_buffer_float') || gl.getExten
 let P1, P2, P3, X = {}, F1, F2, vw = 0, vh = 0, points = null, nPoints = 0, empty;
 function tex(target, filter) { const t = gl.createTexture(); gl.bindTexture(target, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(target, k, v); return t; }
 function setup() {
-  P1 = prog(VS, FS); P2 = prog(VS, CS); P3 = prog(BV, BF); empty = gl.createVertexArray(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); const A = gl.TEXTURE_2D_ARRAY, n = I.t.length, arr = (f, w, h, k, filter = gl.LINEAR) => { const t = tex(A, filter); gl.texStorage3D(A, 1, f, w, h, k); return t; };
+  P1 = prog(VS, FS); P2 = prog(VS, CS); P3 = prog(BV, BF); P4 = prog(VS, RS); empty = gl.createVertexArray(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); const A = gl.TEXTURE_2D_ARRAY, n = I.t.length, arr = (f, w, h, k, filter = gl.LINEAR) => { const t = tex(A, filter); gl.texStorage3D(A, 1, f, w, h, k); return t; };
   if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < Math.max(...I.atlas)) throw new Error('This graphics chip is too small for the prototype.');
   X = { S: arr(gl.R8, ...I.atlas, I.n0 + 1), P: arr(gl.RG8UI, ...I.table, I.n0 + 1, gl.NEAREST), L: arr(gl.R8, ...I.low, n), O: arr(gl.R8, ...I.low, n), Y: arr(gl.R8, I.types[0], I.types[1] * 3, n), E: arr(gl.R8, ...I.low, I.n0 + 1), l: tex(gl.TEXTURE_2D, gl.LINEAR) };
   X.C = tex(gl.TEXTURE_2D, gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, 27, I.curve.length, 0, gl.RED, gl.FLOAT, new Float32Array(I.curve.flat())); gl.bindTexture(gl.TEXTURE_2D, X.l);
@@ -77,17 +80,41 @@ async function flashes() {       // lightning is read only when it is asked for:
   if (asked) return; asked = true; const q = new Uint16Array(await (await fetch('data/flash.bin')).arrayBuffer()), f = new Float32Array(q.length); for (let i = 0; i < q.length; i += 3) { f[i] = q[i + 1] / 65535; f[i + 1] = q[i + 2] / 65535; f[i + 2] = q[i] / 1000 - 60; }
   points = gl.createVertexArray(); gl.bindVertexArray(points); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, f, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); nPoints = q.length / 3; dirty = true;
 }
-function targets(w, h) { if (vw === w && vh === h) return; vw = w; vh = h; if (F1) { gl.deleteFramebuffer(F1); gl.deleteTexture(X.d); gl.deleteTexture(X.e); } F1 = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, F1); ['d', 'e'].forEach((k, i) => { X[k] = tex(gl.TEXTURE_2D, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, 1, deep ? gl.RGBA16F : gl.RGBA8, w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, X[k], 0); }); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); }
+function slot(w, h, d) { const o = { w, h, deep: d, f: gl.createFramebuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); ['d', 'e'].forEach((k, i) => { o[k] = tex(gl.TEXTURE_2D, gl.LINEAR); gl.texStorage2D(gl.TEXTURE_2D, 1, d ? gl.RGBA16F : gl.RGBA8, w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, o[k], 0); }); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); return o; }
+function drop(o) { if (o) { gl.deleteFramebuffer(o.f); gl.deleteTexture(o.d); gl.deleteTexture(o.e); } }
+function targets(w, h) { if (vw === w && vh === h) return; vw = w; vh = h; if (SC) drop(SC); SC = slot(w, h, deep); F1 = SC.f; X.d = SC.d; X.e = SC.e; }
+const bind = (n, k, target, t) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(target, t); gl.uniform1i(n, k); };
+let SC = null, NX = null, P4 = null, zWas = 0, slid = 0; const POOL = [], Q = [];
 const scale = () => 512 * 2 ** cam.z, size = () => [cv.clientWidth, cv.clientHeight];
 function view() { const [w, h] = size(), s = scale(), W = I.size[0] / (RX[1] - RX[0]), H = I.size[1] / (RY[1] - RY[0]); return [(cam.x - w / 2 / s - RX[0]) * W, (cam.y - h / 2 / s - RY[0]) * H, w / s * W, h / s * H]; }
-function draw() {
-  const [w, h] = size(); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const V = view(), f = Math.min(1, 2 * V[2] / w), W2 = Math.max(16, Math.ceil(w * f)), H2 = Math.max(16, Math.ceil(h * f)); targets(W2, H2);
+// the storms at minute T over the area V, into F (only the rows y0 to y1 when given): everything that is costly
+function values(T, V, F, W2, H2, w, y0 = 0, y1 = 0) {
   let i = I.t.length - 2; while (i > 0 && I.t[i] > T) i--; if (T <= 0 && i >= I.n0) i = I.n0 - 1; const a = I.t[i], b = I.t[i + 1], s = clamp((T - a) / (b - a), 0, 1), u = P1.u;
-  const bind = (n, k, target, t) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(target, t); gl.uniform1i(n, k); }, A = gl.TEXTURE_2D_ARRAY;
-  gl.disable(gl.BLEND); gl.bindVertexArray(empty); gl.bindFramebuffer(gl.FRAMEBUFFER, F1); gl.viewport(0, 0, W2, H2); gl.useProgram(P1.p); bind(u.u_S, 0, A, X.S); bind(u.u_P, 1, A, X.P); bind(u.u_L, 2, A, X.L); bind(u.u_O, 3, A, X.O); bind(u.u_Y, 4, A, X.Y); bind(u.u_E, 5, A, X.E); bind(u.u_M, 6, gl.TEXTURE_3D, X.M); bind(u.u_D, 7, gl.TEXTURE_3D, X.D); bind(u.u_C, 8, gl.TEXTURE_2D, X.C); bind(u.u_K, 9, A, X.K);
+  const A = gl.TEXTURE_2D_ARRAY;
+  gl.disable(gl.BLEND); gl.bindVertexArray(empty); gl.bindFramebuffer(gl.FRAMEBUFFER, F); gl.viewport(0, 0, W2, H2); if (y1 > y0) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, W2, y1 - y0); } gl.useProgram(P1.p); bind(u.u_S, 0, A, X.S); bind(u.u_P, 1, A, X.P); bind(u.u_L, 2, A, X.L); bind(u.u_O, 3, A, X.O); bind(u.u_Y, 4, A, X.Y); bind(u.u_E, 5, A, X.E); bind(u.u_M, 6, gl.TEXTURE_3D, X.M); bind(u.u_D, 7, gl.TEXTURE_3D, X.D); bind(u.u_C, 8, gl.TEXTURE_2D, X.C); bind(u.u_K, 9, A, X.K);
   gl.clearColor(0, 0, 0, 0); gl.uniform4f(u.u_view, ...V); gl.uniform2f(u.u_size, ...I.size); gl.uniform2f(u.u_low, ...I.low); gl.uniform2f(u.u_types, ...I.types); gl.uniform2f(u.u_atlas, ...I.atlas); gl.uniform4f(u.u_t, T, a, b, s); gl.uniform3f(u.u_i, i, i + 1, I.n0);
   const past = T <= 0, km = V[2] / w, near = clamp((3 - km) / 1.2, 0, 1), wa = near * (past ? sharp[i] : sharp[I.n0]), wb = past ? near * sharp[i + 1] : 0, nc = I.curve.length / 2, row = 2 * (i + s) + 0.5;      // the 1 km pictures are read only where a point on the screen is under 3 km
-  gl.uniform2f(u.u_w, wa, wb); gl.uniform1f(u.u_far, km > 3 ? 1 : 0); gl.uniform3f(u.u_c, row / nc / 2, (row + nc) / nc / 2, past ? wa + (wb - wa) * s : wa); gl.uniform2f(u.u_g, past ? 0 : I.g[i] + (I.g[i + 1] - I.g[i]) * s, 0); const at = (m) => ((T - m[0]) / m[1] + 0.5) / m[2]; gl.uniform2f(u.u_z, at(I.mt), at(I.dt)); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.uniform2f(u.u_w, wa, wb); gl.uniform1f(u.u_far, km > 3 ? 1 : 0); gl.uniform3f(u.u_c, row / nc / 2, (row + nc) / nc / 2, past ? wa + (wb - wa) * s : wa); gl.uniform2f(u.u_g, past ? 0 : I.g[i] + (I.g[i + 1] - I.g[i]) * s, 0); const at = (m) => ((T - m[0]) / m[1] + 0.5) / m[2]; gl.uniform2f(u.u_z, at(I.mt), at(I.dt)); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
+}
+// While it plays, a full picture is worked out about ten times a second, a strip in every frame, for a moment a little ahead and an area a little larger than the screen; every frame in between is two of those
+// slid along the storms' motion to its own moment (and to where the map has been dragged since). Until two are ready (at the start, after a jump in time, while zooming) each frame is worked out in full
+const wide = (V) => [V[0] - V[2] * 0.1, V[1] - V[3] * 0.1, V[2] * 1.2, V[3] * 1.2];
+function take(W2, H2) { const d = deep && light > 0, i = POOL.findIndex((o) => o.w === W2 && o.h === H2 && o.deep === d); return i < 0 ? slot(W2, H2, d) : POOL.splice(i, 1)[0]; }
+const give = (o) => { if (o) { POOL.push(o); if (POOL.length > 2) drop(POOL.shift()); } }, reset = () => { Q.splice(0).forEach(give); give(NX); NX = null; };
+function slide(V, W2, H2, w, stepT, parts) {
+  const end = I.t[I.t.length - 1], ww = Math.ceil(W2 * 1.2), hh = Math.ceil(H2 * 1.2), d = deep && light > 0, fits = (o) => V[0] >= o.V[0] && V[1] >= o.V[1] && V[0] + V[2] <= o.V[0] + o.V[2] && V[1] + V[3] <= o.V[1] + o.V[3] && o.w === ww && o.h === hh && o.deep === d;
+  if (cam.z !== zWas) { zWas = cam.z; reset(); return false; }
+  if (!Q.every(fits) || (NX && !fits(NX)) || (Q.length && (T < Q[0].T - 2 * stepT || T > Q[Q.length - 1].T + stepT)) || (NX && !Q.length && (T < NX.T - 2 * stepT || T > NX.T + stepT))) reset();
+  while (Q.length > 1 && T > Q[1].T) give(Q.shift());
+  const lastT = Q.length ? Q[Q.length - 1].T : T; if (!NX && Q.length < 3 && lastT < end - 1e-6) { NX = take(ww, hh); NX.T = Math.min(end, Math.max(lastT, T - stepT) + stepT); NX.V = wide(V); NX.row = 0; }
+  if (NX) { const y = Math.min(hh, NX.row + Math.ceil(hh / parts)); values(NX.T, NX.V, NX.f, ww, hh, w * 1.2, NX.row, y); NX.row = y; if (y >= hh) { Q.push(NX); NX = null; } }
+  if (Q.length < 2 || T < Q[0].T || T > Q[1].T) return false;
+  const [a, b] = Q, u = P4.u; gl.bindVertexArray(empty); gl.bindFramebuffer(gl.FRAMEBUFFER, F1); gl.viewport(0, 0, W2, H2); gl.useProgram(P4.p); bind(u.u_d0, 0, gl.TEXTURE_2D, a.d); bind(u.u_e0, 1, gl.TEXTURE_2D, a.e); bind(u.u_d1, 2, gl.TEXTURE_2D, b.d); bind(u.u_e1, 3, gl.TEXTURE_2D, b.e); bind(u.u_M, 4, gl.TEXTURE_3D, X.M);
+  gl.uniform4f(u.u_view, ...V); gl.uniform4f(u.u_v0, ...a.V); gl.uniform4f(u.u_v1, ...b.V); gl.uniform2f(u.u_size, ...I.size); gl.uniform4f(u.u_t, a.T - T, b.T - T, clamp((T - a.T) / Math.max(1e-6, b.T - a.T), 0, 1), ((T - I.mt[0]) / I.mt[1] + 0.5) / I.mt[2]); gl.drawArrays(gl.TRIANGLES, 0, 3); return true;
+}
+function draw() {
+  const [w, h] = size(); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const V = view(), f = Math.min(1, 2 * V[2] / w), W2 = Math.max(16, Math.ceil(w * f)), H2 = Math.max(16, Math.ceil(h * f)); targets(W2, H2);
+  if (playing && hold <= 0 && $('vr').checked) { const parts = 6; if (slide(V, W2, H2, w, clamp(0.03 * speed * clamp(pace, 8, 50) * (parts + 1), 1.5, 14), parts)) slid++; else values(T, V, F1, W2, H2, w); } else { if (Q.length || NX) reset(); values(T, V, F1, W2, H2, w); }
   const c = P2.u; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(P2.p); bind(c.u_d, 0, gl.TEXTURE_2D, X.d); bind(c.u_e, 1, gl.TEXTURE_2D, X.e); bind(c.u_l, 2, gl.TEXTURE_2D, X.l); gl.uniform2f(c.u_km, V[2], V[3]); gl.uniform2f(c.u_cell, Math.max(1, V[2] / w) / V[2], Math.max(1, V[3] / h) / V[3]); gl.uniform1f(c.u_k, T <= 0 ? 0.11 : 0.11 - 0.06 * Math.min(1, T / 30)); gl.uniform1f(c.u_zoom, cam.z); gl.uniform1f(c.u_light, light); gl.uniform1f(c.u_soft, clamp((cam.z - 6.6) / 1.6, 0, 1)); gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (points && $('bolt').checked && T <= 5) { const p = P3.u; gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P3.p); gl.bindVertexArray(points); gl.uniform4f(p.u_view, ...V); gl.uniform2f(p.u_size, ...I.size); gl.uniform1f(p.u_T, T); gl.uniform1f(p.u_px, clamp(26 * w / V[2], 16, 120)); gl.drawArrays(gl.POINTS, 0, nPoints); }
 }
@@ -132,9 +159,9 @@ function labels(now) {
 }
 const gaps = []; let since = 0, slow = 0, longest = 0;
 function timing(dt, now) { if (!playing || dt > 1000) return; gaps.push(dt); if (gaps.length > 180) gaps.shift(); if (now - since > 1500) { if (dt > 50) slow++; longest = Math.max(longest, dt); } if (gaps.length % 30 === 0) { const g = [...gaps].sort((a, b) => a - b); $('perf').innerHTML = `<b>${Math.round(1000 / g[g.length >> 1])}</b> pictures a second, longest gap <b>${Math.round(longest)} ms</b>, over 50 ms: <b>${slow}</b>`; } }
-let before = performance.now();
+let before = performance.now(), pace = 16.7;
 function tick(now) {
-  requestAnimationFrame(tick); const dt = now - before; before = now; if (uploads.length) { const t = performance.now(); do uploads.shift()(); while (!ready && uploads.length && performance.now() - t < 14); dirty = true; }      // once it plays, one a frame
+  requestAnimationFrame(tick); const dt = now - before; before = now; if (dt < 200) pace += (dt - pace) * 0.08; if (uploads.length) { const t = performance.now(); do uploads.shift()(); while (!ready && uploads.length && performance.now() - t < 14); dirty = true; }      // once it plays, one a frame
   if (!ready) { if (moved) { moved = false; drawMap(); } return; }
   const glide = move(dt); let fade = false; for (let i = 0; i < sharp.length; i++) if (sharp[i] < sharpTo[i]) { sharp[i] = Math.min(1, sharp[i] + dt / 500); fade = true; } if (light !== lightTo) { light = lightTo > light ? Math.min(lightTo, light + dt / 300) : Math.max(lightTo, light - dt / 300); fade = true; }
   if (playing) { timing(dt, now); const s = Math.min(dt, 250); if (hold > 0) { hold -= s; if (hold <= 0) T = I.t[0]; } else { T = Math.min(I.t[I.t.length - 1], T + s * 0.03 * speed); if (T >= I.t[I.t.length - 1]) hold = 1600; } }
@@ -159,10 +186,10 @@ map.addEventListener('wheel', (e) => { e.preventDefault(); zAt = [e.clientX, e.c
 const step = (d) => { const [w, h] = size(); zAt = [w / 2, h / 2]; zTo = clamp((zTo ?? cam.z) + d, 2.6, 10.5); }; $('in').onclick = () => step(1); $('out').onclick = () => step(-1);
 const home = () => { const [w, h] = size(); cam.x = 0.2292; cam.z = clamp(Math.log2(Math.min(w / 0.172, (h - 130) / 0.108) / 512), 2.6, 5); cam.y = 0.3795 + 55 / scale(); zTo = null; vx = vy = 0; moved = true; }; $('us').onclick = home;
 $('play').onclick = () => play(!playing); $('speed').onclick = () => { speed = speed % 4 + 1; $('speed').textContent = speed + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${speed} times`); }; $('time').oninput = () => { if (playing) play(false); hold = 0; T = +$('time').value; dirty = true; };
-$('light').onchange = () => { lightTo = $('light').checked ? 1 : 0; dirty = true; }; $('bolt').onchange = () => { dirty = true; if ($('bolt').checked && I) flashes().catch((e) => { asked = false; console.error(e); }); }; addEventListener('resize', () => { moved = true; });
+$('vr').onchange = () => { gaps.length = 0; slow = longest = 0; since = performance.now(); dirty = true; }; $('light').onchange = () => { lightTo = $('light').checked ? 1 : 0; dirty = true; }; $('bolt').onchange = () => { dirty = true; if ($('bolt').checked && I) flashes().catch((e) => { asked = false; console.error(e); }); }; addEventListener('resize', () => { moved = true; });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && !/BUTTON|INPUT/.test(e.target.tagName)) { e.preventDefault(); play(!playing); } });
 cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ready = false; say('The graphics chip ran out of memory or was reset. Reload the page.'); });
-window.PROTO = { get T() { return T; }, set(t) { T = t; dirty = true; }, cam, ready: () => ready && sharp.every((x) => x === 1), values(w, h) { targets(w, h); }, gl, frame: () => F1, draw, dims: () => [vw, vh], view, moved() { moved = true; } };
+window.PROTO = { sim(on, ms, sp) { playing = on; pace = ms; speed = sp; hold = 0; }, mode(x) { $('vr').checked = x; reset(); }, slid: () => slid, get T() { return T; }, set(t) { T = t; dirty = true; }, cam, ready: () => ready && sharp.every((x) => x === 1), values(w, h) { targets(w, h); }, gl, frame: () => F1, draw, dims: () => [vw, vh], view, moved() { moved = true; } };
 
 (async () => {
   if (!gl) throw new Error('This browser cannot draw the radar (it needs WebGL 2).'); home(); requestAnimationFrame(tick);
