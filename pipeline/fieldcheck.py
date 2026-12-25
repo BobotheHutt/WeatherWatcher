@@ -6,7 +6,7 @@ place shows for that hour, on every run.
 
 RADARREF.json is pipeline/radarref.py's output (each place's cell and hour chances, already checked against the Worker by radarcheck.mjs).
 The field is read from the published images. The two are separate fits (a moment against an hour, RESEARCH 49 and 51), so single places
-may differ; the run fails when the places as a whole do, by limits set well outside the 58 past runs of RESEARCH 51:
+may differ; it is reported when the places as a whole do, by limits set well outside the 58 past runs of RESEARCH 51:
 
     follow   the correlation of how solid and the chance (past runs 0.61 to 0.96; at least MIN_CORR)
     missing  places with a chance of 60% or more where nothing is drawn (past runs at most 1%; at most MAX_MISSING)
@@ -15,8 +15,9 @@ may differ; the run fails when the places as a whole do, by limits set well outs
 Places drawn as snow are judged apart, by the same limits (34 past winter runs: correlation 0.49 to 0.94, missing at most 6%, extra at most 13%;
 RESEARCH 53). Not when the run's hourly file had no chances of falling snow ("snow" false): the map and the hours then differ in snow as before.
 
-A failed field is taken out of OUT_DIR/meta.json, so the page draws the run as it did before the field (site/app.js prepMeta) and the radar
-is not held up; the result goes to GITHUB_OUTPUT (field=ok, bad or none) and the workflow's last job fails, so the run shows as failed.
+It only reports: nothing is taken out of the run. (Until 2026-12-25 a field that disagreed was left out; the map's picture, pipeline/radarfield.py,
+cannot be made without it, so the whole map stood still for as long as the two disagreed.) The result goes to GITHUB_OUTPUT (field=ok, bad or none)
+and the workflow's job mapcheck fails, so the run shows as failed.
 """
 import os, sys, json, datetime as dt
 import numpy as np
@@ -76,8 +77,7 @@ def main(out_dir, long_dir, ref):
         res = 'bad' if bad else 'ok'
         print('map after 2 hours against the hours:', m)
         if bad:
-            print('::error::map after 2 hours: ' + '; '.join(bad) + '. Drawn as before the field in this run')
-            del meta['long']['field']; json.dump(meta, open(p + '.t', 'w'), separators=(',', ':')); os.replace(p + '.t', p)
+            print('::error::map after 2 hours: ' + '; '.join(bad))
         elif not m['n']:
             print('::warning::map after 2 hours: no hour chances to compare with')
     else:

@@ -102,8 +102,8 @@ jobs:
           fi
           python pipeline/radarref.py "$o" "$d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/nbm" "$RUNNER_TEMP/radarref.json"
           node worker/radarcheck.mjs "$d" "$RUNNER_TEMP/radarref.json"
-          # the map after 2 hours at every station against those hour chances (pipeline/fieldcheck.py). A field that disagrees is taken out of
-          # meta.json, so this run is drawn as before the field and the radar is not held up; the mapcheck job then fails
+          # the map after 2 hours at every station against those hour chances (pipeline/fieldcheck.py). It only reports: the run goes up
+          # whole, and the mapcheck job then fails
           python pipeline/fieldcheck.py "$o" "$d" "$RUNNER_TEMP/radarref.json"
           imm="public, max-age=86400, immutable"
           if [ -d "$d/radar/v2" ]; then
@@ -278,7 +278,7 @@ jobs:
     timeout-minutes: 1
     steps:
       - run: |
-          echo "::error::The map after 2 hours disagreed with the hours and was left out of this run (see the radar job's check step)"
+          echo "::error::The map after 2 hours disagreed with the hours' chances (see the radar job's check step)"
           exit 1
 
   satellite:
