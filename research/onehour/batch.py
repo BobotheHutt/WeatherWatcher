@@ -3,7 +3,7 @@ import sys, os, time, subprocess, threading, datetime as dt
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..')); import t3
 O = sys.argv[1]; n = int(sys.argv[2]) if len(sys.argv) > 2 else 3; X = {'dev': t3.DEV + [dt.date(2026, 12, 8), dt.date(2026, 12, 22)], 'held': t3.HELD + [dt.date(2026, 12, 15)]}; J = []
 Y = {'dev': [dt.date(2026, 1, 8), dt.date(2026, 1, 22), dt.date(2026, 2, 8), dt.date(2026, 2, 22), dt.date(2026, 3, 8)], 'held': [dt.date(2026, 1, 15), dt.date(2026, 2, 15), dt.date(2026, 3, 15)]}
-for k in range(3):
+for k in range(2):
     for part in X:
         for i, d in enumerate(X[part] + Y[part]): J.append((part, t3.issues(d)[(i * 5 + k * 5) % 12]))
 L = threading.Lock()

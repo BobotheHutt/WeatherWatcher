@@ -26,7 +26,11 @@ def nbm(t0):
 X.nbm_chance = nbm; _h, _b = soon.hour_chances, field.build
 def hours(t0, codes, planes, **k): o = _h(t0, codes, planes, **k); keep.update(t0=t0, codes=codes, planes=planes, live=o[0], plan=o[1]); return o
 def fld(d, *a, **k): e = _b(d, *a, **k); z = np.load(os.path.join(d, e['base'], 'chance.npz')); keep['P'] = {int(t): c.astype(np.float32) for t, c in zip(z['minutes'], z['chance'])}; return e
-soon.hour_chances, field.build = hours, fld
+_l, _o = field.load, longrange.offset
+def load(*a, **k):                                            # what the map after 2 hours is made from, for trying other ways to make it (research/one_place/)
+    I, s = _l(*a, **k); u8 = lambda x: np.rint(np.asarray(x) * 250).astype(np.uint8); keep['in'] = dict(reg=I.reg.astype(np.uint8), pre=I.pre.astype(np.uint8), types_at=sorted(I.types), types=np.stack([[u8(q) for q in I.types[t]] for t in sorted(I.types)]), fc=cv2.resize(I.fc, (I.W // 2, I.H // 2), interpolation=cv2.INTER_AREA).astype(np.float16), hours=I.hours, F=np.stack(I.F), A=np.stack(I.A), nbm=np.stack(I.nbm), ends=I.ends, fall=np.stack(I.fall), scale=s, off=cv2.resize(keep['off'], None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA).astype(np.float16)); return I, s
+def off(*a): keep['off'] = _o(*a); return keep['off']
+soon.hour_chances, field.build, field.load, longrange.offset = hours, fld, load, off
 tmp = tempfile.mkdtemp(dir=D)
 try:
     try: t3.one(at, tmp)
@@ -37,6 +41,6 @@ try:
     np.savez_compressed(out + '.t.npz', t0=t0.isoformat(), ok=ok, T=T, S=S, P=np.stack([[near(np.nan_to_num(keep['P'][t], nan=-1), r) for r in (0, 2, 6)] for t in T]), V=np.stack([[near(keep['codes'][s], r) for r in (0, 2)] for s in S]), live=keep['live'][:, cy, cx],
                         fit=[bool(h['fit']) for h in keep['plan']], nbm=np.stack([keep['planes'].get(e, no)[cy, cx] for e in ends]), fall=np.stack([sp[e][0][cy, cx] if e in sp else no[cy, cx] for e in ends]), sw=np.stack([sp[e][1][cy, cx] if e in sp else no[cy, cx] for e in ends]))
     f = f"{D}/frames/{at}"; b_ = m['long']['base']; os.makedirs(f'{f}/{b_}field', exist_ok=True)      # the map's frames and their motion, for research/drawn_motion/test.py
-    shutil.copytree(f'{tmp}/detail/{b_}field/regional', f'{f}/{b_}field/regional', dirs_exist_ok=True); shutil.copytree(f'{tmp}/detail/{b_}flow', f'{f}/{b_}flow', dirs_exist_ok=True); shutil.copy(tmp + '/out/meta.json', f'{f}/{b_}meta.json')
+    shutil.copytree(f'{tmp}/detail/{b_}field/regional', f'{f}/{b_}field/regional', dirs_exist_ok=True); shutil.copytree(f'{tmp}/detail/{b_}flow', f'{f}/{b_}flow', dirs_exist_ok=True); shutil.copy(tmp + '/out/meta.json', f'{f}/{b_}meta.json'); np.savez_compressed(f'{f}/in.npz', t0=t0.isoformat(), **keep['in'])
     os.replace(out + '.t.npz', out); print(at, 'ok', T[0], T[-1])
 finally: shutil.rmtree(tmp, ignore_errors=True)
