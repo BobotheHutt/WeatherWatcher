@@ -3722,3 +3722,12 @@ score 0.0340 / 0.0341, the storms' movement no nearer the real one (off by 23.1 
 **Method** (`field.drawn_motion`): between every two frames, what the sources' motion misses is measured on the frames themselves and added. A frame hidden and made again from its two neighbors (`research/drawn_motion/test.py`), mean error of what is
 drawn: development 1.027 / 0.984 [-0.057, -0.031], better in 38 of 42 runs; held out 1.047 / 1.010 [-0.049, -0.024], better in 19 of 22. Storms off the motion, 90th percentile: 25 / 16 and 25 / 18 km/h. A refused run of the day (15:58 UTC): 11 km
 off before, 3 km after (limit 8). Where and how strongly storms are drawn at each frame does not change; only how the picture goes from one frame to the next.
+
+## 59. Hawaii: what there is for a radar map (2026-12-25, a first look; two to five days, not a held-out test)
+
+- **NOAA's combined radar (MRMS HAWAII) does not show the rain.** Of 43 routine airport reports with precipitation (5 days, every 4 hours), an echo of 10 dBZ within about 10 km in 0% (cleaned) and 2% (raw). The same count: Alaska 29% and 30% (682 reports),
+  the lower 48 (four states) 89% and 92%; Puerto Rico had no rain to count. The feed says "covered, nothing falling", so it must not be drawn there. (`research/hawaii/sees.py`)
+- **The four radars themselves do.** One scan each from the Level II files (`unidata-nexrad-level2`: PHMO, PHKM, PHKI, PHWA, about 300 scans a day each), nearest radar, 2026-12-24 and 25: with rain reported (52) an echo near in 85%, one that is rain by the
+  correlation coefficient in 79%, median strongest 28 dBZ; without (48) 71%, 60%, 14 dBZ. (`own.py`) So a picture of Hawaii has to be put together from the radars directly.
+- **The estimate where no radar sees.** RRFS: every hour, 2.5 km over Hawaii and Puerto Rico, 3 km over Alaska, 15-minute steps, out after about 1.4 hours; NOMADS keeps two days and there is no archive found. Against the airports, 2 to 6 hours ahead (15 runs, 648
+  pairs, rain at 9%), telling rain from dry (0.5 none, 1 perfect): RRFS echo within 10 km 0.67, GFS 0.78, the NBM's hourly chance 0.71. Too few to choose by. (`first.py`, `models.py`)

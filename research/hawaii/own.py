@@ -7,8 +7,16 @@ B = 'https://unidata-nexrad-level2.s3.amazonaws.com/'; R = {'PHMO': (21.133, -15
 def day(r, d): return {dt.datetime.strptime(k[-22:-7] if k.endswith('_V06') is False else k[-19:-4], '%Y%m%d_%H%M%S'): k for k in re.findall(r'<Key>([^<]+)</Key>', s3(f'{B}?list-type=2&max-keys=1000&prefix={d:%Y/%m/%d}/{r}/').decode()) if k.endswith('_V06')}
 
 
+def head(k, n=8):                                             # the start of a scan: its header and the first n blocks (the first sweep is in them)
+    b = s3(B + k, (0, 5000000)); o = 24
+    for _ in range(n):
+        if o + 4 > len(b): break
+        m = abs(int.from_bytes(b[o:o + 4], 'big', signed=True)); o += 4 + m
+    return b[:o]
+
+
 def sweep(k):                                                 # lowest sweep: azimuths, ranges (km), dBZ, correlation at the same gates (nan where none)
-    from metpy.io import Level2File; f = Level2File(io.BytesIO(s3(B + k))); z = c = None
+    from metpy.io import Level2File; import logging; logging.disable(50); f = Level2File(io.BytesIO(head(k))); z = c = None
     for s in f.sweeps[:3]:
         m = s[0][4]; az = np.array([x[0].az_angle for x in s])
         if b'REF' in m and z is None: h = m[b'REF'][0]; z = az, h.first_gate + np.arange(h.num_gates) * h.gate_width, np.ma.filled(np.ma.masked_invalid(np.array([x[4][b'REF'][1] for x in s])), np.nan)
@@ -28,6 +36,7 @@ if __name__ == '__main__':
     for q in csv.DictReader(io.StringIO(x)):
         t = dt.datetime.fromisoformat(q['valid']); w = bool(re.search('RA|DZ|SH|TS', q['wxcodes'] or '')) and 'VC' not in q['wxcodes']; W.append((q['station'], t, w, q['wxcodes']))
     wet = [w for w in W if w[2]]; dry = [w for w in W if not w[2]]; pick = wet[::max(1, len(wet) // 45)] + dry[::max(1, len(dry) // 45)]; K = {(r, d): day(r, d) for r in R for d in D}
+    global go
     def go(w):
         s, t, _, _ = w; lo, la = st[s]; r = min(R, key=lambda q: np.hypot(R[q][0] - la, (R[q][1] - lo) * .93)); A = {**K[r, D[0]], **K[r, D[1]]}
         if not A: return None
@@ -35,7 +44,8 @@ if __name__ == '__main__':
         if abs(u - t) > dt.timedelta(minutes=6): return None
         try: return w, r, near(sweep(A[u]), r, la, lo)
         except Exception as e: return w, r, str(e)[:60]
-    with cf.ThreadPoolExecutor(4) as ex: O = [o for o in ex.map(go, pick) if o]
+    import multiprocessing as mp
+    with cf.ProcessPoolExecutor(4, mp.get_context('fork')) as ex: O = [o for o in ex.map(go, pick) if o]
     bad = [o for o in O if isinstance(o[2], str)]; O = [o for o in O if not isinstance(o[2], str)]
     for n, w in (('rain', True), ('no rain', False)): q = [o[2] for o in O if o[0][2] == w]; print(f'airport reports {n}: {len(q)}, an echo near in the radar itself {100 * np.mean([a[0] >= 3 for a in q]):.0f}%, one that is rain by the correlation {100 * np.mean([a[1] >= 3 for a in q]):.0f}%, median strongest {np.median([a[2] for a in q]):.0f} dBZ')
     print('unreadable', len(bad), bad[:1]); print([(o[0][0], str(o[0][1])[5:16], o[0][3], o[1], o[2]) for o in O if o[0][2]][:8])
