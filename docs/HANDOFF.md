@@ -7,6 +7,12 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**The map stood still, and why it cannot for that reason again (2026-12-25, live by the owner's word).** From 16:14 to 17:08 UTC the map stayed at 16:08 while the words moved on. The hours' chances and the map after 2 hours were two calculations; the check that
+compared them took the later field out of the run, and the picture cannot be made without it. Now: (1) the check (`pipeline/fieldcheck.py`) only reports; (2) one calculation: H+2 to H+5 are made from the map's own chance (`pipeline/hours.json`, `soon.py`,
+RESEARCH 57), better on held-out dates; (3) storms no longer seem to jump (5 of 30 runs refused that day): the motion after 2 hours is measured on the map as drawn (`field.drawn_motion`, RESEARCH 58). Lining the radar's and the HRRR's storms up before joining
+them was tried and left: under 1% better, no smoother. **Still open:** a run without the later field (the HRRR or the NBM file missing) still leaves the last picture up, and after 15 minutes the words come from the newer run (`radarOf` in `worker/index.js`).
+**The owner on fixes:** no bandaids, the best design; the goal is not to deal with failures but not to have them. Their smooth radar is not to be put at risk: show a change on `/radar-test/` first.
+
 **Better ways to draw the new radar (2026-12-24, brainstorm on the radar itself, as the owner asked; tests here without a graphics card):** (1) **frame generation as VR and games do** (now in `research/radar_field/field.js`, the switch "VR-style drawing" on the owner's page; `tests/slide.cjs`): the costly picture is worked out
 about ten times a second for a moment just ahead, a strip a frame, over a slightly larger area, and every frame between slides two of them along the motion. Zoomed in 137 to 78 ms a frame at 1x and 133 to 93 at 4x (worst 206 to 114, 189 to 113), 0.03 and 0.19 dBZ from the
 full drawing; no gain on the country view (41 to 46 ms). Hardened for real use: each frame is worked out in full until two pictures are ready (a start, a jump in time, zooming, a long drag), so no moment costs two;

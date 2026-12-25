@@ -7,7 +7,8 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 **Where things stand (2026-12-25). Everything below is live on main, and nothing is half done.** The newest entries at the top of `docs/HANDOFF.md` hold the measurements.
 
 - **Radar (the map's Precipitation layer).** One moving picture worked out on the graphics chip, no video: `pipeline/radarmap.py` (what the map shows at any minute) and `pipeline/radarfield.py` (packs it, checks it, makes the place forecast) in the job "field" of `nowcast.yml`; `site/radar-field.js` draws it. About 34 moments a run;
-  a new run fades in. **One source:** the written forecast of the next 2 hours is read from the same picture (`place.bin`, `worker/index.js` `placePart`), and so is what a tapped spot says. The chances of the hours after 2 come from the map's own frames and were checked: in step.
+  a new run fades in. **One source:** the written forecast of the next 2 hours is read from the same picture (`place.bin`, `worker/index.js` `placePart`), and so is what a tapped spot says. The chances of the hours after 2 (to the fifth) are made from the very chance the map is drawn from (`pipeline/hours.json`,
+  RESEARCH 57, 2026-12-25), so they cannot drift apart; the motion after 2 hours is measured on the map as drawn (RESEARCH 58).
 - **Clouds.** The satellite hour drifts along the clouds' motion (`pipeline/cloudmotion.py`, `site/clouds.js`). The 48 forecast hours: the store's cloud cover (NBM) where it has any, GFS moved to meet it beyond (`pipeline/cloudwide.py`), and over water our own forecast, the newest image carried ahead and let go by 12 hours. A smooth curve
   through the hours. Drawn over water (the owner's choice).
 - **Phones** hold one radar run at a time; computers are not touched by that.

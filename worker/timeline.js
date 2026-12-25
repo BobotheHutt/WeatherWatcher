@@ -477,7 +477,7 @@ export function popPeriod(P, hrs, lead) {
 // R: the radar part at the place (worker/index.js soonPart: steps every 5 minutes from the issue to 120 minutes, each hour's fitted chance).
 // A step is wet where the drawn value at the place is 0.5 or more (code 11 or more), as the map draws it. An hour with a wet step is shown
 // by its state; its chance (used by the day, never shown for it) is how often such an hour measured 0.01 in or more. A dry hour has its
-// fitted chance, and its amount scaled to it (RESEARCH 48). Tested: the current hour, research/h0.py (RESEARCH 47); H+1, RESEARCH 34; H+2 to H+5, RESEARCH 49 (from the blend the map draws after 2 hours, with the NBM chance; since 2026-12-22); the wet hours' rates
+// fitted chance, and its amount scaled to it (RESEARCH 48). Tested: the current hour, research/h0.py (RESEARCH 47); H+1, RESEARCH 34; H+2 to H+5, RESEARCH 57 (from the chance the map after 2 hours is drawn from; since 2026-12-25); the wet hours' rates
 // and the rest of today, RESEARCH 37 (T10).
 export const RADAR_FIT = {
   wetHour: [0.4526, 0.4163, 0.4092, 0.4521, 0.5087],                      // H+1 ... H+5 (research/results/t10.json.gz rate_wet_hour_dev)
@@ -491,7 +491,7 @@ export function radarPart(hours, R, now) {
   if (!R || !R.steps || !R.steps.length) return null;
   const t0 = Date.parse(R.issue), h1 = Math.floor(t0 / H1) * H1 + H1;
   // the steps are the radar part's own, to 120 minutes (since 2026-12-22 the change to the NBM is not read, docs/PLAN.md); an hour with a wet
-  // step at H+1 takes its verified rate; H+2 to H+5 take the chance from the blend the map draws (RESEARCH 49)
+  // step at H+1 takes its verified rate; H+2 to H+5 take theirs from the map's own chance (RESEARCH 57)
   const steps = R.steps.map((s) => ({ ...s, t: t0 + s.minutes * 60e3, covered: s.code != null && s.code > 0, wet: s.code != null && s.code >= 11 }))
     .filter((s) => s.t < h1 + 5 * H1);
   const byT = new Map(hours.map((h) => [h.t, h]));
@@ -501,7 +501,7 @@ export function radarPart(hours, R, now) {
   for (let k = -1; k < 5; k++) {
     const a = k < 0 ? Math.floor(t0 / H1) * H1 : h1 + k * H1, h = byT.get(a);
     const hs = steps.filter((s) => s.t >= Math.max(a, t0) && s.t < a + H1);
-    // an hour past the steps (after 120 minutes) still takes its chance from the blend (RESEARCH 49)
+    // an hour past the steps (after 120 minutes) still takes its chance from the map's (RESEARCH 57)
     if (!h || (!hs.length && !(k >= 0 && R.hours[k] && R.hours[k].chance != null))) continue;
     const wetS = hs.filter((s) => s.covered && s.wet), wet = wetS.length > 0, cov = hs.every((s) => s.covered);
     h.popNbm = h.pop;
@@ -510,7 +510,7 @@ export function radarPart(hours, R, now) {
       if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.pop / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
     } else {
       const fx = R.hours[k];
-      // H+1: a wet hour at its verified rate, else RESEARCH 34's fit. H+2 to H+5: the chance from the blend the map draws (RESEARCH 49),
+      // H+1: a wet hour at its verified rate, else RESEARCH 34's fit. H+2 to H+5: made from the map's own chance (RESEARCH 57),
       // a wet hour included (it keeps its type, amount and times from the wet steps); at its verified rate it scored no better than live
       if (k > 0 && fx && fx.chance != null) { p = fx.chance / 100; src = wet ? 'radar-fit-wet' : 'radar-fit'; }
       else if (wet) { p = RADAR_FIT.wetHour[k]; src = 'radar-wet'; }
