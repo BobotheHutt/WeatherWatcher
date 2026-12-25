@@ -153,7 +153,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Real clouds from space, then the forecast</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
       <p>Watch real clouds drift across the country in one smooth motion, day or night. White clouds are high and cold, gray ones are low and warm.</p>
       <p><b>The method:</b> bidirectional dense optical flow, motion-compensated frame synthesis and adaptive detail restoration of GOES satellite imagery.</p>
-      <p>After the latest image, the map fades into the National Blend of Models' cloud forecast, out to 48 hours. A satellite sees whether a spot is cloudy, while the forecast gives the share of the sky that is covered, so the two can differ when clouds are scattered.</p>
+      <p>After the latest image, the map fades into NOAA's cloud forecast, out to 48 hours. A satellite sees whether a spot is cloudy, while the forecast gives the share of the sky that is covered, so the two can differ when clouds are scattered.</p>
       <div class="fx-tags"><span class="fx-tag ok">official data</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">❄️</span><span class="fx-name">Snow</span><span class="fx-short">On the ground, already fallen and on the way</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="ours"></i><i class="exp"></i></span></summary>
@@ -200,7 +200,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li><b>Satellite:</b> NOAA GOES-19 and GOES-18 Clear Sky Mask and infrared imagery, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Snow:</b> NOAA National Operational Hydrologic Remote Sensing Center (NOHRSC): SNODAS snow depth, through the <a href="https://nsidc.org/data/g02158" rel="noopener">National Snow and Ice Data Center</a>, and the <a href="https://www.nohrsc.noaa.gov/snowfall/" rel="noopener">National Snowfall Analysis</a>; forecast snowfall from the NOAA National Blend of Models.</li>
     <li><b>Ski areas:</b> <a href="https://openskimap.org" rel="noopener">OpenSkiMap</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</li>
-    <li><b>Forecast models:</b> NOAA National Blend of Models and HRRR, and the NWS National Digital Forecast Database, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
+    <li><b>Forecast models:</b> NOAA National Blend of Models, HRRR and GFS, and the NWS National Digital Forecast Database, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Station statistics for days 1 to 3:</b> NWS GFS MOS, through the <a href="https://mesonet.agron.iastate.edu/mos/" rel="noopener">Iowa Environmental Mesonet</a>.</li>
     <li><b>Station reports behind our corrections:</b> <a href="https://aviationweather.gov" rel="noopener">aviationweather.gov</a>.</li>
     <li><b>Records, daily observations and normals:</b> NOAA Regional Climate Centers, <a href="https://www.rcc-acis.org" rel="noopener">Applied Climate Information System (ACIS)</a>.</li>
