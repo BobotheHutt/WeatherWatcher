@@ -8,24 +8,27 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), HEAD = '#version 300 es\
 let J = null, OLD = null, NEW = null, want = null, G = null, bad = '', retry = 0, T = 0, still = null, taking = false, drawn = false, mat = null, timer = 0, lutKey = '', ARROWS = null, fadeAt = 0;
 const again = (ms) => { if (!timer) timer = setTimeout(() => { timer = 0; if (map && S.layer === 'precip' && !S.playing) VR.show(); }, ms); };      // while the loop plays it draws anyway
 const vt = (t, R = J) => clamp(t + (S.meta ? (Date.parse(S.meta.issued) - Date.parse(R.I.issued)) / 60e3 : 0), R.I.t[0], R.I.t[R.I.t.length - 1]);      // the run's minutes at the map's minute t
+// Phones have little memory (their browsers close a page that takes too much), so there, and only there, the images of a run are opened a few at a time, and when a new run comes the 1 km detail of the one shown is
+// let go before the new one's pictures are loaded, and the new one's comes once the old run is gone. The loop plays on; zoomed in it is a little softer for some seconds. Everywhere else both runs are held whole
+const PHONE = matchMedia('(pointer: coarse)').matches, OPEN = { soft: 15, sharp: 2 }, STRIP = 400;      // about 100 MB of opened images at most
 const FADE = 600;               // ms in which a new run takes over from the one before
 
 // ---- a run's files: read as they come, opened off the page's own thread, put on the graphics chip before a picture is drawn (up)
 const inflate = async (u) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
 const picture = (u) => createImageBitmap(new Blob([u], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 class Run {
-  constructor(v) { Object.assign(this, { v, I: null, X: null, WET: null, sharp: [], sharpTo: [], uploads: [], Q: [], NX: null, SC: null, zWas: -1, sqKey: '', sqN: 0, ready: false, gone: false, got: 0, all: 0, tiles: new Map() }); this.done = this.read(); }
+  constructor(v) { Object.assign(this, { v, I: null, X: null, WET: null, sharp: [], sharpTo: [], uploads: [], Q: [], NX: null, SC: null, zWas: -1, sqKey: '', sqN: 0, ready: false, gone: false, got: 0, all: 0, tiles: new Map() }); this.alone = new Promise((ok) => { this.go = ok; }); this.done = this.read(); }
   async read() {
     const r = await fetch(`${DATA}/${this.v.index}`); if (!r.ok) throw new Error('radar ' + r.status); this.I = await r.json(); this.I.issued = this.v.issue; for (let i = 0; i <= this.I.n0; i++) this.sharp[i] = this.sharpTo[i] = 0;
-    await this.load('soft'); this.ready = true; again(0); this.fine();
+    await this.load('soft'); this.ready = true; again(0); if (PHONE) { await this.alone; if (this.gone || this.mute) return; this.uploads.push(() => G.sharpen(this)); } this.fine();
   }
   async fine() {                // the 1 km detail; without it (after three tries) the run is drawn as it is
     for (let k = 0; k < 3 && !this.gone; k++) { try { await this.load('sharp'); return; } catch (e) { console.warn('radar detail', e); await new Promise((ok) => setTimeout(ok, 4000)); } } this.dull = true;
   }
   async load(name) {
-    const I = this.I, r = await fetch(`${DATA}/${this.v.base}${name}.bin`, { signal: AbortSignal.timeout(120e3) }); if (!r.ok) throw new Error('radar ' + r.status); const parts = Object.entries(I[name]).sort((a, b) => a[1][0] - b[1][0]), n = parts.reduce((s, x) => s + x[1][1], 0), buf = new Uint8Array(n), rd = r.body.getReader(), jobs = []; let have = 0, k = 0;
+    const I = this.I, r = await fetch(`${DATA}/${this.v.base}${name}.bin`, { signal: AbortSignal.timeout(120e3) }); if (!r.ok) throw new Error('radar ' + r.status); const parts = Object.entries(I[name]).sort((a, b) => a[1][0] - b[1][0]), n = parts.reduce((s, x) => s + x[1][1], 0), buf = new Uint8Array(n), rd = r.body.getReader(), jobs = [], gate = []; let have = 0, k = 0, busy = 0; const turn = async (f) => { if (busy >= OPEN[name]) await new Promise((ok) => gate.push(ok)); else busy++; try { return await f(); } finally { if (gate.length) gate.shift()(); else busy--; } };
     for (;;) { const { done, value } = await rd.read(); if (this.gone) { rd.cancel().catch(() => {}); throw new Error('dropped'); } if (value) { buf.set(value.subarray(0, Math.max(0, n - have)), have); have += value.length; }
-      while (k < parts.length && parts[k][1][0] + parts[k][1][1] <= have) { const [id, [o, l]] = parts[k++]; jobs.push(this.open(id, buf.slice(o, o + l)).then((f) => new Promise((ok) => { this.uploads.push(() => { f(); ok(); }); again(0); }))); } if (done) break; }
+      while (k < parts.length && parts[k][1][0] + parts[k][1][1] <= have) { const [id, [o, l]] = parts[k++]; const job = () => this.open(id, buf.slice(o, o + l)).then((f) => new Promise((ok) => { this.uploads.push(...(Array.isArray(f) ? f.slice(0, -1) : []), () => { (Array.isArray(f) ? f[f.length - 1] : f)(); ok(); }); again(0); })); jobs.push(PHONE ? turn(job) : job()); } if (done) break; }
     if (k < parts.length) throw new Error('radar short'); await Promise.all(jobs);
   }
   async open(id, u) {
@@ -36,11 +39,15 @@ class Run {
       return () => { const gl = G.gl; this.X[id === 'motion' ? 'M' : 'D'] = G.tex(gl.TEXTURE_3D, gl.LINEAR); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG16F, ...I.motion, m[2], 0, gl.RG, gl.FLOAT, f); };
     }
     if (id === 'wet') { const m = this.WET = await inflate(u); return () => { const gl = G.gl; this.X.K = G.tex(gl[A], gl.NEAREST); gl.texImage3D(gl[A], 0, gl.R8, ...I.wet, I.t.length, 0, gl.RED, gl.UNSIGNED_BYTE, m); }; }
-    if (id[0] === 'P') { const p = await inflate(u); return () => { const gl = G.gl; gl.bindTexture(gl[A], this.X.P); gl.texSubImage3D(gl[A], 0, 0, 0, k, ...I.table, 1, gl.RG_INTEGER, gl.UNSIGNED_BYTE, p); }; }
-    const b = await picture(u); return () => { const gl = G.gl; gl.bindTexture(gl[A], this.X[id[0]]); gl.texSubImage3D(gl[A], 0, 0, 0, k, b.width, b.height, 1, gl.RED, gl.UNSIGNED_BYTE, b); b.close(); if (id[0] === 'S') this.sharpTo[k] = 1; };
+    if (id[0] === 'P') { const p = await inflate(u); return () => { const gl = G.gl; if (this.mute) return; gl.bindTexture(gl[A], this.X.P); gl.texSubImage3D(gl[A], 0, 0, 0, k, ...I.table, 1, gl.RG_INTEGER, gl.UNSIGNED_BYTE, p); }; }
+    const b = await picture(u);
+    if (PHONE && id[0] === 'S') {        // a tall picture goes up a strip a frame
+      const o = [], w = b.width; for (let y = 0; y < b.height; y += STRIP) { const h = Math.min(STRIP, b.height - y), c = await createImageBitmap(b, 0, y, w, h, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); o.push(() => { const gl = G.gl; if (!this.mute) { gl.bindTexture(gl[A], this.X.S); gl.texSubImage3D(gl[A], 0, 0, y, k, w, h, 1, gl.RED, gl.UNSIGNED_BYTE, c); } c.close(); }); } b.close(); o.push(() => { if (!this.mute) this.sharpTo[k] = 1; }); return o;
+    }
+    return () => { const gl = G.gl; gl.bindTexture(gl[A], this.X[id[0]]); gl.texSubImage3D(gl[A], 0, 0, 0, k, b.width, b.height, 1, gl.RED, gl.UNSIGNED_BYTE, b); b.close(); if (id[0] === 'S') this.sharpTo[k] = 1; };
   }
   up(ms) {                      // what has come onto the graphics chip, for at most ms (one at least)
-    if (!this.uploads.length || this.gone) return; G.plain(); if (!this.X) G.room(this); const t = performance.now(); do this.uploads.shift()(); while (this.uploads.length && performance.now() - t < ms); G.gl.pixelStorei(G.gl.UNPACK_ALIGNMENT, 4);
+    if (!this.uploads.length || this.gone) return; G.plain(); if (!this.X) { if (PHONE && this !== J && J && J.X) { J.mute = true; if (J.sharp.some((x) => x > 0)) { J.sharpTo.fill(0); return; } G.soften(J); } G.room(this); } const t = performance.now(); do this.uploads.shift()(); while (this.uploads.length && performance.now() - t < ms); G.gl.pixelStorei(G.gl.UNPACK_ALIGNMENT, 4);
   }
   drop() { this.gone = true; this.uploads = []; if (G) G.free(this); }
   // the byte place.bin has for a spot at a step (dry 0; the kind x 64 + possible or falling x 16 + the strength in steps of 5 dBZ), once its tile is here; null until then
@@ -55,7 +62,7 @@ function seek() {              // the run the page's data version names, when it
   const R = NEW = new Run(want); R.done.catch((e) => { if (NEW === R) NEW = null; if (J === R) J = null; R.drop(); retry = performance.now() + 5000; setTimeout(seek, 5100); console.warn('radar', e); }); if (!J) J = R;
 }
 // a new run takes over once all that the loop needs of it is on the graphics chip, and the newest scan at 1 km; the two are drawn over each other for a moment, so nothing jumps
-function follow() { if (!NEW || !NEW.ready || NEW.uploads.length || !G) return; if (J === NEW) { NEW = null; return; } if (!NEW.sharpTo[NEW.I.n0] && !NEW.dull) return; if (OLD) OLD.drop(); NEW.sharp[NEW.I.n0] = NEW.sharpTo[NEW.I.n0]; OLD = J; J = NEW; NEW = null; fadeAt = performance.now(); }
+function follow() { if (!NEW || !NEW.ready || NEW.uploads.length || !G) return; if (J === NEW) { NEW = null; return; } if (!PHONE && !NEW.sharpTo[NEW.I.n0] && !NEW.dull) return; if (OLD) OLD.drop(); NEW.sharp[NEW.I.n0] = NEW.sharpTo[NEW.I.n0]; OLD = J; J = NEW; NEW = null; fadeAt = performance.now(); }
 const can = () => { seek(); return !!bad || !!(J && J.ready && G && !(J === NEW && J.uploads.length)); };      // any moment can be drawn once the run is here
 
 // ---- drawing
@@ -118,7 +125,10 @@ function setup(gl) {
   const A2 = gl.TEXTURE_2D_ARRAY, D3 = gl.TEXTURE_3D, D2 = gl.TEXTURE_2D, lt = tex(D2, gl.LINEAR), setLut = () => { plain(); gl.bindTexture(D2, lt); gl.texImage2D(D2, 0, gl.RGBA, 512, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); };
   const slot = (w, h) => { const o = { w, h, f: gl.createFramebuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); ['d', 'e'].forEach((k, i) => { o[k] = tex(D2, gl.LINEAR); gl.texStorage2D(D2, 1, gl.RGBA8, w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, D2, o[k], 0); }); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); return o; }, drop = (o) => { if (o) { gl.deleteFramebuffer(o.f); gl.deleteTexture(o.d); gl.deleteTexture(o.e); } };
   const POOL = [], take = (w, h) => { const i = POOL.findIndex((o) => o.w === w && o.h === h); return i < 0 ? slot(w, h) : POOL.splice(i, 1)[0]; }, give = (o) => { if (o) { POOL.push(o); if (POOL.length > 2) drop(POOL.shift()); } }, reset = (R) => { R.Q.splice(0).forEach(give); give(R.NX); R.NX = null; };
-  const room = (R) => { const I = R.I, n = I.t.length, arr = (f, w, h, k, filter = gl.LINEAR) => { const t = tex(A2, filter); gl.texStorage3D(A2, 1, f, w, h, k); return t; }; R.X = { S: arr(gl.R8, ...I.atlas, I.n0 + 1), P: arr(gl.RG8UI, ...I.table, I.n0 + 1, gl.NEAREST), L: arr(gl.R8, ...I.low, n), O: arr(gl.R8, ...I.low, n), Y: arr(gl.R8, I.types[0], I.types[1] * 3, n), C: tex(D2, gl.LINEAR) }; gl.texImage2D(D2, 0, gl.R16F, 27, I.curve.length, 0, gl.RED, gl.FLOAT, new Float32Array(I.curve.flat())); };
+  const arr = (f, w, h, k, filter = gl.LINEAR) => { const t = tex(A2, filter); gl.texStorage3D(A2, 1, f, w, h, k); return t; };
+  const sharpen = (R) => { const I = R.I; for (const n of ['S', 'P']) if (R.X[n]) gl.deleteTexture(R.X[n]); R.X.S = arr(gl.R8, ...I.atlas, I.n0 + 1); R.X.P = arr(gl.RG8UI, ...I.table, I.n0 + 1, gl.NEAREST); };      // room for the 1 km detail
+  const soften = (R) => { for (const n of ['S', 'P']) if (R.X[n]) gl.deleteTexture(R.X[n]); R.X.S = arr(gl.R8, 1, 1, 1, gl.NEAREST); R.X.P = arr(gl.RG8UI, 1, 1, 1, gl.NEAREST); };                                         // the 1 km detail let go
+  const room = (R) => { const I = R.I, n = I.t.length; R.X = { S: null, P: null, L: arr(gl.R8, ...I.low, n), O: arr(gl.R8, ...I.low, n), Y: arr(gl.R8, I.types[0], I.types[1] * 3, n), C: tex(D2, gl.LINEAR) }; gl.texImage2D(D2, 0, gl.R16F, 27, I.curve.length, 0, gl.RED, gl.FLOAT, new Float32Array(I.curve.flat())); (PHONE ? soften : sharpen)(R); };
   const free = (R) => { reset(R); drop(R.SC); R.SC = null; if (R.X) for (const t of Object.values(R.X)) gl.deleteTexture(t); R.X = null; if (R.SQ) { gl.deleteVertexArray(R.SQ); gl.deleteBuffer(R.sqBuf); R.SQ = null; } };
   function squares(R, u, V, t0, t1) {       // the squares with weather at any kept time from just before t0 to just after t1, as instances
     const I = R.I; let i = 0, j = I.t.length - 1; while (i < j && I.t[i + 1] <= t0) i++; while (j > i && I.t[j - 1] >= t1) j--; const key = i + '-' + j;
@@ -152,7 +162,7 @@ function setup(gl) {
     const c = map.getCanvas(), w = c.clientWidth || c.width, h = c.clientHeight || c.height, dx = world(), at = (x, y) => { const m = M.fromLngLat(map.unproject([x, y])); return [m.x - dx, m.y]; }, tilt = map.getPitch() || map.getBearing(), q = (tilt ? [[0, 0], [w, 0], [0, h], [w, h]] : [[0, 0], [w, h]]).map((p) => at(...p)); let x0 = Math.min(...q.map((p) => p[0])), x1 = Math.max(...q.map((p) => p[0])), y0 = Math.min(...q.map((p) => p[1])), y1 = Math.max(...q.map((p) => p[1]));
     if (tilt) { x0 = Math.max(x0, A.x - 0.01); x1 = Math.max(x0 + 1e-6, Math.min(x1, B.x + 0.01)); y0 = Math.max(y0, A.y - 0.01); y1 = Math.max(y0 + 1e-6, Math.min(y1, B.y + 0.01)); } const [sx, sy] = J.I.size; return { w, h, V: [(x0 - A.x) / W * sx, (y0 - A.y) / H * sy, (x1 - x0) / W * sx, (y1 - y0) / H * sy], box: tilt ? [x0 + dx, y0, x1 - x0, y1 - y0] : null };
   }
-  return { gl, tex, plain, room, free, setLut, reset,
+  return { gl, tex, plain, room, soften, sharpen, free, setLut, reset,
     radar(Rs) {                 // the radar at the moment shown into its own picture (O): the values first, no finer than two points a cell, then the colors. Rs: the runs drawn, each with its share
       const { w: cw, h: ch, V, box } = area(), w = Math.max(16, Math.round(cw * detail)), h = Math.max(16, Math.round(ch * detail)), f = Math.min(1, 2 * V[2] / w), w2 = Math.max(16, Math.ceil(w * f)), h2 = Math.max(16, Math.ceil(h * f)), z = map.getZoom(); O.box = box; flat();
       if (O.w !== w || O.h !== h) { if (O.t) gl.deleteTexture(O.t); O.t = tex(D2, gl.LINEAR); gl.texStorage2D(D2, 1, gl.RGBA8, O.w = w, O.h = h); gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, D2, O.t, 0); } gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -196,8 +206,8 @@ return {
   pre(gl, m) {                 // before the map draws: what has come onto the graphics chip, then the radar into its own picture. Playing or not, a picture is wanted
     if (bad) return; if (!J || !J.I) { seek(); return; } mat = m; if (!G || G.gl !== gl) { G = setup(gl); lutKey = ''; still = null; gl.canvas.addEventListener('webglcontextlost', () => { G = null; still = null; for (const R of [J, OLD, NEW]) if (R) { R.gone = true; R.X = null; } J = OLD = NEW = null; }, { once: true }); }
     const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; G.setLut(); } for (const R of new Set([J, NEW])) if (R && R.I) R.up(R === J && !drawn ? 12 : 2); follow(); timing(); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    let more = [J, NEW].some((R) => R && R.uploads.length); if (!can()) { drawn = false; again(more ? 0 : 60); return; } const now = performance.now(), f = OLD ? clamp((now - fadeAt) / FADE, 0, 1) : 1; if (f >= 1 && OLD) { OLD.drop(); OLD = null; }
-    J.sharp.forEach((x, i) => { if (x < J.sharpTo[i]) { J.sharp[i] = Math.min(1, x + 1 / 24); more = true; } }); T = vt(S.T); G.radar(OLD ? [[OLD, 1 - f], [J, f]] : [[J, 1]]); drawn = true; if (OLD || more) again(16); else if (NEW) again(100);
+    let more = [J, NEW].some((R) => R && R.uploads.length); if (!can()) { drawn = false; again(more ? 0 : 60); return; } const now = performance.now(), f = OLD ? clamp((now - fadeAt) / FADE, 0, 1) : 1; if (f >= 1 && OLD) { OLD.drop(); OLD = null; } if (PHONE && J && !OLD && NEW !== J) J.go();
+    J.sharp.forEach((x, i) => { if (x < J.sharpTo[i]) { J.sharp[i] = Math.min(1, x + 1 / 24); more = true; } else if (x > J.sharpTo[i]) { J.sharp[i] = Math.max(0, x - 1 / 12); more = true; } }); T = vt(S.T); G.radar(OLD ? [[OLD, 1 - f], [J, f]] : [[J, 1]]); drawn = true; if (OLD || more) again(16); else if (NEW) again(100);
   },
   render(gl, m) {              // in the map's own drawing, under the names
     if (!J || !G) return; still = null; const o = map.getLayersOrder(), last_ = o[o.length - 1] === 'radar-top'; if (!last_ && map.getLayer('radar-top')) setTimeout(() => map.getLayer('radar-top') && map.moveLayer('radar-top'), 0); taking = last_ && !map.isMoving(); if (!taking) { mat = m; if (drawn) G.put(null); G.arrows(m); return; }
