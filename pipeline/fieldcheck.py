@@ -5,8 +5,8 @@ place shows for that hour, on every run.
     python pipeline/fieldcheck.py OUT_DIR LONG_DIR RADARREF.json
 
 RADARREF.json is pipeline/radarref.py's output (each place's cell and hour chances, already checked against the Worker by radarcheck.mjs).
-The field is read from the published images. The two are separate fits (a moment against an hour, RESEARCH 49 and 51), so single places
-may differ; it is reported when the places as a whole do, by limits set well outside the 58 past runs of RESEARCH 51:
+The field is read from the published images. Since 2026-12-25 the hours are made from the map's own chance (RESEARCH 57), so the two can only part
+if something is broken; it is reported when the places as a whole do, by limits set well outside the 58 past runs of RESEARCH 51:
 
     follow   the correlation of how solid and the chance (past runs 0.61 to 0.96; at least MIN_CORR)
     missing  places with a chance of 60% or more where nothing is drawn (past runs at most 1%; at most MAX_MISSING)

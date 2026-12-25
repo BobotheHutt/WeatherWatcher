@@ -136,12 +136,13 @@ def says(z, s, sn, ic, t):
 
 
 def places(P, covered, path, K):
-    """place.bin: (offset, length) of every tile as uint32, then the tiles, zlib: for the 25 steps the byte of says() at 64 x 64 spots (NONE where the radars do not reach), then by 4 km (16 x 16) the strongest
+    """place.bin: (offset, length) of every tile as uint32, then the tiles, zlib: for the steps to 2 hours (25) the byte of says() at 64 x 64 spots (NONE where the radars do not reach), then by 4 km (16 x 16) the strongest
     dBZ drawn within about 10 km and, as 128 more, whether precipitation falls within that. Equal tiles are stored once: most are dry"""
+    steps = [t for t in STEPS if t <= P.I['t'][-1]]           # none past the end of the loop: the picture says nothing there, and the words are then the run's own (worker/index.js placePart)
     def step(t):
         z, s, sn, ic, _ = P.at(t); good = t not in K or against(z, s, K[t], t); b = says(z, s, sn, ic, t); st = b >> 4 & 3; box = np.ones((19, 19), np.uint8); nz = cv2.dilate(np.where(st > 0, z, 0).astype(np.uint8), box)[2::4, 2::4]; nw = cv2.dilate((st == WET).astype(np.uint8), box)[2::4, 2::4]; b[~covered] = NONE; return b, np.minimum(nz, 127) | nw << 7, good
-    with cf.ThreadPoolExecutor(3) as ex: R = list(ex.map(step, STEPS))
-    bad = [t for t, x in zip(STEPS, R) if not x[2]]
+    with cf.ThreadPoolExecutor(3) as ex: R = list(ex.map(step, steps))
+    bad = [t for t, x in zip(steps, R) if not x[2]]
     if bad: raise RuntimeError(f'the picture is not the map it stands for at {bad} minutes')
     h, w = -(-H1 // TILE), -(-W1 // TILE); full = lambda a, k, fill: np.pad(a, ((0, 0), (0, h * TILE // k - a.shape[1]), (0, w * TILE // k - a.shape[2])), constant_values=fill); A, N = full(np.stack([r[0] for r in R]), 1, NONE), full(np.stack([r[1] for r in R]), 4, 0)
     seen, blobs, ix, o = {}, [], np.zeros((h * w, 2), '<u4'), h * w * 8
@@ -150,7 +151,7 @@ def places(P, covered, path, K):
         for r, b in zip(uniq, ex.map(lambda r: zlib.compress(r, 6), uniq)): seen[r] = (o, len(b)); blobs.append(b); o += len(b)
     for k, r in enumerate(raws): ix[k] = seen[r]
     with open(path, 'wb') as f: f.write(ix.tobytes()); f.writelines(blobs)
-    return A[:, :H1, :W1], {'tile': TILE, 'tiles_x': w, 'tiles_y': h, 'width': W1, 'height': H1, 'steps': [STEPS[0], 5, len(STEPS)]}, o
+    return A[:, :H1, :W1], {'tile': TILE, 'tiles_x': w, 'tiles_y': h, 'width': W1, 'height': H1, 'steps': [steps[0], 5, len(steps)]}, o
 
 
 def against(z, s, K, t):                                      # the picture against the map as drawn -> False when outside LIMITS
