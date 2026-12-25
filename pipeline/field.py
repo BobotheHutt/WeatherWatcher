@@ -20,7 +20,7 @@ positions, and what was drawn was neither tested nor what the hours' chances rea
   type     the share of snow and the icing call of the estimate's frames at 2 hours and at whole hours (pipeline/present.py), blended in time
 
 Files, next to the long frames (radar/v3/<issue>/): field/{regional,national}/q<minutes>.png and flow/q<minutes>.png (the motion that carries
-the frames before and after to each other, as flow/m<minutes>.png). Red: 0 no coverage, else 1 + dBZ. Green: 0 to 100 the share of snow in
+the frames before and after to each other, measured on the frames as drawn: drawn_motion). Red: 0 no coverage, else 1 + dBZ. Green: 0 to 100 the share of snow in
 percent; 128 and up, freezing rain or ice pellets, 128 + 127 x the call (its threshold at 0.5). Blue: how solid, 0 to 255.
 meta.long.field = {base, frames, last radar minute}. Without it (an input missing) the page draws the two older sets as before."""
 import os, json, math, time, datetime as dt
@@ -159,6 +159,21 @@ def one(I, C, T):
     return cR, d, snow, ice, solid, v, np.where(cR & cF, P, np.nan).astype(np.float32)
 
 
+def drawn_motion(mins, Z, V, sm=8):
+    """the motion of the map as it is drawn (RESEARCH 58). V, the motion of the radar carried on and of the HRRR in the shares they are drawn with, leaves out that a storm the two have in different places
+    slides from the one to the other as the shares change; so between every two frames what V misses is measured on the frames themselves (Z: dBZ x how solid) and added, spread to what is around the storms.
+    Cells per 10 minutes, a field a frame: the mean of the steps before and after it"""
+    H, W = Z[0].shape; y, x = np.mgrid[:H, :W].astype(np.float32); g = lambda a, s: cv2.GaussianBlur(a, (0, 0), s); half = lambda a: cv2.resize(np.clip(g(a, 1.5) * 4, 0, 255).astype(np.uint8), (W // 2, H // 2), interpolation=cv2.INTER_AREA)
+
+    def step(i):
+        n = (mins[i + 1] - mins[i]) / 10; v = (V[i] + V[i + 1]) / 2; k = np.float32(n / 2); F = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)      # both moved to the time between them: what is left is what V misses
+        a, b = [half(cv2.remap(Z[j], x + s * k * v[..., 0], y + s * k * v[..., 1], cv2.INTER_LINEAR)) for j, s in ((i, -1), (i + 1, 1))]; r = (F.calc(a, b, None) - F.calc(b, a, None)).astype(np.float32)      # of half the size, both ways: pixels here
+        w = g(np.maximum(a, b).astype(np.float32), 2); r = cv2.resize(g(r * w[..., None], sm) / (g(w, sm)[..., None] + 1), (W, H)); return v + r / np.float32(n)
+
+    with cf.ThreadPoolExecutor(4) as ex: S = list(ex.map(step, range(len(Z) - 1)))
+    return [S[0]] + [(a + b) / 2 for a, b in zip(S, S[1:])] + [S[-1]]
+
+
 def encode(cov, d, snow, ice, solid):
     """-> uint8 RGB (above); a drawn cell has at least the lightest color (10 dBZ)"""
     r = np.where(solid > 0.02, np.maximum(np.floor(np.clip(d, 0, 95) / 5) * 5, 10), 0) + 1
@@ -224,8 +239,12 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
     for d in ('field/regional', 'field/national'):
         os.makedirs(os.path.join(root, d), exist_ok=True)
 
-    def job(T):
-        *f, v, P = one(I, C, T)
+    with cf.ThreadPoolExecutor(4) as ex:
+        X = list(ex.map(lambda T: one(I, C, T), mins))
+    M = drawn_motion(mins, [x[1] * x[4] for x in X], [x[5] for x in X])
+
+    def job(k):
+        T, v = mins[k], M[k]; *f, _, P = X[k]
         nm = f'q{T}'
         Image.fromarray(encode(*f), 'RGB').save(os.path.join(root, 'field', 'regional', nm + '.png'), compress_level=6)
         Image.fromarray(encode(*national(*f)), 'RGB').save(os.path.join(root, 'field', 'national', nm + '.png'), compress_level=6)
@@ -234,7 +253,7 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
         Image.fromarray(np.dstack([a, b, np.zeros_like(a)]), 'RGB').save(os.path.join(root, 'flow', nm + '.png'), compress_level=6)
         return {'name': nm, 'minutes': T, 'kind': 'model', 'one': 1, 'flow': nm, 'time': (t0 + dt.timedelta(minutes=T)).isoformat() + 'Z'}, P.astype(np.float16)
     with cf.ThreadPoolExecutor(4) as ex:
-        done = list(ex.map(job, mins))
+        done = list(ex.map(job, range(len(mins))))
     frames = [x[0] for x in done]; np.savez(os.path.join(root, 'field', 'chance.npz'), minutes=mins, chance=np.stack([x[1] for x in done]))
     print(f'field: {len(frames)} frames to {mins[-1]} minutes in {time.time() - t1:.1f} s')
     return {'base': long_meta['base'] + 'field/', 'frames': frames, 'fit': C['name'], 'snow': fall is not None,
