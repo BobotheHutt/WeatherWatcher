@@ -1398,36 +1398,7 @@ const OVERLAY = {
     // the forecast hours: the store's cloud cover; from the newest image to the first hour, the image fades into the cover
     const gc = A.cover ? 1 : B.cover ? a : 0;
     if (gc < 1) this.renderSat(gl, matrix, q, 1 - gc);
-    if (gc > 0) this.renderCover(gl, matrix, A.cover ? A : B, B.cover ? B : A, A.cover ? a : 0, gc);
-  },
-  renderCover(gl, matrix, A, B, a, ga) {
-    let st = storeTex(A.hour, B.hour, S.meta, 'cover');          // while loading, the last cover drawn (its first hour), as renderHours
-    if (st) this.lastCv = st; else if (this.lastCv && !this.lastCv.gone) { st = this.lastCv; a = 0; B = A; } else return;
-    if (!this.cvprog) this.cvprog = coverProgram(gl);
-    const P = this.cvprog, U = (n) => gl.getUniformLocation(P, n), R = this.satBuf(gl);
-    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
-    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
-    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
-    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
-    gl.uniformMatrix4fv(U('u_m'), false, matrix);
-    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
-    const SM = S.meta.storemap, unm = (y) => 2 * Math.atan(Math.exp(Math.PI * (1 - 2 * y))) * 180 / Math.PI - 90, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
-    const [l1, l2] = lccUniforms(SM.grid);
-    gl.uniform4f(U('u_mb'), R[0] * 360 - 180, R[2] * 360 - 180, my(unm(R[1])), my(unm(R[3])));
-    gl.uniform4f(U('u_l1'), ...l1); gl.uniform4f(U('u_l2'), ...l2); gl.uniform2f(U('u_ln'), SM.grid.nx, SM.grid.ny);
-    gl.uniform1f(U('u_a'), A === B ? 0 : a); gl.uniform1f(U('u_ga'), ga); gl.uniform1f(U('u_dim'), S.theme === 'dark' ? 0.15 : 0.5);
-    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, st.tex); gl.uniform1i(U('u_k'), 4);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-    gl.activeTexture(gl.TEXTURE0);
-  },
-  satBuf(gl) {      // the cloud images cover the radar rectangle and a margin around it
-    const R = satRect();
-    if (this.sbufKey !== R.join()) {
-      const quad = (x0, x1, y0, y1) => [x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1, x0, y1, 0, 1];
-      this.sbuf = this.sbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad(R[0], R[2], R[1], R[3])), gl.STATIC_DRAW); this.sbufKey = R.join();
-    }
-    return R;
+    if (gc > 0) CL.cover(gl, matrix, A.cover ? q.frames : [B, B, B, B], A.cover ? a : 0, satRect(), gc, S.theme === 'dark' ? 0.15 : 0.5);
   },
   renderSat(gl, matrix, q, ga) {      // site/clouds.js; into the forecast hours the newest image stays
     const A = q.frames[1], B = q.frames[2].cover ? A : q.frames[2]; CL.draw(gl, matrix, A.name, B.name, A === B ? 0 : q.a, A === B ? null : B.motion, satRect(), ga, S.theme === 'dark' ? 0.15 : 0.5);
@@ -1461,48 +1432,10 @@ const OVERLAY = {
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
   },
-  onRemove() { VID.lost(); this.gl = null; this.cvprog = null; this.nprog = null; this.nlut = null; this.sbuf = null; this.sbufKey = null; this.nbuf = null; this.nbufKey = null; },
+  onRemove() { VID.lost(); this.gl = null; this.nprog = null; this.nlut = null; this.nbuf = null; this.nbufKey = null; },
 };
 // ---- packed files in the R2 bucket: each starts with an index, read first; then only the parts needed, by range requests ----
 // ---- the store's cloud cover per hour on its own grid (pipeline/store.py; meta.storemap), after the newest satellite image ----
-const SMT = { data: new Map(), loading: {}, tex: new Map(), flow: new Map(), flowLoading: {} };
-function storeHour(h, M = S.meta, sub = 'base') {        // the hour's values (one byte per cell, row 0 the grid's first row), or null while loading
-  const SM = M.storemap, i = SM.hours.map(Date.parse).indexOf(h); if (i < 0 || !SM[sub]) return null;
-  const k = SM[sub] + SM.names[i], webp = sub === 'cover' && SM.cover_webp;      // the small images: 2 x the percent, transparent where there is no value
-  if (SMT.data.has(k)) return SMT.data.get(k);
-  if (!SMT.loading[k]) SMT.loading[k] = fetch(`${DATA}/${k}.${webp ? 'webp' : 'png'}`).then((r) => { if (!r.ok) throw new Error('store map ' + r.status); return r.blob(); })
-    .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
-      const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0);
-      const d = x.getImageData(0, 0, bmp.width, bmp.height).data, a = new Uint8Array(d.length / 4); bmp.close();
-      for (let p = 0, q = 0; q < a.length; p += 4, q++) a[q] = !webp ? d[p] : d[p + 3] < 128 ? 255 : (d[p] + 1) >> 1;
-      SMT.data.set(k, a); while (SMT.data.size > 10) SMT.data.delete(SMT.data.keys().next().value);
-      if (map) map.triggerRepaint();
-    }).catch(() => {}).finally(() => { delete SMT.loading[k]; });
-  return null;
-}
-// the store's values of two hours as one texture (luminance the first, alpha the second; nearest cell), or null while they load
-function storeTex(hA, hB, M = S.meta, sub = 'base') {
-  const gl = OVERLAY.gl, key = M.storemap[sub] + hA + '|' + hB;
-  if (SMT.tex.has(key)) return SMT.tex.get(key);
-  const a = storeHour(hA, M, sub), b = storeHour(hB, M, sub); if (!a || !b || !gl) return null;
-  const g = M.storemap.grid, n = g.nx * g.ny, ab = new Uint8Array(2 * n);
-  for (let q = 0; q < n; q++) { ab[2 * q] = a[q]; ab[2 * q + 1] = b[q]; }
-  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, g.nx, g.ny, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, ab); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-  for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, p, v);
-  const v = { tex: t, hA, hB }; SMT.tex.set(key, v);
-  while (SMT.tex.size > 4) { const [k0, v0] = SMT.tex.entries().next().value; gl.deleteTexture(v0.tex); v0.gone = true; SMT.tex.delete(k0); }
-  return v;
-}
-// the Lambert projection of the store grid for the shader (as lccIJ): (n, radius x F, central longitude, rho at the reference latitude),
-// (x and y of the first point, dx, dy)
-function lccUniforms(g) {
-  const r = Math.PI / 180, p1 = g.latin1 * r, p2 = g.latin2 * r, p0 = g.lad * r, l0 = g.lov * r;
-  const n = Math.abs(p1 - p2) < 1e-9 ? Math.sin(p1) : Math.log(Math.cos(p1) / Math.cos(p2)) / Math.log(Math.tan(Math.PI / 4 + p2 / 2) / Math.tan(Math.PI / 4 + p1 / 2));
-  const RF = g.radius_m * Math.cos(p1) * Math.pow(Math.tan(Math.PI / 4 + p1 / 2), n) / n, rho = (p) => RF / Math.pow(Math.tan(Math.PI / 4 + p / 2), n);
-  const d = (((g.lon1 * r - l0 + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-  return [[n, RF, l0, rho(p0)], [rho(g.lat1 * r) * Math.sin(n * d), rho(p0) - rho(g.lat1 * r) * Math.cos(n * d), g.dx_m, g.dy_m]];
-}
 // ---- clouds from the GOES satellites (pipeline/satellite.py): one image per 5-minute scan, in the R2 bucket; the top half is the cloud
 // opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). The hour is drawn by
 // site/clouds.js; then the forecast hours, the store's cloud cover ------------------------------------------------------------------
@@ -1537,22 +1470,6 @@ function satQuad(T) {                // the frames either side of T, their neigh
 }
 // the store's cloud cover (the share of the sky; pipeline/store.py, 0 to 100, 255 no value), read smoothly between the cells (bilinear;
 // at each cell center the cell's own value, which the Worker reads there), the two hours blended in place, over the same slate shade as the satellite images
-function coverProgram(gl) {
-  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
-  gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
-    + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
-  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_k, u_lut;
-    uniform float u_a, u_ga, u_dim; uniform vec4 u_mb, u_l1, u_l2; uniform vec2 u_ln;
-    ${STORE_GLSL}
-    void main() {
-      vec2 p = storeXY(v_t), ca = storeLin(p, 0.0, 0.0), cb = storeLin(p, 1.0, 0.0); float c = 0.0;
-      if (ca.y > 0.5 && cb.y > 0.5) c = mix(ca.x, cb.x, u_a) / 100.0;
-      float a = c * 0.85; vec3 col = vec3(0.88, 0.89, 0.91);
-      gl_FragColor = u_ga * vec4(col * a + vec3(0.10, 0.13, 0.18) * u_dim * (1.0 - a), a + (1.0 - a) * u_dim);
-    }`));
-  gl.linkProgram(P); if (!gl.getProgramParameter(P, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(P));
-  return P;
-}
 // ---- snow maps (pipeline/snowmap.py): snow on the ground (SNODAS), snowfall in the past 24 to 72 hours (NOHRSC National Snowfall
 // Analysis) and the forecast snowfall for the next 24 to 72 hours (the store's National Blend of Models snowfall with the radar part,
 // pipeline/snowmap.py); one gray image each, the amount in a code (snowDec) -----------
@@ -1937,38 +1854,6 @@ function texFromBitmap(gl, bmp, fmt) {
   return t;
 }
 // the store cell at a point of the radar rectangle (as worker/index.js lccIJ, rounded; (-1, -1) outside the grid)
-const STORE_GLSL = `
-    vec2 storeXY(vec2 t) {      // the point in grid cells, unrounded (cell centers at whole numbers)
-      float lon = radians(mix(u_mb.x, u_mb.y, t.x)), lat = 2.0 * atan(exp(mix(u_mb.z, u_mb.w, t.y))) - 1.5707963;
-      float d = mod(lon - u_l1.z + 3.1415927, 6.2831853) - 3.1415927, rho = u_l1.y / pow(tan(0.7853982 + 0.5 * lat), u_l1.x);
-      return vec2((rho * sin(u_l1.x * d) - u_l2.x) / u_l2.z, (u_l1.w - rho * cos(u_l1.x * d) - u_l2.y) / u_l2.w);
-    }
-    vec2 storeIJ(vec2 t) {
-      vec2 ij = floor(storeXY(t) + 0.5);
-      return ij.x < 0.0 || ij.y < 0.0 || ij.x >= u_ln.x || ij.y >= u_ln.y ? vec2(-1.0) : ij;
-    }
-    // a byte of one hour (ch 0 luminance, 1 alpha) at cell ij; 255 outside the grid
-    float storeByte(vec2 ij, float ch) {
-      if (ij.x < 0.0 || ij.y < 0.0 || ij.x >= u_ln.x || ij.y >= u_ln.y) return 255.0;
-      vec4 s = texture2D(u_k, (ij + 0.5) / u_ln); return floor((ch < 0.5 ? s.r : s.a) * 255.0 + 0.5);
-    }
-    // bilinear between the four cells around p, of the cells with a value: (value, share of the weight with a value). Chance mode (m 1)
-    // reads the chance class (byte / 12), cover mode (m 0) the byte; at a cell center it is that cell's own value
-    vec2 storeLin(vec2 p, float ch, float m) {
-      vec2 f = floor(p), w = p - f; float s = 0.0, sw = 0.0;
-      for (int k = 0; k < 4; k++) {
-        vec2 o = vec2(mod(float(k), 2.0), floor(float(k) / 2.0)), wt = mix(1.0 - w, w, o);
-        float b = storeByte(f + o, ch), ww = wt.x * wt.y;
-        if (b < 254.5) { s += ww * (m > 0.5 ? floor(b / 12.0) : b); sw += ww; }
-      }
-      return vec2(sw > 0.0 ? s / sw : 0.0, sw);
-    }
-    vec4 storeColor(float v) {
-      v = floor(v + 0.5); if (v > 254.5) return vec4(0.0);
-      v -= 12.0 * floor(v / 12.0);
-      float k = floor(v / 4.0), lv = v - 4.0 * k, z = k > 0.5 && k < 1.5 ? 5.0 + 10.0 * lv : 15.0 + 10.0 * lv;
-      return texture2D(u_lut, vec2(z / 100.0, (k < 0.5 ? 0.5 : k < 1.5 ? 1.5 : 3.5) / 4.0));
-    }`;
 function arrowsVis() {          // radar-field.js draws the motion arrows, turned by the motion at the moment shown
   if (!map) return; const world = 512 * Math.pow(2, map.getZoom()), span = (COORDS[1][0] - COORDS[0][0]) / 360;
   VID.arrows(S.arrows && S.motion && world * (1 - span) >= map.getCanvas().clientWidth ? S.motion.vectors : null);
@@ -2115,13 +2000,7 @@ function setPlaying(on) {
 function readyAhead(T) { return VID.can(T); }
 function canAdvance(T) {
   if (!map || !S.meta || S.layer === 'snow') return true;
-  if (S.layer === 'clouds') {            // the two cloud images either side of T; their neighbors and the next two start loading
-    const q = satQuad(T); if (!q) return true;
-    CL.load(); const rd = (f) => (f.cover ? !!storeHour(f.hour, S.meta, 'cover') : CL.has(f.name));
-    const ok = rd(q.frames[1]) && rd(q.frames[2]); rd(q.frames[0]); rd(q.frames[3]);
-    const i = SAT.frames.indexOf(q.frames[3]); for (const f of SAT.frames.slice(i + 1, i + 3)) rd(f);
-    return held(ok);
-  }
+  if (S.layer === 'clouds') { const q = satQuad(T); if (!q) return true; CL.load(); return held(q.frames.filter((f) => f.cover || f === q.frames[1] || f === q.frames[2]).map((f) => (f.cover ? CL.hour(f.hour) : CL.has(f.name))).every(Boolean)); }      // the images and hours either side of T
   return VID.can(T);
 }
 // The clock waits for frames that are loading. After 1.5 s it moves on if the 4.4 km image can be drawn at T (blurry rather than empty;
