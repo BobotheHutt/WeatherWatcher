@@ -2,33 +2,37 @@
 
 Status: being built; step 1 done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
-## 0. Start here (a new session reads this section first; last updated 2026-12-23)
+## 0. Start here (a new session reads this section first; last updated 2026-12-25)
 
-**Newest (2026-12-23, evening): where things stand.** The map's Precipitation layer is the radar loop as video (`site/radar.js`, `pipeline/radarvideo.py`; `docs/HANDOFF.md`, "The new radar inside the real page"). Done
-and live the same day: the old map's code, `/preview/` and `/radar-test/` removed; radar runs upload 5 files (one bundle); cloud forecast images as WebP; the written rain strength is the spot's own (RESEARCH 55); the map's
-place card says "possible" under 0.5; the loop loads and opens well ahead; the day's chance of precipitation is kept every morning and scored (RESEARCH 56, first live score 2027-01-01).
+**Where things stand (2026-12-25). Everything below is live on main, and nothing is half done.** The newest entries at the top of `docs/HANDOFF.md` hold the measurements.
 
-**Waiting for the owner's word:** how the radar loop feels on the owner's PC since "loads ahead" (if it still slows: which speed, and zoomed in or not; that points to opening the video, not the download).
+- **Radar (the map's Precipitation layer).** One moving picture worked out on the graphics chip, no video: `pipeline/radarmap.py` (what the map shows at any minute) and `pipeline/radarfield.py` (packs it, checks it, makes the place forecast) in the job "field" of `nowcast.yml`; `site/radar-field.js` draws it. About 34 moments a run;
+  a new run fades in. **One source:** the written forecast of the next 2 hours is read from the same picture (`place.bin`, `worker/index.js` `placePart`), and so is what a tapped spot says. The chances of the hours after 2 come from the map's own frames and were checked: in step.
+- **Clouds.** The satellite hour drifts along the clouds' motion (`pipeline/cloudmotion.py`, `site/clouds.js`). The 48 forecast hours: the store's cloud cover (NBM) where it has any, GFS moved to meet it beyond (`pipeline/cloudwide.py`), and over water our own forecast, the newest image carried ahead and let go by 12 hours. A smooth curve
+  through the hours. Drawn over water (the owner's choice).
+- **Phones** hold one radar run at a time; computers are not touched by that.
+- **The About page** is up to date with all of it. Its rules are in `CLAUDE.md`; read them before touching or judging it.
 
-**2026-12-24, waiting for the owner** (`docs/HANDOFF.md`, first two updates): the daily scoring of what the map shows is built and tested on the working branch, not on main. The fix for
-dry places that said "possible light rain" on the map is on main (3167e13). Next, as the owner asked: the radar loop's smoothness (it still stops to load).
+**What the owner said on 2026-12-24 and 25, to keep:**
+- The goal for the radar: "radar that is accurate and plays, not chippy, no long loading, using new optimized methods". Ideas for new features were set aside: do not propose them again.
+- "Information we present must be in sync, no conflicts (not including while things load)."
+- PC comes first, over phones and Apple: a fix for phones is welcome only when it costs computers nothing.
+- No bandaids: when old code is replaced, it is taken out and the new is built directly, not wrapped around it.
+- **The daily scoring of the map is dropped.** The data makes the map, and the data is scored already. Do not bring it up again.
+- The session's usage matters to them: short answers, no needless runs.
 
-**The owner's goal for the radar (2026-12-24, their words):** "radar that is accurate and plays, not chippy, no long loading, using new optimized methods". New features are outside it.
+**Lessons of those days:** compare the map while it is being dragged, not only standing still. A file named "newest" may be missing hours in the middle while it comes out (GFS). Say plainly when a number was too harsh or a claim was wrong.
 
-**The new radar, where it stands (2026-12-24; prototype on the working branch, `research/radar_field/`, `docs/HANDOFF.md`):** the owner finds it smoother than the live one; step 1 (summer storms) passed. **Step 2 is on main (2026-12-24, 77bd5c2), off for visitors:
-its live runs work (69 s). Step 3, the hidden page `/radar-test/`, and step 4 are done: **the new radar is live for everyone (2026-12-24)**;
-the hours after 2 were checked and are in step with the map (HANDOFF);
-step 5 is done: the video radar is gone and the map's picture is drawn directly (`pipeline/radarmap.py`); one source for the map and the words, approved by the owner, is in it:** 2, make its files with every radar run beside the current video, never holding it up, each run checked against today's keys, built and timed on the working branch first (it changes
-`nowcast.yml`: ask before it goes live). 3, a hidden page of the real site (map, alerts, arrows, tapping a spot, live updates that fade in). 4, the owner uses both and decides; the old one kept ready. 5, remove the video (about 34 keys
-drawn a run instead of 150). Before it is live: never stops to load, looks as today, agrees with the written forecast, works on the owner's phone. Lightning off at first; perhaps a view of it alone. Storm lighting a switch.
-
-**What is left, in the order suggested to the owner (nothing here is approved yet):**
-1. **Solved, checked 2026-12-24:** the map against the hours about 5 to 6 hours ahead (CONSISTENCY row 11). Not checked in summer; the gate (`pipeline/fieldcheck.py`) still skips these hours.
-2. Page tests (Playwright), step 8: never built.
-3. Clouds: the owner finds the forecast still for 6 hours, then fast. Never revisited.
-4. Rain outside the HRRR's area disappearing at 2 hours (RESEARCH 50): recheck, may be solved.
-5. About 1% of forecast requests could not read the store: read what `versions.why` recorded.
-Later: about a month of rain-chance scores before touching that formula (the middle ran low in December); summer storms in summer.
+**What is left (nothing here is approved yet; ask first):**
+1. On land the clouds still change from sharp to soft when the loop passes from the satellite to the forecast: the forecast there is NOAA's, so that it matches the hourly numbers (RESEARCH 39: more accurate than ours). Our cloud forecast over water was tested to 8 hours, not beyond.
+2. To look at again in summer, with live storms: the map against the hours' chances, and the radar's speed with many storms.
+3. Not tried on a real iPhone: the radar and the clouds.
+4. The morning run of the daily scoring came near its 60-minute limit (46 minutes on 2026-12-23) and was stopped by it on 2026-12-24; the later run covered it. If it goes on, find out why it is slow.
+5. Page tests (Playwright), step 8: not part of the site's checks. Scripts used by hand are in `research/radar_field/tests/` and `research/cloud_motion/` (`page_*`); they expect helper files next to them (`live.cjs`, `srv2.cjs`) and a copy of `site/`.
+6. Rain outside the HRRR's area disappearing at 2 hours (RESEARCH 50): recheck, may be solved. About 1% of forecast requests could not read the store: read what `versions.why` recorded.
+7. Weekly retraining of the temperature correction failed on 2026-12-14 and 21 at 03:10 UTC and passed when run again; the cause was not found.
+8. Tidying: files of old tests on R2 under `test/` (`radar-field/1`, `clouds/1`, `radar-video`), and the comments in `worker/index.js` that call the picture unused (`PICTURE` stays false; the page asks with `&pic=1`).
+Later: about a month of rain-chance scores before touching that formula (the middle ran low in December; first live score 2027-01-01).
 
 **The owner on loading (2026-12-23):** "when i say the rule of our site must always have consistent information being displayed, no conflicts, I'm not including loading ... loading at different times is not a conflict." Make
 loading faster, or show that it is still going on; do not treat it as a break of the consistency rule. **Phones and PCs run the same radar code.** Smaller radar pieces and reusing the past hour were looked at for phones and
@@ -63,7 +67,7 @@ rules", to the line before "## Sources"); `docs/CONSISTENCY.md`. That is about 4
 `docs/RESEARCH.md`, `DESIGN.md`, `AUDIT.md`, `VERIFICATION.md` or `IDEAS.md`: read only the RESEARCH sections the current step names below.
 Reading everything at the start filled a session's context before any work began (2026-12-18).
 
-**State (2026-12-22).** Steps 1 to 6 are built and live (step 5 2026-12-21, step 6 2026-12-22), with the owner's changes of 2026-12-22
+**State of the redesign's steps (2026-12-22; the map's drawing has changed since, see the top of this section).** Steps 1 to 6 are built and live (step 5 2026-12-21, step 6 2026-12-22), with the owner's changes of 2026-12-22
 (`docs/AUDIT3.md`, `docs/PLAN.md`): the map after 2 hours is the radar handed over to the HRRR (RESEARCH 4 and 11), with the ramp of
 RESEARCH 50 (frames every 5 minutes from 125 minutes); the 50% map, the A3 50 change to the NBM and the Radar button are gone; the hours
 H+2 to H+5 read the blend the map draws (RESEARCH 49); the cloud cover to 48 hours and the snow maps of step 6 stay; the map's timeline is
