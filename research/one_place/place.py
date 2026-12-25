@@ -73,9 +73,20 @@ def steady(Z, mins):
     return [float(np.hypot(*(p[k] - q[k]))) for p, q in zip(o, o[1:]) for k in p if k in q], z
 
 
+def went(a, b, on, S=68, M=20):                               # how far the storms went from a to b (cells), by box of 300 km: {box: (east, south)} where the match is clear
+    q = {}
+    for y in range(0, a.shape[0] - S, S // 2):
+        for x in range(0, a.shape[1] - S, S // 2):
+            A, y0, x0 = a[y:y + S, x:x + S], max(0, y - M), max(0, x - M); B = b[y0:y + S + M, x0:x + S + M]
+            if (A > on).mean() < .04 or (B > on).mean() < .04: continue
+            _, c, _, (i, j) = cv2.minMaxLoc(cv2.matchTemplate(np.float32(B), np.float32(A), cv2.TM_CCOEFF_NORMED))
+            if c > .5: q[y, x] = i + x0 - x, j + y0 - y
+    return q
+
+
 def rows(p, way):
     z = np.load(p + '/in.npz'); I, C = One(z, WAYS[way]), field.config(); import t3, t9; st = t3.stations(); b = dict(west=-130., east=-60., south=20., north=55.); m = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); lat, lon = [np.array([s[k] for s in st], float) for k in ('lat', 'lon')]
-    cx = np.floor((lon + 130) / 70 * I.W).astype(int); cy = np.floor((m(55.) - m(lat)) / (m(55.) - m(20.)) * I.H).astype(int); ok = (cx >= 0) & (cy >= 0) & (cx < I.W) & (cy < I.H); cx, cy = cx.clip(0, I.W - 1), cy.clip(0, I.H - 1); d = dt.datetime.strptime(os.path.basename(p)[:8], '%Y%m%d').date(); t9.STEPS = T_; Y = t9.truth_steps(d, I.t0, [s['id'] for s in st]); fl = np.load(p + '/flag.npz')['flag']; o, sc, Z, mins = [], [], [], field.frame_minutes(I.hours[-1])
+    cx = np.floor((lon + 130) / 70 * I.W).astype(int); cy = np.floor((m(55.) - m(lat)) / (m(55.) - m(20.)) * I.H).astype(int); ok = (cx >= 0) & (cy >= 0) & (cx < I.W) & (cy < I.H); cx, cy = cx.clip(0, I.W - 1), cy.clip(0, I.H - 1); d = dt.datetime.strptime(os.path.basename(p)[:8], '%Y%m%d').date(); t9.STEPS = T_; Y = t9.truth_steps(d, I.t0, [s['id'] for s in st]); fl = np.load(p + '/flag.npz')['flag']; o, sc, Z, D, mins = [], [], [], {}, field.frame_minutes(I.hours[-1])
     for T in sorted(set(T_) | set(mins)):
         X = inputs(I, T); so, dz, P = picture(I, C, T, X)
         if T in mins: Z.append(cv2.GaussianBlur((so * dz).astype(np.float32), (0, 0), 1))
@@ -84,7 +95,13 @@ def rows(p, way):
         k = cR & cF & (fl[i] != 255); ob = (fl[i] == 1).astype(np.float32); s_ = np.where(k, so, 0).astype(np.float32); ob = np.where(k, ob, 0); hit = float((s_ * ob).sum()); a = [T, hit, float(s_.sum()), float(ob.sum())]
         for n in (7, 21): g = lambda q: cv2.blur(q, (n, n)); fo, oo = g(s_), g(ob); a += [float(((fo - oo) ** 2)[k].sum()), float((fo ** 2 + oo ** 2)[k].sum())]
         sc.append(a)
-    c, mt = steady(Z, mins); return np.concatenate(o), np.array(sc), np.array(c), np.array(mt), d.toordinal()
+        D[T] = cv2.GaussianBlur((so * dz).astype(np.float32), (0, 0), 1), cv2.GaussianBlur(np.where(fl[i] == 255, 0, fl[i]).astype(np.float32), (0, 0), 1.5)
+    mv = []                                                   # over 30 minutes: how the storms really went (the radars' flag), how they are drawn to go, what the motion file says (km/h)
+    for t in (150, 180, 210, 240, 270, 300):
+        ob, dr = went(D[t][1], D[t + 30][1], .3), went(D[t][0], D[t + 30][0], 5); a = np.exp(-(t - 105) / 180); v = a * I.fc + (1 - a) * I.mflow(I.pair(t + 15)[0]); k = 4.4 * .77 * 2
+        for q in ob:
+            if q in dr: b_ = slice(q[0], q[0] + 68), slice(q[1], q[1] + 68); w = D[t][0][b_] > 5; mv.append([t, *(x * k for x in ob[q]), *(x * k for x in dr[q]), *(float(v[b_][w][:, e].mean()) * 3 * k for e in (0, 1))])
+    c, mt = steady(Z, mins); return np.concatenate(o), np.array(sc), np.array(c), np.array(mt), np.array(mv, float).reshape(-1, 7), d.toordinal()
 
 
 def truth(p):
@@ -107,7 +124,7 @@ if __name__ == '__main__':
         for p in sorted(glob.glob(d + '/2*'))[k::n]:
             o = f'{out}/{way}/{os.path.basename(p)}.npz'
             if os.path.exists(o) or not os.path.exists(p + '/flag.npz'): continue
-            r, s, c, mt, day = rows(p, way); np.savez_compressed(o, rows=r, score=s, change=c, match=mt, day=day)
+            r, s, c, mt, mv, day = rows(p, way); np.savez_compressed(o, rows=r, score=s, change=c, match=mt, went=mv, day=day)
     else:
         out, part = sys.argv[2:4]; W = sys.argv[4:]; F = [f for f in sorted(os.path.basename(x) for x in glob.glob(f'{out}/{W[0]}/*.npz')) if (int(f[6:8]) == 15) == (part == 'held') and all(os.path.exists(f'{out}/{w}/{f}') for w in W)]; print(part, len(F), 'runs'); rng = np.random.default_rng(1); base = {}
         for w in W:
@@ -119,4 +136,4 @@ if __name__ == '__main__':
                     ln += f' {n} {x[0]:.4f}'
                     if w == W[0]: base[nm, n] = x
                     else: e = x - base[nm, n]; ln += f' ({e[0]:+.4f} [{np.percentile(e[1:], 2.5):+.4f},{np.percentile(e[1:], 97.5):+.4f}])'
-            c = np.concatenate([z['change'] for z in Z]); mt = np.concatenate([z['match'] for z in Z]); print(ln, f'| uneven motion km/h median {np.median(c):.1f} p90 {np.percentile(c, 90):.1f}; shape kept {mt.mean():.3f}')
+            c = np.concatenate([z['change'] for z in Z]); mt = np.concatenate([z['match'] for z in Z]); print(ln, f'| uneven motion km/h median {np.median(c):.1f} p90 {np.percentile(c, 90):.1f}; shape kept {mt.mean():.3f}'); g = np.concatenate([z['went'] for z in Z]); e = lambda i: np.hypot(g[:, i] - g[:, 1], g[:, i + 1] - g[:, 2]); print(f'         against how the storms really went, n {len(g)}: drawn off by median {np.median(e(3)):.1f} mean {e(3).mean():.1f} km/h, the motion file {np.median(e(5)):.1f} mean {e(5).mean():.1f}; real speed median {np.median(np.hypot(g[:, 1], g[:, 2])):.0f}, drawn {np.median(np.hypot(g[:, 3], g[:, 4])):.0f}, file {np.median(np.hypot(g[:, 5], g[:, 6])):.0f}')

@@ -8,7 +8,7 @@ fit. Forms: P the map's chance alone; PN with the NBM's hourly chance too, PF wi
 import sys, os, re, csv, io, json, gzip, glob, datetime as dt, numpy as np
 from scipy.optimize import minimize
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..')); import t3
-FORM = 'one'; lg = lambda p: np.log(np.clip(p, .005, .995) / (1 - np.clip(p, .005, .995))); RX = re.compile('RA|SN|DZ|PL|IC|GS|SG|GR|UP'); ST = [s['id'] for s in t3.stations()]; _F = {}
+FORM = 'P'; lg = lambda p: np.log(np.clip(p, .005, .995) / (1 - np.clip(p, .005, .995))); RX = re.compile('RA|SN|DZ|PL|IC|GS|SG|GR|UP'); ST = [s['id'] for s in t3.stations()]; _F = {}
 C = ('date', 'k', 'y', 'snow', 'sw', 'live', 'nbm', 'fall', 'pmax', 'pmean', 'pnear', 'emax', 'enear', 'w')
 
 
@@ -81,6 +81,6 @@ if __name__ == '__main__':
             for q in range(6): te = np.isin(R[:, 0], u[q::6]); p[te] = give(R[te], train(R[~te], form), form)
             Q[form] = p
         report(R, Q); c = train(R, FORM)
-        b = c['rain']; print('rain, the map half solid all hour (P = 0.3): the hour at least', round(1 / (1 + np.exp(-((b[0] + b[1]) * lg(.3) + b[-1]))), 3)); del c['snow']
+        for k, b in c.items(): print(k + ', the map half solid all hour (P = 0.3): the hour is', round(1 / (1 + np.exp(-((b[0] + b[1]) * lg(.3) + b[-1]))), 3))
         json.dump({'form': FORM, **{k: [round(float(x), 5) for x in v] for k, v in c.items()}, 'rows': len(R), 'dates': len(u)}, open(d + '/coef.json', 'w')); print(json.load(open(d + '/coef.json')))
     else: c = json.load(open(d + '/coef.json')); report(R, {'live': R[:, 5], 'one': give(R, c, c['form'])})

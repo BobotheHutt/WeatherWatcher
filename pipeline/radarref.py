@@ -76,7 +76,7 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
                     hours.append(None); continue
                 w = len(st) / 12; es = lgt(max(max(cv(win(m, 2)) - .125, 0) for m in st)) if st else 0
                 v = [lgt(sum(c) / len(c)), lgt(max(c)), w, w * es]
-                pr = later(w7['rain'], v); amts[-1] = am(pr, p, sh); pr = sh * (sum(c) / len(c)) + (1 - sh) * pr
+                pr = later(w7['rain'], v); amts[-1] = am(pr, p, sh); pr = sh * later(w7['snow'], v) + (1 - sh) * pr
                 hours.append(int(min(100, max(0, round(pr * 100))))); continue
             f = [max(cv(win(m, r)) for m in st) for r in (0, 2, 6, 12)]
             ups = [m for m in mins if (0 if k == 0 else a1) <= m < a + 60]

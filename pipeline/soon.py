@@ -22,9 +22,9 @@ For each hour H+1 to H+5 after the issue at H:mm whose steps all lie within 330 
 drawn dry (REDESIGN rule 2), in percent (255: not given, where a step of the hour has no coverage or the NBM 1-hour chance is missing):
     H+1         the covered-hour fit of RESEARCH 34 (research/t3.py, coefficients research/results/t3.json.gz)
     H+2 to H+5  RESEARCH 57 (research/onehour/, pipeline/hours.json): the map's own chance over the hour, its mean and its highest value at the
-                cell among the frames of the hour (later_hour), and, for the part of H+2 before 2 hours, the estimate the map draws within 2 cells. Rain
-                is turned into the chance of a measured 0.01 in; toward snow it is the map's chance itself, that snow is falling. A stronger
-                map never gives a lower chance. Covered where every one of those frames has a chance
+                cell among the frames of the hour (later_hour), and, for the part of H+2 before 2 hours, the estimate the map draws within 2 cells. It is
+                turned into the hour's chance by two sets of weights, joined by the share of snow: rain for a measured 0.01 in, snow for snow
+                falling (RESEARCH 53). A stronger map never gives a lower chance. Covered where every one of those frames has a chance
 (RESEARCH 36's fit, research/t3b.py, read the change to the NBM and is no longer used.) H+1:
 with their inputs as tested: the logit of the NBM 1-hour chance of the hour (the file the change to the NBM used); the largest drawn value
 over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest within 12 cells over the steps from now (H+1) or from H+1
@@ -125,7 +125,7 @@ def later_hour(a, minutes, steps):
 
 
 def hour_inputs(P, codes):
-    """P: the map's chance at the hour's frames; codes: the estimate's drawn codes at its steps before 2 hours -> the inputs of hours.json's rain, in order"""
+    """P: the map's chance at the hour's frames; codes: the estimate's drawn codes at its steps before 2 hours -> the inputs of hours.json, in order"""
     lg = [logit(P.mean(0)), logit(P.max(0))]; w = len(codes) / 12
     if not w: return lg + [0., 0.]
     from scipy.ndimage import maximum_filter
@@ -176,7 +176,7 @@ def hour_chances(t0, codes, nbm, W=None, later=None, snow=None):
             fr, st = later_hour((h['start'] - t0).total_seconds() / 60, later[0], h['steps']); P = later[1][fr].astype(np.float64)
             cov = np.isfinite(P).all(0) & (p != 255) & np.all([codes[m] > 0 for m in st], 0); x = hour_inputs(np.where(cov, P, 0), [codes[m] for m in st])
             g = lambda c: 1 / (1 + np.exp(-(sum(b * v for b, v in zip(c, x)) + c[-1])))
-            pc = g(W['hours']['rain']); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * P.mean(0)
+            pc = g(W['hours']['rain']); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * g(W['hours']['snow'])
             out[k] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
             continue
         mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)
