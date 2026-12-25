@@ -1,4 +1,4 @@
-"""Cloud forecast (pipeline/satfcst.py) against persistence, scored on later GOES-East images.
+"""Cloud forecast (research/satfcst.py) against persistence, scored on later GOES-East images.
 
 Cases: the 8th and 22nd of each month of 2025 (development) or the 15th (held out), at 04:01 and 16:01 UTC (night and day). Images are
 built as pipeline/satellite.py builds them, from the GOES-East CONUS sector only (GOES-16 to 6 April 2025, GOES-19 after), on the

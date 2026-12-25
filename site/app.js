@@ -1207,7 +1207,7 @@ async function getMeta1() {
   const meta = await VID.manifest(); VID.want(meta);
   if (S.meta && (meta.rev || meta.issued) === version()) return false;
   prepMeta(meta);
-  if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); return true; }
+  if (!S.meta || cycId(meta) === cycId(S.meta) || !S.mapReady || !OVERLAY.gl || document.hidden) { applyMeta(meta); if (S.mapReady) setTimeout(() => radarCycle(false), 0); return true; }      // whoever asked, the map takes the new data up
   stageCycle(meta); return false;
 }
 // The map's frames. Precipitation: the radar to 90 minutes and its forecast to 2 hours, then the radar handed over to the HRRR at whole
@@ -1372,7 +1372,7 @@ const OVERLAY = {
       quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
     this.gl = gl; this.map = m;
   },
-  prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); },
+  prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); else if (S.layer === 'clouds') CL.pre(gl); },
   render(gl, matrix) {
     if (!vid()) VID.stale();
     if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
@@ -1429,33 +1429,8 @@ const OVERLAY = {
     }
     return R;
   },
-  renderSat(gl, matrix, q, ga) {
-    const lv = satLevel(), texs = q.frames.map((f) => satTex(lv, f)), a = q.a;
-    let w = [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6];
-    w = w.map((x, i) => (texs[i] ? x : 0)); const sw = w[0] + w[1] + w[2] + w[3]; if (sw < 0.3) return;
-    w = w.map((x) => x / sw);
-    if (!this.sprog) this.sprog = cloudProgram(gl);
-    const P = this.sprog, U = (n) => gl.getUniformLocation(P, n), R = satRect();
-    if (this.sbufKey !== R.join()) {      // the cloud images cover the radar rectangle and a margin around it
-      const quad = (x0, x1, y0, y1) => [x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1, x0, y1, 0, 1];
-      this.sbuf = this.sbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad(R[0], R[2], R[1], R[3])), gl.STATIC_DRAW); this.sbufKey = R.join();
-    }
-    gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.sbuf);
-    const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
-    gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
-    gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
-    gl.uniformMatrix4fv(U('u_m'), false, matrix);
-    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
-    gl.uniform4f(U('u_w'), ...w); gl.uniform1f(U('u_dim'), S.theme === 'dark' ? 0.15 : 0.5); gl.uniform1f(U('u_ga'), ga);
-    gl.uniform4f(U('u_o'), ...q.frames.map((f) => (f.t - S.T) / 10));
-    gl.uniform2f(U('u_sc'), 1 / (R[2] - R[0]), 1 / (R[3] - R[1]));
-    gl.uniform1f(U('u_hp'), 0.5 / (2 * S.meta.sat.levels[lv].height));
-    const fl = satFlow(q.flow); gl.uniform1f(U('u_hf'), fl ? 1 : 0);
-    texs.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t || texs.find(Boolean)); gl.uniform1i(U('u_s' + i), i); });
-    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, fl || texs.find(Boolean)); gl.uniform1i(U('u_f'), 4);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-    gl.activeTexture(gl.TEXTURE0);
+  renderSat(gl, matrix, q, ga) {      // site/clouds.js; into the forecast hours the newest image stays
+    const A = q.frames[1], B = q.frames[2].cover ? A : q.frames[2]; CL.draw(gl, matrix, A.name, B.name, A === B ? 0 : q.a, A === B ? null : B.motion, satRect(), ga, S.theme === 'dark' ? 0.15 : 0.5);
   },
   // the snow map chosen (snow on the ground, or snowfall in the past or next 24 to 72 hours): one image, colored by the snowfall scale
   renderSnow(gl, matrix) {
@@ -1486,20 +1461,9 @@ const OVERLAY = {
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.activeTexture(gl.TEXTURE0);
   },
-  onRemove() { VID.lost(); this.gl = null; this.sprog = null; this.cvprog = null; this.nprog = null; this.nlut = null; this.sbuf = null; this.sbufKey = null; this.nbuf = null; this.nbufKey = null; SAT.tex.clear(); SAT.loading = {}; SAT.flow.clear(); },
+  onRemove() { VID.lost(); this.gl = null; this.cvprog = null; this.nprog = null; this.nlut = null; this.sbuf = null; this.sbufKey = null; this.nbuf = null; this.nbufKey = null; },
 };
 // ---- packed files in the R2 bucket: each starts with an index, read first; then only the parts needed, by range requests ----
-const DT = { idx: {}, ready: {} };
-function detailIndex(file) {
-  if (!DT.idx[file]) DT.idx[file] = (async () => {
-    const get = async (n) => new Uint8Array(await (await fetch(`${DATA}/${file}`, { cache: 'no-store', headers: { Range: `bytes=0-${n - 1}` } })).arrayBuffer());
-    let b = await get(16384); const n = +new TextDecoder().decode(b.subarray(0, 8));
-    if (!(n > 0)) throw new Error('detail index');
-    if (b.length < 8 + n) b = await get(8 + n);
-    return (DT.ready[file] = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n))));
-  })().catch((e) => { delete DT.idx[file]; throw e; });
-  return DT.idx[file];
-}
 // ---- the store's cloud cover per hour on its own grid (pipeline/store.py; meta.storemap), after the newest satellite image ----
 const SMT = { data: new Map(), loading: {}, tex: new Map(), flow: new Map(), flowLoading: {} };
 function storeHour(h, M = S.meta, sub = 'base') {        // the hour's values (one byte per cell, row 0 the grid's first row), or null while loading
@@ -1540,71 +1504,36 @@ function lccUniforms(g) {
   return [[n, RF, l0, rho(p0)], [rho(g.lat1 * r) * Math.sin(n * d), rho(p0) - rho(g.lat1 * r) * Math.cos(n * d), g.dx_m, g.dy_m]];
 }
 // ---- clouds from the GOES satellites (pipeline/satellite.py): one image per 5-minute scan, in the R2 bucket; the top half is the cloud
-// opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). Then the cloud forecast (pipeline/satfcst.py):
-// one packed file per image size, read by range requests like the 1 km radar, with the motion images -----------------------------------
-const SAT = { frames: [], nowT: 0, tex: new Map(), loading: {}, blob: {}, flow: new Map(), flowLoading: {}, cap: 8, tok: 0 };
+// opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). The hour is drawn by
+// site/clouds.js; then the forecast hours, the store's cloud cover ------------------------------------------------------------------
+const SAT = { frames: [], nowT: 0 };
 function satSetup() {
-  const sm = S.meta && S.meta.sat; SAT.frames = []; const tok = ++SAT.tok;
-  if (!sm || !Array.isArray(sm.frames) || !sm.frames.length) return;
-  const t0 = Date.parse(S.meta.issued);
-  SAT.frames = sm.frames.map((f) => ({ name: f.name, key: f.name, t: (Date.parse(f.time) - t0) / 60000, flow: null })).sort((a, b) => a.t - b.t);
+  const sm = S.meta && S.meta.sat; SAT.frames = [];
+  if (!sm || !Array.isArray(sm.frames) || !sm.frames.length) { CL.sync(null); return; }
+  const t0 = Date.parse(S.meta.issued); CL.sync(sm);
+  SAT.frames = sm.frames.map((f) => ({ name: f.name, key: f.name, t: (Date.parse(f.time) - t0) / 60000, motion: f.motion })).sort((a, b) => a.t - b.t);
+  // an image that has just come joins the loop once it is loaded (satArrived), so that the loop never waits for it
+  let n = SAT.frames.length; while (n && !CL.has(SAT.frames[n - 1].name)) n--; if (n >= 8) SAT.frames.length = n;
   SAT.nowT = SAT.frames[SAT.frames.length - 1].t;
   // then the forecast (step 6): the store's cloud cover at each whole hour from the next one to 48 hours, as the timeline's hours show it
   const SM = S.meta.storemap, hs = SM && SM.cover ? new Set(SM.hours.map(Date.parse)) : null;
   if (hs) for (let h = Math.floor(t0 / 3600e3) * 3600e3 + 3600e3; h <= t0 + MAP_HOURS * 3600e3 && hs.has(h); h += 3600e3) SAT.frames.push({ key: 'cover#' + h, cover: true, hour: h, t: (h - t0) / 60000 });
-  const k = new Set(SAT.frames.map((f) => f.key)); for (const b of Object.keys(SAT.blob)) if (!k.has(b.slice(2))) delete SAT.blob[b];
 }
-const satLevel = () => (S.level === 'national' ? 'n' : 'r');
+function satArrived() {        // every image of the hour is loaded: the ones left out until now join
+  if (!S.meta || !S.meta.sat || SAT.frames.filter((f) => !f.cover).length === S.meta.sat.frames.length) return;
+  satSetup(); if (S.layer === 'clouds') { setRange(); S.T = Math.max(S.Tmin, Math.min(S.Tmax, S.T)); refreshHeadline(); showFrame(); }
+}
 function satRect() {          // the cloud images' rectangle in Mercator units: x0, y0 (north), x1, y1
   const b = S.meta.sat.bounds || { west: COORDS[0][0], east: COORDS[1][0], north: COORDS[0][1], south: COORDS[2][1] };
   const a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
   return [a.x, a.y, c.x, c.y];
 }
-async function packed(file, name) {       // one entry of a packed file, by a range request
-  const ix = await detailIndex(file), e = ix.frames && ix.frames[name]; if (!e) throw new Error('not in ' + file);
-  const r = await fetch(`${DATA}/${file}`, { cache: 'no-store', headers: { Range: `bytes=${e[0]}-${e[0] + e[1] - 1}` } });
-  if (!r.ok) throw new Error('satellite ' + r.status);
-  let b = await r.blob(); if (r.status === 200 && b.size !== e[1]) b = b.slice(e[0], e[0] + e[1]); return b;
-}
-function satBlob(lv, f) {
-  const k = lv + '/' + f.key;
-  if (!SAT.blob[k]) SAT.blob[k] = (f.fc ? packed(S.meta.sat.fcst[lv], f.name)
-    : fetch(`${DATA}/${S.meta.sat.base}${f.name}-${lv}.webp`).then((r) => { if (!r.ok) throw new Error('satellite ' + r.status); return r.blob(); }))
-    .catch((e) => { delete SAT.blob[k]; throw e; });
-  return SAT.blob[k];
-}
-function satTex(lv, f) {             // the texture of a frame, or null while it loads (loading starts here); at most SAT.cap are kept
-  if (f.cover) return null;
-  const k = lv + '/' + f.key, gl = OVERLAY.gl; if (!gl) return null;
-  if (SAT.tex.has(k)) { const t = SAT.tex.get(k); SAT.tex.delete(k); SAT.tex.set(k, t); return t; }
-  if (!SAT.loading[k]) SAT.loading[k] = satBlob(lv, f).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
-    if (OVERLAY.gl !== gl) { bmp.close(); return; }
-    SAT.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE));
-    while (SAT.tex.size > SAT.cap) { const [o, t] = SAT.tex.entries().next().value; gl.deleteTexture(t); SAT.tex.delete(o); }
-    if (map) map.triggerRepaint();
-  }).catch(() => {}).finally(() => { delete SAT.loading[k]; });
-  return null;
-}
-function satFlow(name) {            // the motion image of the forecast run, or null (while it loads, or without a forecast)
-  const fc = S.meta && S.meta.sat && S.meta.sat.fcst, gl = OVERLAY.gl; if (!fc || !name || !gl) return null;
-  const k = fc.n + '#' + name; if (SAT.flow.has(k)) return SAT.flow.get(k);
-  if (!SAT.flowLoading[k]) SAT.flowLoading[k] = packed(fc.n, 'flow/' + name).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
-    if (OVERLAY.gl !== gl) { bmp.close(); return; }
-    if (SAT.flow.size > 10) for (const [k0, t0] of SAT.flow) { gl.deleteTexture(t0); SAT.flow.delete(k0); break; }
-    SAT.flow.set(k, texFromBitmap(gl, bmp, gl.RGB)); if (map) map.triggerRepaint();
-  }).catch(() => {}).finally(() => { delete SAT.flowLoading[k]; });
-  return null;
-}
-function satQuad(T) {                // the frames either side of T, their neighbors, the fraction of the way between the two, and the motion
+function satQuad(T) {                // the frames either side of T, their neighbors, and the share of the way between the two
   const F = SAT.frames, n = F.length; if (!n) return null;
   const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
   let i = 0; while (i < n - 2 && T > F[i + 1].t) i++;
   const A = F[i], B = at(i + 1), d = B.t - A.t;
-  return { frames: [at(i - 1), A, B, at(i + 2)], a: d > 0 ? Math.max(0, Math.min(1, (T - A.t) / d)) : 0, flow: B.flow };
-}
-function satPreload() {        // the observed hour and the first hour of the forecast, nearest the current time first
-  if (!S.meta || !S.meta.sat) return; const lv = satLevel();
-  SAT.frames.filter((f) => !f.cover).sort((a, b) => Math.abs(a.t - S.T) - Math.abs(b.t - S.T)).forEach((f) => satBlob(lv, f).catch(() => {}));
+  return { frames: [at(i - 1), A, B, at(i + 2)], a: d > 0 ? Math.max(0, Math.min(1, (T - A.t) / d)) : 0 };
 }
 // the store's cloud cover (the share of the sky; pipeline/store.py, 0 to 100, 255 no value), read smoothly between the cells (bilinear;
 // at each cell center the cell's own value, which the Worker reads there), the two hours blended in place, over the same slate shade as the satellite images
@@ -1623,22 +1552,6 @@ function coverProgram(gl) {
     }`));
   gl.linkProgram(P); if (!gl.getProgramParameter(P, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(P));
   return P;
-}
-function cloudProgram(gl) {
-  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; }, P = gl.createProgram();
-  gl.attachShader(P, sh(gl.VERTEX_SHADER, 'attribute vec2 a_p; attribute vec2 a_t; uniform mat4 u_m; uniform float u_dx; varying vec2 v_t;'
-    + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
-  gl.attachShader(P, sh(gl.FRAGMENT_SHADER, `precision highp float; varying vec2 v_t; uniform sampler2D u_s0, u_s1, u_s2, u_s3, u_f;
-    uniform vec4 u_w, u_o; uniform vec2 u_sc; uniform float u_dim, u_hp, u_hf, u_ga;
-    vec2 s(sampler2D t, vec2 p) { float y = clamp(p.y * 0.5, u_hp, 0.5 - u_hp); return vec2(texture2D(t, vec2(p.x, y)).r, texture2D(t, vec2(p.x, y + 0.5)).r); }
-    void main() {
-      vec2 v = u_hf * (texture2D(u_f, v_t).rg * 255.0 - 128.0) * 0.5 / ${2 ** 6 * 512}.0 * u_sc;     // motion per 10 minutes, in image units
-      vec2 m = u_w.x * s(u_s0, v_t + u_o.x * v) + u_w.y * s(u_s1, v_t + u_o.y * v) + u_w.z * s(u_s2, v_t + u_o.z * v) + u_w.w * s(u_s3, v_t + u_o.w * v);
-      float a = clamp(m.x, 0.0, 1.0) * mix(0.55, 0.95, m.y);
-      vec3 c = vec3(mix(0.70, 1.0, m.y), mix(0.72, 1.0, m.y), mix(0.75, 1.0, m.y));
-      gl_FragColor = u_ga * vec4(c * a + vec3(0.10, 0.13, 0.18) * u_dim * (1.0 - a), a + (1.0 - a) * u_dim);
-    }`));
-  gl.linkProgram(P); return P;
 }
 // ---- snow maps (pipeline/snowmap.py): snow on the ground (SNODAS), snowfall in the past 24 to 72 hours (NOHRSC National Snowfall
 // Analysis) and the forecast snowfall for the next 24 to 72 hours (the store's National Blend of Models snowfall with the radar part,
@@ -2176,7 +2089,7 @@ function updateLabels() {
   const a = tPos(S.Tmin), span = tPos(S.Tmax) - a, p = (nowT() - a) / span * 100, q = (tPos(Math.min(S.Tmax, RADAR_END)) - a) / span * 100;
   $('slider').style.background = `linear-gradient(90deg, var(--line2) 0 ${p}%, var(--fcst-bg) ${p}% ${q}%, var(--model-bg) ${q}% 100%)`;
 }
-function preload() { if (S.layer === 'clouds') satPreload(); }
+function preload() { if (S.layer === 'clouds') CL.load(); }
 // The loop runs on a continuous clock: S.T in minutes from the newest scan. At detail zoom the 1 km frames are morphed, so it plays as motion;
 // zoomed out, the 4.4 km frame nearest the clock is shown. The clock waits when the next 1 km frames are not loaded yet.
 const PLAY_RATE = 30 / 1000;              // minutes of weather per millisecond at 1x: the radar loop (the past hour to about 6.5 hours) in about 15 s
@@ -2204,7 +2117,7 @@ function canAdvance(T) {
   if (!map || !S.meta || S.layer === 'snow') return true;
   if (S.layer === 'clouds') {            // the two cloud images either side of T; their neighbors and the next two start loading
     const q = satQuad(T); if (!q) return true;
-    const lv = satLevel(), rd = (f) => (f.cover ? !!storeHour(f.hour, S.meta, 'cover') : !!satTex(lv, f));
+    CL.load(); const rd = (f) => (f.cover ? !!storeHour(f.hour, S.meta, 'cover') : CL.has(f.name));
     const ok = rd(q.frames[1]) && rd(q.frames[2]); rd(q.frames[0]); rd(q.frames[3]);
     const i = SAT.frames.indexOf(q.frames[3]); for (const f of SAT.frames.slice(i + 1, i + 3)) rd(f);
     return held(ok);
@@ -2243,10 +2156,11 @@ async function refreshHeadline() {
   // the time of the latest image is on the timeline; here only a warning when it is old
   $('sub').textContent = age > STALE_MIN ? `latest image ${age} minutes old` : '';
 }
+let taken = '';                         // the version of the data whose images and times the map has taken up (cycleTail)
 async function radarCycle(first) {      // the map's frames: on first load and when new data is published
   try {
     const changed = await getMeta();
-    if (!changed && !first) return;
+    if (!changed && !first && taken === version()) return;
     await cycleTail(first, changed);
   } catch (e) {
     if (!S.meta) notice('The radar service is not reachable right now. Try again in a few minutes.');
@@ -2254,7 +2168,7 @@ async function radarCycle(first) {      // the map's frames: on first load and w
 }
 async function cycleTail(first, changed) {
   {
-    satSetup(); setRange();
+    taken = version(); satSetup(); setRange();
     S.T = first ? nowT() : Math.max(S.Tmin, Math.min(S.Tmax, S.T || 0));
     notice(S.layer === 'clouds' && !SAT.frames.length ? 'The satellite images are not available right now.' : '');
     fetch(`${DATA}/${S.meta.base}motion.json`).then((x) => x.json()).then((m) => { S.motion = m; arrowsVis(); }).catch(() => {});
