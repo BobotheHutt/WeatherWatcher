@@ -3691,3 +3691,34 @@ was too high from 75% (75 to 84% verified 67%). Eleven neighboring mornings are 
 
 **A fix to the truth:** a day counts, wet or dry, only when at least 90% of its hours were reported. Before (section 25 too), a day with missing reports still counted when an hour was wet; on 2026-12-16, 22 to 01 UTC,
 few stations reported anywhere, which left mostly wet stations for that day.
+
+## 57. One calculation for the map after 2 hours and the hours (2026-12-25): passes on held-out dates
+
+**Why.** On 2026-12-25 from 16:14 to 17:08 UTC the map stood still at 16:08 while the written forecast moved on. The map after 2 hours (section 51) and the chance of the hours H+2 to H+5 (section 49) were separate fits on different inputs; the
+check that compares them (`pipeline/fieldcheck.py`) failed, took the later field out of the run, and the map's picture cannot be made without it. (The check only reports since the same day.)
+
+**Method** (`research/onehour/`). The hour's chance is made from the map's own chance P (`pipeline/field.py`): a logistic on the logits of its mean and its highest value over the hour's frames, and, for the part of H+2 before 2 hours, of the
+estimate the map draws there within 2 cells. Two sets of weights joined by the share of snow: rain for a measured 0.01 in, snow for precipitation falling at the hourly report (section 53). Weights are held at 0 or more, so a stronger map never
+gives a lower hour. The real pipeline was rerun at 64 past times. Development: 21 dates (the 8th and 22nd, January to December 2026), 42 runs, 331,412 station hours. Held out: 11 dates (the 15th), 22 runs, 173,427, scored once.
+
+| Brier score, held out | Live (sections 49, 53) | One calculation | Difference, 95% |
+|---|---|---|---|
+| All | 0.03222 | 0.03137 | [-0.00159, -0.00019] |
+| Rain | 0.02777 | 0.02735 | [-0.00110, +0.00002] |
+| Snow | 0.06386 | 0.05999 | [-0.00753, -0.00018] |
+
+At a chance of 50%, held out, live / one: CSI 0.367 / 0.386, POD 0.441 / 0.469, FAR 0.314 / 0.313, bias 0.64 / 0.68. The stated chance moves by 1.7 points on average, by more than 10 at 4% of places. Development: 0.02902 / 0.02837 [-0.00150, -0.00004]. Where the map is half solid or more over the hour, the hour was under 10% at 0.9% of rain and 0.6% of snow places, now at none; half solid all hour (P 0.3) gives at least 23% for rain and 37%
+for snow. The NBM's hourly chance as a further input scored slightly better on development dates (0.02814) and was left out: P holds it already, and it could pull the hour away from the map again. P used as the hour's chance itself is as good in snow
+but too low at the low end (5 to 10% stated, 16% observed).
+
+## 58. The motion of the map after 2 hours (2026-12-25): measured on the map as drawn, passes on held-out dates
+
+**Why.** 5 of 30 runs on 2026-12-25 were refused because storms were not where the motion takes them ("storms jump", `pipeline/radarfield.py` steady). The radar carried on and the HRRR often have a storm in different places; as the shares change, the
+drawn storm goes from the one to the other, and the motion file, the mean of the two sources' own motions, left that out.
+
+**Lining the two up before they are joined was tried first** (`research/one_place/`): the gap measured at 2 hours, both brought to one place, four settings. 42 development runs, 210 to 330 minutes: CSI 0.310 / 0.313, FSS 31 km 0.629 / 0.630, Brier
+score 0.0340 / 0.0341, the storms' movement no nearer the real one (off by 23.1 / 25.2 km/h in the mean) and no more even. Not built. The drawn storms already move at the real speed (median 35 km/h, the radars 36), so what was wrong was the motion file.
+
+**Method** (`field.drawn_motion`): between every two frames, what the sources' motion misses is measured on the frames themselves and added. A frame hidden and made again from its two neighbors (`research/drawn_motion/test.py`), mean error of what is
+drawn: development 1.027 / 0.984 [-0.057, -0.031], better in 38 of 42 runs; held out 1.047 / 1.010 [-0.049, -0.024], better in 19 of 22. Storms off the motion, 90th percentile: 25 / 16 and 25 / 18 km/h. A refused run of the day (15:58 UTC): 11 km
+off before, 3 km after (limit 8). Where and how strongly storms are drawn at each frame does not change; only how the picture goes from one frame to the next.
