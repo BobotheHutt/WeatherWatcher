@@ -802,11 +802,17 @@ def compose(dom, T, V, VID, M, places, out):
             f_ = os.path.join(out, 'store', VID, 'cover', nm + '.png')
             Image.fromarray(cgrid[q], 'L').save(f_, optimize=True); nb['cover'] += os.path.getsize(f_)
         small = cover_webp(cgrid, names, os.path.join(out, 'store', VID, 'cover'))
+        wide, nw = None, 0          # the cover beyond the store's, for the page (pipeline/cloudwide.py); without it the map's clouds end at the store's edge, and the forecast goes out all the same
+        try:
+            import cloudwide
+            wide, nw = cloudwide.make(cgrid, [dt.datetime(1970, 1, 1) + dt.timedelta(hours=hours[k]) for k in reg['hours']], g, os.path.join(out, 'store', VID, 'cover_wide.webp')); wide['file'] = f'store/{VID}/cover_wide.webp'
+        except Exception as e:
+            log(f'::warning::no cloud cover beyond the store in this version: {type(e).__name__}: {str(e)[:160]}')
         nb['snow'], snowe = snow_file(sgrid, ngrid, [hours[k] for k in reg['snow']], [hours[k] for k in reg['near']],
                                       os.path.join(out, 'store', VID, 'snow.bin'), f'store/{VID}/snow.bin')
         del sgrid, ngrid
-        regional = {'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'cover_encoding': COVER_ENC, **({'cover_webp': WEBP_ENC} if small else {}), 'snow': snowe}
-        log(dom, 'map:', len(names), 'hours,', int((cgrid[0] != 255).sum()), 'cells,', round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(small / 1e6, 1), 'MB of it for the page,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
+        regional = {'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'cover_encoding': COVER_ENC, **({'cover_webp': WEBP_ENC} if small else {}), **({'cover_wide': wide} if wide else {}), 'snow': snowe}
+        log(dom, 'map:', len(names), 'hours,', int((cgrid[0] != 255).sum()), 'cells,', round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(small / 1e6, 1), 'MB of it for the page,', round(nw / 1e6, 1), 'MB beyond the store,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
     return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
 
