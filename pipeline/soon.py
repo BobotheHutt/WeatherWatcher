@@ -22,8 +22,9 @@ For each hour H+1 to H+5 after the issue at H:mm whose steps all lie within 330 
 drawn dry (REDESIGN rule 2), in percent (255: not given, where a step of the hour has no coverage or the NBM 1-hour chance is missing):
     H+1         the covered-hour fit of RESEARCH 34 (research/t3.py, coefficients research/results/t3.json.gz)
     H+2 to H+5  RESEARCH 57 (research/onehour/, pipeline/hours.json): the map's own chance over the hour, its mean and its highest value at the
-                cell among the frames of the hour (later_hour), and, for the part of H+2 before 2 hours, the estimate the map draws there. A
-                stronger map never gives a lower chance. Covered where every one of those frames has a chance
+                cell among the frames of the hour (later_hour), and, for the part of H+2 before 2 hours, the estimate the map draws within 2 cells. Rain
+                is turned into the chance of a measured 0.01 in; toward snow it is the map's chance itself, that snow is falling. A stronger
+                map never gives a lower chance. Covered where every one of those frames has a chance
 (RESEARCH 36's fit, research/t3b.py, read the change to the NBM and is no longer used.) H+1:
 with their inputs as tested: the logit of the NBM 1-hour chance of the hour (the file the change to the NBM used); the largest drawn value
 over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest within 12 cells over the steps from now (H+1) or from H+1
@@ -31,7 +32,7 @@ over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest 
 RESEARCH 36 this changes the Brier score by 0.000005). The chance is computed at every covered cell; the Worker shows it only for an hour
 with no wet step at the place.
 Toward snow (by the NBM's share of snow) the NBM's chance is first moved to the chance that snow is falling (pipeline/snowchance.py; RESEARCH 53):
-it enters H+1's fit in place of the NBM's. H+2 to H+5 have their own weights toward snow, for the chance that it is falling.
+it enters H+1's fit in place of the NBM's. H+2 to H+5 have it through the map's chance (field.py snow_mix).
 
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
                                 compressed uint8: the steps to 120 minutes, shape (steps, 6, TILE, TILE) in the order above, the
@@ -124,12 +125,11 @@ def later_hour(a, minutes, steps):
 
 
 def hour_inputs(P, codes):
-    """P: the map's chance at the hour's frames; codes: the estimate's drawn codes at its steps before 2 hours -> the inputs of hours.json, in order"""
+    """P: the map's chance at the hour's frames; codes: the estimate's drawn codes at its steps before 2 hours -> the inputs of hours.json's rain, in order"""
     lg = [logit(P.mean(0)), logit(P.max(0))]; w = len(codes) / 12
-    if not w: return lg + [0., 0., 0.]
+    if not w: return lg + [0., 0.]
     from scipy.ndimage import maximum_filter
-    v = lambda c: logit(np.where(c > 0, (c.astype(np.float64) - 1) / 20 - .125, 0)); c = np.max(np.stack(codes), 0)      # the stored value is the chance + 0.125 (pipeline/present.py)
-    return lg + [w, w * v(c), w * v(maximum_filter(c, 2 * R + 1))]
+    c = maximum_filter(np.max(np.stack(codes), 0), 2 * R + 1); return lg + [w, w * logit(np.where(c > 0, (c.astype(np.float64) - 1) / 20 - .125, 0))]      # the stored value is the chance + 0.125 (pipeline/present.py)
 
 
 def hour_plan(t0, minutes):
@@ -152,7 +152,7 @@ def hour_chances(t0, codes, nbm, W=None, later=None, snow=None):
     """codes: {minutes: (H, W) uint8 drawn code image} for the steps to 120 minutes; nbm: {hour end (naive UTC): (H, W) uint8 percent, 255
     missing}; later: (the minutes of the map's frames after 2 hours, their chances (n, H, W), NaN where none) -> (hours (5, H, W) uint8 percent, 255 = not given;
     the plan). snow: {hour end: (chance that snow is falling, share of snow), uint8 percent}: toward snow, by its share, the NBM's chance is
-    that one before it enters H+1's fit (RESEARCH 53); H+2 to H+5 have weights of their own there"""
+    that one before it enters H+1's fit (RESEARCH 53); H+2 to H+5 have it through the map's chance"""
     from scipy.ndimage import maximum_filter
     W = W or coefficients()
     mins = sorted(codes)
@@ -176,7 +176,7 @@ def hour_chances(t0, codes, nbm, W=None, later=None, snow=None):
             fr, st = later_hour((h['start'] - t0).total_seconds() / 60, later[0], h['steps']); P = later[1][fr].astype(np.float64)
             cov = np.isfinite(P).all(0) & (p != 255) & np.all([codes[m] > 0 for m in st], 0); x = hour_inputs(np.where(cov, P, 0), [codes[m] for m in st])
             g = lambda c: 1 / (1 + np.exp(-(sum(b * v for b, v in zip(c, x)) + c[-1])))
-            pc = g(W['hours']['rain']); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * g(W['hours']['snow'])
+            pc = g(W['hours']['rain']); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * P.mean(0)
             out[k] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
             continue
         mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)

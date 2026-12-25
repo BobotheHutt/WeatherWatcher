@@ -1,11 +1,12 @@
-"""python research/onehour/batch.py OUT [WORKERS]   runs on development dates (the 8th and 22nd) and held-out dates (the 15th), May to December 2026, spread over the hours of the day -> OUT/{dev,held}/<run>.npz"""
+"""python research/onehour/batch.py OUT [WORKERS]   runs on development dates (the 8th and 22nd) and held-out dates (the 15th), May to December 2026, and for snow January to March 2026, spread over the hours of the day -> OUT/{dev,held}/<run>.npz"""
 import sys, os, time, subprocess, threading, datetime as dt
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..')); import t3
-O = sys.argv[1]; n = int(sys.argv[2]) if len(sys.argv) > 2 else 4; X = {'dev': t3.DEV + [dt.date(2026, 12, 8), dt.date(2026, 12, 22)], 'held': t3.HELD + [dt.date(2026, 12, 15)]}; J = []
-for k in range(5):
-    for part, D in X.items():
-        for i, d in enumerate(D): J.append((part, t3.issues(d)[(i * 5 + k * 5) % 12]))
-J.sort(key=lambda j: (j[0] == 'held')) if '--dev-first' in sys.argv else None; L = threading.Lock()
+O = sys.argv[1]; n = int(sys.argv[2]) if len(sys.argv) > 2 else 3; X = {'dev': t3.DEV + [dt.date(2026, 12, 8), dt.date(2026, 12, 22)], 'held': t3.HELD + [dt.date(2026, 12, 15)]}; J = []
+Y = {'dev': [dt.date(2026, 1, 8), dt.date(2026, 1, 22), dt.date(2026, 2, 8), dt.date(2026, 2, 22), dt.date(2026, 3, 8)], 'held': [dt.date(2026, 1, 15), dt.date(2026, 2, 15), dt.date(2026, 3, 15)]}
+for k in range(3):
+    for part in X:
+        for i, d in enumerate(X[part] + Y[part]): J.append((part, t3.issues(d)[(i * 5 + k * 5) % 12]))
+L = threading.Lock()
 def work():
     while True:
         with L:

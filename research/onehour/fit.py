@@ -3,11 +3,12 @@
     python research/onehour/fit.py dev  DIR          forms compared on the development dates, each date scored by a fit without it; writes DIR/coef.json (the form FORM on all development dates)
     python research/onehour/fit.py held DIR          the held-out dates, scored once with DIR/coef.json
 
-Truth, as RESEARCH 49 and 53: 0.01 in or more measured in the hour; where the NBM's types are mostly snow (share 0.5 or more), precipitation falling at the hourly report. The chance is (1 - share) x the rain fit + share x the snow fit."""
+Truth, as RESEARCH 49 and 53: 0.01 in or more measured in the hour; where the NBM's types are mostly snow (share 0.5 or more), precipitation falling at the hourly report. The chance is (1 - share) x the rain fit + share x the snow
+fit. Forms: P the map's chance alone; PN with the NBM's hourly chance too, PF with its chance of falling snow toward snow; one: rain by P, snow the map's chance itself (its mean over the hour)."""
 import sys, os, re, csv, io, json, gzip, glob, datetime as dt, numpy as np
 from scipy.optimize import minimize
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..')); import t3
-FORM = 'P'; lg = lambda p: np.log(np.clip(p, .005, .995) / (1 - np.clip(p, .005, .995))); RX = re.compile('RA|SN|DZ|PL|IC|GS|SG|GR|UP'); ST = [s['id'] for s in t3.stations()]; _F = {}
+FORM = 'one'; lg = lambda p: np.log(np.clip(p, .005, .995) / (1 - np.clip(p, .005, .995))); RX = re.compile('RA|SN|DZ|PL|IC|GS|SG|GR|UP'); ST = [s['id'] for s in t3.stations()]; _F = {}
 C = ('date', 'k', 'y', 'snow', 'sw', 'live', 'nbm', 'fall', 'pmax', 'pmean', 'pnear', 'emax', 'enear', 'w')
 
 
@@ -37,7 +38,9 @@ def rows(f):
 
 
 def design(R, form):
-    q = lambda n: R[:, C.index(n)]; w = q('w'); B = [lg(q('pmean')), lg(q('pmax'))] + ([lg(q('pnear'))] if 'n' in form else []) + ([lg(q('nbm'))] if 'N' in form else []); E = [w, w * lg(q('emax')), w * lg(q('enear'))]
+    form = 'P' if form == 'one' else form
+    q = lambda n: R[:, C.index(n)]; w = q('w'); B = [lg(q('pmean')), lg(q('pmax'))] + ([lg(q('pnear'))] if 'n' in form else []) + ([lg(q('nbm'))] if 'N' in form else []); E = [w, w * lg(q('enear'))]
+    if 'F' in form: B.append(lg((1 - q('sw')) * q('nbm') + q('sw') * q('fall')))      # the NBM's chance, toward snow its chance that snow is falling (RESEARCH 53)
     return np.column_stack([*B, *E])
 
 
@@ -47,8 +50,10 @@ def fit(X, y, up):                                            # logistic; every 
     w = minimize(f, np.zeros(Z.shape[1]), jac=True, method='L-BFGS-B', bounds=[(0, None) if u else (None, None) for u in up] + [(None, None)]).x; c = w[:-1] / s; return np.append(c, w[-1] - c @ m)
 
 
-def train(R, form): X = design(R, form); up = [True] * X.shape[1]; up[-3] = False; sn = R[:, 3] > 0; return {'rain': fit(X[~sn], R[~sn, 2], up), 'snow': fit(X[sn], R[sn, 2], up)}
-def give(R, c, form): X = design(R, form); g = lambda b: 1 / (1 + np.exp(-(X @ b[:-1] + b[-1]))); s = R[:, 4]; return (1 - s) * g(np.asarray(c['rain'])) + s * g(np.asarray(c['snow']))
+def train(R, form): X = design(R, form); up = [True] * X.shape[1]; up[-2] = False; sn = R[:, 3] > 0; return {'rain': fit(X[~sn], R[~sn, 2], up), 'snow': fit(X[sn], R[sn, 2], up)}
+def give(R, c, form):
+    if form == 'one': s = R[:, 4]; X = design(R, 'P'); b = np.asarray(c['rain']); return (1 - s) / (1 + np.exp(-(X @ b[:-1] + b[-1]))) + s * R[:, C.index('pmean')]
+    X = design(R, form); g = lambda b: 1 / (1 + np.exp(-(X @ b[:-1] + b[-1]))); s = R[:, 4]; return (1 - s) * g(np.asarray(c['rain'])) + s * g(np.asarray(c['snow']))
 def table(d): return np.concatenate([rows(f) for f in sorted(glob.glob(d + '/2???????????.npz'))])
 
 
@@ -71,9 +76,11 @@ if __name__ == '__main__':
     part, d = sys.argv[1:3]; R = table(f'{d}/{part}'); print(part, len(R), 'rows', len(np.unique(R[:, 0])), 'dates')
     if part == 'dev':
         u = np.unique(R[:, 0]); Q = {'live': R[:, 5], 'P itself': R[:, 9]}
-        for form in ('P', 'Pn', 'PN', 'PnN'):
+        for form in ('one', 'P', 'PN', 'PF'):
             p = np.zeros(len(R))
             for q in range(6): te = np.isin(R[:, 0], u[q::6]); p[te] = give(R[te], train(R[~te], form), form)
             Q[form] = p
-        report(R, Q); c = train(R, FORM); json.dump({'form': FORM, **{k: [round(float(x), 5) for x in v] for k, v in c.items()}, 'rows': len(R), 'dates': len(u)}, open(d + '/coef.json', 'w')); print(json.load(open(d + '/coef.json')))
+        report(R, Q); c = train(R, FORM)
+        b = c['rain']; print('rain, the map half solid all hour (P = 0.3): the hour at least', round(1 / (1 + np.exp(-((b[0] + b[1]) * lg(.3) + b[-1]))), 3)); del c['snow']
+        json.dump({'form': FORM, **{k: [round(float(x), 5) for x in v] for k, v in c.items()}, 'rows': len(R), 'dates': len(u)}, open(d + '/coef.json', 'w')); print(json.load(open(d + '/coef.json')))
     else: c = json.load(open(d + '/coef.json')); report(R, {'live': R[:, 5], 'one': give(R, c, c['form'])})
