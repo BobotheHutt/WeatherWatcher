@@ -162,7 +162,7 @@ function setup(gl) {
     const c = map.getCanvas(), w = c.clientWidth || c.width, h = c.clientHeight || c.height, dx = world(), at = (x, y) => { const m = M.fromLngLat(map.unproject([x, y])); return [m.x - dx, m.y]; }, tilt = map.getPitch() || map.getBearing(), q = (tilt ? [[0, 0], [w, 0], [0, h], [w, h]] : [[0, 0], [w, h]]).map((p) => at(...p)); let x0 = Math.min(...q.map((p) => p[0])), x1 = Math.max(...q.map((p) => p[0])), y0 = Math.min(...q.map((p) => p[1])), y1 = Math.max(...q.map((p) => p[1]));
     if (tilt) { x0 = Math.max(x0, A.x - 0.01); x1 = Math.max(x0 + 1e-6, Math.min(x1, B.x + 0.01)); y0 = Math.max(y0, A.y - 0.01); y1 = Math.max(y0 + 1e-6, Math.min(y1, B.y + 0.01)); } const [sx, sy] = J.I.size; return { w, h, V: [(x0 - A.x) / W * sx, (y0 - A.y) / H * sy, (x1 - x0) / W * sx, (y1 - y0) / H * sy], box: tilt ? [x0 + dx, y0, x1 - x0, y1 - y0] : null };
   }
-  return { gl, tex, plain, room, soften, sharpen, free, setLut, reset,
+  return { gl, tex, plain, flat, room, soften, sharpen, free, setLut, reset,
     radar(Rs) {                 // the radar at the moment shown into its own picture (O): the values first, no finer than two points a cell, then the colors. Rs: the runs drawn, each with its share
       const { w: cw, h: ch, V, box } = area(), w = Math.max(16, Math.round(cw * detail)), h = Math.max(16, Math.round(ch * detail)), f = Math.min(1, 2 * V[2] / w), w2 = Math.max(16, Math.ceil(w * f)), h2 = Math.max(16, Math.ceil(h * f)), z = map.getZoom(); O.box = box; flat();
       if (O.w !== w || O.h !== h) { if (O.t) gl.deleteTexture(O.t); O.t = tex(D2, gl.LINEAR); gl.texStorage2D(D2, 1, gl.RGBA8, O.w = w, O.h = h); gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, D2, O.t, 0); } gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -221,9 +221,9 @@ return {
     mid = null; if (!J || !G) return; still = null; taking = topmost() && !map.isMoving(); if (!taking) { mat = m; if (drawn) G.put(null); G.arrows(m); return; }
     G.keep('under'); G.wipe(); mat = Float64Array.from(m);
   },
-  // the same for another layer that moves (the clouds): draw(gl, matrix) draws it on the canvas. prepare(gl) comes before each picture drawn without the map
+  // the same for another layer that moves (the clouds): draw(gl, matrix) draws it on the canvas, over the map's water whether the map stands still or not (flat: the water is in the depth buffer). prepare(gl) comes before each picture drawn without the map
   between(gl, m, draw, prepare) {
-    ready(gl); still = null; taking = topmost() && !map.isMoving(); mid = null; if (!taking) { draw(gl, m); return; } mid = draw; before_ = prepare; G.keep('under'); G.wipe(); mat = Float64Array.from(m);
+    ready(gl); still = null; taking = topmost() && !map.isMoving(); mid = null; if (!taking) { G.flat(); draw(gl, m); return; } mid = draw; before_ = prepare; G.keep('under'); G.wipe(); mat = Float64Array.from(m);
   },
   // draw() on a smaller picture (scale: its points each way as a share of the canvas's), stretched over the canvas
   smaller(gl, scale, draw) { G.small(scale, draw); },
