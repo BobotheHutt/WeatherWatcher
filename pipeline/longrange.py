@@ -25,7 +25,7 @@ The blend is the method chosen and tested in docs/RESEARCH.md section 4, with th
 L is the time after t0 in hours. In the research, t0 was a whole hour; here it is the time of the newest scan, and the model's "now"
 is the field nearest to it (up to 30 minutes away). Outside the HRRR domain the model frames show no coverage.
 """
-import os, math, datetime as dt, urllib.request
+import os, math, datetime as dt, urllib.request, concurrent.futures as cf
 import numpy as np, cv2
 from PIL import Image
 
@@ -65,13 +65,17 @@ def hrrr_url(run, fh, base=HRRR):
 _src = {}
 def source(run, fh):
     """(url, .idx lines) of a published file: the AWS copy, else NOMADS (in the AWS copy, the 23 UTC run's files written after midnight
-    arrive about 50 minutes late every night; NOMADS has them within minutes); None if neither has it yet"""
+    arrive about 50 minutes late every night; NOMADS has them within minutes); None if neither has it yet. The whole file has to be there, by the
+    four characters every GRIB file ends with: NOMADS lists a file up to about half a minute before it can be read"""
     k = (run, fh)
     if k not in _src:
         for base in (HRRR, HRRR_NOMADS):
             url = hrrr_url(run, fh, base)
             try:
-                _src[k] = (url, http(url + '.idx').decode().splitlines()); break
+                idx = http(url + '.idx').decode().splitlines()
+                if http(url, ('', 4)) != b'7777':            # the last four bytes
+                    continue
+                _src[k] = (url, idx); break
             except Exception:
                 continue
         else:
@@ -173,13 +177,15 @@ def published(run, fh):
 
 
 def pick_run(t0, valid_hours):
-    """the newest HRRR run (started 1 to 3 hours before t0) that has every field needed; (run, {valid: forecast hour})"""
+    """the newest HRRR run (started 1 to 3 hours before t0) that has every hour needed; (run, {valid: forecast hour}). Every one is looked for: a
+    run's hours do not come out in order (2026-12-24, the 14 UTC run: hour 7 came 38 minutes after hour 8, and six radar runs had no map after 2 hours)"""
     base = t0.replace(minute=0, second=0, microsecond=0)
     for back in (1, 2, 3):
         run = base - dt.timedelta(hours=back)
         fhs = {v: int((v - run).total_seconds() // 3600) for v in valid_hours}
-        if published(run, max(fhs.values())) and published(run, min(fhs.values())):
-            return run, fhs
+        with cf.ThreadPoolExecutor(6) as ex:
+            if all(ex.map(lambda fh: published(run, fh), sorted(set(fhs.values()), reverse=True))):
+                return run, fhs
     return None, None
 
 
@@ -263,7 +269,7 @@ def build(out_dir, t0, cur, cov0, flow, maps, extrap_at, snow=None, hail=None, c
     try:
         if not MODEL_HOURS:
             raise RuntimeError('off since docs/REDESIGN.md step 6')
-        run, fhs = pick_run(t0, [now_h] + valid)
+        run, fhs = pick_run(t0, [now_h, first - dt.timedelta(hours=1)] + valid)
         if run is None:
             raise RuntimeError('no HRRR run with the fields needed')
         H0 = refc(run, fhs[now_h])
