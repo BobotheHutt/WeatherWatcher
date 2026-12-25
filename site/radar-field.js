@@ -5,7 +5,7 @@
 // The written forecast of a place is read from this same picture (place.bin; worker/index.js placePart), and so is what a tapped spot says.
 const VR = (() => {
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2DArray; precision highp usampler2DArray; precision highp sampler3D;\n';
-let J = null, OLD = null, NEW = null, want = null, G = null, bad = '', retry = 0, T = 0, still = null, taking = false, drawn = false, mat = null, timer = 0, lutKey = '', ARROWS = null, fadeAt = 0;
+let J = null, OLD = null, NEW = null, want = null, G = null, bad = '', retry = 0, T = 0, still = null, taking = false, drawn = false, mat = null, before_ = null, timer = 0, lutKey = '', ARROWS = null, fadeAt = 0, mid = null;
 const again = (ms) => { if (!timer) timer = setTimeout(() => { timer = 0; if (map && S.layer === 'precip' && !S.playing) VR.show(); }, ms); };      // while the loop plays it draws anyway
 const vt = (t, R = J) => clamp(t + (S.meta ? (Date.parse(S.meta.issued) - Date.parse(R.I.issued)) / 60e3 : 0), R.I.t[0], R.I.t[R.I.t.length - 1]);      // the run's minutes at the map's minute t
 // Phones have little memory (their browsers close a page that takes too much), so there, and only there, the images of a run are opened a few at a time, and when a new run comes the 1 km detail of the one shown is
@@ -153,7 +153,7 @@ function setup(gl) {
     const [a, b] = Q, u = P4.u, I = R.I; gl.bindFramebuffer(gl.FRAMEBUFFER, R.SC.f); gl.viewport(0, 0, w2, h2); gl.disable(gl.BLEND); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(P4.p); bind(u.u_d0, 0, D2, a.d); bind(u.u_e0, 1, D2, a.e); bind(u.u_d1, 2, D2, b.d); bind(u.u_e1, 3, D2, b.e); bind(u.u_M, 4, D3, R.X.M);
     gl.uniform4f(u.u_view, ...V); gl.uniform4f(u.u_v0, ...a.V); gl.uniform4f(u.u_v1, ...b.V); gl.uniform2f(u.u_size, ...I.size); gl.uniform4f(u.u_t, a.T - t, b.T - t, clamp((t - a.T) / Math.max(1e-6, b.T - a.T), 0, 1), ((t - I.mt[0]) / I.mt[1] + 0.5) / I.mt[2]); squares(R, u, V, a.T, b.T); return true;
   }
-  const O = { t: null, f: gl.createFramebuffer(), w: 0, h: 0, box: null }, L = {}, px = new Uint8Array(4), one = slot(1, 1), ic = document.createElement('canvas'); ic.width = ic.height = 64;
+  const Z = { t: null, f: null, w: 0, h: 0 }, O = { t: null, f: gl.createFramebuffer(), w: 0, h: 0, box: null }, L = {}, px = new Uint8Array(4), one = slot(1, 1), ic = document.createElement('canvas'); ic.width = ic.height = 64;
   { const x = ic.getContext('2d'); x.scale(64 / 48, 64 / 48); x.fillStyle = '#fff'; x.strokeStyle = 'rgba(0,0,0,.85)'; x.lineWidth = 2.5; x.lineJoin = 'round'; x.beginPath(); [[24, 3], [37, 22], [28, 22], [28, 45], [20, 45], [20, 22], [11, 22]].forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...p)); x.closePath(); x.stroke(); x.fill(); }
   const arrow = tex(D2, gl.LINEAR); plain(); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(D2, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ic); gl.generateMipmap(D2); gl.texParameteri(D2, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); plain(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); let abuf = null, akey = null;
   const world = () => Math.round((map.getCenter().lng + 95) / 360);
@@ -181,6 +181,9 @@ function setup(gl) {
       const u = Y.u, c = gl.canvas, I = J.I, lb = gl.getAttribLocation(Y.p, 'b'); gl.useProgram(Y.p); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, abuf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0); gl.enableVertexAttribArray(lb); gl.vertexAttribPointer(lb, 4, gl.FLOAT, false, 32, 16);
       gl.uniformMatrix4fv(u.u_m, false, m); gl.uniform1f(u.u_dx, world()); gl.uniform1f(u.u_t, ((T - I.mt[0]) / I.mt[1] + 0.5) / I.mt[2]); gl.uniform2f(u.u_px, 14.5 / (c.clientWidth || c.width), 14.5 / (c.clientHeight || c.height)); bind(u.u_v, 1, D3, J.X.M); bind(u.u_s, 0, D2, arrow);
       flat(); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, abuf.n); gl.disableVertexAttribArray(lb); gl.activeTexture(gl.TEXTURE0); },
+    small(scale, draw) {
+      const w = Math.max(16, Math.round(gl.canvas.width * scale)), h = Math.max(16, Math.round(gl.canvas.height * scale)); if (Z.w !== w || Z.h !== h) { if (Z.t) gl.deleteTexture(Z.t); Z.f = Z.f || gl.createFramebuffer(); Z.t = tex(D2, gl.LINEAR); gl.texStorage2D(D2, 1, gl.RGBA8, Z.w = w, Z.h = h); gl.bindFramebuffer(gl.FRAMEBUFFER, Z.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, D2, Z.t, 0); }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, Z.f); gl.viewport(0, 0, w, h); flat(); gl.clear(gl.COLOR_BUFFER_BIT); draw(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.canvas.width, gl.canvas.height); this.put(Z.t); },
     wipe() { flat(); gl.clear(gl.COLOR_BUFFER_BIT); }, L,
     keep(k) { gl.activeTexture(gl.TEXTURE0); L[k] = L[k] || tex(D2, gl.NEAREST); gl.bindTexture(D2, L[k]); const w = gl.canvas.width, h = gl.canvas.height; if (L[k].w === w && L[k].h === h) gl.copyTexSubImage2D(D2, 0, 0, 0, 0, 0, w, h); else { gl.copyTexImage2D(D2, 0, gl.RGBA, 0, 0, w, h, 0); L[k].w = w; L[k].h = h; } return L[k]; },
     cell(lat, lon) { const c = M.fromLngLat([lon, lat]), [sx, sy] = J.I.size, x = Math.floor((c.x - A.x) / W * sx), y = Math.floor((c.y - A.y) / H * sy); return x < 0 || y < 0 || x >= sx || y >= sy ? null : [x, y]; },
@@ -188,6 +191,11 @@ function setup(gl) {
 }
 // the pace of the pictures while it plays; where the graphics chip cannot keep up, the storms are drawn on fewer points, and stay so
 function timing() { const now = performance.now(), dt = now - before; before = now; if (!S.playing) { count = 0; return; } if (dt > 200) return; pace += (dt - pace) * 0.08; if (detail === 1 && ++count > 90 && pace > 28) detail = 0.7; }
+
+function ready(gl) { if (G && G.gl === gl) return; G = setup(gl); lutKey = ''; still = null; gl.canvas.addEventListener('webglcontextlost', () => { G = null; still = null; for (const R of [J, OLD, NEW]) if (R) { R.gone = true; R.X = null; } J = OLD = NEW = null; }, { once: true }); }
+const topmost = () => { const o = map.getLayersOrder(), yes = o[o.length - 1] === 'radar-top'; if (!yes && map.getLayer('radar-top')) setTimeout(() => map.getLayer('radar-top') && map.moveLayer('radar-top'), 0); return yes; };
+// what moves, between what is under it and what is over it: the radar and its arrows, or another layer's own drawing (between)
+function together(gl) { G.wipe(); G.put(G.L.under); if (mid) mid(gl, mat); else { if (drawn) G.put(null); G.arrows(mat); } G.put(G.L.over); }
 
 // ---- what app.js calls
 return {
@@ -204,22 +212,28 @@ return {
   // The map draws itself only when it changes. While it stands still, what is under the radar and what is over it (names, alert outlines, arrows) are kept as two pictures, and each picture of
   // the loop is those two with the radar between them (show). While the map moves, the radar is drawn within the map as any layer.
   pre(gl, m) {                 // before the map draws: what has come onto the graphics chip, then the radar into its own picture. Playing or not, a picture is wanted
-    if (bad) return; if (!J || !J.I) { seek(); return; } mat = m; if (!G || G.gl !== gl) { G = setup(gl); lutKey = ''; still = null; gl.canvas.addEventListener('webglcontextlost', () => { G = null; still = null; for (const R of [J, OLD, NEW]) if (R) { R.gone = true; R.X = null; } J = OLD = NEW = null; }, { once: true }); }
+    if (bad) return; if (!J || !J.I) { seek(); return; } mat = m; ready(gl);
     const lk = S.theme + S.palette; if (lk !== lutKey) { lutKey = lk; G.setLut(); } for (const R of new Set([J, NEW])) if (R && R.I) R.up(R === J && !drawn ? 12 : 2); follow(); timing(); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     let more = [J, NEW].some((R) => R && R.uploads.length); if (!can()) { drawn = false; again(more ? 0 : 60); return; } const now = performance.now(), f = OLD ? clamp((now - fadeAt) / FADE, 0, 1) : 1; if (f >= 1 && OLD) { OLD.drop(); OLD = null; } if (PHONE && J && !OLD && NEW !== J) J.go();
     J.sharp.forEach((x, i) => { if (x < J.sharpTo[i]) { J.sharp[i] = Math.min(1, x + 1 / 24); more = true; } else if (x > J.sharpTo[i]) { J.sharp[i] = Math.max(0, x - 1 / 12); more = true; } }); T = vt(S.T); G.radar(OLD ? [[OLD, 1 - f], [J, f]] : [[J, 1]]); drawn = true; if (OLD || more) again(16); else if (NEW) again(100);
   },
   render(gl, m) {              // in the map's own drawing, under the names
-    if (!J || !G) return; still = null; const o = map.getLayersOrder(), last_ = o[o.length - 1] === 'radar-top'; if (!last_ && map.getLayer('radar-top')) setTimeout(() => map.getLayer('radar-top') && map.moveLayer('radar-top'), 0); taking = last_ && !map.isMoving(); if (!taking) { mat = m; if (drawn) G.put(null); G.arrows(m); return; }
+    mid = null; if (!J || !G) return; still = null; taking = topmost() && !map.isMoving(); if (!taking) { mat = m; if (drawn) G.put(null); G.arrows(m); return; }
     G.keep('under'); G.wipe(); mat = Float64Array.from(m);
   },
+  // the same for another layer that moves (the clouds): draw(gl, matrix) draws it on the canvas. prepare(gl) comes before each picture drawn without the map
+  between(gl, m, draw, prepare) {
+    ready(gl); still = null; taking = topmost() && !map.isMoving(); mid = null; if (!taking) { draw(gl, m); return; } mid = draw; before_ = prepare; G.keep('under'); G.wipe(); mat = Float64Array.from(m);
+  },
+  // draw() on a smaller picture (scale: its points each way as a share of the canvas's), stretched over the canvas
+  smaller(gl, scale, draw) { G.small(scale, draw); },
   top: { id: 'radar-top', type: 'custom', renderingMode: '2d', render(gl) {        // after everything else: what was drawn over the radar is kept, then all three are put together
-    if (!taking || !G) return; taking = false; G.keep('over'); G.wipe(); G.put(G.L.under, ...(drawn ? [null] : [])); G.arrows(mat); G.put(G.L.over); still = [gl.canvas.width, gl.canvas.height];
+    if (!taking || !G) return; taking = false; G.keep('over'); together(gl); still = [gl.canvas.width, gl.canvas.height];
   } },
-  stale() { still = null; },     // another layer was drawn
+  stale() { still = null; mid = null; },     // another layer is to be drawn
   show() {                     // the moment S.T on the map: without the map drawing itself when it stands still
     if (!map) return; if (!G || !still || map.isMoving() || map._frameRequest) { map.triggerRepaint(); return; } const gl = G.gl, c = gl.canvas; if (still[0] !== c.width || still[1] !== c.height || gl.isContextLost()) { map.triggerRepaint(); return; }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.pre(gl, mat); if (!G) return; G.wipe(); G.put(G.L.under, ...(drawn ? [null] : [])); G.arrows(mat); G.put(G.L.over); const p = map.painter; p.context.setDirty(); p.setBaseState();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (mid) before_(gl); else this.pre(gl, mat); if (!G) return; together(gl); const p = map.painter; p.context.setDirty(); p.setBaseState();
   },
   lost() { still = null; lutKey = ''; },      // the map's style was replaced: what is on the graphics chip stays
   // what falls at a place at the moment shown: '' when it is not known yet. On the written forecast's own steps (every 5 minutes from now to 2 hours) the very byte that is read there; between them, and in the past
