@@ -1397,8 +1397,9 @@ const OVERLAY = {
     const A = q.frames[1], B = q.frames[2], a = q.a;
     // the forecast hours: the store's cloud cover; from the newest image to the first hour, the image fades into the cover
     const gc = A.cover ? 1 : B.cover ? a : 0;
-    if (gc < 1) this.renderSat(gl, matrix, q, 1 - gc);
-    if (gc > 0) CL.cover(gl, matrix, A.cover ? q.frames : [B, B, B, B], A.cover ? a : 0, satRect(), gc, S.theme === 'dark' ? 0.15 : 0.5);
+    const last = gc > 0 ? SAT.frames.filter((f) => !f.cover).pop() : null, own = last && CL.ahead(last.name) ? { name: last.name, hours: (S.T - last.t) / 60, rest: 1 - gc } : null;       // our own forecast over water starts from the newest image
+    if (gc < 1 && !own) this.renderSat(gl, matrix, q, 1 - gc);
+    if (gc > 0) CL.cover(gl, matrix, A.cover ? q.frames : [B, B, B, B], A.cover ? a : 0, satRect(), own ? 1 : gc, S.theme === 'dark' ? 0.15 : 0.5, own);
   },
   renderSat(gl, matrix, q, ga) {      // site/clouds.js; into the forecast hours the newest image stays
     const A = q.frames[1], B = q.frames[2].cover ? A : q.frames[2]; CL.draw(gl, matrix, A.name, B.name, A === B ? 0 : q.a, A === B ? null : B.motion, satRect(), ga, S.theme === 'dark' ? 0.15 : 0.5);

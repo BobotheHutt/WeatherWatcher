@@ -323,7 +323,7 @@ jobs:
           for n in $(grep -oE '[0-9]{12}-[nmr]\.webp' "$RUNNER_TEMP/haves.txt"); do
             if [ "${n%%-*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/$n" --only-show-errors || true; fi
           done
-          for n in $(grep -oE '[0-9]{12}_[0-9]{12}\.bin' "$RUNNER_TEMP/havesm.txt"); do
+          for n in $(grep -oE '[0-9]{12}_[0-9]{12}a?\.bin' "$RUNNER_TEMP/havesm.txt"); do
             if [ "${n%%_*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/mo/$n" --only-show-errors || true; fi
           done
 
