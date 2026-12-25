@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cloud test</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+:root { color-scheme: dark; --bg: #12161d; --panel: #1b212b; --line: #354050; --ink: #eef3f8; --soft: #a9b6c4; --on: #5fb0ff; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+#map { position: fixed; inset: 0; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+#map canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.box { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#info { top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); padding: 10px 14px; max-width: min(330px, calc(100vw - 76px)); }
+h1 { font-size: 17px; margin: 0; } #info p { margin: 2px 0 0; font-size: 14px; color: var(--soft); } #info p b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+#side { top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); display: grid; overflow: hidden; }
+button { font: 600 16px system-ui, sans-serif; color: var(--ink); background: none; border: 0; min-width: 44px; height: 44px; cursor: pointer; border-radius: 9px; }
+#side button + button { border-top: 1px solid var(--line); border-radius: 0; }
+button:hover { background: #263040; } button:focus-visible, input:focus-visible { outline: 3px solid var(--on); outline-offset: -3px; }
+#bar { left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom)); width: min(820px, calc(100vw - 20px)); padding: 8px 12px 10px; }
+.row { display: flex; align-items: center; gap: 8px; } .row + .row { margin-top: 2px; flex-wrap: wrap; }
+#bar button { border: 1px solid var(--line); } .ab { font-size: 15px; padding: 0 14px; } .ab[aria-pressed="true"] { background: #24507a; } #play { width: 52px; } #speed { width: 52px; }
+#track { flex: 1; position: relative; height: 44px; } #time { width: 100%; height: 44px; margin: 0; accent-color: var(--on); cursor: pointer; }
+#nowmark { position: absolute; top: 3px; width: 2px; height: 9px; background: var(--ink); pointer-events: none; }
+#clock { width: 132px; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.2; } #clock b, #clock span { display: block; } #clock span { font-size: 14px; color: var(--soft); }
+label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding-right: 14px; font-size: 15px; cursor: pointer; } label input { width: 20px; height: 20px; accent-color: var(--on); margin: 0; }
+#wait { left: 50%; top: 45%; transform: translate(-50%, -50%); padding: 12px 18px; max-width: calc(100vw - 40px); text-align: center; }
+#spot { padding: 8px 12px; font-size: 15px; pointer-events: none; transform: translate(-50%, calc(-100% - 14px)); white-space: nowrap; }
+[hidden] { display: none !important; }
+@media (max-width: 560px) { #clock { width: 96px; font-size: 14px; } #clock span { font-size: 13px; } .row { gap: 6px; } #bar { padding: 6px 8px 8px; } }
+</style>
+</head>
+<body>
+<div id="map" aria-label="Cloud map"><canvas id="base"></canvas><canvas id="gl"></canvas><canvas id="top"></canvas></div>
+<section id="info" class="box"><h1>Cloud test</h1><p id="run">One saved hour</p><p id="perf" aria-live="off"></p></section>
+<div id="side" class="box"><button id="in" aria-label="Zoom in">+</button><button id="out" aria-label="Zoom out">&minus;</button><button id="us" aria-label="Whole country">US</button></div>
+<div id="wait" class="box" role="status">Loading the loop</div>
+<div id="bar" class="box">
+  <div class="row"><button id="play" aria-label="Play">&#9654;</button><button id="speed" aria-label="Playback speed 1 times">1&times;</button><div id="track"><input id="time" type="range" step="0.1" aria-label="Time"></div><div id="clock"><b>-</b><span></span></div></div>
+  <div class="row"><button id="old" class="ab" aria-pressed="false">Today's clouds</button><button id="new" class="ab" aria-pressed="true">New clouds</button></div>
+</div>
+<script src="cloud.js?v=1"></script>
+</body>
+</html>
