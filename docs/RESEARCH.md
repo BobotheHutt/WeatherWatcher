@@ -3725,13 +3725,11 @@ off before, 3 km after (limit 8). Where and how strongly storms are drawn at eac
 
 ## 59. Hawaii: what there is for a radar map (2026-12-25, a first look; two to five days, not a held-out test)
 
-- **NOAA's combined radar (MRMS HAWAII) does not show the rain.** Of 43 routine airport reports with precipitation (5 days, every 4 hours), an echo of 10 dBZ within about 10 km in 0% (cleaned) and 2% (raw). The same count: Alaska 29% and 30% (682 reports),
-  the lower 48 (four states) 89% and 92%; Puerto Rico had no rain to count. The feed says "covered, nothing falling", so it must not be drawn there. (`research/hawaii/sees.py`)
-- **The four radars themselves do.** One scan each from the Level II files (`unidata-nexrad-level2`: PHMO, PHKM, PHKI, PHWA, about 300 scans a day each), nearest radar, 2026-12-24 and 25: with rain reported (52) an echo near in 85%, one that is rain by the
-  correlation coefficient in 79%, median strongest 28 dBZ; without (48) 71%, 60%, 14 dBZ. (`own.py`) So a picture of Hawaii has to be put together from the radars directly.
+**Corrected the same day.** The first version of this section said that NOAA's combined radar for Hawaii shows nothing. That was a fault in the scripts: its grid is 0.005 degrees, the other regions' 0.01, and open sea was read in place of the islands.
+
+- **NOAA's combined radar (MRMS HAWAII: the products the lower 48 uses, every 2 minutes) sees the rain.** Routine airport reports with precipitation (5 days, every 4 hours, 43): an echo of 10 dBZ within about 10 km at 77% (cleaned) and 93% (raw); without (286) 28% and 86%.
+  The same count: Alaska 29% (682 reports), the lower 48 (four states) 89%; Puerto Rico had no rain to count. (`research/hawaii/sees.py`)
+- **The Weather Service's products of the four radars, put together ourselves, do no better.** The same reports, within 3 km, rain reported / none: the rain rate of 0.1 mm/h (DPR, `official.py`) 52% / 2% (2026-12-24 and 25) and 25% / 9% (2026-11-08); NOAA's combined
+  radar, 10 dBZ (`both.py`) 50% / 2% and 22% / 7%. So the combined radar is the source: the same files and code as the lower 48. What both miss is mostly drizzle. For Alaska the radars' own products are still to be compared.
 - **The estimate where no radar sees.** RRFS: every hour, 2.5 km over Hawaii and Puerto Rico, 3 km over Alaska, 15-minute steps, out after about 1.4 hours; NOMADS keeps two days and there is no archive found. Against the airports, 2 to 6 hours ahead (15 runs, 648
   pairs, rain at 9%), telling rain from dry (0.5 none, 1 perfect): RRFS echo within 10 km 0.67, GFS 0.78, the NBM's hourly chance 0.71. Too few to choose by. (`first.py`, `models.py`)
-- **Where the data is meant to come from.** NOAA's own MRMS server has the same file as the cloud copy, and the Hawaii map of radar.weather.gov (`hawaii_bref_qcd`) is as empty; its single-radar layers are not. The Weather Service's finished products of each radar
-  (NEXRAD Level III, `unidata-nexrad-level3`, about 320 a day a radar, kept since June 2026 at least) are the source to use: the echo (N0B), rain or not (N0H, HHC) and the rain rate (DPR), with the Weather Service's own cleanup. Also for Alaska's seven radars and
-  Puerto Rico's. Against the airports (`official.py`), rain reported / none reported, within 3 km: a rain rate of 0.1 mm/h 52% / 2% (2026-12-24 and 25, 52 and 42 reports) and 25% / 9% (2026-11-08, 40 and 43); an echo of 10 dBZ 60% / 21% and 30% / 28%. What is
-  missed is mostly drizzle. Iowa State's composite of the four radars (HICOMP) is live every 5 minutes; no archive of it was found.

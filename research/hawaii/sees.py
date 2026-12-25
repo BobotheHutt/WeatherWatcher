@@ -17,7 +17,7 @@ def grid(r, p, t):
     import pygrib
     for d in (0, 1, 2, 3):
         u = t + dt.timedelta(minutes=d); K = re.findall(r'<Key>([^<]+)</Key>', s3(f'{MR}?list-type=2&max-keys=2&prefix={r}/{p}/{u:%Y%m%d}/MRMS_{p}_{u:%Y%m%d-%H%M}').decode())
-        if K: m = pygrib.fromstring(gzip.decompress(s3(MR + K[0]))); return np.asarray(m.values, np.float32), m.latitudeOfFirstGridPointInDegrees, (m.longitudeOfFirstGridPointInDegrees + 180) % 360 - 180
+        if K: m = pygrib.fromstring(gzip.decompress(s3(MR + K[0]))); return np.asarray(m.values, np.float32), m.latitudeOfFirstGridPointInDegrees, (m.longitudeOfFirstGridPointInDegrees + 180) % 360 - 180, m.iDirectionIncrementInDegrees      # Hawaii's is 0.005, the others 0.01
 
 
 def main(end, n, only=None):
@@ -35,9 +35,9 @@ def main(end, n, only=None):
             for (s, h), (_, w) in W.items():
                 g = G.get((p, h))
                 if g is None: continue
-                v, la, lo = g; i, j = round((la - st[s][1]) / .01), round((st[s][0] - lo) / .01)
-                if not (10 <= i < v.shape[0] - 10 and 10 <= j < v.shape[1] - 10) or v[i, j] <= -998: continue
-                (wet if w else dry).append(v[i - 10:i + 11, j - 10:j + 11].max() >= 10)
+                v, la, lo, q = g; n = round(.1 / q); i, j = round((la - st[s][1]) / q), round((st[s][0] - lo) / q)
+                if not (n <= i < v.shape[0] - n and n <= j < v.shape[1] - n) or v[i, j] <= -998: continue
+                (wet if w else dry).append(v[i - n:i + n + 1, j - n:j + n + 1].max() >= 10)
             print(f"{r:7s} {'cleaned' if 'QC' in p else 'raw':8s} reports with precipitation {len(wet):4d}: echo near {100 * np.mean(wet) if wet else float('nan'):3.0f}% | without {len(dry):5d}: echo near {100 * np.mean(dry) if dry else float('nan'):3.0f}%", flush=True)
 
 

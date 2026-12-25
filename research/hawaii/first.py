@@ -41,7 +41,7 @@ def flag(t):
             try: b = s3(f'{MR}HAWAII/{p}/{u:%Y%m%d}/MRMS_{p}_{u:%Y%m%d-%H%M}00.grib2.gz'); break
             except Exception: b = None
         if b is None: return None
-        m = pygrib.fromstring(gzip.decompress(b)); v = np.asarray(m.values, np.float32); i, j = np.rint((25.995 - LAT) / .01).astype(int).clip(0, v.shape[0] - 1), np.rint((LON + 163.995) / .01).astype(int).clip(0, v.shape[1] - 1); o.append(v[i][:, j])
+        m = pygrib.fromstring(gzip.decompress(b)); v = np.asarray(m.values, np.float32); q = m.iDirectionIncrementInDegrees; i, j = np.rint((26 - LAT) / q).astype(int).clip(0, v.shape[0] - 1), np.rint((LON + 164) / q).astype(int).clip(0, v.shape[1] - 1)      # 0.005 degrees here, 0.01 in the lower 48; o.append(v[i][:, j])
     return o
 
 
