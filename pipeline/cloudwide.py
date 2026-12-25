@@ -15,24 +15,25 @@ GFS = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
 W, COLS, REACH, HOLD = 456, 8, 400., 120.
 
 
-def run_for(now, last):
-    """the newest run whose file for the hour `last` is out"""
-    r = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=now.hour % 6)
-    for _ in range(6):
-        L = int((last - r).total_seconds() // 3600); u = lambda L: f'{GFS}/gfs.{r:%Y%m%d}/{r:%H}/atmos/gfs.t{r:%H}z.pgrb2.0p25.f{L:03d}'
-        if L <= 120:
-            try: C.http(u(L) + '.idx', tries=2); return r, u
-            except RuntimeError: pass
+def fetch(hours, now):
+    """the cloud cover of every hour, as GRIB messages, from the newest run that has them all: a run's files do not come out in the order of their hours, so while one is coming out the run before it is read"""
+    r, why = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=now.hour % 6), None
+    for _ in range(5):
+        def raw(h):
+            L = int((h - r).total_seconds() // 3600); u = f'{GFS}/gfs.{r:%Y%m%d}/{r:%H}/atmos/gfs.t{r:%H}z.pgrb2.0p25.f{L:03d}'; x = C.http(u + '.idx', tries=3).decode().splitlines(); k = next(i for i, l in enumerate(x) if 'TCDC:entire atmosphere:' in l and (f':{L} hour fcst' in l or (L == 0 and ':anl' in l)))
+            return C.http(u, (int(x[k].split(':')[1]), int(x[k + 1].split(':')[1]) - 1), tries=3)
+        if (hours[-1] - r).total_seconds() <= 120 * 3600 and hours[0] >= r:
+            try:
+                raw(hours[-1])
+                with cf.ThreadPoolExecutor(8) as ex: return list(ex.map(raw, hours)), r
+            except Exception as e: why = f'{type(e).__name__}: {str(e)[:120]}'; print(f'GFS {r:%Y-%m-%d %H}Z is not complete ({why}); the run before it is tried', flush=True)
         r -= dt.timedelta(hours=6)
-    raise RuntimeError('no GFS run')
+    raise RuntimeError(f'no complete GFS run; the last: {why}')
 
 
 def model(hours, now):
     """GFS cloud cover in percent at each hour on the rectangle, row 0 north"""
-    r, u = run_for(now, hours[-1])
-    def raw(h):
-        L = int((h - r).total_seconds() // 3600); x = C.http(u(L) + '.idx').decode().splitlines(); k = next(i for i, l in enumerate(x) if 'TCDC:entire atmosphere:' in l and (f':{L} hour fcst' in l or (L == 0 and ':anl' in l))); return C.http(u(L), (int(x[k].split(':')[1]), int(x[k + 1].split(':')[1]) - 1))
-    with cf.ThreadPoolExecutor(8) as ex: B = list(ex.map(raw, hours))
+    B, r = fetch(hours, now)
     X, Y = target_grid(W); lon, lat = np.degrees(X / R_EARTH), np.degrees(2 * np.arctan(np.exp(Y / R_EARTH)) - np.pi / 2); x, y = ((lon % 360) / .25).astype(np.float32), ((90 - lat) / .25).astype(np.float32); o = []
     for b in B:
         g = pygrib.fromstring(b).values; g = np.ma.filled(g, 0).astype(np.float32); assert g.shape == (721, 1440); o.append(cv2.remap(np.hstack([g, g[:, :1]]), x, y, cv2.INTER_LINEAR))
