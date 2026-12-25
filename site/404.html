@@ -4,7 +4,7 @@
 <script>
 // a place page that no longer exists: forget it and open the forecast for the same place on the main page
 try {
-  if (/^\/(preview|radar-test)(\/|$)/.test(location.pathname)) location.replace('/' + location.hash);          // pages that were folded into the site
+  if (/^\/(preview|radar-test|cloud-test)(\/|$)/.test(location.pathname)) location.replace('/' + location.hash);          // pages that were folded into the site
   var m = location.pathname.match(/^\/weather\//);
   if (m) { var l = JSON.parse(localStorage.getItem('ww.loc')); if (l && l.slug) { delete l.slug; localStorage.setItem('ww.loc', JSON.stringify(l)); } location.replace('/'); }
 } catch (e) {}
