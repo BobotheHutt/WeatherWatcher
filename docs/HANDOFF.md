@@ -28,7 +28,7 @@ fade on the country view). The picture is the same at 100%; at 70% 0.2 to 1.5% o
 live; the rest are values on a threshold. The tap has to read the middle of the 1 km cell, as the words do (to do on the real map; it can read the file itself, which closes the rest). 130 to 134 s a run here (the video 136 s), 13 to 14 MB a run, five uploads.
 **Not yet one source:** the map after 2 hours and the hours' chances H+2 to H+5, still two fits.
 
-**Memory on phones (2026-12-24, on the working branch, not on main).** The owner: PC comes first; a phone fix must not cost PC anything. Measured: a run is 215 to 245 MB of textures; when a new one comes both are held (458 MB), and all its images are opened at once (430 MB more). On phones only
+**Memory on phones (2026-12-24, live by the owner's word).** The owner: PC comes first; a phone fix must not cost PC anything. Measured: a run is 215 to 245 MB of textures; when a new one comes both are held (458 MB), and all its images are opened at once (430 MB more). On phones only
 (`PHONE` in `site/radar-field.js`, a coarse pointer): at most about 100 MB of opened images; the 1 km detail of the run shown is let go before the new run is loaded, and the new detail comes after the crossfade, in strips. Highest 246 MB of textures and 112 MB of images; 8 updates in a row end at the same
 227 to 231 MB; longest upload 94 to 132 ms -> 23 to 31 ms with the processor slowed 6 times. Cost: zoomed in the picture is softer for about 7 s an update; the first load 0.3 s later. PC the same before and after. Not tried on a real iPhone. (`tests/page_memory.cjs`, `page_soft.cjs`)
 
