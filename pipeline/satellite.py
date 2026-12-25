@@ -8,19 +8,21 @@ Each frame (the radar rectangle and a margin of MARGIN degrees around it) combin
 GOES-West is used west of 110 W, GOES-East east of 104 W, with a linear blend between, and each satellite's edge of coverage is
 feathered. The result is resampled to the map's Web Mercator rectangle (the MRMS bounds) at two sizes.
 
-Output: one WebP image per frame and size, sat/v2/<YYYYmmddHHMM>-<n|r>.webp; the top half holds the cloud opacity, the bottom half
-the shade (two gray images, so that lossy compression does not mix them). main() adds the list of frames to meta.json as meta['sat'].
+Output: one WebP image per frame and size, sat/v2/<YYYYmmddHHMM>-<n|m|r>.webp (the whole country, closer on phones, closer); the top half holds the cloud opacity, the bottom half
+the shade (two gray images, so that lossy compression does not mix them). sat/v2/mo/<earlier>_<later>.bin holds how the clouds move from one frame of the list to the
+next (pipeline/cloudmotion.py). main() adds the list of frames, each with its motion from the one before, to meta.json as meta['sat'].
 """
 import os, io, json, re, time, argparse, datetime as dt, urllib.request, urllib.parse
 import numpy as np, cv2, h5py
 from pyproj import Transformer
+import cloudmotion
 
 R_EARTH = 6378137.0
 LAT_TOP, LAT_BOT, LON_W, LON_E = 55.0, 20.0, -130.0, -60.0
 SATS = {'G19': 'noaa-goes19', 'G18': 'noaa-goes18'}
 MARGIN = 4.0                                   # degrees of longitude beyond the radar rectangle on each side (the same distance in
                                                # Mercator north and south), so that clouds moving in come from real images
-SIZES = {'n': 975, 'r': 2925}                 # national view and closer (the second is about the satellite's 2 km): 37.5 px a degree
+SIZES = {'n': 975, 'm': 1462, 'r': 2925}                 # national view and closer (the second is about the satellite's 2 km): 37.5 px a degree
 WEST_END, EAST_START = -110.0, -104.0          # GOES-West only west of WEST_END, GOES-East only east of EAST_START
 KEEP_MIN = 180                                  # stored frames
 LOOP_MIN = 60                                   # frames named in meta.json
@@ -185,7 +187,7 @@ def main():
     ap.add_argument('out', help='directory for sat/v2/*.webp (uploaded by the workflow)')
     ap.add_argument('--have', help='listing of sat/v2/ in the bucket (aws s3 ls)')
     ap.add_argument('--meta', help='meta.json to add the frame list to')
-    ap.add_argument('--have-fc', help='listing of sat/v2/fc/ in the bucket (aws s3 ls)')
+    ap.add_argument('--have-mo', help='listing of sat/v2/mo/ in the bucket (aws s3 ls)')
     ap.add_argument('--data', default='https://data.weatherwatcher.net', help='where stored frames are read from')
     ap.add_argument('--now', help='UTC time, for tests (YYYY-mm-ddTHH:MM)')
     a = ap.parse_args()
@@ -233,50 +235,34 @@ def main():
         frames.append(name); made += 1; imgs[name] = (op, sh)
         print('satellite', name, ' '.join(sorted(parts)))
     print('satellite frames made', made, 'listed', len(frames))
-    fc = None
-    if frames and CLOUD_FORECAST:
+    # the motion between every two frames of the list, and the phones' size of frames made before it was; one that fails is left out (the page then fades those two), and tried again in the next run
+    frames.sort(); moves, t1 = {}, time.time(); listed = lambda f: open(f).read() if f and os.path.exists(f) else ''; havem, havemo = set(re.findall(r'(\d{12})-m\.webp', listed(a.have))), set(re.findall(r'\d{12}_\d{12}\.bin', listed(a.have_mo)))
+    img = lambda n: imgs[n] if n in imgs else imgs.setdefault(n, stored(a, n)); put = lambda f, b: (os.makedirs(os.path.dirname(os.path.join(a.out, f)), exist_ok=True), open(os.path.join(a.out, f), 'wb').write(b))
+    for k, n in enumerate(frames):
         try:
-            fc = cloud_forecast(a, sorted(frames), imgs, XX, YY, W)
+            if n in have and n not in havem: put(f'sat/v2/{n}-m.webp', encode(*img(n), SIZES['m'])[0])
+            if k:
+                f = f'{frames[k - 1]}_{n}.bin'
+                if f not in havemo: put('sat/v2/mo/' + f, cloudmotion.pack(cloudmotion.motion(img(frames[k - 1]), img(n))))
+                moves[n] = 'mo/' + f
         except Exception as e:
-            print('cloud forecast failed:', repr(e)[:300])
+            print('satellite motion', n, 'left out:', repr(e)[:200])
+        if k > 1: imgs.pop(frames[k - 2], None)
+    print(f'satellite motion for {len(moves)} of {max(len(frames) - 1, 0)} in {time.time() - t1:.0f} s')
     if a.meta and frames:
         m = json.load(open(a.meta))
         H = {lv: int(round(XX.shape[0] * w / W)) for lv, w in SIZES.items()}
         w_, e_, s_, n_ = bounds()
         m['sat'] = {'base': 'sat/v2/', 'bounds': {'west': w_, 'east': e_, 'south': s_, 'north': n_}, 'levels': {lv: {'width': w, 'height': H[lv]} for lv, w in SIZES.items()},
-                    'fcst': fc,
-                    'frames': [{'name': n, 'time': dt.datetime.strptime(n, '%Y%m%d%H%M').strftime('%Y-%m-%dT%H:%M:00Z')} for n in sorted(frames)]}
+                    'motion': {'grid': list(cloudmotion.grid(W, H['r'])), 'scale': cloudmotion.SCALE},
+                    'frames': [{'name': n, 'time': dt.datetime.strptime(n, '%Y%m%d%H%M').strftime('%Y-%m-%dT%H:%M:00Z'), **({'motion': moves[n]} if n in moves else {})} for n in frames]}
         json.dump(m, open(a.meta, 'w'), separators=(',', ':'))
-
-
-CLOUD_FORECAST = False      # the satellite images moved along the cloud motion (pipeline/satfcst.py) are not made since docs/REDESIGN.md
-                            # step 6: the map's cloud forecast is the store's NBM cloud cover, which scored better (T5, RESEARCH 39)
 
 
 def stored(a, name):
     im = cv2.imdecode(np.frombuffer(http(f'{a.data}/sat/v2/{name}-r.webp'), np.uint8), cv2.IMREAD_GRAYSCALE)
     h = im.shape[0] // 2
     return im[:h], im[h:]
-
-
-def cloud_forecast(a, frames, imgs, XX, YY, W):
-    """the forecast from the newest frame (pipeline/satfcst.py): reused when it is stored already; {level: file}"""
-    import satfcst
-    t = lambda n: dt.datetime.strptime(n, '%Y%m%d%H%M').replace(tzinfo=dt.timezone.utc)
-    new = frames[-1]
-    files = {lv: f'sat/v2/fc/{new}-{lv}.bin' for lv in SIZES}
-    if a.have_fc and os.path.exists(a.have_fc) and f'{new}-r.bin' in open(a.have_fc).read():
-        return files
-    before = [n for n in frames if 10 <= (t(new) - t(n)).total_seconds() / 60 <= 30]
-    if not before:
-        print('cloud forecast: no image 10 to 30 minutes before the newest'); return None
-    prev = min(before, key=lambda n: abs((t(new) - t(n)).total_seconds() / 60 - satfcst.MOTION_MIN))
-    get = lambda n: tuple(x.astype(np.float32) for x in (imgs[n] if n in imgs else stored(a, n)))
-    fr, flows, _ = satfcst.forecast(t(new), get(new), get(prev), (t(new) - t(prev)).total_seconds() / 60, satfcst.HRRRGrid(XX, YY))
-    for lv, b in satfcst.packs(t(new), fr, flows, SIZES, W).items():
-        p = os.path.join(a.out, files[lv]); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(b)
-    print('cloud forecast', new, 'frames', len(fr))
-    return files
 
 
 if __name__ == '__main__':

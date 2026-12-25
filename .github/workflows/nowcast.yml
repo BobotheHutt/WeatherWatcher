@@ -16,7 +16,7 @@ name: Nowcast
 # run before (each job has its own concurrency group, so a slow satellite or snow job never holds the radar back). Each job that publishes
 # writes its own part of the manifest after its files, so the manifest never names a missing file.
 #   radar      the radar, its upload, its manifest entry ("radar"), then the station record
-#   satellite  the cloud images from the GOES satellites (pipeline/satellite.py) to sat/v2/ (kept three hours); then its manifest entry
+#   satellite  the cloud images from the GOES satellites and the motion between them (pipeline/satellite.py, cloudmotion.py) to sat/v2/ (kept three hours); then its manifest entry
 #              ("sat"). The cloud forecast is the store's cloud cover since step 6. A failure leaves the radar as it is
 #   snow       the snow maps (pipeline/snowmap.py), made only when a source has a new issue (the forecast ones for each radar issue or
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
@@ -303,15 +303,15 @@ jobs:
         run: |
           set -e
           aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/ > "$RUNNER_TEMP/haves.txt" || : > "$RUNNER_TEMP/haves.txt" &
-          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/fc/ > "$RUNNER_TEMP/havesf.txt" || : > "$RUNNER_TEMP/havesf.txt" &
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/mo/ > "$RUNNER_TEMP/havesm.txt" || : > "$RUNNER_TEMP/havesm.txt" &
           wait
           echo '{}' > "$RUNNER_TEMP/meta_sat.json"
-          python pipeline/satellite.py "$RUNNER_TEMP/sat" --have "$RUNNER_TEMP/haves.txt" --have-fc "$RUNNER_TEMP/havesf.txt" \
+          python pipeline/satellite.py "$RUNNER_TEMP/sat" --have "$RUNNER_TEMP/haves.txt" --have-mo "$RUNNER_TEMP/havesm.txt" \
             --meta "$RUNNER_TEMP/meta_sat.json"
           if [ -d "$RUNNER_TEMP/sat/sat/v2" ]; then
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude 'fc/*' --only-show-errors \
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude 'mo/*' --only-show-errors \
               --content-type image/webp --cache-control "public, max-age=86400, immutable" &
-            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude '*' --include 'fc/*.bin' \
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude '*' --include 'mo/*.bin' \
               --only-show-errors --content-type application/octet-stream --cache-control "public, max-age=86400, immutable" &
             for p in $(jobs -p); do wait "$p"; done
           fi
@@ -319,12 +319,12 @@ jobs:
           python -c "import json,sys; m=json.load(open(sys.argv[1])); s=m.get('sat'); (s and s.get('frames')) or sys.exit(0); json.dump({**s, 'issue': s['frames'][-1]['time']}, open(sys.argv[2],'w'), separators=(',',':'))" \
             "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_entry.json"
           if [ -f "$RUNNER_TEMP/sat_entry.json" ]; then python pipeline/manifest.py sat "$RUNNER_TEMP/sat_entry.json"; fi
-          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M); oldf=$(date -u -d '2 hours ago' +%Y%m%d%H%M)
-          for n in $(grep -oE '[0-9]{12}-[nr]\.webp' "$RUNNER_TEMP/haves.txt"); do
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
+          for n in $(grep -oE '[0-9]{12}-[nmr]\.webp' "$RUNNER_TEMP/haves.txt"); do
             if [ "${n%%-*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/$n" --only-show-errors || true; fi
           done
-          for n in $(grep -oE '[0-9]{12}-[nr]\.bin' "$RUNNER_TEMP/havesf.txt"); do
-            if [ "${n%%-*}" \< "$oldf" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/fc/$n" --only-show-errors || true; fi
+          for n in $(grep -oE '[0-9]{12}_[0-9]{12}\.bin' "$RUNNER_TEMP/havesm.txt"); do
+            if [ "${n%%_*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/mo/$n" --only-show-errors || true; fi
           done
 
   snow:

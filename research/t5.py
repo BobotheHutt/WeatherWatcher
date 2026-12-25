@@ -6,7 +6,7 @@ The satellite gives a cloud probability per 2 km pixel, not the share of the sky
 Cases: every 2 hours (00, 02, ... 22 UTC) on the 8th and 22nd (development) and the 15th (held out) of May to November 2026.
 Per case t0:
   satellite   the map's cloud image as pipeline/satellite.py builds it (GOES-East CONUS and GOES-West PACUS, frame()), on the 975 px
-              national grid, from the scans nearest t0 and t0 - 20 minutes; the forecast is pipeline/satfcst.py's extrapolation (the
+              national grid, from the scans nearest t0 and t0 - 20 minutes; the forecast is research/satfcst.py's extrapolation (the
               live setting, no model hours) at 60 and 120 minutes. At each station the mean opacity (0 to 1) inside a disc of radius
               0, 1, 3 or 6 pixels (about 0, 7, 22 and 44 km) around it.
   NBM         total cloud cover (TCDC) from the hourly run started at t0 - 1 h (the newest one the site holds at t0), forecast hours 1, 2
