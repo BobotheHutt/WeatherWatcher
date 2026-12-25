@@ -136,7 +136,8 @@ class Inputs:
 
 
 def one(I, C, T):
-    """the finished field at minute T -> (no coverage False, dBZ, share of snow, icing, solid), and the motion that carries it"""
+    """the finished field at minute T -> (no coverage False, dBZ, share of snow, icing, solid), the motion that carries it, and the chance P it is
+    drawn from (NaN where it has none: outside the HRRR's area or the radar's)"""
     x, y = I.trace(int(round(T / 5) * 5))
     g = lambda a: cv2.remap(a, x, y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     pr, rr = g(I.pre), g(I.reg)
@@ -155,7 +156,7 @@ def one(I, C, T):
     qr, qf = a * np.maximum(ours, 0.02) * (dR >= 5), (1 - a) * (dF >= 5) * cF
     d = np.where(qr + qf > 0, (qr * dR + qf * dF) / np.maximum(qr + qf, 1e-6), 0)
     v = a * I.fc + (1 - a) * I.mflow(I.pair(T)[0])
-    return cR, d, snow, ice, solid, v
+    return cR, d, snow, ice, solid, v, np.where(cR & cF, P, np.nan).astype(np.float32)
 
 
 def encode(cov, d, snow, ice, solid):
@@ -201,7 +202,8 @@ def load(long_dir, long_meta, precip, bounds, hours, F, A, nbm, ends, fall=None)
 
 def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
     """write the field's frames -> the entry meta.long.field. model: {'minutes', 'F', 'A'} from longrange.build; nbm: (meta, planes) of
-    transition.nbm_chance. Raises when an input is missing (the page then draws the older sets)"""
+    transition.nbm_chance. The chance P of every frame is kept in field/chance.npz (not uploaded): the hours' chances are made from it
+    (pipeline/soon.py). Raises when an input is missing (the page then draws the older sets)"""
     t1 = time.time(); C = config()
     if not model or len(model.get('F', [])) < 3 or nbm is None or precip.get('method') != 'learned':
         raise RuntimeError('an input is missing')
@@ -223,16 +225,17 @@ def build(long_dir, t0, long_meta, precip, bounds, model, nbm):
         os.makedirs(os.path.join(root, d), exist_ok=True)
 
     def job(T):
-        *f, v = one(I, C, T)
+        *f, v, P = one(I, C, T)
         nm = f'q{T}'
         Image.fromarray(encode(*f), 'RGB').save(os.path.join(root, 'field', 'regional', nm + '.png'), compress_level=6)
         Image.fromarray(encode(*national(*f)), 'RGB').save(os.path.join(root, 'field', 'national', nm + '.png'), compress_level=6)
         half = lambda a: np.clip(np.rint(128 + 2 * cv2.resize(a, (I.W // 2, I.H // 2), interpolation=cv2.INTER_AREA)), 0, 255).astype(np.uint8)
         a, b = half(v[..., 0] / sx), half(v[..., 1] / sy)
         Image.fromarray(np.dstack([a, b, np.zeros_like(a)]), 'RGB').save(os.path.join(root, 'flow', nm + '.png'), compress_level=6)
-        return {'name': nm, 'minutes': T, 'kind': 'model', 'one': 1, 'flow': nm, 'time': (t0 + dt.timedelta(minutes=T)).isoformat() + 'Z'}
+        return {'name': nm, 'minutes': T, 'kind': 'model', 'one': 1, 'flow': nm, 'time': (t0 + dt.timedelta(minutes=T)).isoformat() + 'Z'}, P.astype(np.float16)
     with cf.ThreadPoolExecutor(4) as ex:
-        frames = list(ex.map(job, mins))
+        done = list(ex.map(job, mins))
+    frames = [x[0] for x in done]; np.savez(os.path.join(root, 'field', 'chance.npz'), minutes=mins, chance=np.stack([x[1] for x in done]))
     print(f'field: {len(frames)} frames to {mins[-1]} minutes in {time.time() - t1:.1f} s')
     return {'base': long_meta['base'] + 'field/', 'frames': frames, 'fit': C['name'], 'snow': fall is not None,
             'encoding': 'red: 0 no coverage, else 1 + dBZ. green: 0 to 100 share of snow in percent, 128 and up freezing rain or ice pellets. blue: how solid it is drawn, 0 to 255'}

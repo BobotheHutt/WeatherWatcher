@@ -1,10 +1,9 @@
 """The radar part at any place, for the Worker (docs/SYSTEM.md 10.11; docs/REDESIGN.md section 3 rules 1 to 3a, step 5a): the values the map
 draws, every 5 minutes from now to 120 minutes, and the fitted chance of each hour H+1 to H+5.
 
-Since 2026-12-22 (docs/PLAN.md, RESEARCH 49) the map shows the radar forecast to 2 hours, then the radar handed over to the HRRR
-(pipeline/longrange.py); the change to the NBM (A3 50) is no longer read. The hours H+2 to H+5 take their chance from the blend's frames
-(research/t3c.py, "blend + NBM"), so they read what the map draws; an hour with a wet step of the radar part at the place keeps its verified
-rate (the Worker, worker/timeline.js radarPart).
+ONE CALCULATION (2026-12-25, RESEARCH 57): after 2 hours the map is drawn from the chance that precipitation falls at a moment
+(pipeline/field.py), and the hours H+2 to H+5 take their chance from that same chance, so the two cannot drift apart. Until then the hours had
+a fit of their own on other inputs (RESEARCH 49).
 
 Built by the nowcast run from the images it has just written, so the values are those the map draws. For each cell of the 4.4 km grid and
 each step (the "steps" of latest.json): now (o0) and 5 to 90 minutes from the radar frames and the precipitation frames, 95 to 120 minutes from
@@ -22,10 +21,9 @@ Within 2 cells is the 5 x 5 block around the cell, cut at the grid's edge, as th
 For each hour H+1 to H+5 after the issue at H:mm whose steps all lie within 330 minutes, the chance of 0.01 in or more in the hour if it is
 drawn dry (REDESIGN rule 2), in percent (255: not given, where a step of the hour has no coverage or the NBM 1-hour chance is missing):
     H+1         the covered-hour fit of RESEARCH 34 (research/t3.py, coefficients research/results/t3.json.gz)
-    H+2 to H+5  the fit of RESEARCH 49 (research/t3c.py "blend_nbm", research/results/t3c.json.gz): the strongest reflectivity of the
-                blend's frames bounding the hour (pipeline/longrange.py: the radar extrapolation at 120 minutes and the HRRR blend at whole
-                hours, minutes a to a + 60) at the cell and within 2, 6 and 12 cells (dBZ / 10, 0 where none), and the logit of the NBM
-                1-hour chance; covered where every bounding frame covers the cell and every step of the radar part in the hour does
+    H+2 to H+5  RESEARCH 57 (research/onehour/, pipeline/hours.json): the map's own chance over the hour, its mean and its highest value at the
+                cell among the frames of the hour (later_hour), and, for the part of H+2 before 2 hours, the estimate the map draws there. A
+                stronger map never gives a lower chance. Covered where every one of those frames has a chance
 (RESEARCH 36's fit, research/t3b.py, read the change to the NBM and is no longer used.) H+1:
 with their inputs as tested: the logit of the NBM 1-hour chance of the hour (the file the change to the NBM used); the largest drawn value
 over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest within 12 cells over the steps from now (H+1) or from H+1
@@ -33,7 +31,7 @@ over the hour's steps at the cell and within 2, 6 and 12 cells; and the largest 
 RESEARCH 36 this changes the Brier score by 0.000005). The chance is computed at every covered cell; the Worker shows it only for an hour
 with no wet step at the place.
 Toward snow (by the NBM's share of snow) the NBM's chance is first moved to the chance that snow is falling (pipeline/snowchance.py; RESEARCH 53):
-it enters H+1's fit in place of the NBM's, and H+2 to H+5 give it in place of their fit.
+it enters H+1's fit in place of the NBM's. H+2 to H+5 have their own weights toward snow, for the chance that it is falling.
 
     radar/v3/<issue>/soon.bin   (tiles + 1) uint32 offsets (little-endian, from the start of the file), then the tiles; each tile zlib-
                                 compressed uint8: the steps to 120 minutes, shape (steps, 6, TILE, TILE) in the order above, the
@@ -114,9 +112,24 @@ def logit(p):
 
 
 def coefficients():
-    W = {n: np.array(json.load(gzip.open(os.path.join(RES, f'{n}.json.gz')))['coef'], np.float64) for n in ('t3', 't3b')}
-    W['t3c'] = np.array(json.load(gzip.open(os.path.join(RES, 't3c.json.gz')))['coef_blend_nbm'], np.float64)
+    W = {n: np.array(json.load(gzip.open(os.path.join(RES, f'{n}.json.gz')))['coef'], np.float64) for n in ('t3',)}
+    W['hours'] = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hours.json')))
     return W
+
+
+def later_hour(a, minutes, steps):
+    """for the hour from minute a: which of the map's frames after 2 hours (their minutes) and which steps to 2 hours it is made from"""
+    f = [i for i, t in enumerate(minutes) if a - 5 <= t <= a + 65] or [int(np.argmin([abs(t - a - 60) for t in minutes]))]
+    return f, [m for m in steps if a <= m < a + 60]
+
+
+def hour_inputs(P, codes):
+    """P: the map's chance at the hour's frames; codes: the estimate's drawn codes at its steps before 2 hours -> the inputs of hours.json, in order"""
+    lg = [logit(P.mean(0)), logit(P.max(0))]; w = len(codes) / 12
+    if not w: return lg + [0., 0., 0.]
+    from scipy.ndimage import maximum_filter
+    v = lambda c: logit(np.where(c > 0, (c.astype(np.float64) - 1) / 20 - .125, 0)); c = np.max(np.stack(codes), 0)      # the stored value is the chance + 0.125 (pipeline/present.py)
+    return lg + [w, w * v(c), w * v(maximum_filter(c, 2 * R + 1))]
 
 
 def hour_plan(t0, minutes):
@@ -135,11 +148,11 @@ def hour_plan(t0, minutes):
     return out
 
 
-def hour_chances(t0, codes, nbm, W=None, blend=None, snow=None):
+def hour_chances(t0, codes, nbm, W=None, later=None, snow=None):
     """codes: {minutes: (H, W) uint8 drawn code image} for the steps to 120 minutes; nbm: {hour end (naive UTC): (H, W) uint8 percent, 255
-    missing}; blend: (frames (n, H, W) uint8, 1 + dBZ, 0 no coverage; their minutes) -> (hours (5, H, W) uint8 percent, 255 = not given;
+    missing}; later: (the minutes of the map's frames after 2 hours, their chances (n, H, W), NaN where none) -> (hours (5, H, W) uint8 percent, 255 = not given;
     the plan). snow: {hour end: (chance that snow is falling, share of snow), uint8 percent}: toward snow, by its share, the NBM's chance is
-    that one before it enters the fits, and H+2 to H+5 give it in place of the fit (RESEARCH 53)"""
+    that one before it enters H+1's fit (RESEARCH 53); H+2 to H+5 have weights of their own there"""
     from scipy.ndimage import maximum_filter
     W = W or coefficients()
     mins = sorted(codes)
@@ -155,24 +168,15 @@ def hour_chances(t0, codes, nbm, W=None, blend=None, snow=None):
         if p is None:
             h['fit'] = False; continue
         k = h['k']
-        fw = (snow or {}).get(h['end']); fall, sw = (x.astype(np.float32) / 100 for x in fw) if fw is not None else (0.0, 0.0)
+        fw = (snow or {}).get(h['end']); fall, sw = (x.astype(np.float64) / 100 for x in fw) if fw is not None else (0.0, 0.0)
         pn = (1 - sw) * np.where(p == 255, 0, p) / 100.0 + sw * fall             # the NBM's chance, toward snow that it is falling
-        if k > 0:                                      # RESEARCH 49: the blend's frames bounding the hour, and the NBM chance
-            a = (h['start'] - t0).total_seconds() / 60
-            fr = [i for i, L in enumerate(blend[1]) if a - 0.5 <= L <= a + 60.5] if blend is not None else []
-            if not fr:
+        if k > 0:                                      # RESEARCH 57: from the chance the map is drawn from
+            if later is None:
                 h['fit'] = False; continue
-            Z = blend[0][fr]
-            dbz = np.where(Z > 0, Z.astype(np.float32) - 1, 0).max(0)
-            cov = np.all(Z > 0, 0) & (p != 255)
-            lo = [m for m in h['steps'] if m in codes]
-            if lo:
-                cov &= np.all(np.stack([codes[m] > 0 for m in lo]), 0)
-            b = [(maximum_filter(dbz, 2 * r + 1) if r else dbz) / 10.0 for r in RADII]
-            base = b + [logit(np.where(p == 255, 0, p) / 100.0)]      # as fitted: the snow part is given whole below
-            w = W['t3c']; j = (k - 1) * 6                # research/t3c.py design: per hour an indicator and base; the first indicator dropped
-            z = w[0] + (w[j] if k > 1 else 0.0) + sum(w[j + 1 + i] * x for i, x in enumerate(base))
-            pc = 1 / (1 + np.exp(-z)); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * fall
+            fr, st = later_hour((h['start'] - t0).total_seconds() / 60, later[0], h['steps']); P = later[1][fr].astype(np.float64)
+            cov = np.isfinite(P).all(0) & (p != 255) & np.all([codes[m] > 0 for m in st], 0); x = hour_inputs(np.where(cov, P, 0), [codes[m] for m in st])
+            g = lambda c: 1 / (1 + np.exp(-(sum(b * v for b, v in zip(c, x)) + c[-1])))
+            pc = g(W['hours']['rain']); amt[k] = scale(pc, p, sw, cov); pc = (1 - sw) * pc + sw * g(W['hours']['snow'])
             out[k] = np.where(cov, np.clip(np.rint(pc * 100), 0, 100), 255).astype(np.uint8)
             continue
         mx = np.max(np.stack([codes[m] for m in h['steps']]), 0)
@@ -252,16 +256,11 @@ def build(out_dir, long_dir, meta, nbm=None):
     if nbm is None:
         import transition
         nbm = transition.LAST_NBM or transition.nbm_chance(t0)
-    lm = meta.get('long') or {}; bz, bm = [], []                 # the blend's frames the map draws after 2 hours (pipeline/longrange.py)
-    # with the ramp (RESEARCH 50) a whole hour inside it is not drawn but its file is kept: the hours read it, as RESEARCH 49 was fitted
-    for f in lm.get('frames', []) + ([lm['ramp_skipped']] if lm.get('ramp_skipped') else []):
-        if f['minutes'] == 120 or f.get('kind') == 'model' or f is lm.get('ramp_skipped'):
-            pth = os.path.join(long_dir, lm['base'].strip('/'), 'regional', f['name'] + '.png')
-            if os.path.exists(pth):
-                bz.append(_read(pth, 'L')); bm.append(f['minutes'])
-    blend = (np.stack(bz), bm) if bz else None
+    fd = (meta.get('long') or {}).get('field'); later = None         # the chance the map after 2 hours is drawn from (pipeline/field.py)
+    if fd:
+        z = np.load(os.path.join(long_dir, fd['base'], 'chance.npz')); later = ([int(t) for t in z['minutes']], z['chance'])
     if nbm is not None and len(codes) == len(steps):
-        hours, plan, amt = hour_chances(t0, codes, nbm_planes(*nbm), blend=blend, snow=snow_planes(nbm[0]))
+        hours, plan, amt = hour_chances(t0, codes, nbm_planes(*nbm), later=later, snow=snow_planes(nbm[0]))
     else:
         for h in plan:
             h['fit'] = False
@@ -288,14 +287,14 @@ def build(out_dir, long_dir, meta, nbm=None):
         for b in blobs:
             fo.write(b)
     iso = lambda d: d.strftime('%Y-%m-%dT%H:%M:%SZ')
-    fit = {0: 'RESEARCH 34 (t3)'}             # H+2 to H+5: RESEARCH 49 (t3c)
+    fit = {0: 'RESEARCH 34 (t3)'}             # H+2 to H+5: RESEARCH 57
     latest = {'issue': meta['issued'], 'file': rel, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'width': W, 'height': H,
               'bounds': meta['bounds'], 'vars': list(VARS), 'tvars': list(VARS[2:4]),
               'typed': bool((pm.get('info') or {}).get('type')), 'iced': bool((pm.get('info') or {}).get('ice')),
               'steps': {'every': 5, 'last': steps[-1]['minutes'], 'radar_last': max(s['minutes'] for s in steps if s['src'] == 'radar'),
                         'precip_last': max(s['minutes'] for s in steps if s['src'] != 'transition')},
               'frames': [{k: s[k] for k in ('name', 'minutes', 'kind')} for s in steps if s['minutes'] <= 90],
-              'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 49 (t3c)') if h['fit'] else None)}
+              'hours': [{'start': iso(h['start']), 'end': iso(h['end']), 'fit': (fit.get(h['k'], 'RESEARCH 57 (hours.json)') if h['fit'] else None)}
                         for h in plan],
               'nbm_run': (nbm[0]['run'] if nbm is not None else None), 'snow': snowy, **({'amounts': AMT} if snowy else {})}
     os.makedirs(os.path.join(long_dir, 'radar', 'soon'), exist_ok=True)

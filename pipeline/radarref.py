@@ -5,8 +5,8 @@
 
 For each place of STATIONS.json inside the regional grid: its cell (as the Worker finds it), the code of every step read from the published
 frames (precip/, to 120 minutes), and each hour's chance computed again with the research code's own design and predict functions,
-apart from pipeline/soon.py's vectorized version: research/t3.py for H+1 (from those codes), research/t3c.py "blend + NBM" for H+2 to H+5
-(from the blend's frames the map draws after 2 hours, pipeline/longrange.py; RESEARCH 49), with the NBM 1-hour chance file in NBM_DIR
+apart from pipeline/soon.py's vectorized version: research/t3.py for H+1 (from those codes), pipeline/hours.json for H+2 to H+5
+(from the chance the map after 2 hours is drawn from, field/chance.npz of pipeline/field.py; RESEARCH 57), with the NBM 1-hour chance file in NBM_DIR
 (meta.json and chance.bin of pipeline/transition.py).
 """
 import os, sys, json, zlib, gzip, math, datetime as dt
@@ -16,7 +16,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 import array                                            # noqa: E402,F401  the standard module, before research/array.py can shadow it
 sys.path.insert(0, os.path.join(ROOT, 'research'))
-import t3, t3c                                          # noqa: E402
+import t3                                          # noqa: E402
 
 mercY = lambda la: math.log(math.tan(math.pi / 4 + la * math.pi / 360))
 cv = lambda c: (c - 1) / 20.0 if c > 0 else 0.0
@@ -32,11 +32,8 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
         nm = 'o0' if m == 0 else f'f{m}'
         a = np.asarray(Image.open(os.path.join(long_dir, meta['precip']['base'], 'regional', nm + '.png')))
         img[m] = a[..., 0] if a.ndim == 3 else a
-    lm = meta.get('long') or {}; bz, bm = [], []        # the blend's frames: the radar extrapolation at 120 minutes, the HRRR blend at whole hours
-    for f in lm.get('frames', []) + ([lm['ramp_skipped']] if lm.get('ramp_skipped') else []):   # a whole hour inside the ramp: its file
-        if f['minutes'] == 120 or f.get('kind') == 'model' or f is lm.get('ramp_skipped'):
-            a = np.asarray(Image.open(os.path.join(long_dir, lm['base'].strip('/'), 'regional', f['name'] + '.png')))
-            bz.append(a[..., 0] if a.ndim == 3 else a); bm.append(f['minutes'])
+    fd = (meta.get('long') or {}).get('field'); ch = None       # the chance the map after 2 hours is drawn from
+    if fd: z = np.load(os.path.join(long_dir, fd['base'], 'chance.npz')); ch = z['chance']; cm = [int(x) for x in z['minutes']]
     planes, ends = None, {}
     if any(h['fit'] for h in L['hours']):              # the NBM file is needed only for fitted hours
         nm_ = json.load(open(os.path.join(nbm_dir, 'meta.json')))
@@ -46,7 +43,8 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
     if planes is not None and L.get('snow'):
         snow = np.frombuffer(zlib.decompress(open(os.path.join(nbm_dir, 'snow.bin'), 'rb').read()), np.uint8).reshape([2] + nm_['shape'])
     w3 = np.array(json.load(gzip.open(os.path.join(ROOT, 'research', 'results', 't3.json.gz')))['coef'])
-    w3c = np.array(json.load(gzip.open(os.path.join(ROOT, 'research', 'results', 't3c.json.gz')))['coef_blend_nbm'])
+    w7 = json.load(open(os.path.join(HERE, 'hours.json'))); lgt = lambda x: math.log(min(.995, max(.005, x)) / (1 - min(.995, max(.005, x))))
+    def later(c, v): t = sum(a * b for a, b in zip(c, v)) + c[-1]; return 1 / (1 + math.exp(-t))
     h1 = t0.replace(minute=0, second=0) + dt.timedelta(hours=1); a1 = (h1 - t0).total_seconds() / 60
     b = L['bounds']; W, H = L['width'], L['height']
     places = []
@@ -70,13 +68,15 @@ def main(out_dir, long_dir, stations, nbm_dir, out):
             if p == 255 or not all(img[m][cy, cx] > 0 for m in st):
                 hours.append(None); continue
             fa, sh = (float(x) / 100 for x in snow[:, ends[hs + dt.timedelta(hours=1)], cy, cx]) if snow is not None else (0.0, 0.0)
-            if k > 0:                                    # RESEARCH 49: the blend's frames bounding the hour
-                fr = [i for i, x in enumerate(bm) if a - 0.5 <= x <= a + 60.5]
-                if not fr or not all(bz[i][cy, cx] > 0 for i in fr):
+            if k > 0:                                    # RESEARCH 57: from the map's own chance over the hour
+                q = [i for i, x in enumerate(cm) if a - 5 <= x <= a + 65] if ch is not None else []
+                if ch is not None and not q: q = [min(range(len(cm)), key=lambda i: abs(cm[i] - a - 60))]
+                c = [float(ch[i][cy, cx]) for i in q]
+                if not c or any(math.isnan(x) for x in c):
                     hours.append(None); continue
-                bw = lambda r: max(0, max(int(bz[i][max(0, cy - r):cy + r + 1, max(0, cx - r):cx + r + 1].max()) - 1 for i in fr)) / 10.0
-                row = np.array([[0, k, p / 100, 0, *[bw(r) for r in (0, 2, 6, 12)], 0, 0, 0]], np.float64)
-                pr = t3.predict(w3c, t3c.design(row, True))[0]; amts[-1] = am(pr, p, sh); pr = sh * fa + (1 - sh) * pr
+                w = len(st) / 12; es = [lgt(max(max(cv(win(m, r)) - .125, 0) for m in st)) for r in (0, 2)] if st else [0, 0]
+                v = [lgt(sum(c) / len(c)), lgt(max(c)), w, w * es[0], w * es[1]]
+                pr = later(w7['rain'], v); amts[-1] = am(pr, p, sh); pr = sh * later(w7['snow'], v) + (1 - sh) * pr
                 hours.append(int(min(100, max(0, round(pr * 100))))); continue
             f = [max(cv(win(m, r)) for m in st) for r in (0, 2, 6, 12)]
             ups = [m for m in mins if (0 if k == 0 else a1) <= m < a + 60]
