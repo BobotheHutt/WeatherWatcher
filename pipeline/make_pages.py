@@ -118,24 +118,13 @@ def stamp(d):
     f.write_text(f.read_text().replace('?v=dev', f'?v={h}'))
 
 
-def trial(d):
-    """radar-test/: the main page itself with two past radar runs and a switch between the motion as it is live and as proposed (site/radar-test.js), for the owner to judge; not linked and not for search engines.
-    Made from the shell, so the two cannot drift apart. To be taken out once the owner has decided"""
-    s = (d / 'index.html').read_text()
-    s = sub1(s, r'<script id="toPlace">.*?</script>\n', '')
-    s = sub1(s, r'<link rel="canonical"', '<meta name="robots" content="noindex, nofollow">\n<link rel="canonical"')
-    s = sub1(s, r'<script src="/radar-field\.js', '<script src="/radar-test.js?v=1"></script>\n<script src="/radar-field.js')
-    (d / 'radar-test').mkdir(exist_ok=True)
-    (d / 'radar-test' / 'index.html').write_text(s)
-
-
 def main():
     data = json.loads(pathlib.Path(sys.argv[1]).read_text())
     site = pathlib.Path(sys.argv[2])
     sta = data['stations']
     targets = [(site, '/', False)]
     for d, base, noindex in targets:
-        stamp(d); trial(d)
+        stamp(d)
         shell = (d / 'index.html').read_text()
         out = d / 'weather'
         index = []
