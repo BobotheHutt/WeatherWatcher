@@ -35,7 +35,7 @@ function field(y, m) {         // steps from the cell before (the first of a row
   const [w, h] = m.grid, c = w * h, H = y.length / 2, f = new Float32Array(H); if (H !== 2 * c) throw new Error('motion'); const full = [S_.levels.r.width, S_.levels.r.height];
   for (let g = 0; g < 2; g++) { let a = 0, u = 0; for (let i = 0; i < c; i++) { const j = g * c + i, q = (y[j] | y[H + j] << 8) << 16 >> 16; if (i % w) a += q; else { u += q; a = u; } f[i * 2 + g] = a / m.scale / full[g]; } } return f;
 }
-let timer = 0, lastCover = null; const again = () => { if (!timer) timer = setTimeout(() => { timer = 0; if (!map || S.layer !== 'clouds') return; if (!told && list.length && list.every((f) => has(f.name))) { told = true; satArrived(); } map.triggerRepaint(); }, 16); };
+let timer = 0, lastCover = null, lean = false, pace = 16.7, painted = 0, count = 0; const again = () => { if (!timer) timer = setTimeout(() => { timer = 0; if (!map || S.layer !== 'clouds') return; if (!told && list.length && list.every((f) => has(f.name))) { told = true; satArrived(); } VR.show(); }, 16); };
 const has = (n) => !!far && far.at.has(n) && (close < 0.5 || !zoomed() || !fine || fine.at.has(n));      // a new image joins the loop once it is as sharp as the others
 
 // ---- drawing
@@ -111,6 +111,11 @@ function lccUniforms(g) {
 return {
   sync, load, has, hour,
   pre(gl) { if (!G || G.gl !== gl) G = setup(gl); load(); ahead(); if (up.length) { gl.activeTexture(gl.TEXTURE0); unpack(gl, true); const t = performance.now(), first = !list.some((f) => far.at.has(f.name)); do up.shift()(gl); while (up.length && performance.now() - t < (first ? 10 : 3)); unpack(gl, false); if (up.length) again(); } },      // before the map draws
+  // draw(), on as many points as the images have and no more where the graphics chip is slow (found out while it plays, and kept); else on all of the screen's
+  paint(gl, draw) {
+    const now = performance.now(), dt = now - painted; painted = now; if (S.playing && dt < 1000) { pace += (dt - pace) * 0.08; if (!lean && ++count > 40 && pace > 28) lean = true; } else count = 0;
+    const z = zoomed() && close > 0.5 && fine ? fine : far, cell = z ? 512 * 2 ** map.getZoom() * (satRect()[2] - satRect()[0]) / z.w * (gl.canvas.width / (gl.canvas.clientWidth || gl.canvas.width)) : 1, scale = Math.min(1, 1.3 / cell); if (lean && scale < 0.95 && !map.getPitch() && !map.getBearing()) VR.smaller(gl, scale, draw); else draw();
+  },
   // the clouds between the images A and B (names), the share f of the way, over the rectangle R (the map's own measure); mv: the motion from A to B
   draw(gl, matrix, A, B, f, mv, R, ga, dim) {
     if (!G || !far) return; const near = (n) => (far.at.has(n) ? n : null), a = near(A) || near(B), b = near(B) || a; if (!a) return; if (a !== A || b !== B) f = a === b ? 0 : f; const now = performance.now(), dt = Math.min(now - before, 100); before = now;
@@ -126,6 +131,6 @@ return {
     gl.useProgram(G.cv.p); sheet(gl, R); [a, b, c, d].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x.tex); gl.uniform1i(u['u_' + i], i); }); gl.uniformMatrix4fv(u.u_m, false, matrix); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform4f(u.u_mb, R[0] * 360 - 180, R[2] * 360 - 180, my(un(R[1])), my(un(R[3])));
     gl.uniform4f(u.u_l1, ...l1); gl.uniform4f(u.u_l2, ...l2); gl.uniform2f(u.u_ln, M.grid.nx, M.grid.ny); gl.uniform1f(u.u_a, f); gl.uniform1f(u.u_ga, ga); gl.uniform1f(u.u_dim, dim); gl.uniform1f(u.u_webp, b.webp ? 1 : 0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
   },
-  state: () => ({ far: far && far.at.size, fine: fine && fine.at.size, lv: fine && fine.lv, moves: [...moves.values()].filter((m) => m !== NONE).length, of: list.length, close, waiting: up.length, hours: HOURS.size }),      // for the tests
+  state: () => ({ far: far && far.at.size, fine: fine && fine.at.size, lv: fine && fine.lv, moves: [...moves.values()].filter((m) => m !== NONE).length, of: list.length, close, waiting: up.length, hours: HOURS.size, lean, pace: Math.round(pace) }),      // for the tests
 };
 })();

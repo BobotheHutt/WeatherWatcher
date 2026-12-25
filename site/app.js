@@ -1374,7 +1374,7 @@ const OVERLAY = {
   },
   prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); else if (S.layer === 'clouds') CL.pre(gl); },
   render(gl, matrix) {
-    if (!vid()) VID.stale();
+    if (S.layer === 'snow') VID.stale();
     if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
     const P = this.prog, mid = (COORDS[0][0] + COORDS[1][0]) / 2;
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
@@ -1387,7 +1387,7 @@ const OVERLAY = {
     const [r, g, b, a] = this.veil;
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
-    if (S.layer === 'clouds') { this.renderClouds(gl, matrix); return; }
+    if (S.layer === 'clouds') { VID.between(gl, matrix, (g, m) => CL.paint(g, () => this.renderClouds(g, m)), CL.pre); return; }
     VID.render(gl, matrix);
   },
   // the cloud images either side of T and their neighbors, each moved along the cloud motion to time T and blended with the same cubic
@@ -1711,7 +1711,7 @@ function alLoad(force) {
 function alTime() { return S.meta && S.layer !== 'snow' ? Date.parse(S.meta.issued) + S.T * 60000 : Date.now(); }
 const alIn = (a, t) => (!a.on || Date.parse(a.on) <= t) && (!a.end || Date.parse(a.end) > t);
 function alTimeChanged() {
-  if (vid() && S.playing) { const n = performance.now(); if (n - (AL.tick || 0) < 1000) return; AL.tick = n; }        // each change makes the map draw itself once
+  if (S.layer !== 'snow' && S.playing) { const n = performance.now(); if (n - (AL.tick || 0) < 1000) return; AL.tick = n; }        // each change makes the map draw itself once
   const t = alTime(), key = AL.list.map((a, i) => (alIn(a, t) ? i : '')).join() + '|' + alFillOp();
   if (key !== AL.key) alSet();
 }
@@ -1945,9 +1945,9 @@ function setMarker() {
 }
 function showFrame() {
   if (!S.meta || !S.mapReady) return;
-  if (vid()) {                 // the radar alone is drawn again (radar-field.js show); the clock's words and the alerts when the minute changes
-    const k = Math.round(S.T) + '|' + S.meta.issued; if (k !== S.lab || !S.playing) { S.lab = k; updateLabels(); } else if (document.activeElement !== $('slider')) $('slider').value = S.T;
-    if (TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); if (map) VID.show(); return;
+  if (S.layer !== 'snow') {                 // what moves alone is drawn again (radar-field.js show); the clock's words and the alerts when the minute changes
+    const k = S.layer + Math.round(S.T) + '|' + S.meta.issued; if (k !== S.lab || !S.playing) { S.lab = k; updateLabels(); } else if (document.activeElement !== $('slider')) $('slider').value = S.T;
+    if (vid() && TMP.at && !TMP.now) TMP.now = setTimeout(pickNow, 150); if (map) VID.show(); return;
   }
   updateLabels(); if (map) map.triggerRepaint();
 }
@@ -1983,7 +1983,7 @@ S.speed = SPEEDS.includes(+store.get('ww.speed')) ? +store.get('ww.speed') : 1;
 function setSpeed(v) { S.speed = v; store.set('ww.speed', String(v)); $('speed').textContent = v + '\u00d7'; $('speed').setAttribute('aria-label', `Playback speed ${v} times`); }
 function setPlaying(on) {
   S.playing = on; $('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;'; cancelAnimationFrame(S.raf);
-  if (!on) return;
+  if (!on) { if (S.meta) alTimeChanged(); return; }       // the alerts of the very moment it stops at
   let last = performance.now(), hold = 0;
   const tick = (now) => {
     // real time drives the clock: a slow frame skips ahead instead of slowing the loop (the cap only covers a return to a hidden tab)
@@ -2018,7 +2018,7 @@ function setRange() {
   $('slider').min = tPos(S.Tmin); $('slider').max = tPos(S.Tmax);
 }
 function setLayer(l) {
-  S.layer = ['clouds', 'snow'].includes(l) ? l : 'precip'; document.body.dataset.layer = S.layer;
+  VID.stale(); S.layer = ['clouds', 'snow'].includes(l) ? l : 'precip'; document.body.dataset.layer = S.layer;
   document.querySelectorAll('#layers button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layer === S.layer));
   $('mtitle').textContent = S.layer === 'clouds' ? 'Clouds from satellite' : 'Precipitation';
   skiVis(); alTimeChanged();
