@@ -2,8 +2,8 @@
 
 Written so a new session can continue without the earlier conversation. First written 2026-12-03; the updates below are newest first.
 
-**Start here (2026-12-22):** read `CLAUDE.md` ("What the owner wants" first), then `docs/REDESIGN.md` section 0, whose "State" paragraph
-says what is live and what is left (steps 8 and 9 and the open items of `docs/PLAN.md` section 4). `docs/PLAN.md` traces the plan from the
+**Start here (2026-12-25):** read `CLAUDE.md` ("What the owner wants" first), then `docs/REDESIGN.md` section 0, whose first list
+says what is live and what is left. The entries below are a history: where two disagree, the newer one holds. `docs/PLAN.md` traces the plan from the
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
@@ -22,11 +22,11 @@ a phone, and the live radar on the same setting. Then two cuts, measured here at
 without a graphics card: nothing is drawn outside the 32 km squares that can hold weather (country 101 to 59 ms a picture, zoomed in 144 to 140), and the storms are drawn on 70% of the points each way and stretched (34 and 74 ms; at 50%, 20 and 43, but small storms
 fade on the country view). The picture is the same at 100%; at 70% 0.2 to 1.5% of the pixels differ by more than 24 of 255. The page's own button changes the detail.
 
-**Step 2 (2026-12-24, on main since 77bd5c2 by the owner's word; nothing reads it yet; its first live run, 21:38 UTC, took 69 s on GitHub and was published): one source for the map and the words.** `pipeline/radarfield.py` (the job "field" of `nowcast.yml`, beside the video) draws 34 keys of a run with `radarvideo.py`, writes the new radar's files, and from those files, read back,
+**Step 2 (2026-12-24, on main since 77bd5c2 by the owner's word; read by everyone since step 4; its first live run, 21:38 UTC, took 69 s on GitHub and was published): one source for the map and the words.** `pipeline/radarfield.py` (the job "field" of `nowcast.yml`, beside the video) draws 34 keys of a run with `radarvideo.py`, writes the new radar's files, and from those files, read back,
 `place.bin`: what the picture shows at every 1 km spot every 5 minutes to 2 hours, with the page's own arithmetic. A run whose picture is not the key it stands for (`LIMITS`) is not published. The Worker reads a place's steps from it (`placePart`, `worker/place.test.mjs`), the hours' chances as before.
-**Off** (`PICTURE` in `worker/index.js`): only a request with `&pic=1` reads it. Tested by tapping the map at every town with weather (`tests/one_source.mjs`): the words and the map exactly the same at 3,565 of 3,570 (summer) and 10,339 of 10,344 (winter, rain and snow), against 81% and 89% as it is
+A request with `&pic=1` reads it (the page's own do since step 4; `PICTURE` in `worker/index.js` stays false). Tested by tapping the map at every town with weather (`tests/one_source.mjs`): the words and the map exactly the same at 3,565 of 3,570 (summer) and 10,339 of 10,344 (winter, rain and snow), against 81% and 89% as it is
 live; the rest are values on a threshold. The tap has to read the middle of the 1 km cell, as the words do (to do on the real map; it can read the file itself, which closes the rest). 130 to 134 s a run here (the video 136 s), 13 to 14 MB a run, five uploads.
-**Not yet one source:** the map after 2 hours and the hours' chances H+2 to H+5, still two fits.
+The map after 2 hours and the hours' chances H+2 to H+5: checked later the same day, in step (step 4 below).
 
 **Clouds moved instead of faded (2026-12-25).** The satellite hour fades 13 images in place. `research/cloud_motion/`: the image at t hidden and remade from those 5 minutes before and after (twice the real gap). Error of
 what is drawn, held out (15ths of April to December 2025, 16 cases): fade 6.28, moved 4.08 (-2.21 [-2.38, -2.03], better in 16 of 16); CSI 0.937 to 0.955, POD 0.963 to 0.977, FAR 0.028 to 0.023, bias 0.99 to 1.00, FSS 0.998 to 0.999; fine detail kept 79% to 90%. The method: optical flow at full
@@ -61,7 +61,7 @@ limits 8 km and 0.6). Against the version before: the drawings differ by roundin
 repository have 16 GB and are free). **To go back** now means reverting the commit. **The daily map scoring is dropped by the owner:** the map is drawn from the data that is already scored; its code was taken off the branch.
 
 **Step 4: the new radar is live for everyone (2026-12-24, the owner: "push it live now").** `site/index.html` loads `radar-field.js`; the page's forecast requests carry `&pic=1`, so the words are read from the same picture (the Worker's `PICTURE` stays false: pages still open with the video keep the words that go
-with it). **To go back:** name `radar.js` in `site/index.html` again and push; the video is still made with every run. `/radar-test/` is gone (404.html sends it to the front page). Fixed on the way: a first download that failed was not asked for again, and a new run without its 1 km detail would have held back
+with it). (The video radar was taken out later the same day: step 5.) `/radar-test/` is gone (404.html sends it to the front page). Fixed on the way: a first download that failed was not asked for again, and a new run without its 1 km detail would have held back
 every later one (`tests/page_faults.cjs`). **The hours after 2, checked the same day on the live page (`tests/page_hours.cjs`; the owner asked whether it is a problem or an old note): not a contradiction.** The
 chances of H+2 to H+5 are fitted from the map's own frames (`pipeline/soon.py`); only the last step (a percentage, or how solid the color) differs. 320 towns, 960 town-hours: where the map says it falls (374), the chance was never under 10%, once under 20%, 6 times under 30%, mostly rain that only touches the hour's
 edge; where the chance was 50% or more the map was never dry. The three summer runs: never under 10%; under 20% at 0 to 1.4% of spots, 4 and 6.9% at two of 15 moments. The earlier figures (2 to 31% under 20%) counted half-solid color, which the tap calls "possible". The sixth hour's chance is the NBM's alone.
@@ -77,7 +77,7 @@ layers, themes, tilt, phone, a lost graphics chip. Not in it: `?look=steps`. The
 **Is the new radar in sync and accurate? (2026-12-24, the owner asked; `tests/in_sync.py`, `accuracy.py`; the three summer runs and one winter run, the page's own pixels.)** *In sync with the place forecast (soon.bin):* from 15 to 90 minutes no rain is drawn where the
 forecast has none within 10 km and no place it calls wet is dry on the map, but at the edges of rain they differ: 5 to 13% of the rainy spots in summer, 1 to 2% in winter. The strength word differs at 8 to 22% (summer) and 4 to 8% (winter), almost always by one step. At "now" 1 to 3% in the
 summer runs only, whose past hour is the MRMS flag. After 2 hours: drawn clearly with the hour's chance under 10% at 0 to 1.5%, under 20% at 2 to 31%; nothing missing at 60% or more (at most 0.9%). **The owner's rule is no conflicts, so this is a known break. The cause: the map and
-the words are worked out apart from the same run. The fix, not built, waiting for the owner:** make the place's file (soon.bin) from the finished pictures the map draws, so both read one value; for the hours after 2 the chance and the map are two fits, and one has to come from the other, tested first.
+the words are worked out apart from the same run. The fix, built as step 2 and live since step 4:** make the place's file (soon.bin) from the finished pictures the map draws, so both read one value; for the hours after 2 the chance and the map are two fits, and one has to come from the other, tested first.
 *Accurate against stations:* live, our estimate over 12 days (2026-12-12 to 23): caught 79% now, 77% at 35 to 60 minutes, 70% at 95 to 120; false 32, 35, 40%; drawn 1.16 to 1.18 times the real area to 2 hours (the 1.5 to 1.8 seen on 8 runs of one morning was not typical). Summer, three runs, about 160 to 670 wet reports a
 row, counted only where the map says rain without "possible": caught 60% now, 59% at 15 to 30, 43% at 45 to 60, 19% at 90 to 120, 12 to 15% after; the last picture left still does worse at every lead. Colors mean what they should: rain at 9 to 13% of the places drawn faint and 49 to 67% of those in full color (36% at 90 to
 120 minutes).
@@ -102,7 +102,7 @@ minutes apart). The page itself on 08-22: 0.53 to 1.10 dBZ, cores 0.99 to 1.06. 
 Two switches the owner asked to see: light and shadow from the storms' heights (MRMS echo tops), and GOES lightning of the past hour. One winter run; no live updates, alerts or arrows; its own plain map. Shown to the owner as a private page
 to try on their PC and phone; their word decides. `base.cjs` makes the map lines from us-atlas, world-atlas and all-the-cities.
 
-**Update 2026-12-24 (scoring what the map shows; on the working branch, not on main):** the daily scores after 2 hours graded pictures the map stopped drawing on
+**Update 2026-12-24 (scoring what the map shows; DROPPED by the owner the same day, its code is gone):** the daily scores after 2 hours graded pictures the map stopped drawing on
 2026-12-22, and the video was never graded. `pipeline/radarvideo.py` now also writes what its keys show at every station (`record/map/`, about 32 times a run, 84 KB, 25 MB a day), read
 where the page reads a place; `pipeline/score_map.py` grades it daily against station reports (`scores/map/`): faint color as a part, by lead and region, how often it rained by how solid it
 was drawn, the kind, against staying put and against the pictures of before 2026-12-22. The videos are the same to the byte with and without the record; a failed record never stops the video.
