@@ -148,9 +148,9 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def frame(parts, lon, W):
+def frame(parts, lon, W, seen=None):
     """parts: {source: (prob, bt) on the Mercator grid}, sources 'G19', 'G18' (CONUS and PACUS sectors) and 'G19F' (full disk, used only
-    where the two sectors do not reach). Returns the opacity and shade images (uint8)"""
+    where the two sectors do not reach). Returns the opacity and shade images (uint8); a list given as seen gets how well each place is seen (0 to 1)"""
     ramp = np.clip((lon - WEST_END) / (EAST_START - WEST_END), 0, 1).astype(np.float32)
     feather = max(3, W // 120) | 1
     v = {}
@@ -169,6 +169,7 @@ def frame(parts, lon, W):
     have = acc_w > 1e-3
     P = np.where(have, acc_p / np.maximum(acc_w, 1e-3), 0); T = np.where(have, acc_t / np.maximum(acc_w, 1e-3), 300)
     cov = 1 - (1 - sec) * (1 - v.get('G19F', z))
+    if seen is not None: seen.append(cov)
     op = smooth(0.25, 0.9, P) * cov                                     # opacity: the cloud probability; fades out at the edge of coverage
     shade = smooth(300.0, 200.0, T)                                      # 0 at 300 K (warm, low), 1 at 200 K (cold, high)
     return np.rint(op * 255).astype(np.uint8), np.rint(shade * 255).astype(np.uint8)
@@ -198,7 +199,7 @@ def main():
     c13 = {k: scans(sat, 'ABI-L2-CMIP' + sec, now, LOOP_MIN + 15, 'C13_') for k, (sat, sec) in SRC.items()}
     W = SIZES['r']; XX, YY = target_grid(W); lon = np.degrees(XX / R_EARTH)
     geo, cache = {}, {}
-    frames, made, imgs = [], 0, {}
+    frames, made, imgs, seen = [], 0, {}, {}
     for t in sorted(acm['G19'], reverse=True):
         name = t.strftime('%Y%m%d%H%M')
         if now - t > dt.timedelta(minutes=LOOP_MIN + 5):
@@ -227,7 +228,7 @@ def main():
             parts[k] = cache[(ka, kc)]
         if 'G19' not in parts:
             continue
-        op, sh = frame(parts, lon, W)
+        seen[name] = []; op, sh = frame(parts, lon, W, seen[name])
         os.makedirs(os.path.join(a.out, 'sat/v2'), exist_ok=True)
         for lv, w in SIZES.items():
             b, _ = encode(op, sh, w)
@@ -236,7 +237,7 @@ def main():
         print('satellite', name, ' '.join(sorted(parts)))
     print('satellite frames made', made, 'listed', len(frames))
     # the motion between every two frames of the list, and the phones' size of frames made before it was; one that fails is left out (the page then fades those two), and tried again in the next run
-    frames.sort(); moves, t1 = {}, time.time(); listed = lambda f: open(f).read() if f and os.path.exists(f) else ''; havem, havemo = set(re.findall(r'(\d{12})-m\.webp', listed(a.have))), set(re.findall(r'\d{12}_\d{12}\.bin', listed(a.have_mo)))
+    frames.sort(); moves, t1 = {}, time.time(); listed = lambda f: open(f).read() if f and os.path.exists(f) else ''; havem, havemo = set(re.findall(r'(\d{12})-m\.webp', listed(a.have))), set(re.findall(r'\d{12}_\d{12}a?\.bin', listed(a.have_mo)))
     img = lambda n: imgs[n] if n in imgs else imgs.setdefault(n, stored(a, n)); put = lambda f, b: (os.makedirs(os.path.dirname(os.path.join(a.out, f)), exist_ok=True), open(os.path.join(a.out, f), 'wb').write(b))
     for k, n in enumerate(frames):
         try:
@@ -248,13 +249,20 @@ def main():
         except Exception as e:
             print('satellite motion', n, 'left out:', repr(e)[:200])
         if k > 1: imgs.pop(frames[k - 2], None)
+    on = None         # where the clouds of the newest image go in the next hours, for the map over water
+    try:
+        t = lambda n: dt.datetime.strptime(n, '%Y%m%d%H%M'); back = {n: (t(frames[-1]) - t(n)).total_seconds() / 60 for n in frames}; n = min((n for n in frames if 10 <= back[n] <= 30), key=lambda n: abs(back[n] - 20)); f = f'{n}_{frames[-1]}a.bin'
+        if f not in havemo: put('sat/v2/mo/' + f, cloudmotion.pack(*cloudmotion.ahead(img(n), img(frames[-1]), back[n], seen[frames[-1]][0])))       # with the run that makes the image; without it there is none for this image
+        g = cloudmotion.FAR; on = {'file': 'mo/' + f, 'from': frames[-1], 'hours': cloudmotion.HOURS, 'share': cloudmotion.SHARE, 'grid': list(cloudmotion.grid(g, round(g * XX.shape[0] / W))), 'scale': cloudmotion.SCALE, 'size': [g, round(g * XX.shape[0] / W)]}
+    except Exception as e:
+        print('satellite, the hours ahead left out:', repr(e)[:200])
     print(f'satellite motion for {len(moves)} of {max(len(frames) - 1, 0)} in {time.time() - t1:.0f} s')
     if a.meta and frames:
         m = json.load(open(a.meta))
         H = {lv: int(round(XX.shape[0] * w / W)) for lv, w in SIZES.items()}
         w_, e_, s_, n_ = bounds()
         m['sat'] = {'base': 'sat/v2/', 'bounds': {'west': w_, 'east': e_, 'south': s_, 'north': n_}, 'levels': {lv: {'width': w, 'height': H[lv]} for lv, w in SIZES.items()},
-                    'motion': {'grid': list(cloudmotion.grid(W, H['r'])), 'scale': cloudmotion.SCALE},
+                    'motion': {'grid': list(cloudmotion.grid(W, H['r'])), 'scale': cloudmotion.SCALE}, **({'ahead': on} if on else {}),
                     'frames': [{'name': n, 'time': dt.datetime.strptime(n, '%Y%m%d%H%M').strftime('%Y-%m-%dT%H:%M:00Z'), **({'motion': moves[n]} if n in moves else {})} for n in frames]}
         json.dump(m, open(a.meta, 'w'), separators=(',', ':'))
 
