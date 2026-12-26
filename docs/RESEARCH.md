@@ -3975,4 +3975,4 @@ H+2 and 3 0.0618 / 0.0524; H+4 and 5 0.0614 / 0.0530 [-0.0107, -0.0063]. At 30%:
 **Temperatures** (sections 68 and 69), NBM / corrected, at a station: now 1.64 / 0.91 deg F [-0.78, -0.68], +1 h 1.72 / 1.11, +3 h 1.78 / 1.53, +6 h 1.73 / 1.69; away from one 1.65 / 1.48 now, 1.76 / 1.71 at +3 h. Dew point 1.36 / 0.82 now, passing to 12 h; wind at an airport 2.89 / 1.91 kt now, passing to 9 h.
 Days 1 to 3 at a station: 1.47 / 1.41, 1.48 / 1.42, 1.50 / 1.46; wind 2.78 / 2.37, 2.94 / 2.47, 3.28 / 2.86 kt; lows 1.46 / 1.40; highs no better (1.18 / 1.19 [-0.01, +0.04]); away from one unchanged. MOS is at six places.
 
-Built: area `puertorico` in `pipeline/region.py` (80 KB a run, 30 s), `gauges.py --area`, `puertorico_*.json`, `outer.py`, the job in `nowcast.yml`; in the Worker under `TRIAL`, so `/radar-test/` alone shows it until the owner's word.
+Built: area `puertorico` in `pipeline/region.py` (80 KB a run, 30 s), `gauges.py --area`, `puertorico_*.json`, `outer.py`, the job in `nowcast.yml`; live 2026-12-26 by the owner's word.
