@@ -21,8 +21,8 @@ def sites_t(d, g):
         b = G.http(f'{IEM}/cgi-bin/request/asos.py?{ids}&data=tmpf&data=dwpf&data=sknt&year1={y}&month1=1&day1=1&year2={y + 1}&month2=1&day2=1&tz=Etc/UTC&format=onlycomma&missing=empty&report_type=3&report_type=4'); open(f'{g}/tw_{y}.csv', 'wb').write(b); print(y, len(b))
 
 
-def get(d, k, n, old=False):                              # old: the run of two hours before the hour, so it covers every report, for "now" only (tnbm2)
-    import pygrib; ids, X, _ = places_(d); fo = 'tnbm2' if old else 'tnbm'; os.makedirs(f'{d}/{fo}', exist_ok=True)
+def get(d, k, n, old=False, full=False):                              # old: the run of two hours before the hour, so it covers every report, for "now" only (tnbm2)
+    import pygrib; ids, X, _ = places_(d); fo = 'tnbm3' if full else 'tnbm2' if old else 'tnbm'; os.makedirs(f'{d}/{fo}', exist_ok=True)
     def one(t):
         o = f'{d}/{fo}/{t:%Y%m%d%H%M}.npy'
         if os.path.exists(o): return
@@ -30,7 +30,7 @@ def get(d, k, n, old=False):                              # old: the run of two 
             r = (t.replace(minute=0) - dt.timedelta(hours=2)) if old else (t - dt.timedelta(minutes=72)).replace(minute=0); h0 = t.replace(minute=0) - dt.timedelta(hours=1); H = [h0 + dt.timedelta(hours=q) for q in range(15)]; out = np.full((15, 3, len(ids)), np.nan, np.float32)
             for q, h in enumerate(H):
                 f = int((h - r).total_seconds() // 3600)
-                if f < 1 or old and q > 3: continue
+                if f < 1 or old and q > 3 and not full: continue
                 U = f'{G.NBM}/blend.{r:%Y%m%d}/{r:%H}/core/blend.t{r:%H}z.core.f{f:03d}.hi.grib2'; I = G.http(U + '.idx').decode().splitlines()
                 for v in range(3):
                     m = pygrib.fromstring(G.message(G.http, U, NB[v].format(f), I)); z = np.asarray(np.ma.filled(m.values, np.nan)); la, lo = m.latlons(); lo = np.where(lo > 180, lo - 360, lo); i = (X[:, 0] - lo[0, 0]) / (lo[0, -1] - lo[0, 0]) * (lo.shape[1] - 1); j = np.interp(X[:, 1], la[:, 0], np.arange(la.shape[0])) if la[0, 0] < la[-1, 0] else la.shape[0] - 1 - np.interp(X[:, 1], la[::-1, 0], np.arange(la.shape[0]))
@@ -38,7 +38,7 @@ def get(d, k, n, old=False):                              # old: the run of two 
             np.save(o, out)
         except Exception as e: print(t, type(e).__name__, str(e)[:90], flush=True)
     import concurrent.futures as cf
-    with cf.ThreadPoolExecutor(6) as ex: list(ex.map(one, sorted(sum((SETS[x] for x in (DEV + ('ship',) if old else SETS)), []))[k::n]))
+    with cf.ThreadPoolExecutor(6) as ex: list(ex.map(one, sorted(sum((SETS[x] for x in ((*DEV, *TEST) if full else DEV + ('ship',) if old else SETS)), []))[k::n]))
 
 
 LEAD = (0, 1, 2, 3, 6, 9, 12); BASEFIT = dict(a=2.5, La=30.0, b=2.3, Lb=150.0, c=1.3, Lc=3.0, n=0.2, Lz=800.0, Lt=600.0)
@@ -136,7 +136,7 @@ def own(C, v): return np.array([np.where(abs(c['last'][:, v] - c['base'][:, v]) 
 if __name__ == '__main__':
     what, d, g = sys.argv[1:4]
     if what == 'sites': sites_t(d, g)
-    elif what == 'get': get(d, *map(int, sys.argv[4].split('/')), old=len(sys.argv) > 5)
+    elif what == 'get': get(d, *map(int, sys.argv[4].split('/')), old=len(sys.argv) > 5, full=sys.argv[5:6] == ['full'])
     elif what == 'fit':
         ids, X, kind, C = cases(d, g, DEV); day = np.array([c['day'] for c in C]); print(len(C), 'moments', len(np.unique(day)), 'days'); fold = {x: i % 6 for i, x in enumerate(np.random.default_rng(3).permutation(np.unique(day)))}; fo = np.array([fold[x] for x in day]); best = {}
         OPT = {'mainland': {}, 'closer heights': dict(Lz=300.), 'closest heights': dict(Lz=150.), 'near': dict(La=12.), 'near, heights': dict(La=12., Lz=300.), 'noisier': dict(n=2.), 'noisier, heights': dict(n=2., Lz=300.), 'noisier, near, heights': dict(n=2., La=12., Lz=300.), 'noisiest, heights': dict(n=5., Lz=300.)}
@@ -177,6 +177,16 @@ if __name__ == '__main__':
                 q = dict(a=a, La=La, b=b, Lb=150., c=c, Lc=Lc, n=n_, Lz=Lz, Lt=600.); H_, V_ = (left(X, C[::3], v, spread_(X, C[::3], v, q, h), None)[1] for h in (True, False)); seen = np.isfinite(own(C[::3], v)); r.append((np.nanmean(abs(H_)) + np.nanmean(abs(np.where(seen, V_, np.nan))), np.nanmean(abs(H_)), np.nanmean(abs(np.where(seen, V_, np.nan))), q))
             r.sort(key=lambda x: x[0]); print(nm, [(round(x[1], 3), round(x[2], 3), {k: x[3][k] for k in ('a', 'La', 'b', 'c', 'Lc', 'n')}) for x in r[:4]]); q = r[0][3]; y, H_ = left(X, C, v, spread_(X, C, v, q, True), None); V_ = left(X, C, v, spread_(X, C, v, q, False), None)[1]; o = own(C, v); k = np.isfinite(o); f = lambda e: np.where(k, e, np.nan)
             print(line('  hidden:', day, {'NBM': y, 'one formula': H_}, 'NBM')); print(line('  at the station:', day, {'its own last report': f(o), 'NBM': f(y), 'one formula': f(V_)}, 'its own last report')); W_ = json.load(open(d + '/temps.json')); W_.setdefault('one', {})[nm] = q; json.dump(W_, open(d + '/temps.json', 'w'))
+    elif what in ('hours', 'hours_test'):                    # the hours ahead with the formula that is live (RESEARCH 65 left out a place at a station): away from stations and at one, shares fitted on development
+        ids, X, kind, C = cases(d, g, DEV if what == 'hours' else TEST, 'tnbm3'); day = np.array([c['day'] for c in C]); W_ = json.load(open(d + '/temps.json')); air = np.array([k == 'asos' for k in kind]); W_.setdefault('share', {}); print(what, len(C), 'moments', len(np.unique(day)), 'days')
+        for v, nm in enumerate(VAR):
+            B = C if v < 2 else [dict(c, last=np.where(air[:, None], c['last'], np.nan)) for c in C]; H_, V_ = (spread_(X, B, v, W_['one'][nm], h) for h in (True, False)); sh = []
+            for k, L in enumerate(LEAD):
+                y = np.array([c['truth'][k][:, v] - c['fut'][k][:, v] for c in C]); y = np.where(abs(y) <= QC[v], y, np.nan); own_ = np.isfinite(np.array([c['last'][:, v] for c in B])); z = np.where(own_, y, np.nan); G_ = np.linspace(0, 1, 21)
+                if what == 'hours': sh.append(float(G_[np.argmin([np.nanmean(abs(y - q * H_)) + np.nanmean(abs(z - q * V_)) for q in G_])]) if L else 1.)
+                q = (sh if what == 'hours' else W_['share'][nm])[k]; print(line(f'  {nm} +{L} h away:', day, {'NBM': y, 'corrected': y - q * H_}, 'NBM'), '|', line('at a station:', day, {'NBM': z, 'corrected': np.where(own_, z - q * V_, np.nan)}, 'NBM'), f'share {q:.2f}')
+            if what == 'hours': W_['share'][nm] = sh
+        if what == 'hours': json.dump(W_, open(d + '/temps.json', 'w'))
     elif what == 'more':                                     # development: the older run; wind by one formula of the airports alone, near nothing but at them
         ids, X, kind, C = cases(d, g, DEV); _, _, _, B = cases(d, g, DEV, 'tnbm2'); W_ = json.load(open(d + '/temps.json')); air = np.array([k == 'asos' for k in kind]); have = {(c['day'], c['h']) for c in B}; C = [c for c in C if (c['day'], c['h']) in have]; have = {(c['day'], c['h']) for c in C}; B = [c for c in B if (c['day'], c['h']) in have]; day = np.array([c['day'] for c in C])
         for v, nm in enumerate(VAR[:2]):

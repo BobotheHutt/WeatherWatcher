@@ -3921,3 +3921,19 @@ the map draws ice only around an airport that reports it. Rain or snow at an air
 [-0.0097, -0.0052], +4 and +6 h 0.1087 / 0.1060 [-0.0041, -0.0015]. How far around an airport it should count (15 km) is not tested. The piece fades out over its last degrees and where the lower 48's picture begins. Its western edge is at 176 W: Adak and the islands beyond are not on it.
 
 **How alike airports are** (development): where one reports something falling, another does too in 67% of cases within 15 km, 62% to 50 km, 52% to 80, 49% to 120, 37% to 260 (21% overall). So an airport's spot is drawn just over what reads as falling, not solid: drawn solid the spots stood out as dots.
+
+## 68. Alaska's and Hawaii's temperature by their stations, now and to 12 hours (2026-12-26): passes; what section 65 said of the hours ahead was wrong
+
+`research/alaska/temps.py`, `research/hawaii/temps.py` (hours, hours_test). The model's error at each station by its newest report, spread as RESEARCH 52 with settings of each place's own, times the share of it left so many hours ahead, added to the NBM. Alaska: 154 airports of the live file; development the 8th and 22nd (48 days), test the 1st and 15th of
+2025 and 2026 (48 days, 192 moments); a first form with 0.3 HRRR-Alaska in the model was scored on the same days and was no better, so none is built in. Hawaii: development 74 days, test 96 (section 65's days, the hours ahead at a station not looked at before). Mean absolute error, deg F, NBM / corrected:
+
+| | Alaska, away from airports | Alaska, at an airport | Hawaii, away | Hawaii, at a station |
+|---|---|---|---|---|
+| Now | 2.46 / 2.10 [-0.43, -0.30] | 2.48 / 0.96 | 2.15 / 1.99 | 2.15 / 1.00 |
+| +1 h | 2.39 / 2.05 [-0.40, -0.28] | 2.39 / 0.98 [-1.57, -1.25] | 2.13 / 2.01 [-0.14, -0.10] | 2.13 / 1.23 [-0.95, -0.86] |
+| +3 h | 2.49 / 2.22 [-0.34, -0.21] | 2.49 / 1.63 [-1.01, -0.71] | 2.12 / 2.08 [-0.05, -0.02] | 2.12 / 1.69 [-0.47, -0.40] |
+| +6 h | 2.56 / 2.39 [-0.23, -0.11] | 2.56 / 2.11 [-0.58, -0.32] | 2.11 / 2.10 [-0.01, +0.00] | 2.11 / 1.99 [-0.13, -0.10] |
+| +12 h | 2.63 / 2.56 [-0.12, -0.03] | 2.63 / 2.49 [-0.24, -0.07] | not corrected | not corrected |
+
+Alaska's own last report repeated: 1.07 now. The nearest airport's report away from one: 2.46, no better than the NBM. Dew point passes at every hour to 12 in both; wind in Alaska to 6 hours, in Hawaii only near an airport. Section 65 judged Hawaii's hours ahead by places away from stations alone: towns stand at stations. Built without a map of the
+model: the hours the Worker has are the NBM's, so the errors alone are sent (Alaska 9 KB, Hawaii 4 KB, for 1.4 MB). A stated high or low that falls in the corrected hours is moved as its hour was. Past 12 hours the correction fades over 6 more.
