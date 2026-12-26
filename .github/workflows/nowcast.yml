@@ -22,7 +22,7 @@ name: Nowcast
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 #   field      after the radar job: the radar as one moving picture and the place forecast read from it (pipeline/radarfield.py) to radar/field/: what the map draws and the words read; a failure leaves the last
-#   hawaii     the radar of Hawaii as a piece of the same map (pipeline/region.py, with the rain gauges, pipeline/gauges.py), to radar/region/hawaii/ (kept three hours) and the entry "hawaii"; on its own, so it never holds the rest up. Only /radar-test/ draws it so far
+#   hawaii     the radar of Hawaii as a piece of the same map (pipeline/region.py, with the rain gauges, pipeline/gauges.py), to radar/region/hawaii/ (kept three hours) and the entry "hawaii"; on its own, so it never holds the rest up.
 #   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:

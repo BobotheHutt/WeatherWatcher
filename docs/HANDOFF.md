@@ -7,6 +7,11 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Hawaii on the one map (2026-12-26; RESEARCH 59 to 64). Ready on the branch, waiting for the owner's word to go live; until then only `/radar-test/` has it.** `pipeline/region.py` (job "hawaii", about a minute, on its own) makes a second picture in the lower 48's format from NOAA's Hawaii radar; `site/radar-field.js`
+draws it as a piece of the same map and loads it only when it is in view. The radar misses about half of Hawaii's rain, so the chance of rain at the ground (`pipeline/ground.json`: NBM, radar, 135 gauges from HADS, airports; `pipeline/gauges.py` keeps 31 days in the bucket, `radar/region/hawaii/gauges.json`) fills it in and is the map after 2 hours.
+The words read the same numbers (`regionPart` in `worker/index.js`, `hours.bin`); an area over half an hour old leaves the map and the words together. Tested on two sets of 48 unused days. Not done: temperature and wind corrected by Hawaii's stations (`config/stations.json` holds the lower 48 only), hail there, the sea (no gauges), Alaska and Puerto Rico.
+**Words for how hard, hail and thunder (2026-12-26):** on `/radar-test/` only (`&pic=2`), until the owner has judged them; how often NOAA's hail signal is right is to be tested later. **"Coming up" follows the radar's steps** (CONSISTENCY 7), live.
+
 **The map stood still, and why it cannot for that reason again (2026-12-25, live by the owner's word).** From 16:14 to 17:08 UTC the map stayed at 16:08 while the words moved on. The hours' chances and the map after 2 hours were two calculations; the check that
 compared them took the later field out of the run, and the picture cannot be made without it. Now: (1) the check (`pipeline/fieldcheck.py`) only reports; (2) one calculation: H+2 to H+5 are made from the map's own chance (`pipeline/hours.json`, `soon.py`,
 RESEARCH 57), better on held-out dates; (3) storms no longer seem to jump (5 of 30 runs refused that day): the motion after 2 hours is measured on the map as drawn (`field.drawn_motion`, RESEARCH 58). Lining the radar's and the HRRR's storms up before joining

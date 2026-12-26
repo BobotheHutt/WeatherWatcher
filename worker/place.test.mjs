@@ -20,7 +20,7 @@ const late = { ...P, radar: { issue: '2026-01-01T00:20:00Z', soon } }; assert.eq
   const hours = new Uint8Array(32 * 32 * 5).map((_, i) => [40, 30, 20, 10, 5][i % 5]), iso = '2026-12-26T03:04:56Z';
   const E = { issue: iso, coords: [-163.5, 25, -151.5, 15.8], place: { file: 'a/place.bin', tile: T, tiles_x: 1, width: T, height: T, steps: [0, 5, n] }, hours: { file: 'a/hours.bin', width: 32, height: 32, start: '2026-12-26T04:00:00Z', n: 5 } };
   globalThis.fetch = async (u, o) => { const b = String(u).endsWith('place.bin') ? place : hours, [x, y] = o.headers.Range.slice(6).split('-').map(Number); return new Response(b.slice(x, y + 1), { status: 206 }); };
-  const P = { hawaii: E, radar: { issue: '2026-12-26T03:06:00Z' } }, R = await radarOf(21.3, -157.86, P, null, true, true);
+  const P = { hawaii: E, radar: { issue: '2026-12-26T03:06:00Z' } }, R = await radarOf(21.3, -157.86, P, null, true);
   assert.deepEqual(R.steps.slice(0, 3).map((s) => [s.code, s.dbz]), [[21, 20], [6, 15], [1, 0]]); assert.deepEqual(R.hours.map((h) => h.chance), [40, 30, 20, 10, 5]); assert.equal(R.ground, true);
   assert.equal(await regionPart(39.7, -105, P, null), null); assert.equal(await regionPart(21.3, -157.86, { ...P, radar: { issue: '2026-12-26T03:40:00Z' } }, null), null);      // outside; its map too old
   const H = 36e5, t0 = Date.parse('2026-12-26T03:00:00Z'), hrs = Array.from({ length: 8 }, (_, k) => ({ t: t0 + k * H, pop: 80, qpf: 0.1 })); radarPart(hrs, R, Date.parse(iso)); assert.deepEqual(hrs.map((h) => h.pop), [40, 40, 30, 20, 10, 5, 80, 80]);      // the map's numbers, a wet hour's too

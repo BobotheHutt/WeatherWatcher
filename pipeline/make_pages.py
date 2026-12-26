@@ -119,12 +119,12 @@ def stamp(d):
 
 
 def trial(d):
-    """radar-test/: the main page itself with the radar code that also draws Hawaii (site/radar-test.js, radar-field-next.js), for the owner to judge; not linked and not for search engines. Made from the shell, so
+    """radar-test/: the main page itself with what the owner is judging (site/radar-test.js): the words for how hard, hail and thunder; not linked and not for search engines. Made from the shell, so
     the two cannot drift apart. To be taken out once the owner has decided"""
     s = (d / 'index.html').read_text()
     s = sub1(s, r'<script id="toPlace">.*?</script>\n', '')
     s = sub1(s, r'<link rel="canonical"', '<meta name="robots" content="noindex, nofollow">\n<link rel="canonical"')
-    s = sub1(s, r'<script src="/radar-field\.js', '<script src="/radar-test.js?v=3"></script>\n<script src="/radar-field-next.js')
+    s = sub1(s, r'<script src="/radar-field\.js', '<script src="/radar-test.js?v=4"></script>\n<script src="/radar-field.js')
     (d / 'radar-test').mkdir(exist_ok=True)
     (d / 'radar-test' / 'index.html').write_text(s)
 

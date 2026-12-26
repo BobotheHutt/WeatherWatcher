@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The radar map for an area outside the lower 48, as a piece of the one map (docs/RESEARCH.md section 59). Hawaii so far; only /radar-test/ draws it.
+"""The radar map for an area outside the lower 48, as a piece of the one map (docs/RESEARCH.md section 59). Hawaii so far.
 
     python pipeline/region.py hawaii OUT [--at YYYYmmddHHMM] [--base radar/region/hawaii/] [--have ISSUE] [--gauges STATE.json]      nothing is made when the newest scan is ISSUE; made=<stamp> to GITHUB_OUTPUT. OUT/entry.json: the manifest's part
 

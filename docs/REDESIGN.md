@@ -248,7 +248,7 @@ Lower 48:
 | 10 hours to day 3 | NBM | our day 1 to 3 forecast | NBM | NWS grid's weather, else the NBM's (T6) |
 | Days 4 to 7 | NBM | NBM | NBM | NWS grid's weather, else the NBM's (T6) |
 
-Alaska, Hawaii and Puerto Rico: no radar part, no type model and no correction today. The NBM fills every part from now on its own grids
+Alaska and Puerto Rico (and Hawaii but for its radar part, 2026-12-26, `docs/HANDOFF.md`): no radar part, no type model and no correction today. The NBM fills every part from now on its own grids
 (the station report stays "now"). Our products extend there only after their own tests on those areas.
 
 The NBM replaces the NWS forecast grid (api.weather.gov) as the source of numbers, so an hour's chance and amount come from one model run.

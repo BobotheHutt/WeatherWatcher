@@ -545,7 +545,7 @@ export async function soonPart(lat, lon, radar, ctx) {
 // ---- one source for the map and the words (pipeline/radarfield.py; docs/HANDOFF.md, 2026-12-24) -----------------------------------------
 // The manifest's part "field": the picture the map draws, and place.bin, what that picture shows at every 1 km spot every 5 minutes to 2 hours. The steps of the place come from it, so the words, the strip and the
 // hours are wet or dry, light or heavy, rain or snow exactly as the map draws the spot; the hours' chances stay those of the same run's soon.bin (soonPart). null when there is none: the radar part is then as before
-// Off until the owner turns the new radar on: only a request that asks for it (&pic=1) reads the picture, and one that asks for &pic=2 (/radar-test/) the areas beside the lower 48 too; every other answer is as before
+// Off until the owner turns the new radar on: only a request that asks for it (&pic=1, as every page does) reads the picture and the areas beside the lower 48; &pic=2 (/radar-test/) has the words being judged too; every other answer is as before
 const PICTURE = false;
 const SAID = { 0: 1, 1: 6, 2: 21 };        // dry, possible, falling, as the precipitation frames' codes: 11 and more counts as falling
 // place.bin at one spot: for each step to 2 hours what the picture shows there, and nearby
@@ -584,8 +584,8 @@ export async function regionPart(lat, lon, P, ctx) {
   return { issue: E.issue, steps, hours: C.map((c, k) => ({ t: Date.parse(H.start) + k * H1, fit: true, chance: c, amt: null })), picture: E.issue, ground: true };
 }
 // the radar part of a place: from the picture, unless there is none or it is more than 15 minutes behind the newest radar run
-export async function radarOf(lat, lon, P, ctx, pic = PICTURE, beside = false) {
-  const B = beside ? await regionPart(lat, lon, P, ctx).catch((e) => { console.error('area part', lat, lon, String(e)); return null; }) : null; if (B) return B;
+export async function radarOf(lat, lon, P, ctx, pic = PICTURE) {
+  const B = pic ? await regionPart(lat, lon, P, ctx).catch((e) => { console.error('area part', lat, lon, String(e)); return null; }) : null; if (B) return B;
   const F = pic ? P.field : null, late = F && P.radar ? Date.parse(P.radar.issue) - Date.parse(F.issue) : 0;
   return F && F.place && late <= 15 * 60e3 ? placePart(lat, lon, F, ctx).catch((e) => { console.error('place part', lat, lon, String(e)); return soonPart(lat, lon, P.radar, ctx); }) : soonPart(lat, lon, P.radar, ctx);
 }
@@ -631,7 +631,7 @@ export function forecast(url, ctx) {
     .finally(() => w.close().catch(() => {})));
   return new Response(readable, { headers: { ...CORS, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
-export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null, pic = PICTURE, beside = false) {
+export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = null, pic = PICTURE, words = false) {
   M = M || await manifest(null, ctx);
   const P = M.parts, fc = await fcPart(la, lo, ctx);
   // the store (docs/REDESIGN.md step 3; the contiguous US, Alaska, Hawaii and Puerto Rico) where it has the place and is under 6 hours old;
@@ -642,9 +642,9 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   let why = null;               // the store could not be read (not: it does not have the place)
   const [store, obs, radar, est] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
-    radarOf(+la, +lo, P, ctx, pic, beside).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
+    radarOf(+la, +lo, P, ctx, pic).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
     nowPart(+la, +lo, fc.grid.elevation, E, now, ctx).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
-  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}${pic && !PICTURE ? '/pic' : ''}${beside ? '/2' : ''}`);
+  const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}${pic && !PICTURE ? '/pic' : ''}${words ? '/2' : ''}`);
   if (why) {                    // the place's last timeline, when it is from the store and under an hour old, rather than other sources' numbers
     const hit = c ? await c.match(key).catch(() => null) : null, g = hit ? await hit.json().catch(() => null) : null;
     if (g && g.versions && g.versions.store && now - g.built < H1) return { ...g, stale: true, versions: { ...g.versions, why } };
@@ -656,7 +656,7 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
     src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
-  src.words = beside;              // light and heavy, hail, and thunder as an addition: the test page's answers only, until the owner has judged them
+  src.words = words;              // light and heavy, hail, and thunder as an addition: the test page's answers only, until the owner has judged them
   src.follows = true;              // "Coming up" after the radar's steps (comingUp in timeline.js); live for every page since 2026-12-26
   const v = buildTimeline(src, now); if (why) v.versions.why = why;
   if (!v.checks.length) {
