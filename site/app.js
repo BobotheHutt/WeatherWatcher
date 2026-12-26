@@ -242,7 +242,7 @@ function ahead(d) {
     // a period of the timeline (today, tonight, tomorrow, tomorrow night) and its own chance, as the Today and Week views show it
     const tod = dayKey(x.a) === dayKey(now), name = tod ? (x.night ? 'tonight' : 'today') : (x.night ? 'tomorrow night' : 'tomorrow');
     out.push({ t: x.a, precip: true, s: `A ${x.pop}% chance of ${x.word.toLowerCase()} ${name}` + (x.alone ? '; otherwise dry for the next two days.' : '.') });
-  } else out.push({ t: now + 47 * H1, s: 'No precipitation expected in the next two days.' });
+  } else if (!(d.soon && d.soon.wet)) out.push({ t: now + 47 * H1, s: 'No precipitation expected in the next two days.' });
   // tomorrow compared with today
   const [td, tm] = d.days;
   if (td && tm && td.hi != null && tm.hi != null) {

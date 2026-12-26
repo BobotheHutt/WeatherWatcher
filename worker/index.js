@@ -656,6 +656,7 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
     src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
+  src.follows = beside;            // "Coming up" after the radar's steps: the test page's answers only, until the owner has judged it
   const v = buildTimeline(src, now); if (why) v.versions.why = why;
   if (!v.checks.length) {
     if (c && !why) ctx.waitUntil(c.put(key, new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=21600' } })));

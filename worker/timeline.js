@@ -388,18 +388,19 @@ export function build(src, now = Date.now()) {
   // an hour with a wet radar step is precipitation (REDESIGN section 3 rule 2), whatever its chance
   const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || h.pop >= 50);
   let next = null;
-  if (i0 >= 0) {
-    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
-    next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
-  } else {
-    // no likely spell: the first of today, tonight, tomorrow and tomorrow night with a chance of 20% or more, with that period's own chance
-    // (the one the page shows for it), and whether every other one of them is below 20% ("otherwise dry")
+  // no likely spell: the first of today, tonight, tomorrow and tomorrow night with a chance of 20% or more, with that period's own chance
+  // (the one the page shows for it), and whether every other one of them is below 20% ("otherwise dry")
+  const period = () => {
     const per = [];
     for (const d of D.slice(0, 2)) { per.push({ x: d, night: false, k: d.k }); const n = N.find((y) => y.k === d.k); if (n) per.push({ x: n, night: true, k: d.k }); }
     const hit = per.find((p) => p.x.pop >= 20);
-    if (hit) next = { a: hit.x.t0, b: null, k: hit.k, night: hit.night, word: typeWord(hit.x.types, hit.x.thunder >= 30), qpf: hit.x.qpf, snow: hit.x.snow,
-      pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) };
-  }
+    return hit ? { a: hit.x.t0, b: null, k: hit.k, night: hit.night, word: typeWord(hit.x.types, hit.x.thunder >= 30), qpf: hit.x.qpf, snow: hit.x.snow,
+      pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) } : null;
+  };
+  if (i0 >= 0) {
+    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
+    next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
+  } else next = period();
   const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t, est = src.est && cur && cur.obs != null ? src.est : null;
   const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: src.manifest ? Date.parse(src.manifest.time) : null, versions: versions(src),
     hours, days: D, nights: N, next, notes, radar: R ? R.out : null,
@@ -414,8 +415,30 @@ export function build(src, now = Date.now()) {
     quoted: { periods: (src.fc.periods || []).map((p) => ({ a: Date.parse(p.startTime), b: Date.parse(p.endTime), name: p.name, day: p.isDaytime, text: p.detailedForecast })),
       hazards: intervals(src.fc.grid && src.fc.grid.hazards).filter((x) => x.b > now) } };
   nowAndSoon(out, R, src, cur, now);
+  if (src.follows && out.soon && out.radar) { out.follows = true; out.next = comingUp(out, n48, period); }
   out.checks = check(out);
   return out;
+}
+
+// "Coming up" after the radar's steps (REDESIGN section 3 rule 1: what is falling is a state and comes first, a chance speaks of what is after it). While precipitation falls at the place and its end is known, the main sentence states that end and this
+// names only what comes after; when it goes on past the steps the sentence reads (90 minutes), its end here is not before them; when it is dry, a spell starts at its first wet step. Without a spell, the period's chance
+export function comingUp(T, hours, period) {
+  const t0 = Date.parse(T.soon.issue), M = 60e3, S = T.soon, wetIn = (h, from) => T.radar.steps.filter((s) => s.wet && s.t >= from && s.t >= h.t && s.t < h.t + H1), reach = Math.max(...T.radar.steps.map((s) => s.t)) + 5 * M;
+  if (S.wet && S.end == null && T.next && !T.next.single && (T.next.b == null || T.next.b >= t0 + 90 * M)) return T.next;
+  const from = !S.wet ? t0 : t0 + (S.end ?? 95) * M, on = (h, p) => wetIn(h, from).length > 0 || (h.t >= from && !h.wet && h.pop >= p) || (h.t >= from && h.wet && h.pop >= p);
+  const i = hours.findIndex((h) => on(h, 50)); if (i < 0) return period();
+  const rest = hours.slice(i), e = rest.findIndex((h) => !on(h, 30)), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true), f = sp[0], l = sp[sp.length - 1], w = wetIn(l, from);
+  return { a: f.t >= from && f.pop >= 50 ? f.t : wetIn(f, from)[0].t, b: e < 0 ? null : w.length && l.pop < 30 && reach >= l.t + H1 ? w[w.length - 1].t + 5 * M : l.t + H1,
+    word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
+}
+// the two displays against each other: "Coming up" may not give what is falling another end than the main sentence does, nor call precipitation falling where it is dry
+export function checkFollows(T) {
+  const S = T.soon, x = T.next, t0 = S ? Date.parse(S.issue) : 0; if (!S || !x || x.single) return [];
+  if (S.wet && S.end != null && x.a < t0 + S.end * 60e3) return [`next: starts before the end the main sentence gives (${S.end} minutes)`];
+  if (S.wet && S.end == null && x.a <= t0 && x.b != null && x.b < t0 + 90 * 60e3) return ['next: ends within the 90 minutes the main sentence says it goes on'];
+  if (!S.wet && x.a < t0) return ['next: precipitation falling already, and the place is dry'];
+  if (x.b != null && x.b <= x.a) return ['next: ends before it starts'];
+  return [];
 }
 
 export const inHigh = (h) => h.local >= 7 && h.local < 19;
@@ -695,7 +718,8 @@ export function check(T) {
   // ends ("ending around") at the first hour after it with a chance below 30%, null when none is within the 48 hours; its word is that of its
   // own hours. A single period named instead carries that period's word.
   const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || h.pop >= 50), x = T.next;
-  if (i0 >= 0) {
+  if (T.follows && !(x && x.single)) bad.push(...checkFollows(T));
+  else if (!T.follows && i0 >= 0) {
     const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e);
     if (!x || x.single) bad.push('next: a likely spell is not named');
     else {

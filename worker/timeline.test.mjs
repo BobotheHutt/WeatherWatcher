@@ -252,4 +252,20 @@ for (const f of process.argv.slice(2)) {
   const at = (a, b) => errorAt(P, nearby(P, a, b, NOW), 500, NOW, 'temp');
   assert.equal(nearby(P, 40, -100, NOW).length, 3); assert.ok(Math.abs(at(40, -100) - 4) < 0.4); assert.ok(Math.abs(at(49, -80)) < 0.01);
 }
+
+// "Coming up" follows the radar's steps (REDESIGN section 3 rule 1): over many random patterns of steps and chances the two displays agree, and the check between them catches the rule used before
+{
+  const { checkFollows } = await import('./timeline.js'); let seed = 7, old = 0, n = 0; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, kinds = {};
+  for (let q = 0; q < 3000; q++) {
+    const wet = [], near = []; let w = rnd() < 0.5; for (let i = 0; i < 25; i++) { if (rnd() < 0.15) w = !w; wet.push(w); near.push(w || rnd() < 0.2); }
+    const radar = { issue: new Date(NOW - 4 * 60e3).toISOString(), ground: rnd() < 0.5, steps: wet.map((x, i) => ({ minutes: 5 * i, kind: i ? 'fcst' : 'obs', src: 'radar', code: x ? 21 : 1, near: near[i] ? 21 : 1, dbz: x ? 20 : 0, dbzNear: 20, psnow: 0, pice: 0 })),
+      hours: Array.from({ length: 5 }, (_, k) => ({ t: T0 + (2 + k) * H1, fit: true, chance: Math.round(100 * rnd() ** 2), amt: null })) };
+    const f = fc(); if (q % 3) f.grid.probabilityOfPrecipitation = block([[0, 72, q % 3 === 1 ? 5 : 30]]);
+    const A = build({ fc: f, radar, follows: true }, NOW), B = build({ fc: f, radar }, NOW); n++;
+    assert.deepEqual(A.checks, [], JSON.stringify([wet.map(Number).join(''), A.soon, A.next])); assert.deepEqual(B.checks, []); if (checkFollows(B).length) old++;
+    const k = `${A.soon.wet ? (A.soon.end == null ? 'wet on' : 'wet ending') : 'dry'} ${!A.next ? 'nothing' : A.next.single ? 'chance' : 'spell'}`; kinds[k] = (kinds[k] || 0) + 1;
+    if (A.next && !A.next.single && A.soon.wet && A.soon.end != null) assert.ok(A.next.a >= Date.parse(radar.issue) + A.soon.end * 60e3);
+  }
+  assert.ok(old > 100); console.log('coming up:', n, 'patterns agree; the rule before disagreed in', old, JSON.stringify(kinds));
+}
 console.log('timeline tests pass');
