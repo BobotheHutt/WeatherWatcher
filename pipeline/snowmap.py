@@ -537,7 +537,9 @@ def main():
         return False
     def keep(*names):                             # a source failed: keep what is stored
         for n in names:
-            if n in (oldix.get('products') or {}): prods[n] = oldix['products'][n]
+            x = (oldix.get('products') or {}).get(n)
+            if x and n.startswith('next') and now - dt.datetime.strptime(x['start'][:16], '%Y-%m-%dT%H:%M') > dt.timedelta(hours=7): print(f'::error::{n} is from {x["start"]}: no longer shown'); continue      # a forecast that has gone by is not a forecast (one from 2026-12-23 stood for three days)
+            if x: prods[n] = x
     # the NOHRSC analyses listed (the past maps, and the snow on the ground carried forward)
     have = None
     try:
@@ -592,7 +594,7 @@ def main():
                         continue
                     v.astype('<f4').tofile(os.path.join(chk, f'next{h}.f32'))
                 totals['rc'].astype('<i4').tofile(os.path.join(chk, 'rc.i32'))
-                json.dump({'radar': iso(t0), 'soon': ctx[0], 'store': ctx[1]['base'].rsplit('/', 2)[0], 'grid': ctx[3],
+                json.dump({'radar': iso(t0), 'soon': ctx[0], 'store': ctx[1]['cover'].rsplit('/', 2)[0], 'grid': ctx[3],
                            'ny': ctx[3]['ny'], 'nx': ctx[3]['nx'], 'hours': [h for h in totals if h != 'rc']},
                           open(os.path.join(chk, 'meta.json'), 'w'))
             if a.gate:                  # the gate (worker/snowcheck.mjs): the maps are written only when they are the places' sums
@@ -604,7 +606,7 @@ def main():
                 if r.returncode:
                     raise RuntimeError('the snow check failed: the forecast maps are not written')
             for h, (s0, s1, arrs, smp) in res.items():
-                write(f'next{h}', s0, arrs, {'start': iso(s0), 'end': iso(s1), 'radar': iso(t0), 'store': ctx[1]['base'].split('/')[1],
+                write(f'next{h}', s0, arrs, {'start': iso(s0), 'end': iso(s1), 'radar': iso(t0), 'store': ctx[1]['cover'].split('/')[1],
                                             'source': 'nbm-store'}, smp, tag)
     except Exception as e:
         print('snowfall forecast failed:', repr(e)[:200]); keep('next24', 'next48', 'next72')
