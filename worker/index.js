@@ -101,7 +101,11 @@ async function manifestMeta(url, ctx) {
   delete out.sat; delete out.snowmap; delete out.uses;
   const S = M.parts.sat, N = M.parts.snow;
   if (S && S.frames && S.frames.length && Date.parse(R.issue) - Date.parse(S.frames[S.frames.length - 1].time) <= 75 * 60e3) out.sat = S;
+  // the clouds of Alaska and Hawaii (pipeline/satarea.py), each while its newest image is no older than the lower 48's may be
+  const SA = M.parts.satarea, near = SA && SA.areas ? Object.entries(SA.areas).filter(([, e]) => e.frames && e.frames.length && Date.parse(R.issue) - Date.parse(e.frames[e.frames.length - 1].time) <= 75 * 60e3) : []; if (out.sat && near.length) out.sat = { ...S, areas: Object.fromEntries(near) };
   if (N && N.products && Object.keys(N.products).length) out.snowmap = N;
+  // and the snow maps of Alaska, Hawaii and Puerto Rico (pipeline/snowarea.py)
+  if (out.snowmap && M.parts.snowarea && M.parts.snowarea.areas) out.snowmap = { ...N, areas: M.parts.snowarea.areas };
   // the store's cloud cover per hour on its own grid, for the map; from the store the timeline reads (the
   // manifest's, while under 6 hours old, as timelinePart)
   const ST = M.parts.store;

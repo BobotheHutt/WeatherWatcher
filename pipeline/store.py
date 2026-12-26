@@ -744,7 +744,7 @@ def compose(dom, T, V, VID, M, places, out):
     # cell the Worker reads there (the contiguous US: the radar's area); from the hour before the version to REG_HOURS after it
     reg = {'hours': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + REG_HOURS],
            'snow': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + SNOW_HOURS],
-           'near': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + NEAR_HOURS]} if dom == 'conus' else None
+           'near': [k for k, h in enumerate(hours) if ep(V) - 1 <= h <= ep(V) + NEAR_HOURS]}
     W = dict(S=S, hours=hours, cut=cut, sidx=sidx, steps=steps, oj=oj, oi=oi, ny=ny, nx=nx, tx=tx, nplanes=nplanes, wins=wins, pc=pc,
              nd=nd, table=table, places=places, lat=lat, lon=lon, g=g, dom=dom, reg=reg)
     import multiprocessing as mp
@@ -793,8 +793,11 @@ def compose(dom, T, V, VID, M, places, out):
             'wx_table': table, 'grid': g, 'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'planes': nplanes,
             'layout': 'per tile: the fields in order, each one plane per step of hours; then one plane per hilo entry (deg F x 100); then one per window (percent)'}
     json.dump(meta, open(os.path.join(out, 'store', VID, dom, 'meta.json'), 'w'), separators=(',', ':'))
-    regional = None
-    if reg:
+    regional = None; hrs_ = [dt.datetime(1970, 1, 1) + dt.timedelta(hours=hours[k]) for k in reg['hours']]
+    if dom != 'conus':          # an area's own maps are made once all are composed (main)
+        nb_, snowe = snow_file(sgrid, ngrid, [hours[k] for k in reg['snow']], [hours[k] for k in reg['near']], os.path.join(out, 'store', VID, dom, 'snow.bin'), f'store/{VID}/{dom}/snow.bin'); meta['snow'] = snowe; json.dump(meta, open(os.path.join(out, 'store', VID, dom, 'meta.json'), 'w'), separators=(',', ':'))
+        log(dom, 'snowfall for the map', round(nb_ / 1e6, 2), 'MB')
+    else:
         from PIL import Image
         names = [f'{(dt.datetime(1970, 1, 1) + dt.timedelta(hours=hours[k])):%Y%m%d%H}' for k in reg['hours']]
         nb = {'cover': 0}; os.makedirs(os.path.join(out, 'store', VID, 'cover'), exist_ok=True)
@@ -802,19 +805,32 @@ def compose(dom, T, V, VID, M, places, out):
             f_ = os.path.join(out, 'store', VID, 'cover', nm + '.png')
             Image.fromarray(cgrid[q], 'L').save(f_, optimize=True); nb['cover'] += os.path.getsize(f_)
         small = cover_webp(cgrid, names, os.path.join(out, 'store', VID, 'cover'))
-        wide, nw = None, 0          # the cover beyond the store's, for the page (pipeline/cloudwide.py); without it the map's clouds end at the store's edge, and the forecast goes out all the same
-        try:
-            import cloudwide
-            wide, nw = cloudwide.make(cgrid, [dt.datetime(1970, 1, 1) + dt.timedelta(hours=hours[k]) for k in reg['hours']], g, os.path.join(out, 'store', VID, 'cover_wide.webp')); wide['file'] = f'store/{VID}/cover_wide.webp'
-        except Exception as e:
-            log(f'::warning::no cloud cover beyond the store in this version: {type(e).__name__}: {str(e)[:160]}')
         nb['snow'], snowe = snow_file(sgrid, ngrid, [hours[k] for k in reg['snow']], [hours[k] for k in reg['near']],
                                       os.path.join(out, 'store', VID, 'snow.bin'), f'store/{VID}/snow.bin')
         del sgrid, ngrid
-        regional = {'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'cover_encoding': COVER_ENC, **({'cover_webp': WEBP_ENC} if small else {}), **({'cover_wide': wide} if wide else {}), 'snow': snowe}
-        log(dom, 'map:', len(names), 'hours,', int((cgrid[0] != 255).sum()), 'cells,', round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(small / 1e6, 1), 'MB of it for the page,', round(nw / 1e6, 1), 'MB beyond the store,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
+        regional = {'cover': f'store/{VID}/cover/', 'hours': [iso(hours[k]) for k in reg['hours']], 'names': names, 'grid': g, 'cover_encoding': COVER_ENC, **({'cover_webp': WEBP_ENC} if small else {}), 'snow': snowe}
+        log(dom, 'map:', len(names), 'hours,', int((cgrid[0] != 255).sum()), 'cells,', round(nb['cover'] / 1e6, 1), 'MB of cloud cover,', round(small / 1e6, 1), 'MB of it for the page,', round(nb['snow'] / 1e6, 1), 'MB of snowfall')
     log(dom, 'written', round(pos / 1e6, 1), 'MB,', len(steps), 'steps,', nplanes, 'planes,', round(time.time() - t0), 's')
-    return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {})}, refs, parts, pos
+    return {'name': dom, 'path': f'store/{VID}/{dom}', 'grid': g, **({'map': regional} if regional else {}), 'cloud': (cgrid, hrs_, g, proj)}, refs, parts, pos
+
+
+def cloud_maps(doms, VID, out):
+    """the cloud cover for the page beyond the lower 48's own grid (pipeline/cloudwide.py): the wide picture, with Puerto Rico's values in it, and Alaska's and Hawaii's. -> what the root's map says of them; without them the map's clouds end at the store's edge, and the forecast goes out all the same"""
+    import cloudwide, satarea
+    C_ = {d['name']: d.pop('cloud') for d in doms}; o, size = {}, 0
+    if 'conus' not in C_: return o
+    G, hrs, g, _ = C_['conus']; got = cloudwide.fetch(hrs, dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
+    def do(name, f, rel):
+        nonlocal size
+        try: e, n = f(os.path.join(out, rel)); e['file'] = rel; size += n; return e
+        except Exception as x: log(f'::warning::no cloud cover for {name} in this version: {type(x).__name__}: {str(x)[:160]}')
+    also = [(q, gq, p) for q, h, gq, p in [C_[d] for d in ('pr',) if d in C_] if h == hrs]; w = do('the oceans', lambda p: cloudwide.make(G, hrs, g, p, got, also), f'store/{VID}/cover_wide.webp')
+    if w: o['cover_wide'] = w
+    for d, k, tile, cols in (('ak', 'alaska', 400, 10), ('hi', 'hawaii', 500, 8)):
+        if d in C_ and C_[d][1] == hrs:
+            q, h, gq, p = C_[d]; e = do(k, lambda f: cloudwide.area(q, h, gq, p, got, satarea.AREAS[k]['box'], tile, cols, f), f'store/{VID}/cover_{k}.webp')
+            if e: o.setdefault('areas', {})[k] = {'cover_wide': e}
+    log('cloud cover beyond the lower 48:', list(o), list(o.get('areas', {})), round(size / 1e6, 1), 'MB'); return o
 
 
 def main():
@@ -838,6 +854,9 @@ def main():
                 refs[q] = {**r, 'domain': dom}
     # the root: the areas in the order a place is looked up (the contiguous US first)
     rg = next((d.pop('map') for d in doms if 'map' in d), None)
+    try: rg and rg.update(cloud_maps(doms, VID, a.out))
+    except Exception as e: log(f'::warning::no cloud cover beyond the store in this version: {type(e).__name__}: {str(e)[:160]}')
+    for d in doms: d.pop('cloud', None)
     root = {'version': VID, 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'), 'parts': parts, 'domains': doms,
             **({'map': rg} if rg else {})}
     json.dump(root, open(os.path.join(a.out, 'store', VID, 'meta.json'), 'w'), separators=(',', ':'))

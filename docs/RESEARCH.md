@@ -3994,3 +3994,16 @@ Hail can fall unreported, so the shares are the least it can be. Puerto Rico (ev
 
 The owner's decision (2026-12-26), for every place alike: magenta and "with Hail" from 25 mm, "possibly hail" from 12 mm, which also takes the place of "possibly hail" for any rain of 50 dBZ. Much less hail is shown, and more of what falls is missed. Built in `pipeline/hail.py`, read by the map and by place.bin (two bits a spot) for all four areas;
 the flag's hail in the scans' files (`fine.py`, `longrange.py`) is no longer read. In the St. Louis storm of 2025-05-16, 19:30 UTC, 37 of 38 reports within 7 minutes lie where it says "with hail". The lower 48's radar files are the same, byte for byte, apart from hail.
+
+## 72. Alaska's snow on the ground and snowfall of the past days (2026-12-26): passes; HRRR-Alaska's own snow depth is unusable
+
+`research/alaska/snow.py`. Winters 2024-25 and 2025-26, October to May; development the 8th and 22nd (32 days), test, once, the 1st and 15th (32 days). Truth: the morning readings of 141 observers and airports (ACIS) and 75 mountain sensors (SNOTEL; the 59 ACIS lists as well are taken once: a first run compared each with its own twin). Every station predicted from the others only.
+
+**On the ground**, test, 4,811 readings, mean 13.7 in; mean absolute error: HRRR-Alaska 40.5 in (it says 78 ft at sea level in Juneau: its snow there never melts), GFS 8.1, the nearest station 8.3, **ours 5.0 [-3.90, -2.68 against the nearest station]**; mountain sensors 11.1 / 6.8. Ours: a first guess from GFS, HRRR-Alaska cut at 80 in and the height of the ground, fitted on
+the day's own stations on a scale that is a logarithm when large (asinh), then what the stations differ by, spread by kriging. It is 1.5 in low on the whole.
+
+**Snowfall of 24 hours**, test, 2,660 readings: HRRR-Alaska 0.45 in, the nearest station 0.37, HRRR-Alaska corrected by the stations 0.36 [-0.18, -0.02 against HRRR-Alaska]; where some was measured (279, mean 3.5 in) 2.46 / 2.18 / 2.19 [-0.57, +0.05]. The 48 and 72 hours are such days summed, not tested themselves.
+
+**Built** (`pipeline/snowarea.py`; job `snowarea`): Alaska every 3 hours from the newest day with enough readings (in the evening UTC of the next day, so up to a day old); above the highest station the height of the ground no longer counts. The forecast maps of Alaska, Hawaii and Puerto Rico are the store's snowfall as the places' hours have it: 300 totals at 100
+places of Alaska, up to 21.9 in, no difference (`worker/snowareacheck.mjs`, before anything is written). Hawaii has the forecast alone: nothing measures its summits. **Clouds** of Alaska and Hawaii: `pipeline/satarea.py` (GOES-18; job `satarea`) and `cloudwide.area` (the store's cover, GFS beyond it); our own cloud forecast over water (`cloudmotion.ahead`) is not used there: not tested.
+Puerto Rico's cloud forecast on the map is now the store's, as in its words. The lower 48's Clouds and Snow layers: the same pixels before and after, and no file of an area loaded.

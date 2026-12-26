@@ -436,6 +436,63 @@ jobs:
             if [ "${n%%_*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/mo/$n" --only-show-errors || true; fi
           done
 
+  # The clouds of Alaska and Hawaii (pipeline/satarea.py): GOES-West's images of the past hour, to sat/v2/area/ (kept three hours), the manifest's part "satarea". On its own, so it never holds up the lower 48's
+  satarea:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    continue-on-error: true
+    concurrency:
+      group: nowcast-satarea
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: The images, how the clouds move, then their manifest entry
+        if: env.R2 != ''
+        run: |
+          set -e
+          q="--only-show-errors"; imm="public, max-age=86400, immutable"; b=s3://ww-data/sat/v2/area
+          aws s3 ls --endpoint-url "$R2" "$b/" --recursive > "$RUNNER_TEMP/have.txt" || : > "$RUNNER_TEMP/have.txt"
+          python pipeline/satarea.py "$RUNNER_TEMP/sa" --have "$RUNNER_TEMP/have.txt" --entry "$RUNNER_TEMP/satarea.json"
+          if [ -d "$RUNNER_TEMP/sa/sat/v2/area" ]; then
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sa/sat/v2/area" "$b" --recursive --exclude '*' --include '*.webp' $q --content-type image/webp --cache-control "$imm"
+            aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sa/sat/v2/area" "$b" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
+          fi
+          if [ -s "$RUNNER_TEMP/satarea.json" ]; then python pipeline/manifest.py satarea "$RUNNER_TEMP/satarea.json"; fi
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
+          for f in $(awk '{print $4}' "$RUNNER_TEMP/have.txt"); do
+            t=$(basename "$f" | grep -oE '^[0-9]{12}' || true)
+            if [ -n "$t" ] && [ "$t" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/$f" $q || true; fi
+          done
+
+  # The Snow layer's maps of Alaska, Hawaii and Puerto Rico (pipeline/snowarea.py), to snow/area/ (kept two days), the manifest's part "snowarea"
+  snowarea:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+    concurrency:
+      group: nowcast-snowarea
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: The maps, the forecast ones checked against the places' hours, then their manifest entry
+        if: env.R2 != ''
+        run: |
+          set -e
+          q="--only-show-errors"; b=s3://ww-data/snow/area
+          python pipeline/snowarea.py "$RUNNER_TEMP/sn" --entry "$RUNNER_TEMP/snowarea.json" --gate
+          if ls "$RUNNER_TEMP"/sn/snow/area/*/*.png > /dev/null 2>&1; then aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sn/snow/area" "$b" --recursive --exclude '*' --include '*.png' $q --content-type image/png --cache-control "public, max-age=86400, immutable"; fi
+          if [ -s "$RUNNER_TEMP/snowarea.json" ]; then python pipeline/manifest.py snowarea "$RUNNER_TEMP/snowarea.json"; fi
+          # what is older than two days and named no more (Puerto Rico's blank ones stay)
+          old=$(date -u -d '2 days ago' +%Y-%m-%d); aws s3 ls --endpoint-url "$R2" "$b/" --recursive | awk -v o="$old" '$1 < o && $4 !~ /-none-/ {print $4}' | while read -r f; do aws s3 rm --endpoint-url "$R2" "s3://ww-data/$f" $q || true; done
+
   snow:
     runs-on: ubuntu-latest
     timeout-minutes: 6

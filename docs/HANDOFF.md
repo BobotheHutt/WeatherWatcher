@@ -12,8 +12,8 @@ stops Alaska's map. Known and older: the stated highs and lows of the NBM are ta
 
 **Puerto Rico and the Virgin Islands (2026-12-26; RESEARCH 70): the map, the words, the temperatures now, the hours ahead and days 1 to 3 are built, pass, and are live by the owner's word. Storm arrows and hail are in all three areas; hail everywhere goes by NOAA's expected size, not its flag (RESEARCH 71, `pipeline/hail.py`), live by the owner's word.**
 
-**Still missing in the three areas (looked through 2026-12-26, late).** Clouds layer: Alaska and Hawaii have none, now or ahead (GOES-18 full disk, every 10 minutes, sees both; the store has their cloud cover); Puerto Rico is inside the lower 48's images. Snow layer: none of the three (forecast: the store's snowfall; on the ground and past: SNODAS and NOHRSC end at the
-lower 48; HRRR-Alaska has both, to be tested). Ski areas: the 48 states only. The rain chance after 5 hours, the forecast amounts, rain or snow from our own model: NOAA's there.
+**Clouds and snow of the three areas (2026-12-26, late; RESEARCH 72): built, on the branch, not live until the owner's word.** Still missing there: our own cloud forecast over water, snow on the ground and past snowfall in Hawaii, ski areas in Alaska, town pages in Puerto Rico, and NOAA's own rain chance after 5 hours and amounts. HRRR, GFS, ACIS and SNOTEL are to be named among the
+sources (About page, the map's credit line).
 
 **The snow forecast maps stood still from 2026-12-23 19 UTC to 2026-12-26** for everyone: `snowmap.py` read a field ('base') taken out of the store's meta that day. Fixed; a forecast over 7 hours old is no longer named, and says so in the log.
 

@@ -1,0 +1,25 @@
+{
+ "note": "RESEARCH 72 (research/alaska/snow.py): how the stations' differences spread, on the asinh scale (depth: of 2 in, snowfall: of 1 in)",
+ "depth": {
+  "a": 1.0,
+  "La": 400.0,
+  "b": 0.0,
+  "Lb": 1.0,
+  "c": 1.0,
+  "Lc": 15.0,
+  "n": 0.3,
+  "Lz": 800.0,
+  "Lt": 1000000000.0
+ },
+ "snow": {
+  "a": 1.0,
+  "La": 300.0,
+  "b": 0.0,
+  "Lb": 1.0,
+  "c": 0.0,
+  "Lc": 15.0,
+  "n": 1.0,
+  "Lz": 1000.0,
+  "Lt": 1000000000.0
+ }
+}

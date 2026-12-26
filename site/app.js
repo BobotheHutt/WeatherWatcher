@@ -1261,7 +1261,7 @@ function startMap() {
   map.on('styleimagemissing', (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
   map.on('load', () => { S.mapReady = true; $('mapwait').hidden = true; addLayers(); if (S.meta) showFrame(); });
   pickBind();
-  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState);
+  map.on('zoom', arrowsVis); map.on('resize', arrowsVis); map.on('moveend', homeState); map.on('moveend', () => { if (S.layer !== 'snow') return; const a = snowLooked(), k = a ? a.base : ''; if (k !== SNW.at) { SNW.at = k; snowUI(); } });
   map.on('zoomend', () => { const lv = map.getZoom() >= LEVEL_ZOOM ? 'regional' : 'national'; if (lv !== S.level) { S.level = lv; showFrame(); preload(); } });
   if (S.loc) setMarker();
 }
@@ -1372,7 +1372,7 @@ const OVERLAY = {
       quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
     this.gl = gl; this.map = m;
   },
-  prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); else if (S.layer === 'clouds') CL.pre(gl); },
+  prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); else if (S.layer === 'clouds') cloudPre(gl); },
   render(gl, matrix) {
     if (S.layer === 'snow') VID.stale();
     if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
@@ -1387,29 +1387,31 @@ const OVERLAY = {
     const [r, g, b, a] = this.veil;
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
     gl.drawArrays(gl.TRIANGLES, 6, 24);
-    if (S.layer === 'clouds') { VID.between(gl, matrix, (g, m) => CL.paint(g, () => this.renderClouds(g, m)), CL.pre); return; }
+    if (S.layer === 'clouds') { VID.between(gl, matrix, (g, m) => CL.paint(g, () => this.renderClouds(g, m)), cloudPre); return; }
     VID.render(gl, matrix);
   },
   // the cloud images either side of T and their neighbors, each moved along the cloud motion to time T and blended with the same cubic
   // B-spline in time as the radar. Under them, a slate shade over the map (stronger in the light theme) makes white clouds stand out.
-  renderClouds(gl, matrix) {
-    const q = satQuad(S.T); if (!q) return;
-    const A = q.frames[1], B = q.frames[2], a = q.a;
+  renderClouds(gl, matrix) { this.cloudsOf(gl, matrix, SAT); for (const Z of cloudAreas()) this.cloudsOf(gl, matrix, Z); },
+  cloudsOf(gl, matrix, Z) {           // a piece of the map: SAT, the lower 48's, or an area beside it (cloudAreas)
+    const q = satQuad(S.T, Z.frames); if (!q) return; const cl = Z.cl, R = Z.rect();
+    const A = q.frames[1], B = q.frames[2], a = q.a, dim = S.theme === 'dark' ? 0.15 : 0.5;
     // the forecast hours: the store's cloud cover; from the newest image to the first hour, the image fades into the cover
     const gc = A.cover ? 1 : B.cover ? a : 0;
-    const last = gc > 0 ? SAT.frames.filter((f) => !f.cover).pop() : null, own = last && CL.ahead(last.name) ? { name: last.name, hours: (S.T - last.t) / 60, rest: 1 - gc } : null;       // our own forecast over water starts from the newest image
-    if (gc < 1 && !own) this.renderSat(gl, matrix, q, 1 - gc);
-    if (gc > 0) CL.cover(gl, matrix, A.cover ? q.frames : [B, B, B, B], A.cover ? a : 0, satRect(), own ? 1 : gc, S.theme === 'dark' ? 0.15 : 0.5, own);
-  },
-  renderSat(gl, matrix, q, ga) {      // site/clouds.js; into the forecast hours the newest image stays
-    const A = q.frames[1], B = q.frames[2].cover ? A : q.frames[2]; CL.draw(gl, matrix, A.name, B.name, A === B ? 0 : q.a, A === B ? null : B.motion, satRect(), ga, S.theme === 'dark' ? 0.15 : 0.5);
+    const last = gc > 0 ? Z.frames.filter((f) => !f.cover).pop() : null, own = last && cl.ahead(last.name) ? { name: last.name, hours: (S.T - last.t) / 60, rest: 1 - gc } : null;       // our own forecast over water starts from the newest image
+    if (gc < 1 && !own) { const C = B.cover ? A : B; cl.draw(gl, matrix, A.name, C.name, A === C ? 0 : a, A === C ? null : C.motion, R, 1 - gc, dim); }      // site/clouds.js; into the forecast hours the newest image stays
+    if (gc > 0) cl.cover(gl, matrix, A.cover ? q.frames : [B, B, B, B], A.cover ? a : 0, R, own ? 1 : gc, dim, own);
   },
   // the snow map chosen (snow on the ground, or snowfall in the past or next 24 to 72 hours): one image, colored by the snowfall scale
+  // the lower 48's, and those of Alaska, Hawaii and Puerto Rico (pipeline/snowarea.py) while they are looked at
   renderSnow(gl, matrix) {
-    const e = snowEntry(); if (!e) return;
-    const lv = S.level === 'national' ? 'n' : 'r', t = snowTex(e.file, lv); if (!t) return;
+    const e = snowEntry(); if (e) this.snowSheet(gl, matrix, e.file, S.level === 'national' ? 'n' : 'r', snowRect(), (COORDS[0][0] + COORDS[1][0]) / 2);
+    for (const a of snowAreas()) { const x = a.products[SNW.prod]; if (x && looked(a.bounds)) this.snowSheet(gl, matrix, a.dir + x.file, map.getZoom() < 3.4 ? 'n' : 'r', boxRect(a.bounds), (a.bounds.west + a.bounds.east) / 2); }
+  },
+  snowSheet(gl, matrix, file, lv, R, mid) {
+    const t = snowTex(file, lv); if (!t) return;
     if (!this.nprog) this.nprog = snowProgram(gl);
-    const P = this.nprog, U = (n) => gl.getUniformLocation(P, n), R = snowRect();
+    const P = this.nprog, U = (n) => gl.getUniformLocation(P, n);
     if (this.nbufKey !== R.join()) {
       const quad = (x0, x1, y0, y1) => [x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y0, 1, 0, x1, y1, 1, 1, x0, y1, 0, 1];
       this.nbuf = this.nbuf || gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.nbuf);
@@ -1425,7 +1427,7 @@ const OVERLAY = {
     gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
     gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 16, 8);
     gl.uniformMatrix4fv(U('u_m'), false, matrix);
-    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - (COORDS[0][0] + COORDS[1][0]) / 2) / 360));
+    gl.uniform1f(U('u_dx'), Math.round((this.map.getCenter().lng - mid) / 360));
     gl.uniform1f(U('u_op'), 0.8);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(U('u_s'), 0);
@@ -1440,18 +1442,47 @@ const OVERLAY = {
 // ---- clouds from the GOES satellites (pipeline/satellite.py): one image per 5-minute scan, in the R2 bucket; the top half is the cloud
 // opacity, the bottom half the shade (cold, high cloud tops white; warm, low ones gray). The hour is drawn by
 // site/clouds.js; then the forecast hours, the store's cloud cover ------------------------------------------------------------------
-const SAT = { frames: [], nowT: 0 };
+const SAT = { frames: [], nowT: 0, cl: CL, rect: () => satRect() };
+// Alaska and Hawaii (pipeline/satarea.py, cloudwide.py area): images and cloud cover of their own, drawn by an engine of their own. Nothing of an area is loaded or drawn until it is looked at (as the radar's areas: its middle, half of it, or a twelfth of the screen), so it costs the lower 48 nothing;
+// out of view it is let go. The loop never waits for it: an image joins when it is here. What the lower 48's images show is left to them
+const CLOUD_AREAS = new Map(), CLOUD_LOOK = { alaska: { close: 2.8, room: 10 }, hawaii: { close: 4.6, room: 16 } };
+function boxRect(b) { const a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south }); return [a.x, a.y, c.x, c.y]; }
+function looked(b) {
+  const v = map.getBounds(), y = (a) => Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, a)) * Math.PI / 360)), c = map.getCenter(), X = Math.min(b.east, v.getEast()) - Math.max(b.west, v.getWest()), Y = y(Math.min(b.north, v.getNorth())) - y(Math.max(b.south, v.getSouth()));
+  return X > 0 && Y > 0 && ((c.lng > b.west && c.lng < b.east && c.lat > b.south && c.lat < b.north) || X * Y >= 0.5 * (b.east - b.west) * (y(b.north) - y(b.south)) || X * Y >= (v.getEast() - v.getWest()) * (y(v.getNorth()) - y(v.getSouth())) / 12);
+}
+function cloudAreas() {
+  const L = (S.meta && S.meta.sat && S.meta.sat.areas) || {}, o = [];
+  for (const [k, e] of Object.entries(L)) {
+    if (!CLOUD_LOOK[k] || !e.frames || !e.frames.length) continue; let Z = CLOUD_AREAS.get(k); const on = map && S.layer === 'clouds' && looked(e.bounds);
+    if (!on) { if (Z && Z.key) { Z.cl.free(); Z.key = ''; Z.frames = []; } continue; }
+    if (!Z) {
+      Z = { key: '', frames: [], e, rect: () => boxRect(Z.e.bounds) };
+      Z.cl = makeClouds({ ...CLOUD_LOOK[k], area: true, mid: (e.bounds.west + e.bounds.east) / 2, frames: () => Z.frames, rect: Z.rect, store: () => { const M = S.meta && S.meta.storemap, x = M && M.areas && M.areas[k]; return x ? { ...x, hours: M.hours } : null; }, arrived: () => { Z.key = ''; },
+        cut: () => { const m = satRect(); return within([m[0], northOf(50), m[2], m[3]], Z.rect()); } }); CLOUD_AREAS.set(k, Z);
+    }
+    const key = S.meta.issued + e.frames[e.frames.length - 1].name + '|' + e.frames.filter((f) => Z.cl.has(f.name)).length; if (Z.key !== key) { Z.key = key; Z.e = e; Z.cl.sync(e); const M = S.meta.storemap; Z.frames = satFrames(e, Z.cl, 1, !!(M && M.areas && M.areas[k])); } o.push(Z);
+  }
+  return o;
+}
+const northOf = (lat) => maplibregl.MercatorCoordinate.fromLngLat({ lon: 0, lat }).y, within = (a, R) => { const w = R[2] - R[0], h = R[3] - R[1]; return [(a[0] - R[0]) / w, (a[1] - R[1]) / h, (a[2] - R[0]) / w, (a[3] - R[1]) / h]; };
+// the lower 48's images do not see their northwest corner: where Alaska's are drawn too, those show it from 50 N on
+function cloudCut() { const Z = CLOUD_AREAS.get('alaska'); if (!Z || !Z.key || !Z.frames.some((f) => !f.cover && Z.cl.has(f.name))) return [2, 2, 2, 2]; const m = satRect(), R = Z.rect(); return within([m[0] - 1, m[1] - 1, R[2], northOf(50)], m); }
+function cloudPre(gl) { CL.pre(gl); for (const Z of cloudAreas()) Z.cl.pre(gl); }
+// a piece's loop: its images, without the newest ones that are not loaded yet (least: how many there are to be without them), then the forecast (step 6): the store's cloud cover at each whole hour from the next one to 48 hours, as the timeline's hours show it
+function satFrames(sm, cl, least, ahead = true) {
+  const t0 = Date.parse(S.meta.issued), F = sm.frames.map((f) => ({ name: f.name, key: f.name, t: (Date.parse(f.time) - t0) / 60000, motion: f.motion })).sort((a, b) => a.t - b.t);
+  let n = F.length; while (n && !cl.has(F[n - 1].name)) n--; if (n >= least) F.length = n; F.now = F[F.length - 1].t;
+  const SM = S.meta.storemap, hs = ahead && SM && SM.cover ? new Set(SM.hours.map(Date.parse)) : null;
+  if (hs) for (let h = Math.floor(t0 / 3600e3) * 3600e3 + 3600e3; h <= t0 + MAP_HOURS * 3600e3 && hs.has(h); h += 3600e3) if ((h - t0) / 60000 > F.now) F.push({ key: 'cover#' + h, cover: true, hour: h, t: (h - t0) / 60000 });
+  return F;
+}
 function satSetup() {
   const sm = S.meta && S.meta.sat; SAT.frames = [];
   if (!sm || !Array.isArray(sm.frames) || !sm.frames.length) { CL.sync(null); return; }
-  const t0 = Date.parse(S.meta.issued); CL.sync(sm);
-  SAT.frames = sm.frames.map((f) => ({ name: f.name, key: f.name, t: (Date.parse(f.time) - t0) / 60000, motion: f.motion })).sort((a, b) => a.t - b.t);
+  CL.sync(sm);
   // an image that has just come joins the loop once it is loaded (satArrived), so that the loop never waits for it
-  let n = SAT.frames.length; while (n && !CL.has(SAT.frames[n - 1].name)) n--; if (n >= 8) SAT.frames.length = n;
-  SAT.nowT = SAT.frames[SAT.frames.length - 1].t;
-  // then the forecast (step 6): the store's cloud cover at each whole hour from the next one to 48 hours, as the timeline's hours show it
-  const SM = S.meta.storemap, hs = SM && SM.cover ? new Set(SM.hours.map(Date.parse)) : null;
-  if (hs) for (let h = Math.floor(t0 / 3600e3) * 3600e3 + 3600e3; h <= t0 + MAP_HOURS * 3600e3 && hs.has(h); h += 3600e3) SAT.frames.push({ key: 'cover#' + h, cover: true, hour: h, t: (h - t0) / 60000 });
+  SAT.frames = satFrames(sm, CL, 8); SAT.nowT = SAT.frames.now;
 }
 function satArrived() {        // every image of the hour is loaded: the ones left out until now join
   if (!S.meta || !S.meta.sat || SAT.frames.filter((f) => !f.cover).length === S.meta.sat.frames.length) return;
@@ -1462,8 +1493,8 @@ function satRect() {          // the cloud images' rectangle in Mercator units: 
   const a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
   return [a.x, a.y, c.x, c.y];
 }
-function satQuad(T) {                // the frames either side of T, their neighbors, and the share of the way between the two
-  const F = SAT.frames, n = F.length; if (!n) return null;
+function satQuad(T, F = SAT.frames) {                // the frames either side of T, their neighbors, and the share of the way between the two
+  const n = F.length; if (!n) return null;
   const at = (i) => F[Math.max(0, Math.min(n - 1, i))];
   let i = 0; while (i < n - 2 && T > F[i + 1].t) i++;
   const A = F[i], B = at(i + 1), d = B.t - A.t;
@@ -1487,6 +1518,9 @@ function snowHours(k) {
   return k.slice(4);
 }
 function snowEntry() { const m = S.meta && S.meta.snowmap; return m && m.products && m.products[SNW.prod] || null; }
+// the area the middle of the map is in (its own maps and times), or null
+const snowLooked = () => { if (!map) return null; const c = map.getCenter(); return snowAreas().find((a) => c.lng > a.here[0] && c.lng < a.here[1] && c.lat > a.here[2] && c.lat < a.here[3]) || null; };
+const snowAreas = () => Object.values((S.meta && S.meta.snowmap && S.meta.snowmap.areas) || {}).map((a) => ({ ...a, dir: a.base.slice(S.meta.snowmap.base.length) }));
 function snowRect() {
   const b = S.meta.snowmap.bounds, a = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.west, lat: b.north }), c = maplibregl.MercatorCoordinate.fromLngLat({ lon: b.east, lat: b.south });
   return [a.x, a.y, c.x, c.y];
@@ -1502,7 +1536,7 @@ function snowTex(file, lv) {
   if (SNW.tex.has(k)) return SNW.tex.get(k);
   if (!SNW.loading[k]) SNW.loading[k] = snowBlob(file, lv).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })).then((bmp) => {
     if (OVERLAY.gl !== gl) { bmp.close(); return; }
-    if (SNW.tex.size >= 6) for (const [k0, t0] of SNW.tex) { gl.deleteTexture(t0); SNW.tex.delete(k0); break; }
+    if (SNW.tex.size >= 9) for (const [k0, t0] of SNW.tex) { gl.deleteTexture(t0); SNW.tex.delete(k0); break; }
     SNW.tex.set(k, texFromBitmap(gl, bmp, gl.LUMINANCE)); if (map) map.triggerRepaint();
   }).catch(() => {}).finally(() => { delete SNW.loading[k]; });
   return null;
@@ -1537,17 +1571,20 @@ function snowUI() {
   if (S.layer !== 'snow') return;
   $('mtitle').textContent = kind === 'depth' ? SNOW_TITLES.depth : `${SNOW_TITLES[kind]} ${snowHours(p)} hours`;
   $('sub').textContent = '';
-  const e = snowEntry(), f = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const main = snowEntry(), here = snowLooked(), e = here ? here.products[p] : main, f = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   // snow on the ground: our estimate (the SNODAS analysis carried forward through the snowfall and weather since), or the analysis alone
-  $('snowwhen').textContent = !e ? '' : kind === 'depth' ? (e.analysis ? `Estimate for ${f(e.time)}, from the analysis for ${f(e.analysis)} and the snowfall since` : `Analysis for ${f(e.time)}`) : `${f(e.start)} to ${f(e.end)}` + (e.issued ? `, issued ${f(e.issued)}` : '');
-  notice(S.meta && !e ? 'The snow maps are not available right now.' : '');
-  snowHere(e);
+  $('snowwhen').textContent = !e ? '' : kind === 'depth' ? (here ? `Estimate for ${f(e.time)}` : e.analysis ? `Estimate for ${f(e.time)}, from the analysis for ${f(e.analysis)} and the snowfall since` : `Analysis for ${f(e.time)}`) : `${f(e.start)} to ${f(e.end)}` + (e.issued ? `, issued ${f(e.issued)}` : '');
+  notice(S.meta && !main ? 'The snow maps are not available right now.' : '');
+  snowHere(main);
 }
 async function snowHere(e) {
   const el = $('snowhere'); el.textContent = '';
-  if (!e || !S.loc) return;
-  const b = S.meta.snowmap.bounds, W = 2925, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
-  const x = (S.loc.lon - b.west) / (b.east - b.west), y = (my(b.north) - my(S.loc.lat)) / (my(b.north) - my(b.south));
+  if (!S.loc || !S.meta || !S.meta.snowmap) return;
+  // a place in Alaska, Hawaii or Puerto Rico reads its own map
+  const ar = snowAreas().find((a) => { const h = a.here, x = S.loc.lon > 170 ? S.loc.lon - 360 : S.loc.lon; return x > h[0] && x < h[1] && S.loc.lat > h[2] && S.loc.lat < h[3]; }), own = ar && ar.products[SNW.prod], prod = SNW.prod;
+  if (ar ? !own : !e) return;
+  const b = ar ? ar.bounds : S.meta.snowmap.bounds, my = (la) => Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360));
+  const x = ((ar && S.loc.lon > 170 ? S.loc.lon - 360 : S.loc.lon) - b.west) / (b.east - b.west), y = (my(b.north) - my(S.loc.lat)) / (my(b.north) - my(b.south));
   if (x < 0 || x > 1 || y < 0 || y > 1) return;
   const at = async (file) => {
     const bmp = await createImageBitmap(await snowBlob(file, 'r'), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
@@ -1555,8 +1592,8 @@ async function snowHere(e) {
     return snowDec(g.getImageData(0, 0, 1, 1).data[0]);
   };
   try {
-    const v = await at(e.file);
-    if (snowEntry() !== e) return;
+    const v = await at(ar ? ar.dir + own.file : e.file);
+    if (ar ? SNW.prod !== prod : snowEntry() !== e) return;
     const name = S.loc.name ? S.loc.name.split(',')[0] : 'this place';
     el.textContent = (v < 0.1 ? `None at ${name}` : `${U.sn(v)} at ${name}`);
   } catch (err) {}

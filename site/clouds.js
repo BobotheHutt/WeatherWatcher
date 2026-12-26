@@ -2,8 +2,10 @@
 // The satellite hour of the map's Clouds layer (site/app.js calls CL; loaded before it). Every image of the hour is on the graphics chip before it is needed, and a moment between two images is both of them moved
 // along the clouds' motion (pipeline/cloudmotion.py) to that moment and mixed, so that clouds drift; the detail that is lost in between is given back, so that the loop does not pulse (research/cloud_motion).
 // Two sizes: the whole country, and one for closer, which is loaded when the map is zoomed in and takes over once all of the hour is there (a smaller one on phones).
-const CL = (() => {
-const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), PHONE = matchMedia('(pointer: coarse)').matches, CLOSE = 4.6, ROOM = 16, OPEN = 2, STRIP = 512;
+// One engine for each piece of the map: the lower 48 (CL), and Alaska and Hawaii (app.js cloudAreas), each with its own images. env: frames() of the loop, rect() of the images, store(): the cloud cover's entry, mid: the longitude of its middle, close: the zoom from which the closer size is drawn,
+// room: how many images it holds, arrived(): all of the hour is here, cut(): what another piece shows (a rectangle in this one's own measure, 0 to 1), area: no pictures on the store's own grid, only the one sheet with a tile an hour
+const makeClouds = (env) => {
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), PHONE = matchMedia('(pointer: coarse)').matches, CLOSE = env.close, ROOM = env.room, OPEN = 2, STRIP = 512;
 let G = null, S_ = null, list = [], busy = 0, close = 0, before = 0, told = false; const up = [], NONE = 'none';
 // one size of the hour: the layer of each image in its texture; an image no longer in the hour gives its layer to a new one
 class Size {
@@ -35,19 +37,20 @@ function field(y, m) {         // steps from the cell before (the first of a row
   const [w, h] = m.grid, c = w * h, H = y.length / 2, f = new Float32Array(H); if (H !== 2 * c) throw new Error('motion'); const full = [S_.levels.r.width, S_.levels.r.height];
   for (let g = 0; g < 2; g++) { let a = 0, u = 0; for (let i = 0; i < c; i++) { const j = g * c + i, q = (y[j] | y[H + j] << 8) << 16 >> 16; if (i % w) a += q; else { u += q; a = u; } f[i * 2 + g] = a / m.scale / full[g]; } } return f;
 }
-let timer = 0, lastCover = null, lean = false, pace = 16.7, painted = 0, count = 0; const again = () => { if (!timer) timer = setTimeout(() => { timer = 0; if (!map || S.layer !== 'clouds') return; if (!told && list.length && list.every((f) => has(f.name))) { told = true; satArrived(); } VR.show(); }, 16); };
+let timer = 0, lastCover = null, lean = false, pace = 16.7, painted = 0, count = 0; const again = () => { if (!timer) timer = setTimeout(() => { timer = 0; if (!map || S.layer !== 'clouds') return; if (!told && list.length && list.every((f) => has(f.name))) { told = true; env.arrived(); } VR.show(); }, 16); };
 const has = (n) => !!far && far.at.has(n) && (close < 0.5 || !zoomed() || !fine || fine.at.has(n));      // a new image joins the loop once it is as sharp as the others
 
 // ---- drawing
 const VS = '#version 300 es\nin vec4 a; uniform mat4 u_m; uniform float u_dx; out vec2 v; void main() { v = a.zw; gl_Position = u_m * vec4(a.x + u_dx, a.y, 0.0, 1.0); }';
 const FS = `#version 300 es
-precision highp float; precision highp sampler2DArray; in vec2 v; out vec4 o; uniform sampler2DArray u_n, u_r, u_v; uniform vec4 u_k; uniform vec2 u_pn, u_pr; uniform float u_mv, u_f, u_l, u_dim, u_ga;       // u_k: the layers of the two images, whole country and closer; u_l: how much of the closer one
+precision highp float; precision highp sampler2DArray; in vec2 v; out vec4 o; uniform sampler2DArray u_n, u_r, u_v; uniform vec4 u_k; uniform vec2 u_pn, u_pr; uniform float u_mv, u_f, u_l, u_dim, u_ga; uniform vec4 u_cut;       // u_cut: left to another piece; u_k: the layers of the two images, whole country and closer; u_l: how much of the closer one
 vec2 s(sampler2DArray t, vec2 px, vec2 p, float k) { float y = clamp(p.y, px.y, 1.0 - px.y) * 0.5; return vec2(texture(t, vec3(p.x, y, k)).r, texture(t, vec3(p.x, y + 0.5, k)).r); }       // how solid; how high and cold
 vec2 at(sampler2DArray t, vec2 px, vec2 k, vec2 p, vec2 m) { return mix(s(t, px, p - u_f * m, k.x), s(t, px, p + (1.0 - u_f) * m, k.y), u_f); }        // both neighbors moved along the motion to the moment, and mixed
 vec2 cloud(sampler2DArray t, vec2 px, vec2 k, vec2 m, float size) {
   vec2 q = at(t, px, k, v, m); float g = 0.5 * sqrt(max(4.0 * u_f * (1.0 - u_f), 0.0)) * clamp(2.0 - size, 0.0, 1.0); if (g < 0.01) return q; vec2 d = px * 1.2;
   return clamp(q + g * (q - 0.25 * (at(t, px, k, v + d, m) + at(t, px, k, v - d, m) + at(t, px, k, v + vec2(d.x, -d.y), m) + at(t, px, k, v + vec2(-d.x, d.y), m))), 0.0, 1.0); }
 void main() {
+  if (v.x > u_cut.x && v.y > u_cut.y && v.x < u_cut.z && v.y < u_cut.w) discard;
   vec2 m = u_mv < 0.0 ? vec2(0.0) : texture(u_v, vec3(v, u_mv)).rg, w = fwidth(v), q = vec2(0.0); if (u_l < 1.0) q += (1.0 - u_l) * cloud(u_n, u_pn, u_k.xy, m, w.x / u_pn.x); if (u_l > 0.0) q += u_l * cloud(u_r, u_pr, u_k.zw, m, w.x / u_pr.x);
   float a = q.x * mix(0.55, 0.95, q.y); vec3 c = vec3(mix(0.70, 1.0, q.y), mix(0.72, 1.0, q.y), mix(0.75, 1.0, q.y)); o = u_ga * vec4(c * a + vec3(0.10, 0.13, 0.18) * u_dim * (1.0 - a), a + (1.0 - a) * u_dim); }`;
 function setup(gl) {
@@ -85,12 +88,12 @@ function beyond(M) {           // true once it is here, or there is none
   const e = M.cover_wide; if (!e) return true; if (WIDE && WIDE.file === e.file) return true; if (wideFor === e.file) return !!WIDE; wideFor = e.file;
   (async () => {
     const r = await fetch(`${DATA}/${e.file}`, { signal: AbortSignal.timeout(60e3) }); if (!r.ok) throw new Error('cover ' + r.status); const plain = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }, b = await createImageBitmap(await r.blob(), plain), o = []; for (let y = 0; y < b.height; y += STRIP) { const n = Math.min(STRIP, b.height - y); o.push([y, n, await createImageBitmap(b, 0, y, b.width, n, plain)]); } const w = b.width, h = b.height; b.close(); let t = null;
-    o.forEach(([y, n, c], i) => up.push((gl) => { if (!t) t = sheetTex(gl, gl.LUMINANCE, w, h); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, n, gl.LUMINANCE, gl.UNSIGNED_BYTE, c); c.close(); if (i === o.length - 1) { if (WIDE) gl.deleteTexture(WIDE.tex); WIDE = { ...e, tex: t, at: new Map(M.hours.map((x, k) => [Date.parse(x), k])) }; } })); again();
+    o.forEach(([y, n, c], i) => up.push((gl) => { if (!t) t = sheetTex(gl, gl.LUMINANCE, w, h); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, n, gl.LUMINANCE, gl.UNSIGNED_BYTE, c); c.close(); if (i === o.length - 1) { if (WIDE) gl.deleteTexture(WIDE.tex); WIDE = { ...e, tex: t, at: new Map(M.hours.map((x, k) => [Date.parse(x), k])) }; if (env.area) { HOURS.clear(); for (const x of WIDE.at.keys()) HOURS.set(x, { key: e.file, tex: t, webp: true }); } } })); again();
   })().catch(() => { if (wideFor === e.file) setTimeout(() => { wideFor = ''; again(); }, 5000); }); return !!WIDE;
 }
 function sheetTex(gl, f, w, h) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [a, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, v); gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, f, gl.UNSIGNED_BYTE, null); return t; }
 function hour(h) {             // true when the hour can be drawn; its loading starts here. An hour of the store's version before stays until the new one is here
-  const M = S.meta && S.meta.storemap, i = M && M.cover ? M.hours.map(Date.parse).indexOf(h) : -1; if (i < 0) return true; const key = M.cover + M.names[i], x = HOURS.get(h);
+  const M = env.store(); if (env.area) return !M || !M.cover_wide || beyond(M); const i = M && M.cover ? M.hours.map(Date.parse).indexOf(h) : -1; if (i < 0) return true; const key = M.cover + M.names[i], x = HOURS.get(h);
   if ((!x || x.key !== key) && !getting.has(key) && getting.size < 3 && !(performance.now() < (failed.get(key) || 0))) { getting.add(key); one(h, key, M).catch(() => { failed.set(key, performance.now() + 5000); setTimeout(again, 5100); }).finally(() => { getting.delete(key); again(); }); } return beyond(M) && !!x;
 }
 const failed = new Map();
@@ -103,11 +106,11 @@ async function one(h, key, M) {
     const old = HOURS.get(h); if (old) gl.deleteTexture(old.tex); HOURS.set(h, { key, tex: t, webp, w, h: hh }); const T = Date.parse(S.meta.issued) + S.T * 60e3, far_ = (x) => (x < T - 7200e3 ? x + 1e12 : x); while (HOURS.size > AHEAD + 5) { const z = [...HOURS.keys()].sort((p, q) => far_(q) - far_(p))[0]; gl.deleteTexture(HOURS.get(z).tex); HOURS.delete(z); } ok(); })); again(); });
 }
 function ahead() {             // the hours the loop comes to next
-  if (S.layer !== 'clouds' || !S.meta) return; const F = SAT.frames.filter((f) => f.cover), i = Math.max(0, F.findIndex((f) => f.t > S.T) - 2); for (const f of F.slice(i, i + AHEAD + 2)) hour(f.hour);
+  if (S.layer !== 'clouds' || !S.meta) return; const F = env.frames().filter((f) => f.cover), i = Math.max(0, F.findIndex((f) => f.t > S.T) - 2); for (const f of F.slice(i, i + AHEAD + 2)) hour(f.hour);
 }
 const CS = `#version 300 es
 precision highp float; precision highp sampler2DArray; in vec2 v; out vec4 o; uniform sampler2DArray u_n, u_r, u_d; uniform sampler2D u_water; uniform vec4 u_im; uniform vec2 u_pn, u_pr; uniform vec3 u_on; uniform float u_last;       // u_im: the image's layer, whole country and closer, how much of the closer one, how much of the image where the cover is coming in; u_on: hours ahead, how much of ours over water, whether there is an image
-uniform sampler2D u_0, u_1, u_2, u_3, u_wide; uniform vec4 u_wr, u_wk; uniform vec3 u_wt; uniform vec4 u_mb, u_l1, u_l2; uniform vec2 u_ln; uniform float u_a, u_ga, u_dim, u_webp;
+uniform sampler2D u_0, u_1, u_2, u_3, u_wide; uniform vec4 u_wr, u_wk; uniform vec3 u_wt; uniform vec4 u_mb, u_l1, u_l2; uniform vec2 u_ln; uniform float u_a, u_ga, u_dim, u_webp; uniform vec4 u_cut;
 vec2 cell(vec2 t) {         // the point in cells of the store's grid (Lambert conformal; centers at whole numbers)
   float lon = radians(mix(u_mb.x, u_mb.y, t.x)), lat = 2.0 * atan(exp(mix(u_mb.z, u_mb.w, t.y))) - 1.5707963, d = mod(lon - u_l1.z + 3.1415927, 6.2831853) - 3.1415927, rho = u_l1.y / pow(tan(0.7853982 + 0.5 * lat), u_l1.x);
   return vec2((rho * sin(u_l1.x * d) - u_l2.x) / u_l2.z, (u_l1.w - rho * cos(u_l1.x * d) - u_l2.y) / u_l2.w); }
@@ -122,6 +125,7 @@ vec4 seen(vec2 p) {          // the satellite image at a place, in the colors of
 float around(float k) {      // the cover beyond the store's at an hour: its tile (u_wt: tiles across, a tile's size; u_wr: the picture's rectangle on ours)
   vec2 q = clamp((v - u_wr.xy) / u_wr.zw * u_wt.yz, vec2(0.5), u_wt.yz - 0.5); return texture(u_wide, (vec2(mod(k, u_wt.x), floor(k / u_wt.x)) * u_wt.yz + q) / vec2(textureSize(u_wide, 0))).r * 1.275; }
 void main() {
+  if (v.x > u_cut.x && v.y > u_cut.y && v.x < u_cut.z && v.y < u_cut.w) discard;
   vec2 p = cell(v); float c = 0.0; bool in_ = p.x > -1.0 && p.y > -1.0 && p.x < u_ln.x && p.y < u_ln.y;
   if (u_wt.x > 0.0) {         // the store's own values where it has them, and beyond it the wider model's
     vec2 a = in_ ? read(u_0, p) : vec2(0.0), b = in_ ? read(u_1, p) : vec2(0.0), n = in_ ? read(u_2, p) : vec2(0.0), d = in_ ? read(u_3, p) : vec2(0.0); vec4 y = vec4(a.x, b.x, n.x, d.x), s = vec4(a.y, b.y, n.y, d.y);
@@ -150,24 +154,24 @@ return {
   // draw(), on as many points as the images have and no more where the graphics chip is slow (found out while it plays, and kept); else on all of the screen's
   paint(gl, draw) {
     const now = performance.now(), dt = now - painted; painted = now; if (S.playing && dt < 1000) { pace += (dt - pace) * 0.08; if (!lean && ++count > 40 && pace > 28) lean = true; } else count = 0;
-    const z = zoomed() && close > 0.5 && fine ? fine : far, cell = z ? 512 * 2 ** map.getZoom() * (satRect()[2] - satRect()[0]) / z.w * (gl.canvas.width / (gl.canvas.clientWidth || gl.canvas.width)) : 1, scale = Math.min(1, 1.3 / cell); if (lean && scale < 0.95 && !map.getPitch() && !map.getBearing()) VR.smaller(gl, scale, draw); else draw();
+    const z = zoomed() && close > 0.5 && fine ? fine : far, cell = z ? 512 * 2 ** map.getZoom() * (env.rect()[2] - env.rect()[0]) / z.w * (gl.canvas.width / (gl.canvas.clientWidth || gl.canvas.width)) : 1, scale = Math.min(1, 1.3 / cell); if (lean && scale < 0.95 && !map.getPitch() && !map.getBearing()) VR.smaller(gl, scale, draw); else draw();
   },
   // the clouds between the images A and B (names), the share f of the way, over the rectangle R (the map's own measure); mv: the motion from A to B
   draw(gl, matrix, A, B, f, mv, R, ga, dim) {
     if (!G || !far) return; const near = (n) => (far.at.has(n) ? n : null), a = near(A) || near(B), b = near(B) || a; if (!a) return; if (a !== A || b !== B) f = a === b ? 0 : f; const now = performance.now(), dt = Math.min(now - before, 100); before = now;
-    const all = !!fine && SAT.frames.every((x) => x.cover || fine.at.has(x.name)), to = all && zoomed() ? 1 : 0; if (close !== to) { close = clamp(close + (to > close ? 1 : -1) * dt / 400, 0, 1); again(); } const l = fine && fine.at.has(a) && fine.at.has(b) ? close : 0, u = G.u;
+    const all = !!fine && env.frames().every((x) => x.cover || fine.at.has(x.name)), to = all && zoomed() ? 1 : 0; if (close !== to) { close = clamp(close + (to > close ? 1 : -1) * dt / 400, 0, 1); again(); } const l = fine && fine.at.has(a) && fine.at.has(b) ? close : 0, u = G.u;
     gl.useProgram(G.p); sheet(gl, R);
     const k = mv && a === A && b === B ? motionLayer(mv) : -1, bind = (n, i, t) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.uniform1i(n, i); }; bind(u.u_n, 0, texture(far)); bind(u.u_r, 1, l > 0 ? texture(fine) : texture(far)); bind(u.u_v, 2, k >= 0 ? G.mv : texture(far));
-    gl.uniformMatrix4fv(u.u_m, false, matrix); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform4f(u.u_k, far.at.get(a), far.at.get(b), l > 0 ? fine.at.get(a) : 0, l > 0 ? fine.at.get(b) : 0); gl.uniform2f(u.u_pn, 1 / far.w, 1 / far.h); gl.uniform2f(u.u_pr, 1 / fine.w, 1 / fine.h);
-    gl.uniform1f(u.u_mv, k); gl.uniform1f(u.u_f, f); gl.uniform1f(u.u_l, l); gl.uniform1f(u.u_dim, dim); gl.uniform1f(u.u_ga, ga); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
+    gl.uniformMatrix4fv(u.u_m, false, matrix); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng - env.mid) / 360)); gl.uniform4f(u.u_k, far.at.get(a), far.at.get(b), l > 0 ? fine.at.get(a) : 0, l > 0 ? fine.at.get(b) : 0); gl.uniform2f(u.u_pn, 1 / far.w, 1 / far.h); gl.uniform2f(u.u_pr, 1 / fine.w, 1 / fine.h);
+    gl.uniform4f(u.u_cut, ...env.cut()); gl.uniform1f(u.u_mv, k); gl.uniform1f(u.u_f, f); gl.uniform1f(u.u_l, l); gl.uniform1f(u.u_dim, dim); gl.uniform1f(u.u_ga, ga); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
   },
   // the cloud cover the share f of the way from the second of the four hours to the third
   // with an image (its name, the hours since it and how much of it still shows on land, `rest`), the image and our own forecast over water are drawn in the same picture: true when that can be
   ahead: (name) => !!(AHEAD_ && WATER && AHEAD_.from === name && far && far.at.has(name)),
   cover(gl, matrix, F, f, R, ga, dim, image) {
     if (!G) return; const at = (x) => (x && x.cover && HOURS.get(x.hour)) || null; let b = at(F[1]), c = at(F[2]) || b; if (!b) { b = lastCover; c = b; f = 0; if (!b || ![...HOURS.values()].includes(b)) return; } lastCover = b; const a = at(F[0]) || b, d = at(F[3]) || c, u = G.cv.u, M = S.meta.storemap, [l1, l2] = lccUniforms(M.grid), un = (y) => 2 * Math.atan(Math.exp(Math.PI * (1 - 2 * y))) * 180 / Math.PI - 90, my = (l) => Math.log(Math.tan(Math.PI / 4 + l * Math.PI / 360));
-    gl.useProgram(G.cv.p); sheet(gl, R); [a, b, c, d].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x.tex); gl.uniform1i(u['u_' + i], i); }); gl.uniformMatrix4fv(u.u_m, false, matrix); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng + 95) / 360)); gl.uniform4f(u.u_mb, R[0] * 360 - 180, R[2] * 360 - 180, my(un(R[1])), my(un(R[3])));
-    gl.uniform4f(u.u_l1, ...l1); gl.uniform4f(u.u_l2, ...l2); gl.uniform2f(u.u_ln, M.grid.nx, M.grid.ny); gl.uniform1f(u.u_a, f); gl.uniform1f(u.u_ga, ga); gl.uniform1f(u.u_dim, dim); gl.uniform1f(u.u_webp, b.webp ? 1 : 0);
+    gl.useProgram(G.cv.p); sheet(gl, R); [a, b, c, d].forEach((x, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x.tex); gl.uniform1i(u['u_' + i], i); }); gl.uniformMatrix4fv(u.u_m, false, matrix); gl.uniform1f(u.u_dx, Math.round((map.getCenter().lng - env.mid) / 360)); gl.uniform4f(u.u_mb, R[0] * 360 - 180, R[2] * 360 - 180, my(un(R[1])), my(un(R[3])));
+    gl.uniform4f(u.u_l1, ...l1); gl.uniform4f(u.u_l2, ...l2); gl.uniform2f(u.u_ln, ...(env.area ? [-1, -1] : [M.grid.nx, M.grid.ny])); gl.uniform4f(u.u_cut, ...env.cut()); gl.uniform1f(u.u_a, f); gl.uniform1f(u.u_ga, ga); gl.uniform1f(u.u_dim, dim); gl.uniform1f(u.u_webp, b.webp ? 1 : 0);
     const hourOf = (x, y) => (HOURS.get(x && x.hour) ? x.hour : y), h1 = [...HOURS].find((x) => x[1] === b)[0], h2 = [...HOURS].find((x) => x[1] === c)[0], k = WIDE ? [hourOf(F[0], h1), h1, h2, hourOf(F[3], h2)].map((x) => WIDE.at.get(x)) : [], on = k.length && k.every((x) => x != null); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, on ? WIDE.tex : b.tex); gl.uniform1i(u.u_wide, 4); gl.uniform3f(u.u_wt, on ? WIDE.cols : 0, ...(on ? WIDE.tile : [1, 1]));
     if (on) { const e = WIDE.bounds, X = (l) => (l + 180) / 360, Y = (l) => (1 - my(l) / Math.PI) / 2, rw = R[2] - R[0], rh = R[3] - R[1]; gl.uniform4f(u.u_wk, ...k); gl.uniform4f(u.u_wr, (X(e.west) - R[0]) / rw, (Y(e.north) - R[1]) / rh, (X(e.east) - X(e.west)) / rw, (Y(e.south) - Y(e.north)) / rh); } {
       const n = image && image.name, l = n && fine && fine.at.has(n) ? close : 0, own = n ? share(image.hours) : 0, arr = (x, i, t) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.uniform1i(x, i); }; arr(u.u_n, 5, texture(far)); arr(u.u_r, 6, l > 0 ? texture(fine) : texture(far)); arr(u.u_d, 7, n ? AHEAD_.tex : texture(far)); gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, n ? WATER : b.tex); gl.uniform1i(u.u_water, 8);
@@ -175,6 +179,8 @@ return {
     }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.activeTexture(gl.TEXTURE0);
   },
+  free() { for (const z of [far, fine]) { drop(z); if (z) { z.tex = null; z.at.clear(); } } if (G) { const gl = G.gl; if (G.mv) gl.deleteTexture(G.mv); G.mv = null; G.mvKey = ''; if (WIDE) gl.deleteTexture(WIDE.tex); } for (const m of moves.values()) if (m !== NONE) m.layer = -1; if (env.area) HOURS.clear(); WIDE = null; wideFor = ''; lastCover = null; close = 0; list = []; },      // an area out of view
   state: () => ({ far: far && far.at.size, fine: fine && fine.at.size, lv: fine && fine.lv, moves: [...moves.values()].filter((m) => m !== NONE).length, of: list.length, close, waiting: up.length, hours: HOURS.size, ours: AHEAD_ && AHEAD_.from, lean, pace: Math.round(pace) }),      // for the tests
 };
-})();
+};
+const CL = makeClouds({ frames: () => SAT.frames, rect: () => satRect(), store: () => S.meta && S.meta.storemap, mid: -95, close: 4.6, room: 16, arrived: () => satArrived(), cut: () => cloudCut() });
