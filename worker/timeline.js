@@ -94,7 +94,7 @@ export function headline(x, day) {
   const w = chanceWord(x.pop);
   if (!w) return x.fog ? x.fog : skyWord(x.sky, day);
   const t = nameOf(x);
-  return w === 'slight' ? `Slight Chance of ${t}` : w === 'chance' ? `Chance of ${t}` : w === 'likely' ? `${t} Likely` : t;
+  return w === 'slight' ? `Small Chance of ${t}` : w === 'chance' ? `Chance of ${t}` : w === 'likely' ? `${t} Likely` : t;
 }
 
 // the icon for the same numbers as the words (the page draws it from its icon set)

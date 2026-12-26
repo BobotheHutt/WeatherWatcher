@@ -668,7 +668,7 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
     src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
-  src.words = words;              // light and heavy, hail, and thunder as an addition: the test page's answers only, until the owner has judged them
+  src.words = true;                // light and heavy, hail, and thunder as an addition (level, nameOf in timeline.js); live for every page since 2026-12-26
   src.follows = true;              // "Coming up" after the radar's steps (comingUp in timeline.js); live for every page since 2026-12-26
   const v = buildTimeline(src, now); if (why) v.versions.why = why;
   if (!v.checks.length) {
