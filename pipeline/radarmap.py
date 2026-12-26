@@ -19,6 +19,7 @@ gx = lambda l: (l + 180) / 360 * WORLD
 gy = lambda a: (1 - np.log(np.tan(np.pi / 4 + np.radians(a) / 2)) / np.pi) / 2 * WORLD
 X0, Y0, X1, Y1 = gx(-130.), gy(55.), gx(-60.), gy(20.)
 W1, H1, TX, TY = int(X1 - X0), int(Y1 - Y0), int(X0 // 512), int(Y0 // 512)
+HD = 1142                                                     # the rows of the 2 km pictures that are used
 NX, NY = int((X1 - 1e-6) // 512) - TX + 1, int((Y1 - 1e-6) // 512) - TY + 1
 OX, OY, SC = X0 - TX * 512, Y0 - TY * 512, W / (X1 - X0)
 
@@ -38,6 +39,12 @@ def ss(x, a, b):
 
 
 # ---- only where there is weather. About a tenth of the country has any echo; the 1 km steps work on the blocks of 64 pixels that can hold some and leave the rest dry (10 dBZ)
+def use(w1, h1):
+    """another area (pipeline/region.py), of w1 x h1 pixels of the same size, multiples of 32, its coarse pictures at half of that (an island's showers are a few km across); for the whole process. The lower 48 needs no call"""
+    global W1, H1, W, H, HD, GW, GH, SC, BH, BW
+    W1, H1, W, H, HD, GW, GH, SC = w1, h1, w1 // 2, h1 // 2, h1 // 2, w1 // 32, h1 // 32, .5; BH, BW = -(-H1 // BLK), -(-W1 // BLK)
+
+
 BLK = 64
 BH, BW = -(-H1 // BLK), -(-W1 // BLK)
 

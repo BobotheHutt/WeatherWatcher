@@ -20,8 +20,13 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, growth
 
-W1, H1, LW, LH, YW, YH, MW, MH = V.W1, V.H1, 1592, 1040, 398, 260, 110, 72
+W1, H1, LW, LH, YW, YH, MW, MH = V.W1, V.H1, 1592, 1040, 398, 260, 110, 72; SQ = 32      # SQ: the squares in which there can be weather (`wet`), pixels of 1 km
 KEPT = (6, 12, 21, 30, 45, 60, 75, 90, 102, 111, 120, 132, 150, 165, 180, 204, 228, 252, 279, 309, 339, 369)      # closer where the picture itself changes: just after now, and into the later field near 2 hours
+def use(w1, h1):                                              # another area (pipeline/region.py), as radarmap.use
+    global W1, H1, LW, LH, YW, YH, MW, MH, SQ
+    V.use(w1, h1); W1, H1, LW, LH, YW, YH, MW, MH, SQ = w1, h1, w1 // 2, h1 // 2, w1 // 16, h1 // 16, max(w1 // 58, 8), max(h1 // 58, 8), 16
+
+
 LEV, NODES = np.arange(10, 75.01, .25), np.arange(10, 75.01, 2.5)
 STEPS, TILE = tuple(range(0, 121, 5)), 64
 Drawn = collections.namedtuple('Drawn', 'dbz solid low_dbz low_solid types storms'); RUN = None      # RUN: the run, seen by every process that draws
@@ -29,7 +34,7 @@ LIMITS = {'dbz': 1.5, 'wet': .06, 'strong': (.8, 1.25), 'jump': 8, 'left': .6}  
 DRY, POSSIBLE, WET, NONE = 0, 1, 2, 255
 code = lambda z: np.rint((np.clip(z, 10, 75) - 10) / 65 * 255).astype(np.uint8)
 webp = lambda a, q: cv2.imencode('.webp', a, [cv2.IMWRITE_WEBP_QUALITY, q])[1].tobytes()
-down = lambda a, w=LW, h=LH: cv2.resize(a, (w, h), interpolation=cv2.INTER_AREA)
+down = lambda a, w=None, h=None: cv2.resize(a, (w or LW, h or LH), interpolation=cv2.INTER_AREA)
 
 
 def even(t):                                                  # how solid the picture is where precipitation is as likely as not (the page's place card reads "possible" under it)
@@ -38,15 +43,15 @@ def even(t):                                                  # how solid the pi
 
 def draw(t):
     """the map at minute t: the reflectivity at 1 km (code), how solid at 2 km (0 to 255), both at the soft pictures' size, and the types at theirs; the number of 2 km cells of 40 dBZ and more"""
-    cv2.setNumThreads(1); p = RUN.picture(t); z2 = cv2.resize(p.dbz, (V.W, 1142), interpolation=cv2.INTER_AREA); b = lambda a: np.rint(np.clip(a, 0, 1) * 255).astype(np.uint8); ty = [p.snow[:1142], p.ice[:1142], np.zeros((8, 8), np.float32) if p.hail is None else p.hail]
-    return t, Drawn(code(p.dbz), b(p.solid[:1142]), code(down(p.dbz)), b(down(p.solid[:1142])), b(np.vstack([down(a, YW, YH) for a in ty])), int(((z2 >= 40) & (p.solid[:1142] > .5)).sum()))
+    cv2.setNumThreads(1); p = RUN.picture(t); z2 = cv2.resize(p.dbz, (V.W, V.HD), interpolation=cv2.INTER_AREA); b = lambda a: np.rint(np.clip(a, 0, 1) * 255).astype(np.uint8); ty = [p.snow[:V.HD], p.ice[:V.HD], np.zeros((8, 8), np.float32) if p.hail is None else p.hail]
+    return t, Drawn(code(p.dbz), b(p.solid[:V.HD]), code(down(p.dbz)), b(down(p.solid[:V.HD])), b(np.vstack([down(a, YW, YH) for a in ty])), int(((z2 >= 40) & (p.solid[:V.HD] > .5)).sum()))
 
 
 def steady(T, K, MO):
     """storms that all but vanish from one kept time to the next, or are not where the motion takes them: the run is not published and the last one stays"""
-    Z = {t: cv2.resize((10 + K[t].dbz * np.float32(65 / 255)), (V.W, 1142), interpolation=cv2.INTER_AREA) * (K[t].solid > 76) for t in T}; y, x = np.mgrid[:1142, :V.W].astype(np.float32); P = list(zip(T, T[1:]))
+    Z = {t: cv2.resize((10 + K[t].dbz * np.float32(65 / 255)), (V.W, V.HD), interpolation=cv2.INTER_AREA) * (K[t].solid > 76) for t in T}; y, x = np.mgrid[:V.HD, :V.W].astype(np.float32); P = list(zip(T, T[1:]))
     def off(p):                                               # km the storms at b are from where the motion takes those at a
-        a, b = p; v = cv2.resize(MO[min(MO, key=lambda u: abs(u - (a + b) / 2))], (V.W, 1142), interpolation=cv2.INTER_CUBIC) * np.float32(V.SC * (b - a)); o = V.apart(cv2.remap(Z[a], x - v[..., 0], y - v[..., 1], cv2.INTER_LINEAR), Z[b]); return float(np.median(o)) if len(o) > 2 else 0.
+        a, b = p; v = cv2.resize(MO[min(MO, key=lambda u: abs(u - (a + b) / 2))], (V.W, V.HD), interpolation=cv2.INTER_CUBIC) * np.float32(V.SC * (b - a)); o = V.apart(cv2.remap(Z[a], x - v[..., 0], y - v[..., 1], cv2.INTER_LINEAR), Z[b]); return float(np.median(o)) if len(o) > 2 else 0.
     with cf.ThreadPoolExecutor(4) as ex: J = list(ex.map(off, P))
     left = [K[b].storms / K[a].storms if K[a].storms >= 400 else 1. for a, b in P]; i, j = int(np.argmax(J)), int(np.argmin(left)); print(f'  storms at most {J[i]:.0f} km from where the motion takes them (at {P[i][1]} minutes); at least {left[j]:.2f} of the strong ones kept from one time to the next (at {P[j][1]})')
     if J[i] > LIMITS['jump']: raise RuntimeError(f'storms jump {J[i]:.0f} km at {P[i][1]} minutes')
@@ -120,7 +125,7 @@ class Picture:
         def grid(q, m):
             p = min(max((t - m[0]) / m[1], 0), m[2] - 1); k = min(int(p), m[2] - 2); return ((1 - p + k) * q[k] + (p - k) * q[k + 1]).astype(np.float32)
         mo, di = grid(self.M, I['mt']), grid(self.D, I['dt']); g = I['g'][i] * (1 - f) + I['g'][i + 1] * f; n = len(self.C) // 2; c = 2 * (i + f); j = min(int(c), n - 2); cv = (1 - c + j) * self.C[j] + (c - j) * self.C[j + 1]; w = np.maximum(self.W[i], self.W[i + 1]) > 0
-        for sy, sx in V.spans(w[:, :W1 // 32 + 1], 32, H1, W1):
+        for sy, sx in V.spans(w[:, :W1 // SQ + 1], SQ, H1, W1):
             Y, X = np.mgrid[sy, sx].astype(np.float32); at = lambda q, x, y: cv2.remap(q, x, y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32); v, d = [at(q, (X + .5) * MW / W1 - .5, (Y + .5) * MH / H1 - .5) for q in (mo, di)]
             A, B = [(X + v[..., 0] * (u - t), Y + v[..., 1] * (u - t)) for u in (np.float32(a), np.float32(b))]; mix = lambda q: ((1 - f) * at(q[i], *A) + f * at(q[i + 1], *B)) / 256; z = mix(self.L); q = X - d[..., 0], Y - d[..., 1]
             if g > .004: z = z + g * (at(self.S, *q) - at(self.L[I['n0']], *q)) / 256
@@ -161,17 +166,10 @@ def against(z, s, K, t):                                      # the picture agai
     return e <= LIMITS['dbz'] and w <= LIMITS['wet'] and (b <= 3000 or LIMITS['strong'][0] <= a / b <= LIMITS['strong'][1])
 
 
-def main():
-    global RUN
-    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--data', default=V.DATA); ap.add_argument('--have', default=''); a = ap.parse_args(); t1 = time.time(); cv2.setNumThreads(1); lap = lambda s: print(f'{time.time() - t1:5.0f} s  {s}', flush=True)
-    said = lambda s: os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={s}\n')
-    mf = json.loads(V.http(a.data + (f'manifest/latest.json?t={int(t1)}' if a.data.startswith('http') else 'manifest/latest.json'))); p = mf['parts']['radar']; m = json.loads(V.http(a.data + p['meta']))
-    if m['issued'] == a.have: print('already made:', a.have); said(''); return
-    if not (m.get('long') or {}).get('field'): print('this run has no later field; the last picture stays'); said(''); return
-    t0 = dt.datetime.fromisoformat(m['issued'][:19]); G = cf.ThreadPoolExecutor(1).submit(growth.Growth, t0); R = RUN = V.Run(a.data, p['base'], m); far = V.handover(R); R.scan(); lap(f'run {m["issued"]} read')
-    if far > 14: print(f'::warning::the later forecast has the storms {far:.0f} km from the radar forecast; the loop ends at 105 minutes'); R.TT = [t for t in R.TT if t <= 105]
-    try: R.growing(G.result(timeout=45))
-    except Exception as e: R.G = None; print(f'::warning::no growth in this run ({type(e).__name__}: {str(e)[:120]}); the strengths stay as in the newest scan')
+def write(R, issued, out, base, coords, covered, lap):
+    """a run's picture into OUT/<stamp>/ -> (stamp, its index, the description of place.bin). R: what draws the map at any minute (radarmap.Run, or an area's own); base: the bucket's folder; coords: west, north, east,
+    south; covered(): where the radars reach, at 1 km"""
+    global RUN; RUN = R
     end = R.TT[-1]; past = list(range(-60, 1, 6)); T = past + [t for t in KEPT if t < end - 9] + [end]; n0 = len(past) - 1
     with mp.get_context('fork').Pool(min(3, os.cpu_count() or 3)) as pool: K = dict(pool.imap_unordered(draw, T))
     lap(f'{len(T)} moments drawn'); steady(T, K, R.MO); lap('storms followed'); L, O, Y = [{t: getattr(K[t], n) for t in T} for n in ('low_dbz', 'low_solid', 'types')]
@@ -179,9 +177,9 @@ def main():
     def detail(t):                                            # how much of the newest scan's fine detail the map at t has
         d = cv2.resize(D[t], (W1, H1), interpolation=cv2.INTER_LINEAR)[::3, ::2]; c = cv2.remap(det, gx - d[..., 0], gy - d[..., 1], cv2.INTER_LINEAR); k = cv2.resize((K[t].solid > 100).astype(np.uint8), (W1, H1), interpolation=cv2.INTER_NEAREST)[::3, ::2] > 0; c = c[k]; return round(float(np.clip(((K[t].dbz.astype(np.float32) - up(L[t]))[::3, ::2][k] * c).sum() / max((c * c).sum(), 1), 0, 1.5)), 3)
     with cf.ThreadPoolExecutor(3) as ex: g = [1.] * (n0 + 1) + list(ex.map(detail, T[n0 + 1:]))
-    C = curves(T, K, L, O, g, D, R.MO); lap('detail and strengths'); stamp = m['issued'][:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(a.out, stamp); os.makedirs(d, exist_ok=True)
+    C = curves(T, K, L, O, g, D, R.MO); lap('detail and strengths'); stamp = issued[:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(out, stamp); os.makedirs(d, exist_ok=True)
     sm = lambda b: cv2.resize(b, (MW, MH), interpolation=cv2.INTER_AREA); mt, dm = list(range(-60, end + 1, 12)), list(range(0, end + 1, 12)); q16 = lambda b, s: np.clip(np.rint(b * s), -32767, 32767).astype('<i2')
-    ix = {'issued': m['issued'], 'base': f'radar/field/{stamp}/', 't': T, 'n0': n0, 'g': g, 'curve': C, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'mt': [mt[0], 12, len(mt)], 'dt': [0, 12, len(dm)], 'wet': [LW // 8, LH // 8], 'coords': [-130, 55, -60, 20], 'soft': {}, 'sharp': {}}
+    ix = {'issued': issued, 'base': f'{base}{stamp}/', 't': T, 'n0': n0, 'g': g, 'curve': C, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'mt': [mt[0], 12, len(mt)], 'dt': [0, 12, len(dm)], 'wet': [LW // 8, LH // 8], 'coords': coords, 'soft': {}, 'sharp': {}}
     def put(name, parts):
         o = 0
         with open(os.path.join(d, name + '.bin'), 'wb') as f:
@@ -192,8 +190,21 @@ def main():
     s1 = put('soft', [('motion', steps_of(np.stack([q16(sm(R.MO[t]), 256) for t in mt]))), ('moved', steps_of(np.stack([q16(sm(D[t]), 4) for t in dm]))), ('wet', zlib.compress(anywhere([O[t] for t in T]).tobytes(), 9)), *pics])
     s2 = put('sharp', [x for i in [n0, *range(n0 - 1, -1, -1)] for x in ((f'P{i}', zlib.compress(B[i][1].tobytes(), 9)), (f'S{i}', S[i]))]); ix['atlas'], ix['table'] = [4080, max(b.shape[0] for b, _ in B.values())], [B[0][1].shape[1], B[0][1].shape[0]]
     json.dump(ix, open(os.path.join(d, 'index.json'), 'w'), separators=(',', ':')); lap(f'pictures written: soft {s1 / 1e6:.2f} MB, sharp {s2 / 1e6:.2f} MB')
-    keep = {t: K[t] for t in (0, 30, 60, 90, 120) if t in K}; del K, B, S; P = Picture(d); lap('pictures read back'); o0 = np.array(Image.open(io.BytesIO(V.http(a.data + m['precip']['base'] + 'regional/o0.png')))); cov = cv2.resize(((o0 if o0.ndim == 2 else o0[..., 0]) > 0).astype(np.uint8), (W1, H1), interpolation=cv2.INTER_NEAREST) > 0
-    A, desc, s3 = places(P, cov, os.path.join(d, 'place.bin'), keep); lap(f'place forecast written from the picture: {s3 / 1e6:.2f} MB')
+    keep = {t: K[t] for t in (0, 30, 60, 90, 120) if t in K}; del K, B, S; P = Picture(d); lap('pictures read back'); A, desc, s3 = places(P, covered(), os.path.join(d, 'place.bin'), keep); lap(f'place forecast written from the picture: {s3 / 1e6:.2f} MB'); return stamp, ix, desc
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--data', default=V.DATA); ap.add_argument('--have', default=''); a = ap.parse_args(); t1 = time.time(); cv2.setNumThreads(1); lap = lambda s: print(f'{time.time() - t1:5.0f} s  {s}', flush=True)
+    said = lambda s: os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={s}\n')
+    mf = json.loads(V.http(a.data + (f'manifest/latest.json?t={int(t1)}' if a.data.startswith('http') else 'manifest/latest.json'))); p = mf['parts']['radar']; m = json.loads(V.http(a.data + p['meta']))
+    if m['issued'] == a.have: print('already made:', a.have); said(''); return
+    if not (m.get('long') or {}).get('field'): print('this run has no later field; the last picture stays'); said(''); return
+    t0 = dt.datetime.fromisoformat(m['issued'][:19]); G = cf.ThreadPoolExecutor(1).submit(growth.Growth, t0); R = V.Run(a.data, p['base'], m); far = V.handover(R); R.scan(); lap(f'run {m["issued"]} read')
+    if far > 14: print(f'::warning::the later forecast has the storms {far:.0f} km from the radar forecast; the loop ends at 105 minutes'); R.TT = [t for t in R.TT if t <= 105]
+    try: R.growing(G.result(timeout=45))
+    except Exception as e: R.G = None; print(f'::warning::no growth in this run ({type(e).__name__}: {str(e)[:120]}); the strengths stay as in the newest scan')
+    def covered(): o0 = np.array(Image.open(io.BytesIO(V.http(a.data + m['precip']['base'] + 'regional/o0.png')))); return cv2.resize(((o0 if o0.ndim == 2 else o0[..., 0]) > 0).astype(np.uint8), (W1, H1), interpolation=cv2.INTER_NEAREST) > 0
+    stamp, ix, desc = write(R, m['issued'], a.out, 'radar/field/', [-130, 55, -60, 20], covered, lap)
     json.dump({'issue': m['issued'], 'base': ix['base'], 'index': ix['base'] + 'index.json', 'place': {'file': ix['base'] + 'place.bin', 'issue': m['issued'], **desc}, 'soon': p.get('soon'), 'rev': mf['id']}, open(os.path.join(a.out, 'entry.json'), 'w'), separators=(',', ':')); said(stamp)
 
 
