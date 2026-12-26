@@ -73,6 +73,18 @@ export function typeWord(ty, thunder) {
   if (r >= 0.2 && n >= 0.2) return 'Rain and Snow';
   return n > r ? 'Snow' : 'Rain';
 }
+// How hard, and thunder as an addition (approved by the owner 2026-12-26): light, heavy, or neither for moderate, by the page's own cutoffs: rain in an hour under 0.10 in and over 0.30, in a day or night under 0.10 and over 0.50; snow in an hour under
+// 0.5 in and over 1, in a day under 1 and over 4. An hour with a wet radar step takes its strongest step instead (it is a state, and "now" reads the same step). Mixes and ice carry none. Thunder is added to snow and ice, never put in their place
+export function level(x, span) {
+  const w = typeWord(x.types, false), k = w === 'Snow' ? 'snow' : 'rain', c = { hour: { rain: [0.1, 0.3], snow: [0.5, 1] }, day: { rain: [0.1, 0.5], snow: [1, 4] } }[span][k];
+  if (span === 'hour' && x.wet && x.wetDbz != null) return x.wetDbz >= LEVEL_DBZ[k][1] ? 3 : x.wetDbz >= LEVEL_DBZ[k][0] ? 2 : 1;
+  const a = (k === 'snow' ? x.snow : x.qpf) || 0; return a < c[0] ? 1 : a <= c[1] ? 2 : 3;
+}
+export function nameOf(x) {
+  const t = x.thunder >= 30; if (x.lv == null) return typeWord(x.types, t);
+  const w = typeWord(x.types, false), s = (w === 'Rain' || w === 'Snow' ? ['', 'Light ', '', 'Heavy '][x.lv] : '') + w;
+  return !t ? s : w === 'Rain' || w === 'Precipitation' ? 'Showers and Thunderstorms' : w === 'Rain and Snow' ? 'Rain, Snow and Thunderstorms' : `${s} and Thunderstorms`;
+}
 // sky words on the NWS cover classes (0 to 12, 13 to 37, 38 to 62, 63 to 87, 88 to 100 percent)
 export function skyWord(cover, day) {
   const c = cover ?? 0, k = c <= 12 ? 0 : c <= 37 ? 1 : c <= 62 ? 2 : c <= 87 ? 3 : 4;
@@ -81,7 +93,7 @@ export function skyWord(cover, day) {
 export function headline(x, day) {
   const w = chanceWord(x.pop);
   if (!w) return x.fog ? x.fog : skyWord(x.sky, day);
-  const t = typeWord(x.types, x.thunder >= 30);
+  const t = nameOf(x);
   return w === 'slight' ? `Slight Chance of ${t}` : w === 'chance' ? `Chance of ${t}` : w === 'likely' ? `${t} Likely` : t;
 }
 
@@ -296,7 +308,7 @@ export function typeShares(hrs) {
   for (const k in ty) ty[k] /= wt;
   return ty;
 }
-function summarize(hrs, day, period) {
+function summarize(hrs, day, period, words = false) {
   const fut = hrs, mx = (k) => Math.max(0, ...fut.map((h) => h[k] || 0));
   const ty = typeShares(fut), wt = ty ? 1 : 0;
   const lit = fut.filter((h) => !day || (h.local >= 7 && h.local < 19)), sky = lit.length ? lit.reduce((s, h) => s + (h.sky || 0), 0) / lit.length : null;
@@ -309,6 +321,7 @@ function summarize(hrs, day, period) {
     windMin: Math.min(...fut.map((h) => h.wind ?? 0)), wdir: su || sv ? Math.round((Math.atan2(su, sv) * 180 / Math.PI + 360) % 360) : null,
     rh: rh.length ? [Math.min(...rh), Math.max(...rh)] : null };
   if (!(x.gust > x.wind)) x.gust = null;       // the strongest gust of the period, only when it is above the strongest wind
+  if (words) x.lv = level(x, 'day');
   x.word = headline(x, day); x.ic = iconOf(x, day);
   return x;
 }
@@ -347,7 +360,8 @@ export function build(src, now = Date.now()) {
     if (h.gust != null && h.wind != null && h.gust <= h.wind) h.gust = null;
     if (h.types) for (const k in h.types) h.types[k] = Math.round(h.types[k] * 100) / 100;
     // an hour with a wet radar step states its precipitation plainly (rule 2); its chance is not a word for it
-    if (h.wet) { h.word = typeWord(h.types, h.thunder >= 30); h.ic = iconOf({ ...h, pop: 100 }, h.day); } else { h.word = headline(h, h.day); h.ic = iconOf(h, h.day); }
+    if (src.words) h.lv = level(h, 'hour');
+    if (h.wet) { h.word = nameOf(h); h.ic = iconOf({ ...h, pop: 100 }, h.day); } else { h.word = headline(h, h.day); h.ic = iconOf(h, h.day); }
     h.past = h.t + H1 <= now;
   }
   const fut = hours.filter((h) => !h.past), todayK = C.day(now);
@@ -371,7 +385,7 @@ export function build(src, now = Date.now()) {
     const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
     const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null);
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
-      summarize(x.hrs, day, day && x.k === todayK ? restOfToday(per, x.hrs, R) : per));
+      summarize(x.hrs, day, day && x.k === todayK ? restOfToday(per, x.hrs, R) : per, src.words));
     // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;
@@ -394,12 +408,12 @@ export function build(src, now = Date.now()) {
     const per = [];
     for (const d of D.slice(0, 2)) { per.push({ x: d, night: false, k: d.k }); const n = N.find((y) => y.k === d.k); if (n) per.push({ x: n, night: true, k: d.k }); }
     const hit = per.find((p) => p.x.pop >= 20);
-    return hit ? { a: hit.x.t0, b: null, k: hit.k, night: hit.night, word: typeWord(hit.x.types, hit.x.thunder >= 30), qpf: hit.x.qpf, snow: hit.x.snow,
+    return hit ? { a: hit.x.t0, b: null, k: hit.k, night: hit.night, word: nameOf(hit.x), qpf: hit.x.qpf, snow: hit.x.snow,
       pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) } : null;
   };
   if (i0 >= 0) {
-    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true);
-    next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
+    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true, null, src.words);
+    next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: nameOf(x), qpf: x.qpf, snow: x.snow, pop: x.pop };
   } else next = period();
   const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t, est = src.est && cur && cur.obs != null ? src.est : null;
   const out = { v: 2, built: now, tz, lat, lon, rel: src.fc.rel || null, updated: src.manifest ? Date.parse(src.manifest.time) : null, versions: versions(src),
@@ -415,6 +429,7 @@ export function build(src, now = Date.now()) {
     quoted: { periods: (src.fc.periods || []).map((p) => ({ a: Date.parse(p.startTime), b: Date.parse(p.endTime), name: p.name, day: p.isDaytime, text: p.detailedForecast })),
       hazards: intervals(src.fc.grid && src.fc.grid.hazards).filter((x) => x.b > now) } };
   nowAndSoon(out, R, src, cur, now);
+  if (src.words) out.words = true;
   if (src.follows && out.soon && out.radar) { out.follows = true; out.next = comingUp(out, n48, period); }
   out.checks = check(out);
   return out;
@@ -427,9 +442,9 @@ export function comingUp(T, hours, period) {
   if (S.wet && S.end == null && T.next && !T.next.single && (T.next.b == null || T.next.b >= t0 + 90 * M)) return T.next;
   const from = !S.wet ? t0 : t0 + (S.end ?? 95) * M, on = (h, p) => wetIn(h, from).length > 0 || (h.t >= from && !h.wet && h.pop >= p) || (h.t >= from && h.wet && h.pop >= p);
   const i = hours.findIndex((h) => on(h, 50)); if (i < 0) return period();
-  const rest = hours.slice(i), e = rest.findIndex((h) => !on(h, 30)), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true), f = sp[0], l = sp[sp.length - 1], w = wetIn(l, from), five = (t) => Math.ceil(t / (5 * M)) * 5 * M;      // "about": to 5 minutes, never before the step
+  const rest = hours.slice(i), e = rest.findIndex((h) => !on(h, 30)), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true, null, T.words), f = sp[0], l = sp[sp.length - 1], w = wetIn(l, from), five = (t) => Math.ceil(t / (5 * M)) * 5 * M;      // "about": to 5 minutes, never before the step
   return { a: f.t >= from && f.pop >= 50 ? f.t : five(wetIn(f, from)[0].t), b: e < 0 ? null : w.length && l.pop < 30 && reach >= l.t + H1 ? five(w[w.length - 1].t + 5 * M) : l.t + H1,
-    word: typeWord(x.types, x.thunder >= 30), qpf: x.qpf, snow: x.snow, pop: x.pop };
+    word: nameOf(x), qpf: x.qpf, snow: x.snow, pop: x.pop };
 }
 // the two displays against each other: "Coming up" may not give what is falling another end than the main sentence does, nor call precipitation falling where it is dry
 export function checkFollows(T) {
@@ -544,7 +559,7 @@ export function radarPart(hours, R, now) {
       info.hours.push({ k, wet, usable: !!(fx && fx.fit && fx.chance != null), p });
     }
     if (wet) {
-      h.wet = true; h.wetSteps = wetS.length; h.wetFrom = wetS[0].t; h.wetTo = wetS[wetS.length - 1].t + 5 * 60e3;
+      h.wet = true; h.wetSteps = wetS.length; h.wetFrom = wetS[0].t; h.wetTo = wetS[wetS.length - 1].t + 5 * 60e3; h.wetDbz = wetS.some((s) => s.dbz != null) ? Math.max(...wetS.map((s) => s.dbz ?? 0)) : null;
       // the type: each wet step's own (the learned type, to 120 minutes) or else the hour's; the hour's type is their mean. A step of the
       // change to the NBM takes the hour's store type as its own (the map draws the store's type at each point from the 125 to 330 minutes)
       const ty = { rain: 0, snow: 0, ice: 0 };
@@ -564,7 +579,7 @@ export function radarPart(hours, R, now) {
   }
   const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
     covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
-    psnow: s.psnow,
+    psnow: s.psnow, ...(s.hail ? { hail: true } : {}),
     type: s.wet ? s.ty || stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
   return { ...info, ground: !!R.ground, out };
 }
@@ -592,33 +607,36 @@ function nowAndSoon(out, R, src, cur, now) {
     if (!s0.wet) pn = { dry: true };
     else {
       const end = steps.find((s) => s.kind === 'fcst' && !s.near), lv = LEVEL_DBZ[k] || LEVEL_DBZ.rain, z = s0.dbz ?? -1;
-      pn = { kind: k, lv: z >= lv[1] ? 3 : z >= lv[0] ? 2 : 1, src: 'radar', end: end ? end.minutes : null };
+      pn = { kind: k, lv: z >= lv[1] ? 3 : z >= lv[0] ? 2 : 1, src: 'radar', end: end ? end.minutes : null, ...(src.words && s0.hail ? { hail: true } : {}) };
     }
   } else if (oKind) pn = { kind: oKind, lv: oLv, src: 'station', station: o.station };
   if (out.now) {
     out.now.precip = pn;
-    if (pn && pn.kind) out.now.word = oKind && out.now.src === 'station' ? out.now.word : PN_WORDS[pn.kind][pn.lv];
+    if (pn && pn.hail) out.now.word = `${PN_WORDS[pn.kind][pn.lv]} with Hail`;      // the radar's hail at the place, as the map draws it, whatever the station (which may be miles away) says
+    else if (pn && pn.kind) out.now.word = oKind && out.now.src === 'station' ? out.now.word : PN_WORDS[pn.kind][pn.lv];
     else if (pn && pn.dry && PRECIP_RX.test(out.now.word || '')) out.now.word = skyWord(cur ? cur.sky : null, cur ? cur.day : true);
   }
   if (!R || !s0) { out.soon = null; return; }
   const kind = pn && pn.kind ? pn.kind : hourKind(cur), word = KIND_WORD[kind];
   const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain, fc = steps.filter((s) => s.kind === 'fcst');
-  const what = (z) => kind === 'ice' ? 'Freezing rain or sleet' : (z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light ') + kind + (z >= 50 && kind === 'rain' ? ', possibly hail,' : '');
+  // hail: "with hail" is only said of now, where the map draws it; for the minutes to come, or by the radar's strength alone, "possibly"
+  const later = src.words && fc.some((s) => s.wet && s.hail);
+  const what = (z, on) => src.words && kind === 'rain' && s0.hail && !on ? `${z >= lv[1] ? 'Heavy ' : ''}rain with hail`.replace(/^r/, 'R') : src.words && kind === 'rain' && (later || s0.hail) ? `${z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light '}rain, possibly hail,` : kind === 'ice' ? 'Freezing rain or sleet' : (z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light ') + kind + (z >= 50 && kind === 'rain' ? ', possibly hail,' : '');
   let sentence;
   if (!s0.covered) sentence = 'No radar data at this place right now.';
   else if (s0.wet) {
     const e = fc.find((s) => !s.near);
-    sentence = e ? `${what(Math.max(s0.dbz ?? 0, 0))} ending in about ${e.minutes} minutes.` : `${what(Math.max(s0.dbz ?? 0, 0))} for at least the next 90 minutes.`;
+    sentence = e ? `${what(Math.max(s0.dbz ?? 0, 0))} ending in about ${e.minutes} minutes.` : `${what(Math.max(s0.dbz ?? 0, 0), true)} for at least the next 90 minutes.`;
   } else {
-    const a = fc.find((s) => s.wet), e = fc.find((s) => s.near), W = word.charAt(0).toUpperCase() + word.slice(1);
+    const a = fc.find((s) => s.wet), e = fc.find((s) => s.near), W = word.charAt(0).toUpperCase() + word.slice(1) + (later && kind === 'rain' ? ', possibly hail,' : '');
     // an area beside the lower 48: showers are small and many, so rain near the place is not said to be coming to it
-    if (R.ground) sentence = a ? `${W} likely to start in about ${a.minutes} minutes.` : s0.near || e ? `${W} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`;
-    else sentence = !e ? (s0.near ? `${W} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`)
+    if (R.ground) sentence = a ? `${W} likely to start in about ${a.minutes} minutes.` : s0.near || e ? `${W.replace(', possibly hail,', '')} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`;
+    else sentence = !e ? (s0.near ? `${W.replace(', possibly hail,', '')} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`)
       : a && a.minutes !== e.minutes ? `${W} likely to start in ${e.minutes} to ${a.minutes} minutes.` : `${W} likely to start in about ${e.minutes} minutes.`;
   }
   const end = s0.wet ? (fc.find((s) => !s.near) || {}).minutes ?? null : null;
   out.soon = { issue: R.out.issue, covered: s0.covered, wet: s0.wet, end, kind, sentence, show: s0.covered && steps.some((s) => s.near),
-    steps: steps.map((s) => ({ minutes: s.minutes, kind: s.kind, here: s.wet, near: s.near, dbz: s.dbz, dbzNear: s.dbzNear })) };
+    steps: steps.map((s) => ({ minutes: s.minutes, kind: s.kind, here: s.wet, near: s.near, ...(s.hail ? { hail: true } : {}), dbz: s.dbz, dbzNear: s.dbzNear })) };
 }
 
 // the rest of today (rule 4, RESEARCH 37): the fit of the NBM day chance (per, before the radar) and the radar hours; null without either
@@ -690,6 +708,7 @@ export function check(T) {
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
     if (d.pop < mh) bad.push(`${d.k}: chance for the day ${d.pop} below the highest hourly chance ${mh}`);
     if (Math.abs(d.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`${d.k}: amount is not the sum of its hours`);
+    if (T.words && d.lv !== level(d, 'day')) bad.push(`${d.k}: light or heavy is not that of its amount`);
     if (d.word !== headline(d, true) || d.ic !== iconOf(d, true)) bad.push(`${d.k}: words do not match the numbers`);
     if (d.gust != null && !(d.gust > d.wind)) bad.push(`${d.k}: gust not above the wind`);
     if (d.thunder > d.pop) bad.push(`${d.k}: chance of thunder above the chance of precipitation`);
@@ -709,6 +728,7 @@ export function check(T) {
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
     if (n.pop < mh) bad.push(`night ${n.k}: chance ${n.pop} below the highest hourly chance ${mh}`);
     if (Math.abs(n.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`night ${n.k}: amount is not the sum of its hours`);
+    if (T.words && n.lv !== level(n, 'day')) bad.push(`night ${n.k}: light or heavy is not that of its amount`);
     if (n.word !== headline(n, false) || n.ic !== iconOf(n, false)) bad.push(`night ${n.k}: words do not match the numbers`);
     if (n.gust != null && !(n.gust > n.wind)) bad.push(`night ${n.k}: gust not above the wind`);
     if (n.thunder > n.pop) bad.push(`night ${n.k}: chance of thunder above the chance of precipitation`);
@@ -730,11 +750,13 @@ export function check(T) {
   } else if (x && !x.single) bad.push('next: a spell without a likely hour');
   else if (x && x.single) {
     const p = (x.night ? T.nights : T.days).find((y) => y.k === x.k);
-    if (!p || x.word !== typeWord(p.types, p.thunder >= 30) || x.pop !== p.pop) bad.push('next: the period named does not match its words');
+    if (!p || x.word !== nameOf(p) || x.pop !== p.pop) bad.push('next: the period named does not match its words');
   }
+  if (T.words && T.now && T.now.precip && T.now.precip.src === 'radar' && T.soon) { const m = T.soon.steps.find((s) => s.minutes === 0); if (m && !!m.hail && !/hail/i.test(T.now.word || '')) bad.push('now: the map has hail at the place and the words do not'); }
   bad.push(...checkSoon(T.soon), ...checkRadar(T));
   for (const h of T.hours) {
-    const hw = h.wet ? typeWord(h.types, h.thunder >= 30) : headline(h, h.day), hi = h.wet ? iconOf({ ...h, pop: 100 }, h.day) : iconOf(h, h.day);
+    if (T.words && h.lv !== level(h, 'hour')) bad.push(`hour ${h.t}: light or heavy is not that of its amount`);
+    const hw = h.wet ? nameOf(h) : headline(h, h.day), hi = h.wet ? iconOf({ ...h, pop: 100 }, h.day) : iconOf(h, h.day);
     if (h.word !== hw || h.ic !== hi) bad.push(`hour ${h.t}: words do not match the numbers`);
     if (h.dpt != null && h.temp != null && h.dpt > h.temp + eps) bad.push(`hour ${h.t}: dew point above temperature`);
     if (h.gust != null && !(h.gust > h.wind)) bad.push(`hour ${h.t}: gust not above the wind`);

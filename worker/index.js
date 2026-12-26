@@ -555,7 +555,7 @@ function placeSteps(D, x, y, ctx) {
     const get = async (a, l) => { const r = await fetch(`${DATA}/${D.file}`, { headers: { Range: `bytes=${a}-${a + l - 1}` } }); if (r.status !== 206) throw new Error('place ' + r.status); return r; };
     const k = Math.floor(y / T) * D.tiles_x + Math.floor(x / T), I = new Uint32Array(await (await get(8 * k, 8)).arrayBuffer()), r = await get(I[0], I[1]);
     const a = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), i = (y % T) * T + (x % T), j = Math.floor((y % T) / 4) * Q + Math.floor((x % T) / 4);
-    return [Array.from({ length: D.steps[2] }, (_, s) => [a[s * T * T + i], a[D.steps[2] * T * T + s * Q * Q + j]]), 3 * 3600];
+    return [Array.from({ length: D.steps[2] }, (_, s) => [a[s * T * T + i], a[D.steps[2] * T * T + s * Q * Q + j], D.hail ? a[D.steps[2] * (T * T + Q * Q) + ((s * T * T + i) >> 3)] >> (7 - (i & 7)) & 1 : 0]), 3 * 3600];
   }, ctx);
 }
 export async function placePart(lat, lon, F, ctx) {
@@ -565,9 +565,9 @@ export async function placePart(lat, lon, F, ctx) {
   if (x < 0 || y < 0 || x >= D.width || y >= D.height) return v;
   const S = await placeSteps(D, x, y, ctx);
   const steps = v.steps.map((s) => {
-    const q = S[(s.minutes - D.steps[0]) / D.steps[1]]; if (!q) return s; const [c, m] = q, radar = s.dbz != null || s.dbzNear != null;
+    const q = S[(s.minutes - D.steps[0]) / D.steps[1]]; if (!q) return s; const [c, m, hail] = q, radar = s.dbz != null || s.dbzNear != null;
     if (c === 255) return { ...s, code: 0, near: m >> 7 ? 21 : 0, dbz: null, dbzNear: radar ? m & 127 : null, psnow: null, pice: null };
-    const st = c >> 4 & 3, kd = c >> 6; return { ...s, code: SAID[st], near: m >> 7 ? 21 : st ? 6 : 1, dbz: s.minutes <= F.soon.steps.radar_last ? (st ? (c & 15) * 5 : 0) : null, dbzNear: s.minutes <= F.soon.steps.radar_last ? m & 127 : null, psnow: kd === 1 ? 1 : 0, pice: kd === 2 ? 1 : 0 };
+    const st = c >> 4 & 3, kd = c >> 6; return { ...s, code: SAID[st], near: m >> 7 ? 21 : st ? 6 : 1, dbz: s.minutes <= F.soon.steps.radar_last ? (st ? (c & 15) * 5 : 0) : null, dbzNear: s.minutes <= F.soon.steps.radar_last ? m & 127 : null, psnow: kd === 1 ? 1 : 0, pice: kd === 2 ? 1 : 0, ...(hail ? { hail: true } : {}) };
   });
   return { ...v, steps, picture: D.issue };
 }
@@ -580,7 +580,7 @@ export async function regionPart(lat, lon, P, ctx) {
   const [S, C] = await Promise.all([placeSteps(D, x, y, ctx), cached(`rh/${H.file}/${i}`, async () => {
     const r = await fetch(`${DATA}/${H.file}`, { headers: { Range: `bytes=${i * H.n}-${i * H.n + H.n - 1}` } }); if (r.status !== 206) throw new Error('hours ' + r.status); return [Array.from(new Uint8Array(await r.arrayBuffer())), 3 * 3600];
   }, ctx)]);
-  const steps = S.map(([c, m], k) => { const st = c === 255 ? null : c >> 4 & 3; return { minutes: D.steps[0] + k * D.steps[1], kind: k ? 'fcst' : 'obs', src: 'radar', code: st == null ? 0 : SAID[st], near: m >> 7 ? 21 : st ? 6 : st == null ? 0 : 1, dbz: st == null ? null : st ? (c & 15) * 5 : 0, dbzNear: m & 127, psnow: null, pice: null }; });
+  const steps = S.map(([c, m, hail], k) => { const st = c === 255 ? null : c >> 4 & 3; return { minutes: D.steps[0] + k * D.steps[1], kind: k ? 'fcst' : 'obs', src: 'radar', code: st == null ? 0 : SAID[st], near: m >> 7 ? 21 : st ? 6 : st == null ? 0 : 1, dbz: st == null ? null : st ? (c & 15) * 5 : 0, dbzNear: m & 127, psnow: null, pice: null, ...(hail ? { hail: true } : {}) }; });
   return { issue: E.issue, steps, hours: C.map((c, k) => ({ t: Date.parse(H.start) + k * H1, fit: true, chance: c, amt: null })), picture: E.issue, ground: true };
 }
 // the radar part of a place: from the picture, unless there is none or it is more than 15 minutes behind the newest radar run
@@ -656,6 +656,7 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
     src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
+  src.words = beside;              // light and heavy, hail, and thunder as an addition: the test page's answers only, until the owner has judged them
   src.follows = true;              // "Coming up" after the radar's steps (comingUp in timeline.js); live for every page since 2026-12-26
   const v = buildTimeline(src, now); if (why) v.versions.why = why;
   if (!v.checks.length) {

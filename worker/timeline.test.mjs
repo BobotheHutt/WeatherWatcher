@@ -268,4 +268,25 @@ for (const f of process.argv.slice(2)) {
   }
   assert.ok(old > 100); console.log('coming up:', n, 'patterns agree; the rule before disagreed in', old, JSON.stringify(kinds));
 }
+
+// how hard, hail, and thunder as an addition: the owner's list of 2026-12-26, line by line
+{
+  const { nameOf, level, LEVEL_DBZ } = await import('./timeline.js'), R = { rain: 1, snow: 0, ice: 0 }, N = { rain: 0, snow: 1, ice: 0 }, I = { rain: 0, snow: 0, ice: 1 }, X = { rain: 0.5, snow: 0.5, ice: 0 }, G = { rain: 0, snow: 0.6, ice: 0.4 };
+  const d = (types, pop, qpf, snow = 0, thunder = 0) => { const x = { types, pop, qpf, snow, thunder }; x.lv = level(x, 'day'); return headline(x, true); };
+  assert.equal(d(R, 60, 0.05), 'Light Rain Likely'); assert.equal(d(R, 60, 0.3), 'Rain Likely'); assert.equal(d(N, 90, 0.4, 5), 'Heavy Snow'); assert.equal(d(R, 40, 0.8), 'Chance of Heavy Rain'); assert.equal(d(X, 90, 0.8, 5), 'Rain and Snow');
+  assert.equal(d(R, 90, 0.8, 0, 40), 'Showers and Thunderstorms'); assert.equal(d(N, 90, 0.2, 2, 40), 'Snow and Thunderstorms'); assert.equal(d(N, 90, 0.5, 6, 40), 'Heavy Snow and Thunderstorms'); assert.equal(d(I, 90, 0.3, 0, 40), 'Freezing Rain or Sleet and Thunderstorms');
+  assert.equal(d(X, 90, 0.3, 2, 40), 'Rain, Snow and Thunderstorms'); assert.equal(d(G, 90, 0.3, 2, 40), 'Wintry Mix and Thunderstorms'); assert.equal(headline({ types: N, pop: 90, qpf: 0.4, snow: 5, thunder: 0 }, true), 'Snow');      // without a level: as before
+  assert.deepEqual([[R, 0.09, 0], [R, 0.1, 0], [R, 0.3, 0], [R, 0.31, 0], [N, 0, 0.4], [N, 0, 0.5], [N, 0, 1], [N, 0, 1.1]].map(([types, qpf, snow]) => level({ types, qpf, snow }, 'hour')), [1, 2, 2, 3, 1, 2, 2, 3]);
+  assert.deepEqual([[R, 0.1, 0], [R, 0.5, 0], [R, 0.51, 0], [N, 0, 0.9], [N, 0, 4], [N, 0, 4.1]].map(([types, qpf, snow]) => level({ types, qpf, snow }, 'day')), [2, 2, 3, 1, 2, 3]);
+  // now and the next 90 minutes, with hail where the map draws it
+  const at = (f, words = true) => build({ fc: fc(), words, follows: true, radar: { issue: new Date(NOW - 4 * 60e3).toISOString(), hours: Array.from({ length: 5 }, (_, k) => ({ t: T0 + (2 + k) * H1, fit: true, chance: 20, amt: null })),
+    steps: Array.from({ length: 25 }, (_, i) => { const [z, hail] = f(i); return { minutes: 5 * i, kind: i ? 'fcst' : 'obs', src: 'radar', code: z ? 21 : 1, near: z ? 21 : 1, dbz: z, dbzNear: z, psnow: 0, pice: 0, ...(hail ? { hail: true } : {}) }; }) } }, NOW);
+  const say = (f, w) => { const T = at(f, w); assert.deepEqual(T.checks, []); return [T.now.word, T.soon.sentence]; };
+  assert.deepEqual(say((i) => i < 3 ? [45, true] : [0]), ['Heavy Rain with Hail', 'Heavy rain with hail ending in about 15 minutes.']); assert.deepEqual(say(() => [45, true]), ['Heavy Rain with Hail', 'Heavy rain, possibly hail, for at least the next 90 minutes.']);
+  assert.deepEqual(say((i) => i < 3 ? [45] : [0]), ['Heavy Rain', 'Heavy rain ending in about 15 minutes.']); assert.deepEqual(say((i) => i < 6 ? [i < 2 ? 25 : 45, i >= 2] : [0]), ['Light Rain', 'Light rain, possibly hail, ending in about 30 minutes.']);
+  assert.equal(say((i) => i > 3 && i < 9 ? [45, true] : [0])[1], 'Rain, possibly hail, likely to start in about 20 minutes.'); assert.equal(say((i) => i < 3 ? [45, true] : [0], false)[0], 'Heavy Rain');
+  const T = at((i) => i < 3 ? [45, true] : [0]); T.now.word = 'Heavy Rain'; assert.ok(check(T).some((x) => x.includes('the map has hail'))); assert.equal(T.hours.find((h) => h.wet).word, 'Heavy Rain');
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let q = 0; q < 1500; q++) { let z = 0; const zs = Array.from({ length: 25 }, () => { if (rnd() < 0.3) z = rnd() < 0.4 ? 0 : 15 + 5 * Math.floor(rnd() * 9); return z; }); say((i) => [zs[i], zs[i] >= 40 && rnd() < 0.5]); }
+}
 console.log('timeline tests pass');
