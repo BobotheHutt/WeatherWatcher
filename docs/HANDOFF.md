@@ -10,6 +10,8 @@ Do not read every document first.
 **Audit of 2026-12-26 (Alaska's and Hawaii's temperatures).** Found and fixed: a large correction lifted a stated high by the wrong hour's amount (Talkeetna 22.7 at 6 AM, 26.9 at 7 AM): the correction now goes on top of the curve its highs and lows shaped; the gust now moves with the wind and is the report's now; an airport report with an unreadable number no longer
 stops Alaska's map. Known and older: the stated highs and lows of the NBM are taken for 12 to 00 and 00 to 12 UTC, in Alaska 3 AM to 3 PM, which leaves steps in its hours at 3 PM and 3 AM; settled with days 1 to 3 (RESEARCH 69).
 
+**Puerto Rico and the Virgin Islands (2026-12-26; RESEARCH 70): the map, the words, the temperatures now, the hours ahead and days 1 to 3 are built and pass; for `/radar-test/` alone (`TRIAL` in `worker/index.js`; move it to `REGIONS` to go live). Hail is still missing in all three areas.**
+
 **Weather is done the same way for every place (the owner, 2026-12-26).** A new place gets the correction by stations, now and the hours ahead, with everything else the lower 48 has. What each has: temperature, humidity and wind now and the hours ahead by stations: Alaska and Hawaii built (RESEARCH 65, 68: `station_errors`, `areaNow`,
 `<area>_now.json`; live 2026-12-26 by the owner's word), Puerto Rico no. Rain and snow on the map and in the words: Alaska and Hawaii yes, Puerto Rico no. **Days 1 to 3 corrected: Alaska and Hawaii built (RESEARCH 69; live 2026-12-26 by the owner's word), Puerto Rico no.** Hail on the map: none of the three. Our daily chance of rain and the amounts have not been tested in any of the three.
 

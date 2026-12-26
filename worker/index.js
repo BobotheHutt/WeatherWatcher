@@ -86,7 +86,7 @@ export async function manifest(id, ctx) {
 export const issues = (M) => Object.fromEntries(Object.entries(M.parts).map(([k, e]) => [k, e.issue]));
 // /v1/manifest: the radar run's meta.json as the page reads it, with the satellite entry while its newest frame is within 75 minutes of the
 // radar's issue (the loop's span), the snow entry when it has products, and the manifest's id (rev), time and issue times
-const REGIONS = ['hawaii', 'alaska'], TRIAL = [];      // TRIAL: only /radar-test/ draws and reads these, until the owner has judged them
+const REGIONS = ['hawaii', 'alaska'], TRIAL = ['puertorico'];      // TRIAL: only /radar-test/ draws and reads these, until the owner has judged them
 async function manifestMeta(url, ctx) {
   const asked = url.searchParams.get('m');
   let M;

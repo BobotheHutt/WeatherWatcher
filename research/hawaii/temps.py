@@ -10,11 +10,11 @@ def places_(d): S = json.load(open(d + '/tsites.json')); i = sorted(S); return i
 
 
 def sites_t(d, g):
-    A_ = {f['properties']['sid']: (*f['geometry']['coordinates'][:2], f['properties']['elevation'] or 0, 'asos') for f in json.loads(G.http(IEM + '/geojson/network/HI_ASOS.geojson'))['features']}; B = {f['properties']['sid']: (*f['geometry']['coordinates'][:2], f['properties']['elevation'] or 0, 'dcp') for f in json.load(open(g + '/dcp.json'))['features']}
-    o = {k: v for k, v in {**B, **A_}.items() if -160.6 < v[0] < -154.5 and 18.5 < v[1] < 22.6}; have = collections.Counter()
+    A_ = {f['properties']['sid']: (*f['geometry']['coordinates'][:2], f['properties']['elevation'] or 0, 'asos') for q in NET for f in json.loads(G.http(IEM + f'/geojson/network/{q}.geojson'))['features']}; B = {f['properties']['sid']: (*f['geometry']['coordinates'][:2], f['properties']['elevation'] or 0, 'dcp') for f in json.load(open(g + '/dcp.json'))['features']}
+    o = {k: v for k, v in {**B, **A_}.items() if inside(v)}; have = collections.Counter()
     for day in ('20250203', '20250606', '20251011', '20260226', '20260919'):
         for r in csv.DictReader(open(f'{g}/raw/{day}.csv')):
-            if r.get('TAIRGZZ') not in (None, '', 'M'): have[r['station']] += 1
+            if (r.get('TAIRGZZ') or r.get('TAIRMZZ')) not in (None, '', 'M'): have[r['station']] += 1
     o = {k: v for k, v in o.items() if v[3] == 'asos' or have[k] >= 20}; json.dump(o, open(d + '/tsites.json', 'w')); print(len(o), collections.Counter(v[3] for v in o.values()))
     ids = '&'.join('station=' + k for k, v in o.items() if v[3] == 'asos')
     for y in (2024, 2025, 2026):
@@ -31,7 +31,7 @@ def get(d, k, n, old=False, full=False):                              # old: the
             for q, h in enumerate(H):
                 f = int((h - r).total_seconds() // 3600)
                 if f < 1 or old and q > 3 and not full: continue
-                U = f'{G.NBM}/blend.{r:%Y%m%d}/{r:%H}/core/blend.t{r:%H}z.core.f{f:03d}.hi.grib2'; I = G.http(U + '.idx').decode().splitlines()
+                U = f'{G.NBM}/blend.{r:%Y%m%d}/{r:%H}/core/blend.t{r:%H}z.core.f{f:03d}.{A["nbm"]}.grib2'; I = G.http(U + '.idx').decode().splitlines()
                 for v in range(3):
                     m = pygrib.fromstring(G.message(G.http, U, NB[v].format(f), I)); z = np.asarray(np.ma.filled(m.values, np.nan)); la, lo = m.latlons(); lo = np.where(lo > 180, lo - 360, lo); i = (X[:, 0] - lo[0, 0]) / (lo[0, -1] - lo[0, 0]) * (lo.shape[1] - 1); j = np.interp(X[:, 1], la[:, 0], np.arange(la.shape[0])) if la[0, 0] < la[-1, 0] else la.shape[0] - 1 - np.interp(X[:, 1], la[::-1, 0], np.arange(la.shape[0]))
                     z = cv2.remap(z.astype(np.float32), i.astype(np.float32)[None], j.astype(np.float32)[None], cv2.INTER_LINEAR)[0]; out[q, v] = z * 1.8 - 459.67 if v < 2 else z * 1.943844
@@ -54,7 +54,7 @@ def readings(d, g):                                           # {station: (minut
     for f in sorted(glob.glob(g + '/raw/2*.csv')):
         for r in csv.DictReader(open(f)):
             if r['station'] in have and kind[ids.index(r['station'])] == 'dcp':
-                t, h, w = fl(r.get('TAIRGZZ')), fl(r.get('XRIRGZZ')), fl(r.get('USIRGZZ')); t = t if 10 <= t <= 110 else np.nan; o[r['station']].append((mins(r['utc_valid']), t, dew(t, h) if 2 <= h <= 101 else np.nan, w * .868976 if 0 <= w <= 100 else np.nan))
+                t, h, w = (fl(r.get(q + 'IRGZZ') or r.get(q + 'IRMZZ')) for q in ('TA', 'XR', 'US')); t = t if 10 <= t <= 110 else np.nan; o[r['station']].append((mins(r['utc_valid']), t, dew(t, h) if 2 <= h <= 101 else np.nan, w * .868976 if 0 <= w <= 100 else np.nan))
     return {k: np.array(sorted(set(v))) for k, v in o.items()}
 
 
@@ -170,7 +170,7 @@ if __name__ == '__main__':
                 nr = near(X, C, v, only); DD = D if only is None else np.where(only[None], D, 1e9); m = DD.min(1); print(nm, 'nearest report,', tag)
                 for lo, hi in ((0, 5), (5, 10), (10, 30)): k = (m >= lo) & (m < hi); q = np.isfinite(nr) & k[None]; print(line(f'    {lo}-{hi} km', day, {'NBM': np.where(q, tr, np.nan), 'nearest': np.where(q, tr + F0 - nr, np.nan), 'corrected': np.where(q, new, np.nan)}, 'nearest')) if k.any() else None
     elif what == 'one':                                      # development: the settings of the one formula; hidden and at the station
-        import itertools; ids, X, kind, C = cases(d, g, DEV); day = np.array([c['day'] for c in C])
+        import itertools; ids, X, kind, C = cases(d, g, DEV, 'tnbm3' if sys.argv[4:5] == ['full'] else 'tnbm'); day = np.array([c['day'] for c in C])
         for v, nm in enumerate(VAR[:2]):
             r = []
             for a, La, b, c, Lc, n_, Lz in itertools.product((1., 2.5), (12., 30.), (0., 1.), (3., 7., 12.), (1.5, 3.), (.2, 1.), (800.,)):

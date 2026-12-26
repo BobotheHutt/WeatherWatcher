@@ -267,6 +267,43 @@ jobs:
             if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
           done
 
+  # Puerto Rico's and the Virgin Islands' piece of the map (docs/RESEARCH.md section 70), as Hawaii's, with their own gauges
+  puertorico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    concurrency:
+      group: nowcast-puertorico
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: The picture of the newest scan, checked
+        id: make
+        if: env.R2 != ''
+        run: |
+          set -e
+          have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - --only-show-errors | python -c "import json,sys; print((json.load(sys.stdin)['parts'].get('puertorico') or {}).get('issue') or '')" || true)
+          # the rain gauges: their last 31 days, kept in the bucket, with what the feeds have now. Without them the map is made of the radar and the models
+          g="$RUNNER_TEMP/gauges.json"; s=s3://ww-data/radar/region/puertorico/gauges.json; aws s3 cp --endpoint-url "$R2" "$s" "$g" --only-show-errors || rm -f "$g"
+          if python pipeline/gauges.py "$g" --area puertorico; then aws s3 cp --endpoint-url "$R2" "$g" "$s" --only-show-errors --content-type application/json --cache-control no-cache || true; else rm -f "$g"; fi
+          python pipeline/region.py puertorico "$RUNNER_TEMP/puertorico" --have "$have" $([ -s "$g" ] && echo --gauges "$g")
+      - name: Upload it, name it in the manifest, and delete the sets past their time
+        if: steps.make.outputs.made != ''
+        run: |
+          set -e
+          n="${{ steps.make.outputs.made }}"; b=s3://ww-data/radar/region/puertorico; imm="public, max-age=86400, immutable"; q="--only-show-errors"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/puertorico/$n" "$b/$n" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/puertorico/$n" "$b/$n" --recursive --exclude '*' --include '*.json' $q --content-type application/json --cache-control "$imm"
+          python pipeline/manifest.py puertorico "$RUNNER_TEMP/puertorico/entry.json"
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S)
+          for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
+            if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
+          done
+
   # Alaska's piece of the map (pipeline/region.py, alaska.py; docs/RESEARCH.md sections 66 and 67), as Hawaii's
   alaska:
     runs-on: ubuntu-latest

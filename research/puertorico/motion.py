@@ -1,0 +1,5 @@
+"""The first two hours in Puerto Rico: the scan left where it is, carried along with Hawaii's weights (pipeline/region.json, as live), and with its own (accuracy.py dev). WW_AREA=puertorico python research/puertorico/motion.py DIR dev|held"""
+import sys, os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'hawaii')); from accuracy import *
+F.use(*A['size']); cv2.setNumThreads(1); d, part = sys.argv[1:3]; C = load(f'{d}/{part}'); mv = lambda c, m: seen(c[f'moved{m}'] / 200.).astype(np.float32); H = {x[0]: x[1:] for x in json.load(open(os.path.join(os.path.dirname(G.__file__), 'region.json')))['to2h']}; B = {int(k): v for k, v in json.load(open(d + '/fit.json')).items()}
+def by(W): return lambda c, m: (lambda a, km, w: 1 / (1 + np.exp(-(w[0] * lg(spread(a, km)) + w[1] * lg(spread(a, 40)) + w[2]))))(mv(c, m), *W[m])
+print(len(C), 'cases', len({c['day'] for c in C}), 'days'); score(C, {"Hawaii's weights": by(H), 'its own': by(B), 'left where it is': lambda c, m: seen(c['now'] / 200.).astype(np.float32)}, part)

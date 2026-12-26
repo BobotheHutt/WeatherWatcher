@@ -5,10 +5,10 @@ Fixed before any score: development, the 8th and 22nd of 2025 and 2026; the test
 standard time and the night's low 7 PM to 8 AM, from all reports of the period. The NBM's own high and low cover 12 hours from 00 and 12 UTC, in Alaska the wrong ones, so its are those of its temperatures every 3 hours in the period."""
 import sys, os, re, io, csv, json, glob, time, datetime as dt, collections, numpy as np, cv2; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pipeline')); import region as G, now as Nw
 IEM, ND = 'https://mesonet.agron.iastate.edu', 'https://noaa-ndfd-pds.s3.amazonaws.com'; LEAD = tuple(range(12, 79, 6)); VAR = ('temp', 'dpt', 'wind'); FOLD = {'temp': ('temp', 'YE'), 'dpt': ('td', 'YF'), 'wind': ('wspd', 'YC'), 'mx': ('maxt', 'YG'), 'mn': ('mint', 'YH')}
-AREA = {'ak': dict(letter='R', off=-9, sites='ak/tw_*.csv'), 'hi': dict(letter='S', off=-10, sites='gq/tw_*.csv')}; iss = lambda D: [dt.datetime(y, m, d, h) for y in (2025, 2026) for m in range(1, 13) for d in D for h in (3, 15) if dt.date(y, m, d) < dt.date(2026, 12, 21)]; DEV, TEST = iss((8, 22)), iss((1, 15))
+AREA = {'ak': dict(letter='R', off=-9, sites='ak/tw_*.csv'), 'hi': dict(letter='S', off=-10, sites='gq/tw_*.csv'), 'pr': dict(letter='A', off=-4, sites='pr/g/tw_*.csv')}; iss = lambda D: [dt.datetime(y, m, d, h) for y in (2025, 2026) for m in range(1, 13) for d in D for h in (3, 15) if dt.date(y, m, d) < dt.date(2026, 12, 21)]; DEV, TEST = iss((8, 22)), iss((1, 15))
 def sites(d, a):                                              # the airports, {id: [lon, lat, elevation]}
     if a == 'ak': F = json.load(open(d + '/ak/asos.json'))['features']; S = {f['properties']['sid']: (*f['geometry']['coordinates'][:2], f['properties']['elevation'] or 0) for f in F}; S = {k: v for k, v in S.items() if 51 < v[1] < 71.8 and -175.5 < v[0] < -126.5}
-    else: S = {k: v[:3] for k, v in json.load(open(d + '/hiacc/tsites.json')).items()}
+    else: S = {k: v[:3] for k, v in json.load(open(d + ('/hiacc' if a == 'hi' else '/pr/d') + '/tsites.json')).items()}
     i = sorted(S); return i, np.array([S[k] for k in i], float)
 periods = lambda T, a: [(k, s) for k, h in (('mx', 7), ('mn', 19)) for s in [(lambda b: b if b >= T else b + dt.timedelta(days=1))(T.replace(hour=0) + dt.timedelta(hours=(h - AREA[a]['off']) % 24)) + dt.timedelta(days=j) for j in range(3)]]      # the first three of each that start at or after T; local standard hours
 
@@ -43,7 +43,7 @@ def get(d, a, k, n):
                     if v == 0: T3[L] = F(x)
                     if L in LEAD: N[LEAD.index(L), v] = F(x) if v < 2 else x * 1.943844
             for q, (kk, s) in enumerate(pr): w_ = [T3[L] for L in T3 if s <= T + dt.timedelta(hours=L) <= s + dt.timedelta(hours=12 if kk == 'mx' else 13)]; H[q] = (np.max if kk == 'mx' else np.min)(w_, 0) if len(w_) >= 4 else np.nan
-            for v, (fo, w) in FOLD.items():
+            for v, (fo, w) in FOLD.items() if a != 'pr' else ():      # the official forecast is no part of what is built
                 best = None
                 for day in (T.date() - dt.timedelta(days=1), T.date()):
                     for key in re.findall(r'<Key>([^<]*)</Key>', G.http(f'{ND}/?list-type=2&prefix=wmo/{fo}/{day:%Y/%m/%d}/{w}{AREA[a]["letter"]}Z98&max-keys=1000').decode()):
@@ -96,7 +96,7 @@ if __name__ == '__main__':
         for T in sorted(DEV + TEST)[k_::n_]: one(T)
     elif what == 'get': get(d, sys.argv[3], *map(int, sys.argv[4].split('/')))
     elif what == 'mos':
-        S = {a: sites(d, a)[0] for a in AREA}; ids = [i for a in S for i in S[a] if re.fullmatch('P[A-Z]{3}', i)]; os.makedirs(d + '/d13/mos', exist_ok=True)
+        S = {a: sites(d, a)[0] for a in ([sys.argv[3]] if len(sys.argv) > 3 else AREA)}; ids = [i for a in S for i in S[a] if re.fullmatch('[PT][A-Z]{3}', i)]; os.makedirs(d + '/d13/mos', exist_ok=True)
         for i in ids:                                         # a station's two years at once, the runs and leads used kept
             f = f'{d}/d13/mos/{i}.csv'
             if os.path.exists(f): continue
@@ -161,7 +161,7 @@ if __name__ == '__main__':
             z0 = np.array(Z0.get(f'{T:%Y%m%d%H}', [[None] * n] * 3), float)
             for s_, i in pos.items():
                 if s_ in R: j = np.searchsorted(R[s_][:, 0], mn(T) + 5) - 1; E0[c_, :, i] = R[s_][j, 1:] - z0[:, i] if j >= 0 and mn(T) - R[s_][j, 0] <= 60 else np.nan
-        E0[abs(E0) > 25] = np.nan; P = json.load(open(f'{d}/{"ak" if a == "ak" else "hiacc"}/temps.json'))[{'ak': 'fits', 'hi': 'one'}[a]]; K = {}
+        E0[abs(E0) > 25] = np.nan; P = json.load(open(f'{d}/{dict(ak="ak", hi="hiacc", pr="pr/d")[a]}/temps.json'))[{'ak': 'fits'}.get(a, 'one')]; K = {}
         for v, nm in enumerate(VAR):
             P_ = P[nm]; z_ = np.zeros(n); sp0 = lambda hide: np.array([Nw.krige(X[:, 1], X[:, 0], X[:, 2], z_, X[:, 1], X[:, 0], X[:, 2], z_, q, P_, np.arange(n) if hide else None) if np.isfinite(q).sum() > 4 else z_ for q in E0[:, v]]); K[v] = sp0(False), sp0(True)
         for k in range(12): M[:, k][~np.isfinite(M[:, k])] = np.nan
@@ -175,7 +175,7 @@ if __name__ == '__main__':
                 for k in range(D.shape[1]): pat.setdefault(h[k].tobytes(), []).append(k)
                 for ks in pat.values():
                     on = h[ks[0]]
-                    if on.sum() <= 4: continue
+                    if on.sum() <= (1 if a == 'pr' else 4): continue      # Puerto Rico and the Virgin Islands: four places have MOS
                     o[c_, ks] = (kw(on, hide) @ np.where(on, D[c_, ks], 0).T).T
             return o
         W_ = {}      # wind: close by a station alone

@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, radarfield as F, gauges
 
 AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (2272, 2112), 'zoom': 2, 'nbm': 'ak'},      # zoom 2: half the pixels a degree, since a degree is half as wide there (about 1.1 km a pixel at 62 N); pipeline/alaska.py
+         'puertorico': {'mrms': 'CARIB', 'west': -69.1, 'north': 20.0, 'size': (544, 416), 'nbm': 'pr'},      # with the Virgin Islands; its north edge is the lower 48's south edge
          'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
 MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
 END, FIT = 360, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute; the weights
@@ -35,9 +36,14 @@ def http(u, r=None):
 
 RAINS = ((0, 1.), (20, .87), (45, .65), (60, .49), (90, .3), (120, 0))      # rain at an airport: minutes after its newest report, how often it still rains there (RESEARCH 64), brought to nothing by 2 hours
 GROUND = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ground.json')))
-def ground(k, X):
-    """the chance of 0.01 in or more at the ground in hour H+1+k (0 to 4), RESEARCH 64. X: a row a place, the columns GROUND['inputs']"""
-    u, l = k / 4, lambda p: np.log(np.clip(p, .01, .98) / (1 - np.clip(p, .01, .98))); Z = np.stack([l(X[:, GROUND['inputs'].index(n)]) for n in GROUND['use']], 1); w = np.array(GROUND['w']); m = Z.shape[1]; a = Z @ ((1 - u) * w[:m] + u * w[m:2 * m]) + u * w[2 * m] + w[-1]; b = np.full(len(X), GROUND['base'])
+def use(area):                                                # the area's own weights, where it has them: puertorico_region.json, puertorico_ground.json (RESEARCH 70)
+    global FIT, GROUND; f = lambda n: os.path.join(os.path.dirname(os.path.abspath(__file__)), n); own = lambda n: json.load(open(f(f'{area}_{n}'))) if os.path.exists(f(f'{area}_{n}')) else json.load(open(f(n))); FIT, GROUND = {**json.load(open(f('region.json'))), **own('region.json')}, own('ground.json')
+    if area in gauges.AREAS: gauges.use(area)
+def ground(k, X, utc=0):
+    """the chance of 0.01 in or more at the ground in hour H+1+k (0 to 4), RESEARCH 64. X: a row a place, the columns GROUND['inputs']; utc: the hour's start, where the time of day counts"""
+    X, day = X[:, :len(GROUND['inputs'])], GROUND.get('hour'); more = 0.
+    if day: h = (utc + day[0]) % 24 * np.pi / 12; more = day[1] * np.cos(h) + day[2] * np.sin(h); X = np.column_stack([X, np.full(len(X), np.cos(h)), np.full(len(X), np.sin(h))])
+    u, l = k / 4, lambda p: np.log(np.clip(p, .01, .98) / (1 - np.clip(p, .01, .98))); Z = np.stack([l(X[:, GROUND['inputs'].index(n)]) for n in GROUND['use']], 1); w = np.array(GROUND['w']); m = Z.shape[1]; a = Z @ ((1 - u) * w[:m] + u * w[m:2 * m]) + u * w[2 * m] + w[-1] + more; b = np.full(len(X), GROUND['base'])
     for f, th, le, ri, v in GROUND['trees']:
         f, th, le, ri, v = map(np.array, (f, th, le, ri, v)); q = np.zeros(len(X), np.int32)
         while True:
@@ -122,7 +128,7 @@ class Area(V.Run):
         return o
 
     def rain_(s, around):                                     # the chance of rain at the ground in each hour, on the grid: what the map after 2 hours is drawn from and the hours are read from
-        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [ground(k, X).reshape(V.H, V.W) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
+        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
 
     def model_(s, A):                                         # the newest runs that are there for the last hour needed: the NBM's hourly chance, and GFS (its rate as a square root, as fitted)
         g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1); dn = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA); f_ = lambda q, t: int((t - q).total_seconds() // 3600)
@@ -216,7 +222,7 @@ def ok(u):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); at = a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M')
+    ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; use(a.area); t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); at = a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M')
     if a.area == 'alaska': import alaska; R = alaska.Alaska(A, at)
     else: R = Area(A, at, rain=json.load(open(a.gauges)) if a.gauges else None)
     lap('radar and models read')

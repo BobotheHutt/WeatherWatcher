@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hawaii's rain gauges as pipeline/region.py reads them (docs/RESEARCH.md sections 63 and 64): for every hour of the last 31 days, whether each gauge measured 0.01 in or more.
+"""The rain gauges of Hawaii, or of Puerto Rico and the Virgin Islands (--area puertorico), as pipeline/region.py reads them (docs/RESEARCH.md sections 63 and 64): for every hour of the last 31 days, whether each gauge measured 0.01 in or more.
 
     python pipeline/gauges.py STATE.json [--days -6]          reads STATE.json when it is there, adds what the feeds have now (HADS: the last 6 hours; --days 2, two days), writes it back
 
@@ -8,7 +8,8 @@ loses only its own hours: the hours known stay, and an hour nobody knows counts 
 "now": {id: [minute of its newest report, 1 when 0.01 in or more fell in the hour to it]}, "wx": {airport: [[minute of a report, 1 when it reports rain], ...] of the last 3 hours}}, minutes since 1970; "met": {station: [minute of its newest report, temperature and dew point in deg F, wind in kt]} (hawaii_stations.json, RESEARCH 65), "same": {station: [temperature, since when it has read just that]}. A report stamped over 10 minutes ahead is a wrong clock and is left out"""
 import argparse, bisect, collections, datetime as dt, json, os, re, sys, time, urllib.request
 import numpy as np
-HADS, METAR, SITES = 'https://hads.ncep.noaa.gov/nexhads2/servlet/DecodedData?sinceday={}&hsa=nil&state=HI&nesdis_ids=nil&of=1', 'https://aviationweather.gov/api/data/metar?ids={}&format=json&hours=26', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gauges.json')
+HADS, METAR = 'https://hads.ncep.noaa.gov/nexhads2/servlet/DecodedData?sinceday={}&hsa=nil&state={}&nesdis_ids=nil&of=1', 'https://aviationweather.gov/api/data/metar?ids={}&format=json&hours=26'
+AREAS = {'hawaii': (('HI',), 'gauges.json', 'hawaii_stations.json'), 'puertorico': (('PR', 'VI'), 'puertorico_gauges.json', 'puertorico_stations.json')}      # the feed's states, the rain gauges, the thermometers
 KEEP, STUCK = 744, 18 * 60; HOUR = dt.timedelta(hours=1); F = '%Y-%m-%d %H'
 
 
@@ -23,7 +24,8 @@ def get(u):
 RAIN = re.compile('RA|DZ|SH|UP|TS'); minute = lambda t: int((t - dt.datetime(1970, 1, 1)).total_seconds() // 60)
 
 
-STATIONS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hawaii_stations.json')))
+def use(area): global STATES, SITES, STATIONS; STATES, SITES, f = AREAS[area]; SITES, f = (os.path.join(os.path.dirname(os.path.abspath(__file__)), x) for x in (SITES, f)); STATIONS = json.load(open(f)) if os.path.exists(f) else {}
+use('hawaii')
 def dew(t, rh): c = (t - 32) / 1.8; g = np.log(min(max(rh, 1), 100) / 100) + 17.625 * c / (243.04 + c); return 243.04 * g / (17.625 - g) * 1.8 + 32
 
 
@@ -74,7 +76,7 @@ def airports(text, wx=None, met=None):                                          
 
 def update(S, sites, days=-6):
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); end = now.replace(minute=0, second=0, microsecond=0) - HOUR; new = {}; last, wx, met = dict((S or {}).get('now', {})), {}, dict((S or {}).get('met', {}))
-    for nm, f in (('gauges', lambda: (lambda x: (weather(x, met), totals(x, last))[1])(get(HADS.format(days)))), ('airports', lambda: airports(get(METAR.format(','.join(sorted({i for i in sites if len(i) == 4} | {i for i, v in STATIONS.items() if v[3] == 'asos'})))), wx, met))):
+    for nm, f in (('gauges', lambda: (lambda x: (weather(x, met), totals(x, last))[1])(''.join(get(HADS.format(days, x)) for x in STATES))), ('airports', lambda: airports(get(METAR.format(','.join(sorted({i for i in sites if len(i) == 4} | {i for i, v in STATIONS.items() if v[3] == 'asos'})))), wx, met))):
         try: r = f(); new.update(r); print(f'{nm}: {len(r)}, newest hour {max(max(x) for x in r.values() if x):%d %H}Z')
         except Exception as e: print(f'{nm}: none now ({type(e).__name__} {str(e)[:80]})')
     old, e0, st = (S or {}).get('st', {}), dt.datetime.strptime(S['end'], F) if S else end, {}
@@ -104,5 +106,5 @@ class Around:
 
 
 if __name__ == '__main__':
-    ap = argparse.ArgumentParser(); ap.add_argument('state'); ap.add_argument('--days', type=int, default=-6); a = ap.parse_args(); S = json.load(open(a.state)) if os.path.exists(a.state) and os.path.getsize(a.state) else None; S = update(S, json.load(open(SITES)), a.days); json.dump(S, open(a.state, 'w'), separators=(',', ':'))
+    ap = argparse.ArgumentParser(); ap.add_argument('state'); ap.add_argument('--days', type=int, default=-6); ap.add_argument('--area', default='hawaii'); a = ap.parse_args(); use(a.area); S = json.load(open(a.state)) if os.path.exists(a.state) and os.path.getsize(a.state) else None; S = update(S, json.load(open(SITES)), a.days); json.dump(S, open(a.state, 'w'), separators=(',', ':'))
     print(f"to {S['end']}Z; gauges with that hour {sum(v[2][-1] != '-' for v in S['st'].values())}, with the hour before {sum(v[2][-2] != '-' for v in S['st'].values())} of {len(S['st'])}")

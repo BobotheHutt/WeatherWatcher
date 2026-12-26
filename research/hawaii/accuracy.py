@@ -5,12 +5,12 @@
 
 Truth: something falls in at least 0.2 of the 2 km cell. Baselines: the newest scan left where it is, and the share of the time something falls there at all."""
 import sys, os, json, glob, datetime as dt, numpy as np, cv2; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pipeline')); import region as G, radarfield as F, radarmap as V
-LEADS = (15, 30, 45, 60, 90, 120); A = G.AREAS['hawaii']; KM = 1.14                     # km a pixel of 1 km at 20.5 N
+LEADS = (15, 30, 45, 60, 90, 120); AREA = os.environ.get('WW_AREA', 'hawaii'); A = G.AREAS[AREA]; KM = 1.14 if AREA == 'hawaii' else 1.16                     # km a pixel of 1 km at 20.5 N
 
 
 def case(t):
     R = G.Area(A, t, models=False); o = {'now': R.P[-1], 'cov': cv2.resize(R.cov.astype(np.uint8), (V.W, V.H), interpolation=cv2.INTER_NEAREST)}; g = R.grid; L = {}
-    for d in {(R.t0 + dt.timedelta(minutes=m)).date() for m in (0, 125)}: L.update({dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for k in G.re.findall(r'<Key>([^<]+)</Key>', G.http(f'{G.MRMS}?list-type=2&max-keys=1000&prefix=HAWAII/PrecipFlag_00.00/{d:%Y%m%d}/').decode())})
+    for d in {(R.t0 + dt.timedelta(minutes=m)).date() for m in (0, 125)}: L.update({dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for k in G.re.findall(r'<Key>([^<]+)</Key>', G.http(f'{G.MRMS}?list-type=2&max-keys=1000&prefix={A["mrms"]}/PrecipFlag_00.00/{d:%Y%m%d}/').decode())})
     for m in LEADS:
         w = R.t0 + dt.timedelta(minutes=m); u = min(L, key=lambda q: abs(q - w))
         if abs(u - w) > dt.timedelta(minutes=3): return None

@@ -8,7 +8,8 @@ rained in over half of its hours. `lag`: which hour a report's time stands for, 
 import csv, collections, math; from hours import *
 DAYS = [x for x in (dt.date(y, m, q) for y in (2024, 2025, 2026) for m in range(1, 13) for q in (3, 26)) if dt.date(2024, 11, 26) <= x <= dt.date(2026, 12, 3)]
 CASES = [dt.datetime(x.year, x.month, x.day, h, (x.month * 7 + h) % 60) for x in DAYS for h in (2, 8, 14, 20)]; SETS = {'fifty': CASES, **{n: [dt.datetime(y, m, q, h, (m * 7 + h) % 60) for y in Y for m in range(1, 13) for q in Q for h in (2, 8, 14, 20)] for n, Y, Q in (('devg', (2026,), (8, 22)), ('last', (2025, 2026), (11, 19)), ('final', (2025, 2026), (6, 17)), ('temps', (2025, 2026), (13, 28)), ('ship', (2025, 2026), (1, 24)))}}; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
-def dcp(g): return {f['properties']['sid']: f['geometry']['coordinates'][:2] for f in json.load(open(g + '/dcp.json'))['features'] if -160.6 < f['geometry']['coordinates'][0] < -154.5 and 18.5 < f['geometry']['coordinates'][1] < 22.6}
+BOX, NET = {'hawaii': ((-160.6, -154.5, 18.5, 22.6), ('HI_ASOS',)), 'puertorico': ((-68.1, -64.2, 17.4, 18.7), ('PR_ASOS', 'VI_ASOS'))}[os.environ.get('WW_AREA', 'hawaii')]; inside = lambda p: BOX[0] < p[0] < BOX[1] and BOX[2] < p[1] < BOX[3]
+def dcp(g): return {f['properties']['sid']: f['geometry']['coordinates'][:2] for f in json.load(open(g + '/dcp.json'))['features'] if inside(f['geometry']['coordinates'])}
 def sites(d, g): a = json.load(open(d + '/gauges.json'))['st']; s = {k: v for k, v in a.items() if v[0] > A['west']}; return s, {k: v for k, v in dcp(g).items() if k not in s}
 
 
@@ -35,7 +36,7 @@ def reports(g, months=None):                                 # {station: {'YYYY-
 def lag(d, g):
     a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; days = [dt.date(2025, m, q) for m in (1, 2, 3, 4, 11, 12) for q in (8, 22)]; O = reports(g, {f'{x:%Y%m}' for x in days}); gr = G.Grid(A); w, nn, e, s = gr.coords
     H = [dt.datetime(x.year, x.month, x.day, h) for x in days for h in range(1, 23)]
-    def q(t): K = G.re.findall(r'<Key>([^<]+)</Key>', G.http(f'{G.MRMS}?list-type=2&max-keys=1&prefix=HAWAII/RadarOnly_QPE_01H_00.00/{t:%Y%m%d}/MRMS_RadarOnly_QPE_01H_00.00_{t:%Y%m%d-%H}00').decode()); _, v, on = gr.mrms(G.http(G.MRMS + K[0]), False); return np.maximum(on(cv2.blur(np.maximum(v, 0).astype(np.float32), (5, 5))), 0) / 25.4
+    def q(t): K = G.re.findall(r'<Key>([^<]+)</Key>', G.http(f'{G.MRMS}?list-type=2&max-keys=1&prefix={A["mrms"]}/RadarOnly_QPE_01H_00.00/{t:%Y%m%d}/MRMS_RadarOnly_QPE_01H_00.00_{t:%Y%m%d-%H}00').decode()); _, v, on = gr.mrms(G.http(G.MRMS + K[0]), False); return np.maximum(on(cv2.blur(np.maximum(v, 0).astype(np.float32), (5, 5))), 0) / 25.4
     import concurrent.futures as cf
     with cf.ThreadPoolExecutor(4) as ex: Q = list(ex.map(lambda t: (lambda z: {i: z[int((my(nn) - my(p[1])) / (my(nn) - my(s)) * z.shape[0]), int((p[0] - w) / (e - w) * z.shape[1])] for i, p in {**a, **b}.items()})(q(t)), H))
     for nm, S, R in (('airports', a, J), ('gauges', b, O)):
@@ -45,7 +46,7 @@ def lag(d, g):
 
 def checked(d, g):
     """the gauges' reports that count, by the rules above -> {station: {hour: in}}"""
-    a, b = sites(d, g); O = reports(g); ids = sorted(i for i in b if i in O); X = {i: [math.cos(math.radians(20.7)) * b[i][0] * 111.2, b[i][1] * 111.2] for i in ids}; wet, num = collections.Counter(), collections.Counter(); bad = 0
+    a, b = sites(d, g); O = reports(g); ids = sorted(i for i in b if i in O); X = {i: [math.cos(math.radians((BOX[2] + BOX[3]) / 2)) * b[i][0] * 111.2, b[i][1] * 111.2] for i in ids}; wet, num = collections.Counter(), collections.Counter(); bad = 0
     for i in ids:
         n = collections.Counter(h[:10] for h in O[i]); k = {h: v for h, v in O[i].items() if n[h[:10]] >= 20 and 0 <= v <= 5}; bad += len(O[i]) - len(k); O[i] = k
         for h, v in k.items(): num[i, h[:7]] += 1; wet[i, h[:7]] += v >= .01
@@ -85,7 +86,7 @@ if __name__ == '__main__':
         import concurrent.futures as cf
         g = sys.argv[3]; a, b = sites(d, g); O = checked(d, g); gr = G.Grid(A); w, nn, e, s = gr.coords; T = np.load(d + '/fifty.npy'); q = np.unique(T[:, 0]); D = [x for x in q if T[T[:, 0] == x, 2].mean() > .12]
         def one(t):
-            K = G.re.findall(r'<Key>([^<]+)</Key>', G.http(f'{G.MRMS}?list-type=2&max-keys=1&prefix=HAWAII/RadarOnly_QPE_01H_00.00/{t + dt.timedelta(hours=1):%Y%m%d}/MRMS_RadarOnly_QPE_01H_00.00_{t + dt.timedelta(hours=1):%Y%m%d-%H}00').decode())
+            K = G.re.findall(r'<Key>([^<]+)</Key>', G.http(f'{G.MRMS}?list-type=2&max-keys=1&prefix={A["mrms"]}/RadarOnly_QPE_01H_00.00/{t + dt.timedelta(hours=1):%Y%m%d}/MRMS_RadarOnly_QPE_01H_00.00_{t + dt.timedelta(hours=1):%Y%m%d-%H}00').decode())
             if not K: return []
             _, v, on = gr.mrms(G.http(G.MRMS + K[0]), False); z = on(cv2.dilate(np.maximum(v, 0).astype(np.float32), np.ones((9, 9), np.uint8))) / 25.4
             return [(O[i][h], z[int((my(nn) - my(p[1])) / (my(nn) - my(s)) * z.shape[0]), int((p[0] - w) / (e - w) * z.shape[1])]) for i, p in b.items() for h in [f'{t:%Y-%m-%d %H}'] if h in O.get(i, {})]
