@@ -3765,3 +3765,20 @@ it is worse than one chance for all places. What is archived, held out:
 | All of them | 21.2 [-19.3, -2.0] | 22.1 [-19.1, -1.7] | 0.34 / 0.31 |
 
 So around Hawaii where the radar has showers now says more about 3 to 6 hours ahead than the models do. Weights: `results/hawaii_later.json`. The RRFS is left out until enough of its runs have been kept to test it.
+
+## 61. Hawaii's hours made from its map (2026-12-26): far fewer contradictions; the score is better but does not quite pass
+
+`research/hawaii/hours.py`. The chance of each hour H+1 to H+5 from the map's own chance (its mean and highest value over the hour), without and with the NBM's hourly chance as an input, against the NBM's hourly chance alone (standing for what the site says in Hawaii now;
+the store itself was not scored). Truth: 0.01 in measured in the hour at 12 airports. Weights from the 8ths and 22nds of 2026 (23 days, 5,108 station hours; `results/hawaii_hours.json`). Held out: the 15ths of 2026, then, 12 days being too few to tell, the 15ths of 2025 with the same weights (chosen after seeing the first set).
+
+| Brier score, held out | NBM | Map alone | Map with the NBM |
+|---|---|---|---|
+| 2026 (12 days) | 0.0804 | 0.0823 [-0.0162, +0.0160] | 0.0752 [-0.0183, +0.0040] |
+| 2025 (12 days) | 0.0400 | 0.0349 [-0.0126, -0.0007] | 0.0351 [-0.0103, -0.0015] |
+| Both (24 days, 5,474 station hours) | 0.0601 | 0.0585 [-0.0112, +0.0067] | 0.0551 [-0.0119, +0.0002] |
+
+Both sets at 30%, NBM / map with the NBM: CSI 0.252 / 0.255, POD 0.44 / 0.33, FAR 0.63 / 0.46, bias 1.21 / 0.61. By the rule (an interval without zero) it does not pass on all days together, by a hair.
+
+**Against the map.** Hours in which the map draws nothing all through and the words say 30% or more: NBM 5.5%, 6.2% and 3.1% of such hours (development, 2026, 2025); map with the NBM 0.3%, 0.4% and none; map alone none. It measured rain in 3 to 7% of the hours the map is empty.
+
+`region.py --at` took model runs that were not out yet at the past time; it no longer does (72 minutes for the NBM, 270 for GFS). `built.py`'s scores past 2 hours were made before that and are too good; section 60's are not affected.

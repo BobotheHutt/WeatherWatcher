@@ -61,7 +61,7 @@ class Area(V.Run):
         s.ST = np.array([mins(t) for t in use]); s.S, s.P = [], []
         for a, b in raw:                                      # the reflectivity at 1 km (10 where dry), and the share of each 2 km cell where something falls
             z, _, _ = g.mrms(a, True); s.cov = z > -998; s.S.append(np.where(z >= 10, z, 10).astype(np.float32)); f, v, on = g.mrms(b, False); wet = on(cv2.blur((v > 0).astype(np.float32), (3, 3))); s.P.append(cv2.resize(wet.clip(0, 1), (V.W, V.H), interpolation=cv2.INTER_AREA))
-        s.models = models
+        s.models, s.past = models, bool(at)
         if models: s.model_(A)
         s.motion_(); s.seen = cv2.GaussianBlur(cv2.resize(s.cov.astype(np.float32), (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), 6); s.seen = np.where(s.seen > .999, 1, s.seen).astype(np.float32); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
 
@@ -74,7 +74,8 @@ class Area(V.Run):
                 with cf.ThreadPoolExecutor(8) as ex:
                     if all(ex.map(lambda f: f < 1 or ok(url(q, f) + '.idx'), L)): return q
             raise RuntimeError('no model run')
-        n = newest(h, 1, nu, 9); q = newest(h.replace(hour=h.hour // 6 * 6), 6, gu, 5); L = [f_(n, h) + i for i in range(1, END // 60 + 2)]; M = [f_(q, h) + i for i in range(0, END // 60 + 2)]
+        a, b = (s.t0 - dt.timedelta(minutes=m if s.past else 0) for m in (72, 270))      # a past time (--at): only runs that were out by then
+        n = newest(a.replace(minute=0, second=0), 1, nu, 9); q = newest(b.replace(hour=b.hour // 6 * 6, minute=0, second=0), 6, gu, 5); L = [f_(n, h) + i for i in range(1, END // 60 + 2)]; M = [f_(q, h) + i for i in range(0, END // 60 + 2)]
         X, Y = np.meshgrid(((g.lon % 360) / .25).astype(np.float32), ((90 - g.lat) / .25).astype(np.float32)); at = lambda b: np.sqrt(dn(cv2.remap(g.read(b)[1] * 3600, X, Y, cv2.INTER_LINEAR)).clip(0, 25))
         with cf.ThreadPoolExecutor(6) as ex: C = list(ex.map(lambda f: message(http, nu(n, f), rf':APCP:surface:{f - 1}-{f} hour acc fcst:prob >0.254'), L)); D = list(ex.map(lambda f: message(http, gu(q, f), rf':PRATE:surface:(anl|{f} hour fcst)'), M))
         s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [dn(g.model(b, 0.)) / 100 for b in C]; s.GT = np.array([(q + dt.timedelta(hours=f) - s.t0).total_seconds() / 60 for f in M]); s.GR = [at(b) for b in D]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, NBM {n:%d %H}Z, GFS {q:%d %H}Z')
