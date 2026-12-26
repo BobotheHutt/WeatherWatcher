@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The radar map for an area outside the lower 48, as a piece of the one map (docs/RESEARCH.md section 59). Hawaii so far; a trial, not on the site.
+"""The radar map for an area outside the lower 48, as a piece of the one map (docs/RESEARCH.md section 59). Hawaii so far; only /radar-test/ draws it.
 
-    python pipeline/region.py hawaii OUT [--at YYYYmmddHHMM] [--base radar/region/hawaii/]
+    python pipeline/region.py hawaii OUT [--at YYYYmmddHHMM] [--base radar/region/hawaii/] [--have ISSUE]      nothing is made when the newest scan is ISSUE; made=<stamp> to GITHUB_OUTPUT. OUT/entry.json: the manifest's part
 
 The same picture and files as the lower 48's (pipeline/radarfield.py), so the page draws both the same way:
     the past hour       NOAA's combined radar of the area (MRMS: the cleaned composite, and the precipitation flag for where something falls)
@@ -132,8 +132,9 @@ def ok(u):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); R = Area(A, a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M')); lap('radar and models read')
-    base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, lambda: R.cov, lap); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp)
+    ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); R = Area(A, a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M')); lap('radar and models read')
+    if R.t0.isoformat() + 'Z' == a.have: print('already made:', a.have); return
+    base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, lambda: R.cov, lap); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
 
 
 if __name__ == '__main__': main()

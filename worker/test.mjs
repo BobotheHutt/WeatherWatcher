@@ -30,6 +30,13 @@ let meta = await r.json(); assert.equal(meta.rev, ID1); assert.equal(meta.issued
 assert.deepEqual(meta.manifest, { id: ID1, time: '2026-12-03T22:25:00Z', issues: { radar: RADAR1.issue, sat: SAT.issue, snow: '2026-12-03T20:00:00Z' } });
 assert.deepEqual(meta.sat, SAT); assert.equal(meta.snowmap, undefined); assert.equal(meta.uses, undefined);      // a snow entry without products is left out
 assert.equal(r.headers.get('content-type'), 'application/json'); assert.equal(r.headers.get('cache-control'), 'public, max-age=10');
+// an area beside the lower 48 is named while it is no more than half an hour behind the radar, by what the map needs only
+assert.deepEqual(meta.regions, undefined);
+for (const [min, there] of [[-4, true], [12, true], [31, false]]) {
+  const real = globalThis.fetch, e = { issue: new Date(Date.parse(RADAR1.issue) - min * 60e3).toISOString(), base: 'radar/region/hawaii/x/', index: 'radar/region/hawaii/x/index.json', coords: [-163.5, 25, -151.5, 15.8] };
+  globalThis.fetch = async (u, o) => { const q = await real(u, o); if (!String(u.url || u).includes('/manifest/')) return q; const M = await q.json(); M.parts.hawaii = { ...e, place: { file: 'x' } }; return Response.json(M); };
+  const m = await (await get('/v1/manifest')).json(); globalThis.fetch = real; assert.deepEqual(m.regions, there ? { hawaii: e } : undefined); assert.equal(m.base, RADAR1.base);
+}
 // a newer manifest: the newest is read again (no cache in tests); its satellite is 88 minutes older than its radar, so left out
 latestId = ID2; meta = await (await get('/v1/meta.json')).json(); assert.equal(meta.rev, ID2); assert.equal(meta.sat, undefined); assert.deepEqual(meta.snowmap.products, { depth: {} });
 // a page that names the older version gets that version, immutable; an unknown or removed one gets the newest

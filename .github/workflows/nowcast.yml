@@ -22,6 +22,7 @@ name: Nowcast
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 #   field      after the radar job: the radar as one moving picture and the place forecast read from it (pipeline/radarfield.py) to radar/field/: what the map draws and the words read; a failure leaves the last
+#   hawaii     the radar of Hawaii as a piece of the same map (pipeline/region.py), to radar/region/hawaii/ (kept three hours) and the entry "hawaii"; on its own, so it never holds the rest up. Only /radar-test/ draws it so far
 #   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:
@@ -224,6 +225,40 @@ jobs:
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/field/$n" "$b/$n" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/field/$n/index.json" "$b/$n/index.json" $q --content-type application/json --cache-control "$imm"
           python pipeline/manifest.py field "$RUNNER_TEMP/field/entry.json"
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S)
+          for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
+            if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
+          done
+
+  # Hawaii's radar as a piece of the one map (pipeline/region.py; docs/RESEARCH.md sections 59 and 60). It needs nothing of the other jobs. A run that fails leaves the last one, and the Worker stops naming it after half an hour
+  hawaii:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    concurrency:
+      group: nowcast-hawaii
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: The picture of the newest scan, checked
+        id: make
+        if: env.R2 != ''
+        run: |
+          set -e
+          have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - --only-show-errors | python -c "import json,sys; print((json.load(sys.stdin)['parts'].get('hawaii') or {}).get('issue') or '')" || true)
+          python pipeline/region.py hawaii "$RUNNER_TEMP/hawaii" --have "$have"
+      - name: Upload it, name it in the manifest, and delete the sets past their time
+        if: steps.make.outputs.made != ''
+        run: |
+          set -e
+          n="${{ steps.make.outputs.made }}"; b=s3://ww-data/radar/region/hawaii; imm="public, max-age=86400, immutable"; q="--only-show-errors"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/hawaii/$n" "$b/$n" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/hawaii/$n/index.json" "$b/$n/index.json" $q --content-type application/json --cache-control "$imm"
+          python pipeline/manifest.py hawaii "$RUNNER_TEMP/hawaii/entry.json"
           old=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S)
           for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
             if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi

@@ -86,6 +86,7 @@ export async function manifest(id, ctx) {
 export const issues = (M) => Object.fromEntries(Object.entries(M.parts).map(([k, e]) => [k, e.issue]));
 // /v1/manifest: the radar run's meta.json as the page reads it, with the satellite entry while its newest frame is within 75 minutes of the
 // radar's issue (the loop's span), the snow entry when it has products, and the manifest's id (rev), time and issue times
+const REGIONS = ['hawaii'];
 async function manifestMeta(url, ctx) {
   const asked = url.searchParams.get('m');
   let M;
@@ -109,6 +110,9 @@ async function manifestMeta(url, ctx) {
     if (root && root.map) out.storemap = { issue: ST.issue, ...root.map };
   }
   if (M.parts.field) { const { issue, base, index, rev } = M.parts.field; out.field = { issue, base, index, rev }; }      // the new radar's picture (pipeline/radarfield.py)
+  // the areas beside the lower 48 (pipeline/region.py), each a piece of the same map, while it is no more than half an hour behind the radar
+  const beside = REGIONS.filter((k) => M.parts[k] && Date.parse(R.issue) - Date.parse(M.parts[k].issue) <= 30 * 60e3);
+  if (beside.length) out.regions = Object.fromEntries(beside.map((k) => { const { issue, base, index, coords } = M.parts[k]; return [k, { issue, base, index, coords }]; }));
   const pinned = asked && asked === M.id;
   return reply(JSON.stringify(out), 'application/json', pinned ? 'public, max-age=86400, immutable' : 'public, max-age=10');
 }

@@ -225,7 +225,7 @@ return {
   async manifest() {
     const get = async (m) => { const r = await fetch(`${API}/v1/manifest${m ? '?m=' + m : ''}`); if (!r.ok) throw new Error('meta ' + r.status); return r.json(); }, M = await get(), F = M.field; if (!F) { if (!J) { bad = 'The radar is not available right now. Try again in a few minutes.'; notice(''); } return M; }
     if (bad) { bad = ''; notice(''); } if (!J && !want && mapLoading) { want = F; seek(); }      // the first run is fetched at once
-    if (F.issue === M.issued) return M; const o = await get(F.rev).catch(() => null); return o && o.issued === F.issue ? { ...o, rev: M.rev, manifest: M.manifest, sat: M.sat, snowmap: M.snowmap, storemap: M.storemap, field: F } : M;
+    if (F.issue === M.issued) return M; const o = await get(F.rev).catch(() => null); return o && o.issued === F.issue ? { ...o, rev: M.rev, manifest: M.manifest, sat: M.sat, snowmap: M.snowmap, storemap: M.storemap, regions: M.regions, field: F } : M;
   },
   want(meta) { if (meta && meta.field) want = meta.field; if (meta) areas(meta.regions); },
   start: () => seek(),
