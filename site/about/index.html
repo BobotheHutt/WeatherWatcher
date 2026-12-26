@@ -150,9 +150,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p><b>The method:</b> optical-flow extrapolation with regional growth regression, then lead-weighted logistic blending with the HRRR and NBM.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
-    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🏝️</span><span class="fx-name">Alaska and Hawaii</span><span class="fx-short">Filling in what radar misses</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
-      <p>Radar doesn't reach most of Alaska, and it misses light rain in Hawaii. We fill the gaps with airport reports and rain gauges.</p>
-      <p><b>The method:</b> monotone logistic regression and gradient-boosted trees, fusing MRMS radar with airport reports, rain gauges, HRRR-Alaska and the National Blend of Models.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🏝️</span><span class="fx-name">Alaska, Hawaii and Puerto Rico</span><span class="fx-short">Built for where they are</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>Weather and radar coverage are different in these places, so they get forecast models of their own. In testing, our rain chances and temperatures for the next few hours were closer to what local stations measured than NOAA's National Blend of Models.</p>
+      <p><b>The method:</b> monotone logistic regression, gradient-boosted trees and kriging, fusing MRMS radar with local station and gauge reports.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Real clouds from space, then the forecast</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
@@ -191,12 +191,6 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p>Search for any place in the United States or use your location. Keep up to five favorites, and your last five other places are remembered too. Double-click anywhere on the map for the weather at that spot.</p>
       <p>Choose US or metric units and a light, dark or automatic theme. On the map, choose precipitation, clouds or snow, and add satellite imagery, motion arrows or color-vision-safe radar colors. Every page has its own address, so you can share exactly what you see.</p>
     </details>
-
-    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🗺️</span><span class="fx-name">Outer states</span><span class="fx-short">How Alaska and Hawaii did in testing</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
-      <p><b>Hawaii's chance of rain:</b> closer to what rain gauges measured than NOAA's National Blend of Models, for each of the next 5 hours.</p>
-      <p><b>Alaska's rain and snow:</b> closer to what airports reported than NOAA's National Blend of Models, now and for the next 6 hours.</p>
-      <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
-
   </div>
 
   <p class="fx-legend">The tags show whose work each part is. <span class="fx-tag ok">official data</span> comes from the agency. <span class="fx-tag ours">our calculation</span> is simple math on official data, such as totals, averages and rankings. <span class="fx-tag exp">experimental</span> is WeatherWatcher's own forecasting.</p>
