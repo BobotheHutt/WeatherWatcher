@@ -76,9 +76,10 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li><b>Snow on the ground:</b> our map was closer to measured depths than the daily national analysis it starts from, most of all after new snow.</li>
     <li><b>Radar forecast, first 2 hours:</b> about as good as pysteps, a respected open-source forecasting system.</li>
     <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms.</li>
+    <li><b>Hawaii's chance of rain:</b> closer to what rain gauges measured than NOAA's National Blend of Models, for each of the next 5 hours.</li>
   </ul>
 
-  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 19 features</span></h2></summary>
+  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 20 features</span></h2></summary>
   <div class="fx-grid">
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌡️</span><span class="fx-name">Current conditions</span><span class="fx-short">What it is like outside right now</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
@@ -150,6 +151,11 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p><b>The method:</b> optical-flow extrapolation with regional growth regression, then lead-weighted logistic blending with the HRRR and NBM.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🏝️</span><span class="fx-name">Hawaii rain</span><span class="fx-short">Including showers the radar misses</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>Hawaii's radar misses a lot of the islands' light rain. We fill it in with more than 130 rain gauges, and the hourly chances come from the same map.</p>
+      <p><b>The method:</b> monotone gradient-boosted trees and logistic regression, fusing MRMS radar, live rain gauges and the National Blend of Models.</p>
+      <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
+
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Real clouds from space, then the forecast</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
       <p>Watch real clouds drift across the country in one smooth motion, day or night. Out over the ocean they keep going into the forecast, carried ahead by our own prediction.</p>
       <p><b>The method:</b> bidirectional dense optical flow, semi-Lagrangian cloud advection and lead-weighted GFS blending of GOES satellite imagery.</p>
@@ -192,11 +198,12 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p class="fx-legend">The tags show whose work each part is. <span class="fx-tag ok">official data</span> comes from the agency. <span class="fx-tag ours">our calculation</span> is simple math on official data, such as totals, averages and rankings. <span class="fx-tag exp">experimental</span> is WeatherWatcher's own forecasting.</p>
   </details>
 
-  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 13 sources</span></h2></summary>
+  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 14 sources</span></h2></summary>
   <ul>
     <li><b>Forecasts, alerts and station reports:</b> <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
     <li><b>Alert areas on the map:</b> NWS forecast zone, fire weather zone and county boundaries, from the <a href="https://www.weather.gov/gis/" rel="noopener">NWS GIS data</a>.</li>
     <li><b>Radar:</b> NOAA Multi-Radar Multi-Sensor (MRMS), through NOAA's open data program.</li>
+    <li><b>Hawaii's rain gauges:</b> NOAA <a href="https://hads.ncep.noaa.gov" rel="noopener">Hydrometeorological Automated Data System (HADS)</a>.</li>
     <li><b>Satellite:</b> NOAA GOES-19 and GOES-18 Clear Sky Mask and infrared imagery, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Snow:</b> NOAA National Operational Hydrologic Remote Sensing Center (NOHRSC): SNODAS snow depth, through the <a href="https://nsidc.org/data/g02158" rel="noopener">National Snow and Ice Data Center</a>, and the <a href="https://www.nohrsc.noaa.gov/snowfall/" rel="noopener">National Snowfall Analysis</a>; forecast snowfall from the NOAA National Blend of Models.</li>
     <li><b>Ski areas:</b> <a href="https://openskimap.org" rel="noopener">OpenSkiMap</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</li>

@@ -7,7 +7,7 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
-**Hawaii on the one map (2026-12-26; RESEARCH 59 to 64). Ready on the branch, waiting for the owner's word to go live; until then only `/radar-test/` has it.** `pipeline/region.py` (job "hawaii", about a minute, on its own) makes a second picture in the lower 48's format from NOAA's Hawaii radar; `site/radar-field.js`
+**Hawaii on the one map (2026-12-26; RESEARCH 59 to 64). Live by the owner's word.** `pipeline/region.py` (job "hawaii", about a minute, on its own) makes a second picture in the lower 48's format from NOAA's Hawaii radar; `site/radar-field.js`
 draws it as a piece of the same map and loads it only when it is in view. The radar misses about half of Hawaii's rain, so the chance of rain at the ground (`pipeline/ground.json`: NBM, radar, 135 gauges from HADS, airports; `pipeline/gauges.py` keeps 31 days in the bucket, `radar/region/hawaii/gauges.json`) fills it in and is the map after 2 hours.
 The words read the same numbers (`regionPart` in `worker/index.js`, `hours.bin`); an area over half an hour old leaves the map and the words together. Tested on two sets of 48 unused days. Not done: temperature and wind corrected by Hawaii's stations (`config/stations.json` holds the lower 48 only), hail there, the sea (no gauges), Alaska and Puerto Rico.
 **Words for how hard, hail and thunder (2026-12-26):** on `/radar-test/` only (`&pic=2`), until the owner has judged them; how often NOAA's hail signal is right is to be tested later. **"Coming up" follows the radar's steps** (CONSISTENCY 7), live.
