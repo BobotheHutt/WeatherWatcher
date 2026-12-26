@@ -2,7 +2,7 @@
 
 Status: being built; step 1 done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
-## 0. Start here (a new session reads this section first; last updated 2026-12-25)
+## 0. Start here (a new session reads this section first; last updated 2026-12-26)
 
 **Where things stand (2026-12-25). Everything below is live on main, and nothing is half done.** The newest entries at the top of `docs/HANDOFF.md` hold the measurements.
 
@@ -24,7 +24,20 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 **Lessons of those days:** compare the map while it is being dragged, not only standing still. A file named "newest" may be missing hours in the middle while it comes out (GFS). Say plainly when a number was too harsh or a claim was wrong.
 
-**What is left (nothing here is approved yet; ask first):**
+**Alaska, Hawaii, Puerto Rico and the Virgin Islands (2026-12-26, live):** the same map, words, temperatures by stations, days 1 to 3, storm arrows, hail, clouds and snow as the lower 48, but for the gaps in the list below. How each is made and tested: the top of `docs/HANDOFF.md`, RESEARCH 59 to 72.
+
+**To do, the newest (2026-12-26). One at a time, and only when the owner says so: they asked not to be drawn away by side work.**
+- **a. Check first:** the snow forecast maps of the three areas and the cloud forecast of Alaska and Hawaii come with the first store made by the new code. At 23:52 UTC on 2026-12-26 they were not out yet (that hourly run was still going). To check: `late()` of `worker/alarm.js` on the live manifest, and `map.areas` in the store's meta.
+- **b. The stale-data alarm:** built and tested, on the branch `claude/exciting-brahmagupta-w8xk6e`, **not live**. The owner approved it with at most one email a day. To switch on: (a) is fine, then the branch to main with their word; then ask whether they want one test email.
+- **c. The daily scoring runs out of its 60 minutes** (2026-12-24 once, 2026-12-26 twice): find out why (also 4 below). Visitors see nothing of it.
+- **d. Credits** for the new snow sources (HRRR, GFS, ACIS, SNOTEL) on the map's credit line and the About page: show the wording first.
+- **e. Ski areas in Alaska.** The list has the 48 states only (`snowmap.py`).
+- **f. Town pages for Puerto Rico** (`build_places.py`, `make_pages.py`).
+- **g. Snow on the ground and past snowfall in Hawaii:** no source found that measures the summits.
+- **h. Our own cloud forecast over water** for Alaska and Hawaii: needs its own test.
+- **i. In the three areas, still NOAA's own, not tested by us:** the chance of rain after 5 hours, amounts, rain or snow after the map's hours.
+
+**What is left from before (nothing here is approved yet; ask first):**
 1. On land the clouds still change from sharp to soft when the loop passes from the satellite to the forecast: the forecast there is NOAA's, so that it matches the hourly numbers (RESEARCH 39: more accurate than ours). Our cloud forecast over water was tested to 8 hours, not beyond.
 2. To look at again in summer, with live storms: the map against the hours' chances, and the radar's speed with many storms.
 3. Not tried on a real iPhone: the radar and the clouds.
@@ -248,7 +261,7 @@ Lower 48:
 | 10 hours to day 3 | NBM | our day 1 to 3 forecast | NBM | NWS grid's weather, else the NBM's (T6) |
 | Days 4 to 7 | NBM | NBM | NBM | NWS grid's weather, else the NBM's (T6) |
 
-Alaska and Puerto Rico (and Hawaii but for its radar part, 2026-12-26, `docs/HANDOFF.md`): no radar part, no type model and no correction today. The NBM fills every part from now on its own grids
+Alaska, Hawaii and Puerto Rico (as of 2026-12-26, `docs/HANDOFF.md`): each has its own radar part, its correction by stations and days 1 to 3; no type model of ours. The NBM fills the rest on its own grids
 (the station report stays "now"). Our products extend there only after their own tests on those areas.
 
 The NBM replaces the NWS forecast grid (api.weather.gov) as the source of numbers, so an hour's chance and amount come from one model run.
@@ -401,7 +414,7 @@ Each step is finished and tested before the next one starts; nothing is left hal
 5. No fallback for a failed test: section 5.
 6. A reversed owner decision not named: decision (A).
 7. Missing tests (snowfall, thunder, visibility, fog): T7 and T8.
-8. Alaska, Hawaii and Puerto Rico not covered: section 2.
+8. Alaska, Hawaii and Puerto Rico not covered: section 2 (built since, 2026-12-26).
 9. Handovers not stated as blended: section 2, last paragraph; the 90-minute strip against the 2-hour radar part: section 3 rule 2.
 10. The wind layer: section 6.
 11. The Week view's NWS text next to our numbers (10.8): section 6 and step 7.
