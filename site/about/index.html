@@ -77,6 +77,7 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li><b>Radar forecast, first 2 hours:</b> about as good as pysteps, a respected open-source forecasting system.</li>
     <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms.</li>
     <li><b>Hawaii's chance of rain:</b> closer to what rain gauges measured than NOAA's National Blend of Models, for each of the next 5 hours.</li>
+    <li><b>Alaska's rain and snow:</b> closer to what airports reported than NOAA's National Blend of Models, now and for the next 6 hours.</li>
   </ul>
 
   <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 20 features</span></h2></summary>
@@ -151,9 +152,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p><b>The method:</b> optical-flow extrapolation with regional growth regression, then lead-weighted logistic blending with the HRRR and NBM.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
-    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🏝️</span><span class="fx-name">Hawaii rain</span><span class="fx-short">Including showers the radar misses</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
-      <p>Hawaii's radar misses a lot of the islands' light rain. We fill it in with more than 130 rain gauges, and the hourly chances come from the same map.</p>
-      <p><b>The method:</b> monotone gradient-boosted trees and logistic regression, fusing MRMS radar, live rain gauges and the National Blend of Models.</p>
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🏝️</span><span class="fx-name">Alaska and Hawaii</span><span class="fx-short">Filling in what radar misses</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p>Radar doesn't reach most of Alaska, and it misses light rain in Hawaii. We fill the gaps with airport reports and rain gauges.</p>
+      <p><b>The method:</b> monotone logistic regression and gradient-boosted trees, fusing MRMS radar with airport reports, rain gauges, HRRR-Alaska and the National Blend of Models.</p>
       <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">☁️</span><span class="fx-name">Clouds</span><span class="fx-short">Real clouds from space, then the forecast</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i><i class="exp"></i></span></summary>
