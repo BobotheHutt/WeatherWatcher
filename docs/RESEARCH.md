@@ -3782,3 +3782,22 @@ Both sets at 30%, NBM / map with the NBM: CSI 0.252 / 0.255, POD 0.44 / 0.33, FA
 **Against the map.** Hours in which the map draws nothing all through and the words say 30% or more: NBM 5.5%, 6.2% and 3.1% of such hours (development, 2026, 2025); map with the NBM 0.3%, 0.4% and none; map alone none. It measured rain in 3 to 7% of the hours the map is empty.
 
 `region.py --at` took model runs that were not out yet at the past time; it no longer does (72 minutes for the NBM, 270 for GFS). `built.py`'s scores past 2 hours were made before that and are too good; section 60's are not affected.
+
+## 62. Hawaii again, 50 new days with the rain gauges (2026-12-26): the hours from the map fail, because the radar misses half of the rain
+
+`research/hawaii/gauges50.py`. Dates, rules and weights fixed before any score: the 3rd and 26th of each month, 2024-11-26 to 2026-12-03; 200 moments, 12 airports and 150 other gauges (IEM HI_DCP; their hours are stamped as the airports', checked against the radars' hourly rain on development days); 129,759 station hours.
+
+| Brier score | NBM | Map alone | Map with the NBM (section 61's weights) |
+|---|---|---|---|
+| All places | 0.0622 | 0.0717 [+0.0047, +0.0154] | 0.0650 [-0.0000, +0.0060] |
+| 12 airports | 0.0349 | 0.0355 [-0.0018, +0.0030] | 0.0331 [-0.0037, +0.0000] |
+| 150 gauges | 0.0646 | 0.0750 [+0.0051, +0.0167] | 0.0679 [+0.0002, +0.0067] |
+
+At 30%, all places, NBM / map with the NBM: POD 0.39 / 0.10, FAR 0.59 / 0.33, CSI 0.251 / 0.098, bias 0.95 / 0.15. The map was empty in 97% of the hours, and it rained in 7.2% of those. **Not used.** A held-out case made again by this script gives section 61's values exactly.
+
+**Why** (`seen`, on the 14 rainiest of the 50 days, after the score). When a gauge measured 0.01 in or more, NOAA's radar rain within 2 km had 0.01 in or more in 46% of the hours: 34% at 0.01 in, 45% to 0.04, 55% to 0.09, 64% above; when the gauge was dry, 7%. The rain it misses is mostly light.
+
+**What this changes.** Section 60 took what the radar sees later as the truth. It stands as a test of where the radar's showers go, not of where it rains; "the radar says more about 3 to 6 hours than the models" holds for what the radar will see only. For rain at the ground the NBM is better. A map of Hawaii that agrees
+with the words has to show the rain the radar misses, from the gauges and the NBM, and be tested against gauges.
+
+The 50 days have now been used; a next version is fitted on the 8ths and 22nds and needs other days for its test. `config/stations.json`, which every correction by stations reads, holds the lower 48 only.
