@@ -3837,3 +3837,24 @@ At 30%, NBM / this: CSI 0.269 / 0.316, POD 0.44 / 0.47, FAR 0.59 / 0.50, bias 1.
 **Rain at an airport now** is drawn on the map about 4 km around it and fades as such rain does (2 years, 12 airports, the test days left out): still raining after 20 minutes 87%, 45 minutes 65%, 60 minutes 49%.
 
 **The words** (`worker/index.js` regionPart, `timeline.js` `ground`): the steps to 2 hours from the area's place.bin, the hours from hours.bin, the very numbers the map is drawn from; none of the lower 48's fits apply. 8 places, 40 hours: words and map the same in all. Only `/radar-test/` asks for it (`&pic=2`). The answers of 10 places for every other page are unchanged.
+
+## 65. Hawaii's temperature, dew point and wind corrected by its own stations (2026-12-26): "now" gains, the hours ahead hardly, wind fails at the airports
+
+`research/hawaii/temps.py`. 71 stations (16 airports, 55 others of IEM HI_DCP), the newest NBM run that was out, and at every place the errors of the 24 nearest stations' last reports (RESEARCH 52's kriging, `pipeline/now.py`), times a share for the lead, with the NBM's own error by the time of day. A place is predicted
+from the other stations only. A gauge's report counts once it had been sent. Development: 74 days (the 3rd, 8th, 22nd and 26th); **the test, once, on 96 days fixed before (the 6th, 11th, 17th and 19th, 2025 and 2026; 384 moments).** Mean absolute errors; intervals over days against the NBM:
+
+| | NBM | Corrected | The nearest airport's report (what the page shows now; the NBM where none is within 30 km and 300 m) |
+|---|---|---|---|
+| Temperature now, deg F | 2.13 | 2.05 [-0.11, -0.07] | 2.46 [+0.28, +0.37] |
+| at the airports | 1.52 | 1.47 [-0.09, -0.01] | 1.84 [+0.25, +0.38] |
+| Dew point now | 2.19 | 2.08 [-0.14, -0.08] | 2.49 [+0.23, +0.38] |
+| Wind now, kt | 3.53 | 3.24 [-0.32, -0.25] | 4.04 [+0.45, +0.58] |
+| at the airports | 2.33 | 2.56 [+0.16, +0.30] | 2.73 [+0.32, +0.46] |
+| Temperature +1, +3, +6, +12 h | 2.12, 2.12, 2.10, 2.13 | 2.03, 2.07, 2.07, 2.08 | |
+| Dew point +1, +3, +6, +12 h | 2.20, 2.21, 2.28, 2.28 | 2.08, 2.13, 2.25, 2.26 | |
+
+- **Now:** copying the nearest airport is worse than the NBM alone. On development days even places 10 km or less from the airport are nearer with the correction (temperature within 5 km 2.30 / 1.41, 5 to 10 km 2.69 / 1.63). The nearest station of any kind is worse still (3.33).
+- **The hours ahead:** better by less than 0.1 deg F; every interval but the dew point's at 12 hours is clear of zero, and nobody would notice.
+- **Wind fails:** better on average only because most stations are not airports and stand in sheltered places or measure lower; at the airports it is worse. Not used.
+- Taking each station's usual error off before spreading today's gained 0.02 deg F at most on development days: left out.
+- Not tested: a place at a station, with that station's own report. There the report itself should count most.
