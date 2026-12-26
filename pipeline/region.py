@@ -6,16 +6,19 @@
 The same picture and files as the lower 48's (pipeline/radarfield.py), so the page draws both the same way:
     the past hour       NOAA's combined radar of the area (MRMS: the cleaned composite, and the precipitation flag for where something falls)
     to 2 hours          the newest scan carried along the storms' motion of the past hour; how solid it is drawn is the chance that something still falls there, which spreads with time as the lower 48's estimate does
-    2 to 6 hours        NOAA's RRFS (2.5 km, 15-minute steps) says where and how strong, with the NBM's hourly chance; the one passes into the other from 105 to 135 minutes
-Not tuned and not scored yet: the shares below are first guesses."""
-import argparse, concurrent.futures as cf, datetime as dt, gzip, json, os, re, subprocess, sys, time, urllib.request
+    2 to 6 hours        where the radar's showers would be at 2 hours, spread widely, with the NBM's hourly chance and GFS: tested on a year (RESEARCH 60), where the radar said more about these hours than the models did.
+                        Nothing moves then: the picture is of where showers are likely, not of single ones
+    where no radar sees the NBM and GFS alone
+The weights are pipeline/region.json. NOAA's RRFS (2.5 km, every hour) is not used: its files are kept for two days, too few to test it on."""
+import argparse, concurrent.futures as cf, datetime as dt, gzip, json, os, re, sys, time, urllib.request
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, radarfield as F
 
-AREAS = {'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'rrfs': '2p5km', 'model': 'hi', 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
-MRMS, NOMADS, NBM = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com'
-ECHO, END = 15, 360                                           # dBZ from which the model has precipitation; the last minute
+AREAS = {'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
+MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
+END, FIT = 360, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute; the weights
+lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
 
 
 def http(u, r=None):
@@ -24,14 +27,6 @@ def http(u, r=None):
         except Exception:
             if k == 3: raise
             time.sleep(1 + 2 * k)
-
-
-def nomads(u, r=None):                                        # its header is refused by most clients over HTTP/2
-    for k in range(3):
-        p = subprocess.run(['curl', '-sS', '--http1.1', '-f', '-m', '60', u] + (['-r', f'{r[0]}-{r[1]}'] if r else []), capture_output=True)
-        if not p.returncode: return p.stdout
-        time.sleep(1 + k)
-    raise RuntimeError(f'{u[-60:]}: {p.stderr.decode()[:80]}')
 
 
 class Grid:
@@ -66,27 +61,25 @@ class Area(V.Run):
         s.ST = np.array([mins(t) for t in use]); s.S, s.P = [], []
         for a, b in raw:                                      # the reflectivity at 1 km (10 where dry), and the share of each 2 km cell where something falls
             z, _, _ = g.mrms(a, True); s.cov = z > -998; s.S.append(np.where(z >= 10, z, 10).astype(np.float32)); f, v, on = g.mrms(b, False); wet = on(cv2.blur((v > 0).astype(np.float32), (3, 3))); s.P.append(cv2.resize(wet.clip(0, 1), (V.W, V.H), interpolation=cv2.INTER_AREA))
-        s.MT = None
+        s.models = models
         if models: s.model_(A)
-        s.motion_(); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
+        s.motion_(); s.seen = cv2.GaussianBlur(cv2.resize(s.cov.astype(np.float32), (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), 6); s.seen = np.where(s.seen > .999, 1, s.seen).astype(np.float32); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
 
-    def model_(s, A):                                         # the newest RRFS run that is there whole for the hours needed, else the one before it
-        g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1)
-        for back in range(1, 5):
-            r = h - dt.timedelta(hours=back); hrs = list(range(back + 1, int((last - r).total_seconds() // 3600) + 1)); url = lambda f: f'{NOMADS}/rrfs.{r:%Y%m%d}/{r:%H}/rrfs.t{r:%H}z.2dfld.{A["rrfs"]}.subh.f{f:03d}.{A["model"]}.grib2'
-            try:
-                with cf.ThreadPoolExecutor(4) as ex: I = dict(zip(hrs, ex.map(lambda f: nomads(url(f) + '.idx').decode().splitlines(), hrs)))
-                break
-            except Exception as e: print(f'RRFS {r:%d %H}Z is not whole ({str(e)[:70]}); the run before it')
-        else: raise RuntimeError('no RRFS run')
-        J = [(f, q) for f in hrs for q in (45, 30, 15, 0)]; name = lambda f, q: rf':REFC:.*:{f} hour fcst' if not q else rf':REFC:.*:{f * 60 - q} min fcst'
-        with cf.ThreadPoolExecutor(4) as ex: B = list(ex.map(lambda j: message(nomads, url(j[0]), name(*j), I[j[0]]), J))
-        s.run = r; s.MT = np.array([(r + dt.timedelta(minutes=60 * f - q) - s.t0).total_seconds() / 60 for f, q in J]); s.MZ = [np.maximum(cv2.resize(g.model(b, -20.), (V.W, V.H), interpolation=cv2.INTER_AREA), 0) for b in B]; k = s.MT <= END; k[np.argmax(~k) if (~k).any() else -1] = True; s.MZ = [z for z, u in zip(s.MZ, k) if u]; s.MT = s.MT[k]; s.end = int(min(END, s.MT[-1]) // 3 * 3)
-        n = next(q for q in (h - dt.timedelta(hours=b) for b in range(1, 8)) if ok(f'{NBM}/blend.{q:%Y%m%d}/{q:%H}/core/blend.t{q:%H}z.core.f{int((last - q).total_seconds() // 3600):03d}.{A["nbm"]}.grib2.idx')); L = [int((h - n).total_seconds() // 3600) + i for i in range(2, END // 60 + 2)]
-        with cf.ThreadPoolExecutor(4) as ex: C = list(ex.map(lambda f: message(http, f'{NBM}/blend.{n:%Y%m%d}/{n:%H}/core/blend.t{n:%H}z.core.f{f:03d}.{A["nbm"]}.grib2', rf':APCP:surface:{f - 1}-{f} hour acc fcst:prob >0.254'), L))
-        s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [cv2.resize(g.model(b, 0.), (V.W, V.H), interpolation=cv2.INTER_AREA) / 100 for b in C]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, RRFS {r:%d %H}Z, NBM {n:%d %H}Z')
+    def model_(s, A):                                         # the newest runs that are there for the last hour needed: the NBM's hourly chance, and GFS (its rate as a square root, as fitted)
+        g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1); dn = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA); f_ = lambda q, t: int((t - q).total_seconds() // 3600)
+        nu, gu = lambda q, f: f'{NBM}/blend.{q:%Y%m%d}/{q:%H}/core/blend.t{q:%H}z.core.f{f:03d}.{A["nbm"]}.grib2', lambda q, f: f'{GFS}/gfs.{q:%Y%m%d}/{q:%H}/atmos/gfs.t{q:%H}z.pgrb2.0p25.f{f:03d}'
+        def newest(first, step, url, n):                      # every hour is looked for: a run's hours do not come out in order
+            for k in range(n):
+                q = first - dt.timedelta(hours=k * step); L = range(f_(q, h), f_(q, last) + 1)
+                with cf.ThreadPoolExecutor(8) as ex:
+                    if all(ex.map(lambda f: f < 1 or ok(url(q, f) + '.idx'), L)): return q
+            raise RuntimeError('no model run')
+        n = newest(h, 1, nu, 9); q = newest(h.replace(hour=h.hour // 6 * 6), 6, gu, 5); L = [f_(n, h) + i for i in range(1, END // 60 + 2)]; M = [f_(q, h) + i for i in range(0, END // 60 + 2)]
+        X, Y = np.meshgrid(((g.lon % 360) / .25).astype(np.float32), ((90 - g.lat) / .25).astype(np.float32)); at = lambda b: np.sqrt(dn(cv2.remap(g.read(b)[1] * 3600, X, Y, cv2.INTER_LINEAR)).clip(0, 25))
+        with cf.ThreadPoolExecutor(6) as ex: C = list(ex.map(lambda f: message(http, nu(n, f), rf':APCP:surface:{f - 1}-{f} hour acc fcst:prob >0.254'), L)); D = list(ex.map(lambda f: message(http, gu(q, f), rf':PRATE:surface:(anl|{f} hour fcst)'), M))
+        s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [dn(g.model(b, 0.)) / 100 for b in C]; s.GT = np.array([(q + dt.timedelta(hours=f) - s.t0).total_seconds() / 60 for f in M]); s.GR = [at(b) for b in D]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, NBM {n:%d %H}Z, GFS {q:%d %H}Z')
 
-    def motion_(s):                                           # the storms' motion, 1 km pixels a minute: over the past hour from the scans, later from the model's own frames
+    def motion_(s):                                           # the storms' motion over the past hour, 1 km pixels a minute; after 2 hours it comes to rest, as the picture does
         img = lambda z: np.clip(cv2.GaussianBlur(np.maximum(z - 10, 0), (0, 0), 2) * 6, 0, 255).astype(np.uint8); half = lambda z: cv2.resize(z, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
 
         def between(Z, T, gap, k):                            # k: pixels of 1 km a pixel of Z
@@ -96,8 +89,7 @@ class Area(V.Run):
                 if j is None: break
                 a, b = img(Z[i]), img(Z[j]); f = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM); v = (f.calc(a, b, None) - f.calc(b, a, None)) / 2 * k / (T[j] - T[i]); w = np.maximum(a, b).astype(np.float32); sm = lambda q: cv2.resize(q, (V.GW, V.GH), interpolation=cv2.INTER_AREA); num += sm(v * w[..., None]); den += sm(w)
             m = num.sum((0, 1)) / max(den.sum(), 1e-3); b = lambda q: cv2.GaussianBlur(q, (0, 0), 3); e = .02 * max(float(den.max()), 1e-3); return (b(num) + e * m) / (b(den) + e)[..., None]
-        r = between([half(z) for z in s.S], s.ST, 8, 2); m = r if s.MT is None else between(s.MZ, s.MT, 14, 1 / V.SC); s.TT = list(range(-60, (120 if s.MT is None else s.end) + 1, V.DT)); s.MO = {}
-        for t in s.TT: k = np.float32(V.ss(t, 100, 150)); s.MO[t] = (1 - k) * r + k * m
+        r = between([half(z) for z in s.S], s.ST, 8, 2); s.TT = list(range(-60, (END if s.models else 120) + 1, V.DT)); s.MO = {t: r * np.float32(1 - V.ss(t, 105, 135)) if s.models else r for t in s.TT}
 
     def back(s, t, scale):                                    # where in the newest scan (scale 1: 1 km, V.SC: 4 km) what is at each place at minute t comes from
         d = s.moved(t); g = (s.fx, s.fy) if scale == 1 else (s.gx, s.gy); q = cv2.resize(d, g[0].shape[::-1], interpolation=cv2.INTER_CUBIC) * np.float32(scale); return g[0] - q[..., 0], g[1] - q[..., 1]
@@ -105,24 +97,32 @@ class Area(V.Run):
     def near(s, Z, T, t, scale):                              # the pictures either side of t, both moved to it
         i = int(np.clip(np.searchsorted(T, t, side='right') - 1, 0, len(T) - 2)); f = np.float32(np.clip((t - T[i]) / (T[i + 1] - T[i]), 0, 1)); g = (s.fx, s.fy) if scale == 1 else (s.gx, s.gy); k = min(s.MO, key=lambda u: abs(u - t)); v = cv2.resize(s.MO[k], g[0].shape[::-1], interpolation=cv2.INTER_CUBIC) * np.float32(scale); at = lambda j: cv2.remap(Z[j], g[0] + np.float32(T[j] - t) * v[..., 0], g[1] + np.float32(T[j] - t) * v[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); return (1 - f) * at(i) + f * at(i + 1)
 
+    def chance(s, t):
+        """the chance that something falls at minute t (over 0): RESEARCH 60"""
+        sp = lambda a, km: cv2.GaussianBlur(a, (0, 0), max(km * s.km, .3)); g = lambda z: 1 / (1 + np.exp(-z)); T = [x[0] for x in FIT['to2h']]; k = float(V.ss(t, 120, 150)); m = min(max(t, T[0]), T[-1]); o = 0
+        p = V.ss(cv2.remap(s.P[-1], *s.back(min(t, 120), V.SC), cv2.INTER_LINEAR), .05, .3).astype(np.float32); near = lg(sp(p, 40.))
+        if k < 1:
+            i = min(int(np.searchsorted(T, m, side='right')) - 1, len(T) - 2); f = (m - T[i]) / (T[i + 1] - T[i]); a, b = FIT['to2h'][i:i + 2]; w = (1 - f) * np.array(a[2]) + f * np.array(b[2]); o = (1 - k) * g(w[0] * lg(sp(p, (1 - f) * a[1] + f * b[1])) + w[1] * near + w[2])
+        if not s.models: return np.float32(o)
+        def at(Z, U): i = int(np.clip(np.searchsorted(U, t, side='right') - 1, 0, len(U) - 2)); f = np.clip((t - U[i]) / (U[i + 1] - U[i]), 0, 1); return (1 - f) * Z[i] + f * Z[i + 1]
+        n, r = lg(at(s.NP, s.NT)), at(s.GR, s.GT); u = max(t - 150, 0) / 210; f = lambda X, w: g(sum((w[i] + u * w[len(X) + i]) * x for i, x in enumerate(X)) + u * w[2 * len(X)] + w[-1])
+        if k > 0: o = o + k * f([near, lg(sp(p, 90.)), n, r], FIT['later']['all'])
+        if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * f([n, r], FIT['later']['models'])
+        return np.float32(o)
+
     def solid(s, t):
         """how solid the map is drawn at minute t: seen by radar, or the chance that something falls, faint at 10% to full at 50% as the lower 48's"""
-        if not hasattr(s, 'gx'): s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32))
-        seen = lambda p: V.ss(p, .05, .3)
-        if t <= 0: return seen(s.near(s.P, s.ST, t, V.SC)).astype(np.float32)
-        k = float(V.ss(t, 105, 135)); o = 0
-        if k < 1: p = seen(cv2.remap(s.P[-1], *s.back(t, V.SC), cv2.INTER_LINEAR)).astype(np.float32); q = cv2.GaussianBlur(p, (0, 0), max(.176 * t * s.km, .3)); u = float(V.ss(t, 0, 30)); o = (1 - k) * ((1 - u) * p + u * np.clip((q - .1) / .4, 0, 1))
-        if k > 0: z = s.near(s.MZ, s.MT, t, V.SC); a = cv2.GaussianBlur((z >= ECHO).astype(np.float32), (0, 0), 11 * s.km); i = int(np.clip(np.searchsorted(s.NT, t, side='right') - 1, 0, len(s.NT) - 2)); f = np.clip((t - s.NT[i]) / 60, 0, 1); n = (1 - f) * s.NP[i] + f * s.NP[i + 1]; o = o + k * np.clip((.5 * a + .5 * n - .1) / .4, 0, 1)
+        if t <= 0: return V.ss(s.near(s.P, s.ST, t, V.SC), .05, .3).astype(np.float32)
+        u = float(V.ss(t, 0, 30)); o = u * np.clip((s.chance(t) - .1) / .4, 0, 1)
+        if u < 1: o = o + (1 - u) * V.ss(cv2.remap(s.P[-1], *s.back(t, V.SC), cv2.INTER_LINEAR), .05, .3)
         return np.float32(o)
 
     def picture(s, t):
-        so = s.solid(t); kf = float(V.ss(t, 106, 126)); big = lambda a: cv2.resize(a, (V.W1, V.H1), interpolation=cv2.INTER_CUBIC)
-        if t <= 0: z = s.near(s.S, s.ST, t, 1)
-        else:
-            z = 0
-            if kf < 1: z = (1 - kf) * cv2.remap(s.S[-1], *s.back(t, 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=10)
-            if kf > 0: z = z + kf * np.maximum(big(s.near(s.MZ, s.MT, t, V.SC)), 10)
-        z = np.maximum(z, 10).astype(np.float32); m = (z > 12).astype(np.float32); b = lambda a: cv2.blur(a, (25, 25)); fill = np.where(b(m) > .004, b(z * m) / np.maximum(b(m), 1e-3), 15.); z = np.where((z <= 12) & (big(so) > .02), fill * .85, z)      # drawn, but the newest scan has nothing just there: what is around it, weaker
+        so = s.solid(t); kf = float(V.ss(t, 105, 135)); big = lambda a: cv2.resize(a, (V.W1, V.H1), interpolation=cv2.INTER_CUBIC); z = s.near(s.S, s.ST, t, 1) if t <= 0 else cv2.remap(s.S[-1], *s.back(min(t, 120), 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=10)
+        z = np.maximum(z, 10).astype(np.float32); m = (z > 12).astype(np.float32)
+        def around(km): b = lambda a: cv2.GaussianBlur(cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), km * s.km); q = b(m); return big(np.where(q > 2e-4, b(z * m) / np.maximum(q, 1e-6), 18.))      # the strength of the showers around
+        if t > 0: z = np.where((z <= 12) & (big(so) > .02), around(8.) * .85, z)      # drawn, but the newest scan has nothing just there: weaker than what is around it
+        if kf > 0: z = (1 - kf) * z + kf * np.where(big(so) > .02, around(30.) * .85, 10)      # past 2 hours no single shower is drawn
         no = np.zeros((V.H, V.W), np.float32); return V.Picture(z.astype(np.float32), so, no, no, None)
 
 
