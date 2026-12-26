@@ -66,7 +66,7 @@ if __name__ == '__main__':
         able = {s: np.mean(R[s][1]) > .01 for s in ids if len(R[s][1]) > 2000}; use = np.array([able.get(s, False) for s in ids]); km = np.min([111.2 * np.hypot(X[:, 1] - a, (X[:, 0] - b) * np.cos(np.radians(X[:, 1]))) for a, b in RAD.values()], 0); D = 111.2 * np.hypot(X[:, None, 1] - X[None, :, 1], (X[:, None, 0] - X[None, :, 0]) * np.cos(np.radians(X[:, 1]))[:, None]); np.fill_diagonal(D, 1e9)
         def rep(s, m, lo, hi):                               # the report nearest minute m within lo..hi
             T, v = R[s]; j = bisect.bisect_left(T, m); b = [k for k in (j - 1, j) if 0 <= k < len(T) and lo <= T[k] - m <= hi]; return float(v[min(b, key=lambda k: abs(T[k] - m))]) if b else np.nan
-        LIVE = set(json.load(open(d + '/live_ids.json'))) if what in ('fit2', 'fit3', 'fit4', 'test2') else None      # fit2, test2: what is built (pipeline/alaska.py): the airports of the live file only, the radars' values as the map takes them (none: 0), without the two inputs that added nothing
+        LIVE = set(json.load(open(d + '/live_ids.json'))) if what in ('fit2', 'fit3', 'fit4', 'test2', 'own', 'own_test') else None      # fit2, test2: what is built (pipeline/alaska.py): the airports of the live file only, the radars' values as the map takes them (none: 0), without the two inputs that added nothing
         def table(cs):
             o = []
             for t in sorted(cs):
@@ -75,15 +75,17 @@ if __name__ == '__main__':
                 z = dict(np.load(f)); m = t.timestamp() / 60; w = np.array([rep(s, m - 5, -60, 0) if u else np.nan for s, u in zip(ids, use)]); ok = np.isfinite(w) & np.array([LIVE is None or s in LIVE for s in ids]); near = [(lambda K: (K @ np.where(ok, w, 0) + .15 * .3) / (K @ ok + .3))(np.exp(-.5 * (D / k) ** 2)) for k in (40, 120, 300)] + [(lambda K: (K @ np.where(ok, w, 0) + .15) / (K @ ok + 1))(np.exp(-.5 * (D / k) ** 2)) for k in (40, 120, 300)]      # s40 to s300: the same drawn harder to the usual share, so one lone airport says little far away
                 for L in LEAD:
                     y = np.array([rep(s, m + 60 * L, -15, 15) if u else np.nan for s, u in zip(ids, use)])
-                    for i in np.flatnonzero(np.isfinite(y)): o.append([int(f'{t:%Y%m%d}') - 20000000, L, y[i], km[i], z['cov'][i], z['flag3'][i], z['flag10'][i], z['flag25'][i], z['ref10'][i], z['rqi'][i], z['qpe'][i], z[f'hp{L}'][i], z[f'hr{L}'][i], z[f'hw{L}'][i], z[f'nb{L}'][i] / 100, *[q[i] for q in near[:3]], X[i, 2], i, *[q[i] for q in near[3:]]])
+                    for i in np.flatnonzero(np.isfinite(y)): o.append([int(f'{t:%Y%m%d}') - 20000000, L, y[i], km[i], z['cov'][i], z['flag3'][i], z['flag10'][i], z['flag25'][i], z['ref10'][i], z['rqi'][i], z['qpe'][i], z[f'hp{L}'][i], z[f'hr{L}'][i], z[f'hw{L}'][i], z[f'nb{L}'][i] / 100, *[q[i] for q in near[:3]], X[i, 2], i, *[q[i] for q in near[3:]], w[i] if ok[i] else np.nan])
             return np.array(o, np.float32)
-        C = ['day', 'L', 'y', 'km', 'cov', 'flag3', 'flag10', 'flag25', 'ref10', 'rqi', 'qpe', 'hp', 'hr', 'hw', 'nb', 'n40', 'n120', 'n300', 'elev', 'site', 's40', 's120', 's300']; c = lambda T, n: T[:, C.index(n)]; SETS_ = {'NBM refitted': ['nb'], 'HRRR': ['hp', 'hr', 'hw'], 'NBM + HRRR': ['nb', 'hp', 'hr', 'hw'], 'and airports': ['nb', 'hp', 'hr', 'hw', 'n40', 'n120', 'n300'], 'and radar': ['nb', 'hp', 'hr', 'hw', 'n40', 'n120', 'n300', 'cov', 'flag3', 'flag10', 'flag25', 'ref10', 'rqi', 'qpe']}
+        C = ['day', 'L', 'y', 'km', 'cov', 'flag3', 'flag10', 'flag25', 'ref10', 'rqi', 'qpe', 'hp', 'hr', 'hw', 'nb', 'n40', 'n120', 'n300', 'elev', 'site', 's40', 's120', 's300', 'own']; c = lambda T, n: T[:, C.index(n)]; SETS_ = {'NBM refitted': ['nb'], 'HRRR': ['hp', 'hr', 'hw'], 'NBM + HRRR': ['nb', 'hp', 'hr', 'hw'], 'and airports': ['nb', 'hp', 'hr', 'hw', 'n40', 'n120', 'n300'], 'and radar': ['nb', 'hp', 'hr', 'hw', 'n40', 'n120', 'n300', 'cov', 'flag3', 'flag10', 'flag25', 'ref10', 'rqi', 'qpe']}
         mk = lambda T, S: np.column_stack([c(T, 'L')] + [c(T, n) for n in S]); fit = lambda T, S: HistGradientBoostingClassifier(max_iter=150, learning_rate=.05, max_leaf_nodes=12, min_samples_leaf=300, l2_regularization=5, monotonic_cst=[0] + [0 if n in ('cov', 'rqi') else 1 for n in S]).fit(mk(T, S), c(T, 'y'))
         def tell(T, P, tag):
             dy = c(T, 'day'); u = np.unique(dy); pk = np.random.default_rng(1).integers(0, len(u), (3000, len(u))); y = c(T, 'y'); print(tag, len(T), 'reports', len(u), f'days, precipitation in {100 * y.mean():.1f}%')
             for nm, k in (('now, to 120 km of a radar', (c(T, 'L') == 0) & (c(T, 'km') < 120)), ('now, 120 to 230 km', (c(T, 'L') == 0) & (c(T, 'km') >= 120) & (c(T, 'km') < 230)), ('now, beyond', (c(T, 'L') == 0) & (c(T, 'km') >= 230)), ('+1 h', c(T, 'L') == 1), ('+2, +3 h', (c(T, 'L') == 2) | (c(T, 'L') == 3)), ('+4, +6 h', c(T, 'L') >= 4)):
-                N = np.array([(k & (dy == x)).sum() for x in u]); b = None; print(f'  {nm} ({k.sum()}, {100 * y[k].mean():.0f}%)')
-                for n, p in P.items(): s = np.array([(((p - y) ** 2) * k)[dy == x].sum() for x in u]); b = s if b is None else b; e = (s - b)[pk].sum(1) / N[pk].sum(1); F = (p >= .4) & k; O = (y > 0) & k; h = (F & O).sum(); print(f'     {n:14s} Brier {s.sum() / N.sum():.4f} [{np.percentile(e, 2.5):+.4f},{np.percentile(e, 97.5):+.4f}] AUC {roc_auc_score(y[k], p[k]):.3f} | at 40%: CSI {h / (F | O).sum():.2f} POD {h / O.sum():.2f} FAR {1 - h / max(F.sum(), 1):.2f} bias {F.sum() / O.sum():.2f}')
+                N = np.array([(k & (dy == x)).sum() for x in u]); b = None
+                if not k.any(): continue
+                print(f'  {nm} ({k.sum()}, {100 * y[k].mean():.0f}%)')
+                for n, p in P.items(): s = np.array([(((p - y) ** 2) * k)[dy == x].sum() for x in u]); b = s if b is None else b; e = (s - b)[pk].sum(1) / np.maximum(N[pk].sum(1), 1); F = (p >= .4) & k; O = (y > 0) & k; h = (F & O).sum(); print(f'     {n:14s} Brier {s.sum() / N.sum():.4f} [{np.percentile(e, 2.5):+.4f},{np.percentile(e, 97.5):+.4f}] AUC {roc_auc_score(y[k], p[k]):.3f} | at 40%: CSI {h / (F | O).sum():.2f} POD {h / O.sum():.2f} FAR {1 - h / max(F.sum(), 1):.2f} bias {F.sum() / O.sum():.2f}')
         import pickle; print('stations that report weather', int(use.sum()), 'of', len(ids), '| within 120, 230 km of a radar', int((use & (km < 120)).sum()), int((use & (km < 230)).sum()))
         BUILT = ['nb', 'hp', 'hr', 'hw', 'n40', 'n120', 'n300', 'cov', 'flag3', 'flag10', 'flag25', 'qpe']
         # the smooth form: each input through a line of a few pieces that never falls, weights for now and for +6 h; no steps, so no rings on the map
@@ -93,7 +95,7 @@ if __name__ == '__main__':
             from scipy.optimize import minimize; X_ = ramps(T, S).astype(np.float32); y = c(T, 'y').astype(np.float32); n = X_.shape[1]
             def f(w): z = X_ @ w[:-1].astype(np.float32) + w[-1]; e = 1 / (1 + np.exp(-z)) - y; return float((np.logaddexp(0, z) - y * z).mean() + 2e-4 * (w[:-1] ** 2).sum()), np.append(X_.T @ e / len(y) + 4e-4 * w[:-1], e.mean()).astype(float)
             return minimize(f, np.append(np.full(n, .1), -3.), jac=True, method='L-BFGS-B', bounds=[(0, None)] * (n - 1) + [(None, None)] * 2, options=dict(maxiter=300)).x
-        def clean(T): T = T.copy(); T[:, C.index('qpe')] = np.maximum(np.nan_to_num(T[:, C.index('qpe')]), 0); return np.nan_to_num(T)
+        def clean(T): T = T.copy(); T[:, C.index('qpe')] = np.maximum(np.nan_to_num(T[:, C.index('qpe')]), 0); o = T[:, C.index('own')].copy(); T = np.nan_to_num(T); T[:, C.index('own')] = o; return T
         if what == 'fit2':
             T = clean(table(DEV)); u = np.unique(c(T, 'day')); fo = np.array([{x: i % 5 for i, x in enumerate(np.random.default_rng(3).permutation(u))}[x] for x in c(T, 'day')]); P = {n: np.zeros(len(T)) for n in ('NBM refitted', 'built')}; SETS_['built'] = BUILT; J = [(n, i) for n in P for i in range(5)]
             for (n, i), p in zip(J, Parallel(n_jobs=4)(delayed(lambda n, i: fit(T[fo != i], SETS_[n]).predict_proba(mk(T[fo == i], SETS_[n]))[:, 1])(n, i) for n, i in J)): P[n][fo == i] = p
@@ -117,6 +119,16 @@ if __name__ == '__main__':
             tell(T, P, 'development:')
         elif what == 'fit4':                                 # what is built: the smooth form in which a lone airport says less, on all development days
             T = clean(table(DEV)); S = ['nb', 'hp', 'hr', 'hw', 's40', 's120', 's300', 'flag3', 'flag10', 'flag25', 'qpe']; J = json.load(open(d + '/alaska.json')); J.pop('trees', None); J.pop('base', None); J.update(note='Alaska, RESEARCH 66 and 67 (research/alaska/see.py fit4, kind.py): the chance that rain or snow falls: a logistic on lines of a few pieces (knots) of each input that never fall, weights for now and for 6 hours in turn, then the lead (hours / 6) and a constant', inputs=S, knots={n: KN[n] for n in S}, w=[round(float(x), 8) for x in smooth(T, S)]); json.dump(J, open(d + '/alaska.json', 'w'), separators=(',', ':')); pickle.dump({'NBM refitted': fit(T, SETS_['NBM refitted'])}, open(d + '/nbm.pkl', 'wb')); print(len(J['w']), 'weights')
+        elif what in ('own', 'own_test'):                    # the airport's own last report too: how far the chance there goes toward how often it is still so (LAST for falling, DRY for not), by the hours ahead
+            T = clean(table(DEV if what == 'own' else TEST)); T = T[np.isfinite(c(T, 'own'))]; J = json.load(open(d + '/alaska.json')); w = np.array(J['w']); p = 1 / (1 + np.exp(-(ramps(T, J['inputs']) @ w[:-1] + w[-1]))); y, L, o = c(T, 'y'), c(T, 'L'), c(T, 'own') > 0
+            if what == 'own':
+                J['own'] = []
+                for l in LEAD[1:]:                           # lead 0 is that very report, or nearly
+                    k = L == l; a, b = y[k & o].mean(), y[k & ~o].mean(); e = [(np.mean((p[k] + g * (np.where(o[k], a, b) - p[k]) - y[k]) ** 2), g) for g in np.linspace(0, 1, 21)]; g = min(e)[1]; J['own'].append([l * 60, round(float(a), 3), round(float(b), 3), round(float(g), 2)]); print(f'+{l} h: still falling {a:.2f}, begun where it was dry {b:.2f}, weight {g:.2f}')
+                json.dump(J, open(d + '/alaska.json', 'w'), separators=(',', ':'))
+            q = p.copy()
+            for m, a, b, g in J['own']: k = L == m / 60; q[k] += g * (np.where(o[k], a, b) - p[k])
+            k = L > 0; tell(np.concatenate([T[k], T[:0]]), {'without its own': p[k], 'with its own': q[k]}, ('development' if what == 'own' else 'THE TEST') + ', at the airports, their own report known:')
         elif what == 'test2': T = clean(table(TEST)); J = json.load(open(d + '/alaska.json')); w = np.array(J['w']); p = 1 / (1 + np.exp(-(ramps(T, J['inputs']) @ w[:-1] + w[-1]))); tell(T, {'NBM refitted': pickle.load(open(d + '/nbm.pkl', 'rb'))['NBM refitted'].predict_proba(mk(T, ['nb']))[:, 1], 'built': p}, 'THE TEST, as built:'); y = c(T, 'y'); print('stated and fell:', ' | '.join(f'{lo:.0%}-{hi:.0%}: {100 * p[q].mean():.0f} / {100 * y[q].mean():.0f}' for lo, hi in ((0, .05), (.05, .1), (.1, .2), (.2, .3), (.3, .5), (.5, .7), (.7, 1)) for q in [(p >= lo) & (p < hi)]))
         elif what == 'fit':
             T = table(DEV); np.save(d + '/dev.npy', T); y = c(T, 'y'); k0 = c(T, 'L') == 0

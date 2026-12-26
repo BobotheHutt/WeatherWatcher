@@ -58,6 +58,13 @@ class Alaska(G.Area):
         for km in (40, 120, 300): K = np.exp(-.5 * (D / km) ** 2); o[f's{km}'] = (K @ R[:, 3] + .15) / (K.sum(1) + 1)
         q = np.isfinite(R[:, 4]); K = np.exp(-.5 * (D[:, q] / 150) ** 2); return o, K @ R[q, 4], K.sum(1)
 
+    def own_(s):                                              # at an airport its own report counts too, both ways, by how often it is still so L hours on (tested at the airports; how far around, 15 km, is not)
+        lo, la = s.glon, s.glat; W, Q, F = (np.zeros((s.gh, s.gw), np.float32) for _ in range(3)); g = np.zeros((s.gh, s.gw), np.float32)
+        for x, y, m, wet, *_ in s.air.values():
+            i, j = int(np.argmin(abs(la[:, 0] - y))), int(np.argmin(abs(lo[0] - x))); a = slice(max(i - 14, 0), i + 15), slice(max(j - 14, 0), j + 15); d = 111.2 * np.hypot(la[a] - y, (lo[a] - x) * np.cos(np.radians(y))); k = np.exp(-.5 * (d / 15) ** 2).astype(np.float32); g[a] = np.maximum(g[a], k); W[a] += k; Q[a] += k * wet
+        q = Q / np.maximum(W, 1e-6); s.sure = g * q                # where an airport says that it falls now
+        for L, (_, still, begun, w) in zip(LEAD, [[0, .97, .04, .95]] + M['own']): s.C6[L] = s.C6[L] + g * np.float32(w) * (q * still + (1 - q) * begun - s.C6[L])
+
     def box(s, a, km):                                        # the mean of the cells within km each way of ours; a: a picture of the radars' at V.W x V.H
         o = []; px = 40075 * s.grid.coords_zoom / V.WORLD / V.SC
         for la in BAND: n = max(1, round(km / (px * np.cos(np.radians(la))))); o.append(cv2.resize(cv2.blur(a, (2 * n + 1, 2 * n + 1)), (s.gw, s.gh), interpolation=cv2.INTER_AREA))
@@ -69,7 +76,7 @@ class Alaska(G.Area):
     def estimate(s):                                          # the chance at each lead, and snow and ice, on the chance's grid
         p = s.P[-1]; R = {'flag3': s.box(p, 3), 'flag10': s.box(p, 10), 'flag25': s.box(p, 25), 'qpe': s.qpe()}
         lo, la = s.glon.ravel(), s.glat.ravel(); q = [s.near_(lo[i:i + 40000], la[i:i + 40000]) for i in range(0, len(lo), 40000)]; R.update({k: np.concatenate([x[0][k] for x in q]).reshape(s.gh, s.gw) for k in q[0][0]}); ns, nw = (np.concatenate([x[j] for x in q]).reshape(s.gh, s.gw) for j in (1, 2))
-        s.C6 = {L: chance(L, {n: np.nan_to_num({**R, **s.X[L]}[n]) for n in M['inputs']}) for L in LEAD}; k = M['kind']
+        s.C6 = {L: chance(L, {n: np.nan_to_num({**R, **s.X[L]}[n]) for n in M['inputs']}) for L in LEAD}; s.own_(); k = M['kind']
         s.sn = {L: 1 / (1 + np.exp(-(k['sn'] * s.sn[L] + k['ra'] * s.X[L]['ra'] + k['t'] * np.clip(s.tc[L], -8, 8) + k['ns'] * (ns - nw / 2) / (nw + .5) * 2 + k['c']))).astype(np.float32) for L in LEAD}
         s.C = [s.at_(s.C6, m + 30) for m in s.hours_()]      # the hours' chance: what the map shows in the middle of each
 
@@ -88,19 +95,24 @@ class Alaska(G.Area):
         x = (t - s.base) / 60; i = int(np.clip(np.searchsorted(LEAD, x, side='right') - 1, 0, len(LEAD) - 2)); f = float(np.clip((x - LEAD[i]) / (LEAD[i + 1] - LEAD[i]), 0, 1)); return D[LEAD[i]] * (1 - f) + D[LEAD[i + 1]] * f
     def big(s, a): return cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_CUBIC)
 
-    def fill(s, t):                                           # the chance as the map draws it: faint at 10%, full at 50%; until half an hour from now never as solid as what is seen
+    def fill(s, t):                                           # the chance as the map draws it: faint at 10%, full at 50%; until half an hour from now never as solid as what is seen, but where an airport says so
         if not hasattr(s, 'C6'): return np.float32(0)
-        k = float(V.ss(t, 0, 30)); return np.maximum(np.clip((s.big(s.at_(s.C6, t)) - .1) / .4, 0, 1) * np.float32(k + (1 - k) * .45), np.clip((s.reported(t) - .1) / .4, 0, 1))
-    def reported(s, t, ice=False):                            # what the airports report, about 10 km around each, fading as such weather does; ice: freezing rain or sleet alone
+        k = float(V.ss(t, 0, 30)); c = .45 + .55 * np.clip(s.big(s.sure) * 1.6, 0, 1); return np.clip((s.big(s.at_(s.C6, t)) - .1) / .4, 0, 1) * np.float32(k + (1 - k) * c)
+    def reported(s, t, ice=False):                            # what the airports report, strongest at each and gone by 40 km, fading as such weather does; ice: freezing rain or sleet alone
         o = np.zeros((V.H, V.W), np.float32); w, n, e, b = s.grid.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
         for lo, la, m, wet, _, fz in s.air.values():
             if not wet or ice and not fz or t < -m or t + m > LAST[-1][0]: continue
-            x, y = (lo - w) / (e - w) * V.W, (my(n) - my(la)) / (my(n) - my(b)) * V.H; r = 22 * V.SC / (40075 / V.WORLD * 2 * np.cos(np.radians(la))); a, c = max(int(y - r), 0), max(int(x - r), 0); yy, xx = np.mgrid[a:min(int(y + r) + 2, V.H), c:min(int(x + r) + 2, V.W)]
-            if yy.size: v = np.float32(np.interp(t + m, *zip(*LAST))) * np.float32(1 - V.ss(np.hypot(xx - x, yy - y) / r * 22, 4, 22)); q = o[a:a + yy.shape[0], c:c + yy.shape[1]]; np.maximum(q, v, out=q)
+            x, y = (lo - w) / (e - w) * V.W, (my(n) - my(la)) / (my(n) - my(b)) * V.H; r = 40 * V.SC / (40075 / V.WORLD * 2 * np.cos(np.radians(la))); a, c = max(int(y - r), 0), max(int(x - r), 0); yy, xx = np.mgrid[a:min(int(y + r) + 2, V.H), c:min(int(x + r) + 2, V.W)]
+            if yy.size: v = np.float32(np.interp(t + m, *zip(*LAST))) * np.float32(1 - V.ss(np.hypot(xx - x, yy - y) / r * 40, 3, 40)); q = o[a:a + yy.shape[0], c:c + yy.shape[1]]; np.maximum(q, v, out=q)
         return o
 
+    def edge(s):                                              # 1 inside, falling to 0 at the piece's own edges, and where the lower 48's picture begins (130 W, 55 N), so nothing ends in a line or is drawn twice
+        if not hasattr(s, '_e'):
+            f = lambda a, n: np.interp((np.arange(n) + .5) * len(a) / n - .5, np.arange(len(a)), a); lo, la = f(s.grid.lon, V.W)[None], f(s.grid.lat, V.H)[:, None]; w, n, e, b = s.grid.coords; g = lambda v, a, z: np.float32(V.ss(v, a, z))
+            s._e = g(lo, w, w + 1.2) * (1 - g(lo, e - 2.5, e)) * g(la, b, b + 1) * (1 - g(la, n - .5, n)) * (1 - g(lo, -130.9, -130.0) * (1 - g(la, 55.0, 55.5)))
+        return s._e
     def solid(s, t):
-        r = V.ss(s.near(s.P, s.ST, t, V.SC) if t <= 0 else cv2.remap(s.P[-1], *s.back(min(t, 120), V.SC), cv2.INTER_LINEAR), .05, .3); return np.float32(np.maximum(r * float(1 - V.ss(t, 30, 90)), s.fill(t)))
+        r = V.ss(s.near(s.P, s.ST, t, V.SC) if t <= 0 else cv2.remap(s.P[-1], *s.back(min(t, 120), V.SC), cv2.INTER_LINEAR), .05, .3); return np.float32(np.maximum(r * float(1 - V.ss(t, 30, 90)), s.fill(t)) * s.edge())
 
     def picture(s, t):
         so = s.solid(t); kf = float(V.ss(t, 30, 90)); big = lambda a: cv2.resize(a, (V.W1, V.H1), interpolation=cv2.INTER_CUBIC); z = s.near(s.S, s.ST, t, 1) if t <= 0 else cv2.remap(s.S[-1], *s.back(min(t, 120), 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=10)
