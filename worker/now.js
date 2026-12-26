@@ -22,6 +22,12 @@ export function nearby(P, lat, lon, now) {
   for (let i = 0; i < P.lat.length; i++) if (m - P.t[i] <= P.max_age && Math.abs(P.lat[i] - lat) < 12) out.push({ i, d: km(lat, lon, P.lat[i], P.lon[i]) });
   return out.sort((a, b) => a.d - b.d);
 }
+// what each station is worth at the place for one variable: {index: weight}, as errorAt's; for a value every hour, worked out once
+export function weightsAt(P, near, elev, k, has) {
+  const p = P.fits[k], s = near.filter((x) => has(x.i)).slice(0, P.near); if (!s.length) return [];
+  const A = s.map((a) => s.map((b) => cov(km(P.lat[a.i], P.lon[a.i], P.lat[b.i], P.lon[b.i]), Math.abs(P.elev[a.i] - P.elev[b.i]), 0, p) + (a === b ? p.n : 0))), w = solve(A, s.map((a) => cov(a.d, Math.abs(P.elev[a.i] - elev), 0, p)));
+  return s.map((a, i) => [a.i, w[i]]);
+}
 // the model's error at the place now for one variable, in its unit; null without stations
 export function errorAt(P, near, elev, now, k) {
   const p = P.fits[k], s = near.filter((x) => P[k][x.i] != null).slice(0, P.near), m = now / 60e3; if (!s.length) return null;

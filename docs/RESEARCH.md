@@ -3937,3 +3937,25 @@ the map draws ice only around an airport that reports it. Rain or snow at an air
 
 Alaska's own last report repeated: 1.07 now. The nearest airport's report away from one: 2.46, no better than the NBM. Dew point passes at every hour to 12 in both; wind in Alaska to 6 hours, in Hawaii only near an airport. Section 65 judged Hawaii's hours ahead by places away from stations alone: towns stand at stations. Built without a map of the
 model: the hours the Worker has are the NBM's, so the errors alone are sent (Alaska 9 KB, Hawaii 4 KB, for 1.4 MB). The highs and lows shape the model's curve first and the correction goes on top. Past 12 hours the correction fades over 6 more.
+
+## 69. Days 1 to 3 in Alaska and Hawaii: today's station error carried on, and a share of what MOS says beyond the NBM (2026-12-26): passes
+
+`research/outer/days.py`; settings `research/results/alaska_days.json`, `hawaii_days.json`. Issues at 03 and 15 UTC, leads 12 to 78 h every 6; development the 8th and 22nd of 2025 and 2026 (47 days), test, once, the 1st and 15th (48 days). Truth: airports' reports (Alaska 205, of them 141 with MOS; Hawaii 71 and 13). The NBM is what
+the site showed. Mean absolute error, deg F, on the test days, NBM / corrected:
+
+| | Alaska, at a station | Alaska, away (its own station hidden) | Hawaii, at a station | Hawaii, away |
+|---|---|---|---|---|
+| Temperature day 1 | 2.70 / 2.49 [-0.27, -0.15] | 2.70 / 2.60 [-0.13, -0.07] | 1.62 / 1.45 [-0.22, -0.11] | 1.62 / 1.59 [-0.05, -0.02] |
+| Day 2 | 2.91 / 2.79 [-0.16, -0.09] | 2.91 / 2.86 [-0.06, -0.02] | 1.62 / 1.51 [-0.15, -0.07] | 1.63 / 1.61 [-0.03, -0.00] |
+| Day 3 | 3.16 / 3.08 [-0.12, -0.05] | 3.17 / 3.13 [-0.06, -0.02] | 1.60 / 1.53 [-0.11, -0.03] | 1.61 / 1.59 [-0.04, -0.02] |
+| Highs, days 1 to 3 | 2.73 / 2.61 [-0.16, -0.08] | 2.73 / 2.68 [-0.08, -0.03] | 1.59 / 1.55 [-0.09, +0.01] | 1.59 / 1.59 |
+| Lows | 3.31 / 3.13 [-0.23, -0.13] | 3.31 / 3.24 [-0.10, -0.04] | 1.78 / 1.71 [-0.13, -0.01] | 1.78 / 1.77 |
+
+Dew point passes at stations on all three days in both, away from them in Alaska on all three and in Hawaii on day 1. Wind passes at stations (day 3 in Hawaii does not) and is unchanged elsewhere. The official forecast is worse than the NBM in both (day 1: 2.99 and 2.08) and adds at most 0.02 to the mix, so the lower 48's recipe
+(half official) is not used. MOS alone is worse than the NBM in Alaska (its share 0.2) and better in Hawaii (0.6).
+
+**The hours of the highs and lows.** The store writes them as 12 to 00 and 00 to 12 UTC. Against the reports the NBM's own high fits 7 AM to 7 PM local standard time (2.70) better than 3 AM to 3 PM (2.83), the low 7 PM to 7 AM (3.17) better than 3 PM to 3 AM (3.42); the hours in Alaska had steps at 3 AM and 3 PM from this. Alaska and Hawaii now
+use the local periods. The lower 48 keeps the UTC ones (right in the East; 4 AM to 4 PM on the Pacific coast): not looked at.
+
+Built: `pipeline/outer.py` (days13.yml, every 6 hours, one file of 38 KB, 14 s), `outerPart` in `worker/index.js`, `withOuter` in `worker/timeline.js`; the shares of today's error to 78 hours in `<area>_now.json`. Either part missing leaves the other. The scores are of the method on 6-hourly leads, the highs and lows with the correction at 3 PM and 6 AM.
+Left: a step can remain at 7 AM or 7 PM where a day's high and the night's low are at neighboring hours (`reach`, the same everywhere).

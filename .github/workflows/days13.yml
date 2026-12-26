@@ -69,6 +69,28 @@ jobs:
           fi
           python "$GITHUB_WORKSPACE/pipeline/manifest.py" days corr/days/latest.json      # its part of the manifest (docs/SYSTEM.md 10.5)
 
+  # Alaska's and Hawaii's days 1 to 3 (pipeline/outer.py; docs/RESEARCH.md section 69): what MOS says beyond the NBM at their stations, one small file, the manifest's part "outer". On its own, so it never holds up the others.
+  outer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements-corr.txt
+      - run: pip install -r pipeline/requirements-corr.txt
+      - name: Compute and publish (the manifest last)
+        run: |
+          set -e
+          if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; exit 0; fi
+          T="${{ inputs.at }}"; python pipeline/outer.py "$RUNNER_TEMP/outer" $([ -n "$T" ] && echo --at "$T")
+          cd "$RUNNER_TEMP/outer"; f=$(ls corr/days/outer/*.json)
+          aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --content-type application/json --cache-control "public, max-age=86400, immutable"
+          python "$GITHUB_WORKSPACE/pipeline/manifest.py" outer outer.json
+
   # The NBM's chances of precipitation (pipeline/pop.py): 1-, 6- and 12-hour windows for the timeline's hourly, day and night chances.
   # Independent of the day 1 to 3 forecast above. Issues older than 2 days are deleted.
   pop:

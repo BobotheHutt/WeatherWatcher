@@ -11,7 +11,7 @@
 //     each part and never mixes two builds. The answer is the radar run's meta.json with the satellite and snow entries and the manifest's
 //     id, time and issue times; /v1/meta.json is the same answer under its earlier name.
 
-import { nearby, errorAt } from './now.js';
+import { nearby, errorAt, weightsAt, km } from './now.js';
 import { build as buildTimeline } from './timeline.js';
 
 const GH_REPO = 'BobotheHutt/weatherwatcher';
@@ -374,6 +374,15 @@ export async function areaFile(lat, lon, P, now, ctx, trial = false) {
   const E = (trial ? [...REGIONS, ...TRIAL] : REGIONS).map((k) => P[k]).find((e) => e && e.now && lon > e.coords[0] && lat < e.coords[1] && lon < e.coords[2] && lat > e.coords[3]); if (!E || now - Date.parse(E.issue) > 45 * 60e3) return null;
   return cached(`rn/${E.now.path}`, async () => { const r = await fetch(`${DATA}/${E.now.path}`); if (!r.ok) throw new Error('area now ' + r.status); return [await r.json(), 3 * 3600]; }, ctx);
 }
+// days 1 to 3 there (pipeline/outer.py; RESEARCH 69): what MOS says beyond the NBM at the stations that have it, spread to the place, times its share: {t0, step, temp, dpt, wind (mph)} every 3 hours; null: none, or the file is over 14 hours old (two issues missed)
+export async function outerPart(lat, lon, elev, P, now, ctx, trial = false) {
+  const area = (trial ? [...REGIONS, ...TRIAL] : REGIONS).find((k) => { const e = P[k]; return e && e.coords && lon > e.coords[0] && lat < e.coords[1] && lon < e.coords[2] && lat > e.coords[3]; }), E = P.outer; if (!area || !E || now - Date.parse(E.issue) > 14 * H1) return null;
+  const F = await cached(`ou/${E.path}`, async () => { const r = await fetch(`${DATA}/${E.path}`); if (!r.ok) throw new Error('outer ' + r.status); return [await r.json(), 12 * 3600]; }, ctx), N = F.areas[area]; if (!N) return null;
+  const near = N.lat.map((_, i) => ({ i, d: km(lat, lon, N.lat[i], N.lon[i]) })).sort((a, b) => a.d - b.d); if (!near.length || near[0].d > 400) return null;
+  const el = elev ?? N.elev[near[0].i], out = { t0: Date.parse(F.first), step: F.step * H1 };
+  for (const k of ['temp', 'dpt', 'wind']) { const u = N.share[k] * (k === 'wind' ? KT_MPH : 1) / 10, W = new Map(); out[k] = N[k].map((row) => { const key = row.map((x) => x == null ? 0 : 1).join(''); if (!W.has(key)) W.set(key, weightsAt(N, near, el, k, (i) => row[i] != null)); return W.get(key).reduce((q, [i, w]) => q + w * row[i], 0) * u; }); }
+  return out;
+}
 export function areaNow(N, lat, lon, elev, now) {
   const near = N ? nearby(N, lat, lon, now) : []; if (!near.length || !N.share || near[0].d > 400) return null;
   const el = elev ?? N.elev[near[0].i], e = (k) => errorAt(N, near, el, now, k) ?? 0; return { t: now, n: near.filter((s) => s.d <= 100).length, err: { temp: e('temp'), dpt: e('dpt'), wind: e('wind') * KT_MPH }, at: N.at, share: N.share };
@@ -651,21 +660,22 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   const A = pic ? await areaFile(+la, +lo, P, now, ctx, trial).catch((e) => { console.error('area now', la, lo, String(e)); return null; }) : null, L = A || E;
   const more = L ? nearby(L, lat, lon, now).filter((x) => x.d <= 30 && /^[A-Z][A-Z0-9]{3}$/.test(L.id[x.i])).slice(0, 6).map((x) => ({ id: L.id[x.i], lat: L.lat[x.i], lon: L.lon[x.i], elev: L.elev[x.i] })) : [];
   let why = null;               // the store could not be read (not: it does not have the place)
-  const [store, obs, radar, est] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
+  const [store, obs, radar, est, outer] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
     radarOf(+la, +lo, P, ctx, pic, trial).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
-    Promise.resolve(areaNow(A, +la, +lo, fc.grid.elevation, now)).then((r) => r || nowPart(+la, +lo, fc.grid.elevation, E, now, ctx)).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
+    Promise.resolve(areaNow(A, +la, +lo, fc.grid.elevation, now)).then((r) => r || nowPart(+la, +lo, fc.grid.elevation, E, now, ctx)).catch((e) => { console.error('now part', la, lo, String(e)); return null; }),
+    pic ? outerPart(+la, +lo, fc.grid.elevation, P, now, ctx, trial).catch((e) => { console.error('outer', la, lo, String(e)); return null; }) : null]);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}${pic && !PICTURE ? '/pic' : ''}${trial ? '/2' : ''}`);
   if (why) {                    // the place's last timeline, when it is from the store and under an hour old, rather than other sources' numbers
     const hit = c ? await c.match(key).catch(() => null) : null, g = hit ? await hit.json().catch(() => null) : null;
     if (g && g.versions && g.versions.store && now - g.built < H1) return { ...g, stale: true, versions: { ...g.versions, why } };
   }
   let src;
-  if (store) src = { fc, store, obs, est, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+  if (store) src = { fc, store, obs, est, outer, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   else {
     const [ours, days, type, pop] = await Promise.all([oursPart(la, lo, P.corr, ctx).catch(() => null), daysPart(la, lo, P.days, ctx).catch(() => null),
       typePart(+la, +lo, P.type, ctx).catch(() => null), popPart(la, lo, P.pop, ctx).catch(() => null)]);
-    src = { fc, ours, days, obs, est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
+    src = { fc, ours, days, obs, est: est && est.err ? null : est, type, pop, radar, lat: +la, lon: +lo, manifest: { id: M.id, time: M.time, issues: issues(M) } };
   }
   src.words = true;                // light and heavy, hail, and thunder as an addition (level, nameOf in timeline.js); live for every page since 2026-12-26
   src.follows = true;              // "Coming up" after the radar's steps (comingUp in timeline.js); live for every page since 2026-12-26

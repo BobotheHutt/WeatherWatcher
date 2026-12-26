@@ -226,9 +226,9 @@ function withObs(out, src, now) {
   const r = src.obs && src.obs.obs, o = r && now - r.t <= OBS_MAX && r.temp != null ? r : null, e = src.est || null;
   const i = out.findIndex((h) => h.t <= now && now < h.t + H1);
   if ((!o && !e) || i < 0 || out[i].temp == null) return out;
-  if (e && e.err) {             // an area corrected by its own stations (areaNow): the model's error there on now and, by the share of it that is left, on the next 12 hours; then it fades out over 6 more; the gust moves with the wind, and now is the report's, as elsewhere
+  if (e && e.err) {             // an area corrected by its own stations (areaNow): the model's error there on now and, by the share of it that is left, on the hours after (to day 3); then it fades out over 6 more; the gust moves with the wind, and now is the report's, as elsewhere
     const x = (now - out[i].t) / H1, nx = out[i + 1], last = e.at.length - 1, share = (k, L) => { if (L >= e.at[last]) return e.share[k][last] * Math.max(0, 1 - (L - e.at[last]) / 6); let j = 0; while (e.at[j + 1] < L) j++; const f = Math.max(0, L - e.at[j]) / (e.at[j + 1] - e.at[j]); return e.share[k][j] * (1 - f) + e.share[k][j + 1] * f; };
-    for (let j = i; j < out.length && (out[j].t - now) / H1 < 18; j++) {
+    for (let j = i; j < out.length && (out[j].t - now) / H1 < e.at[last] + 6; j++) {
       const q = out[j], L = Math.max(0, (q.t - now) / H1); for (const k of ['temp', 'dpt', 'wind']) { if (q[k] == null) continue; const m = j === i && nx && nx[k] != null ? q[k] * (1 - x) + nx[k] * x : q[k], v = m + e.err[k] * share(k, L); if (k === 'temp') q.adj = v - q[k]; if (k === 'wind') { const w = Math.max(0, v); if (q.gust != null) q.gust += w - q.wind; q.wind = w; } else q[k] = v; }
       if (q.dpt != null && q.dpt > q.temp) q.dpt = q.temp; if (q.gust != null && q.wind != null && q.gust <= q.wind) q.gust = null;
     }
@@ -265,7 +265,18 @@ function hoursFromStore(src, now) {
     if (x.tcode) h.typeSrc = 'ours';
     out.push(h);
   }
-  return withObs(out, src, now);
+  return withOuter(withObs(out, src, now), src.outer, now);
+}
+// days 1 to 3 in Alaska and Hawaii: what MOS adds to the NBM there (src.outer, outerPart in index.js; RESEARCH 69), in full from 12 hours on, eased in from 9 and out over 6 after its last hour
+function withOuter(out, m, now) {
+  if (!m) return out; const n = m.temp.length - 1;
+  for (const q of out) {
+    const L = (q.t - now) / H1, x = (q.t - m.t0) / m.step, u = Math.min(1, Math.max(0, (L - 9) / 3)) * Math.max(0, 1 - Math.max(0, x - n) * m.step / (6 * H1)); if (!u) continue;
+    const y = Math.min(n, Math.max(0, x)), i = Math.min(n - 1, Math.floor(y)), at = (k) => u * (m[k][i] * (1 - y + i) + m[k][i + 1] * (y - i));
+    if (q.temp != null) { q.adj = (q.adj || 0) + at('temp'); q.temp += at('temp'); } if (q.dpt != null) q.dpt += at('dpt'); if (q.dpt != null && q.temp != null && q.dpt > q.temp) q.dpt = q.temp;
+    if (q.wind != null) { const w = Math.max(0, q.wind + at('wind')); if (q.gust != null) q.gust += w - q.wind; q.wind = w; if (q.gust != null && q.gust <= w) q.gust = null; }
+  }
+  return out;
 }
 // the stated highs and lows from the store: each the NWS period's value, or ours (half the NWS value plus the correction) where our period
 // holds its middle, as stated() does
@@ -353,6 +364,8 @@ export function build(src, now = Date.now()) {
     for (const h of hours) if (h.thunder > h.pop) h.thunder = h.pop;
   }
   const S = src.store ? statedFromStore(src, C) : stated(src, C), notes = [];
+  // Alaska and Hawaii: the periods are written as 12 to 00 and 00 to 12 UTC, there 3 AM to 3 PM; what is forecast is the high of 7 AM to 7 PM and the low of 7 PM to 8 AM, there as elsewhere (RESEARCH 69: by the reports 2.70 against 2.83 deg F). A period already under way starts before the hours here
+  if (src.store && ['ak', 'hi'].includes(src.store.area)) for (const [L, of, first] of [[S.hi, (h) => inHigh(h) ? C.day(h.t) : null, 7], [S.lo, (h) => lowK(C, h), 19]]) for (const s of L) { const w = hours.filter((h) => of(h) === s.k); if (w.length) { s.a = w[0].local === first ? w[0].t : w[0].t - 12 * H1; s.b = w[w.length - 1].t + H1; } }
   // the inputs of the shared steps below, as they are now (the check of the store compares them: worker/storecheck.mjs)
   if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
   const R = radarPart(hours, src.radar, now);
