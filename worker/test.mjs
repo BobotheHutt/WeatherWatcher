@@ -61,8 +61,8 @@ assert.equal(await dispatch({}), 'no token');
 assert.equal(await dispatch({ GH_TOKEN: 't' }), 204);
 const d = calls.at(-1); assert.match(d.url, /BobotheHutt\/weatherwatcher\/actions\/workflows\/nowcast\.yml\/dispatches$/);
 assert.equal(d.init.headers.Authorization, 'Bearer t'); assert.deepEqual(JSON.parse(d.init.body), { ref: 'main' });
-let waited; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
-assert.deepEqual(await waited, [204]);
+let waited; const waits = [], wait = { waitUntil: (p) => waits.push(p) }, jobs = () => calls.filter((c) => c.url.includes('/dispatches') && !c.url.includes('/alarm.yml/')), n1 = jobs().length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, wait);
+assert.deepEqual(await Promise.all(waits), [204]);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 5)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml']);   // a Monday
@@ -74,8 +74,8 @@ assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 20)), ['nowcast.yml', 'day
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 21, 20)), ['nowcast.yml', 'days13.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 9, 25)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 20)), ['nowcast.yml']);
-const n0 = calls.length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, { waitUntil: (p) => { waited = p; } });
-await waited; assert.match(calls.at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(calls.length - n0, 2);
+const n0 = jobs().length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, wait);
+await Promise.all(waits); assert.match(jobs().at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(jobs().length - n0, 2);
 
 // /v1/forecast: the timeline and the alerts, one line each; a failed part has "err"; a station report too old is skipped for the next station
 {

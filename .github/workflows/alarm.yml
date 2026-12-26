@@ -1,0 +1,29 @@
+name: Stale data alarm
+
+# Started by the Worker (worker/alarm.js) when something the site shows has stopped updating, at most once a day. It fails on purpose: that is what makes GitHub write to the owner. It changes nothing.
+run-name: 'Not updating: ${{ inputs.short }}'
+on:
+  workflow_dispatch:
+    inputs:
+      what: { description: 'What is late', required: true }
+      short: { description: 'The first of it, for the title', required: true }
+
+permissions: {}
+
+concurrency:
+  group: alarm
+  cancel-in-progress: false
+
+jobs:
+  alarm:
+    name: Stopped updating
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: What has stopped updating
+        env:
+          WHAT: ${{ inputs.what }}
+        run: |
+          printf '%s\n' "$WHAT" | tr ';' '\n' | sed 's/^ */- /' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Stopped updating::$(printf '%s' "$WHAT" | tr '\n' ' ')"
+          exit 1
