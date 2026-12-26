@@ -260,7 +260,7 @@ jobs:
           set -e
           n="${{ steps.make.outputs.made }}"; b=s3://ww-data/radar/region/hawaii; imm="public, max-age=86400, immutable"; q="--only-show-errors"
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/hawaii/$n" "$b/$n" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
-          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/hawaii/$n/index.json" "$b/$n/index.json" $q --content-type application/json --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/hawaii/$n" "$b/$n" --recursive --exclude '*' --include '*.json' $q --content-type application/json --cache-control "$imm"
           python pipeline/manifest.py hawaii "$RUNNER_TEMP/hawaii/entry.json"
           old=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S)
           for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
