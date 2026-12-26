@@ -3878,3 +3878,21 @@ Dew point at an airport with its report known: even (0.92 / 0.90). `now_files` i
 **Audit (the same day), development days.** Large misses fall too: temperature over 5 deg F 9.4% (nearest airport) / 6.6% (NBM) / 5.3% (built), over 10 deg F 1.22 / 0.46 / 0.36%; dew point over 10 deg F 2.99 / 2.17 / 1.48%. Two stations were bad: Wheeler AFB's gauge (WAFH1) stands still on one reading, and Keamuku (KKUH1) reads 16 deg F too warm for its
 listed place at 3,978 m, which must be wrong; both are out (the scores do not change), Keamuku from the rain gauges too, and five that never report. A sensor on one reading for 18 hours is not used: in 13,280 station days that finds WAFH1 (66), KAHH1 (4) and one day elsewhere. A report stamped over 10 minutes ahead is left out. **Tried and left out:**
 dropping a station that disagrees with the others by over 8, 10 or 12 deg F: at stations the error rises from 0.97 to 1.05, 1.01 and 0.99, for the differences between Hawaii's places are real.
+
+## 66. Alaska: what sees its rain and snow (2026-12-26): airports, HRRR-Alaska, the NBM and the radars together pass on held-out days, with and without a radar near
+
+`research/alaska/see.py`. Truth: precipitation in the report nearest the hour at the 164 airports that ever report any (rain or snow falling, not an amount). Only what was out at the hour: the radars to 2 minutes before, HRRR-Alaska (a run every 3 hours, archived, out in 65 minutes at most), the NBM of 2 hours before, the other airports' last
+reports (weighted by distance, 40, 120 and 300 km; a place is never told its own). Boosted trees in which more of anything never lowers the chance. Development: the 8th and 22nd of 2025 and 2026 (48 days, 158,732 reports). **The test, once: the 1st and 15th (48 days, 157,944).** Brier scores; the NBM's hourly chance is refitted to the same truth, so this is
+its best case:
+
+| | NBM | NBM + HRRR | and the airports | and the radars |
+|---|---|---|---|---|
+| Now, to 120 km of a radar | 0.0969 | 0.0939 | 0.0794 | 0.0711 [-0.0329, -0.0199] |
+| Now, 120 to 230 km | 0.1165 | 0.1103 | 0.0978 | 0.0951 [-0.0284, -0.0150] |
+| Now, beyond | 0.1421 | 0.1333 | 0.1183 | 0.1178 [-0.0327, -0.0168] |
+| +1 h | 0.1218 | 0.1158 | 0.1027 | 0.1006 [-0.0273, -0.0159] |
+| +2, +3 h | 0.1216 | 0.1148 | 0.1046 | 0.1034 [-0.0242, -0.0129] |
+| +4, +6 h | 0.1226 | 0.1133 | 0.1072 | 0.1069 [-0.0214, -0.0108] |
+
+Now at 40%, NBM / all: near a radar CSI 0.40 / 0.56, POD 0.51 / 0.74, FAR 0.34 / 0.30, bias 0.76 / 1.07; beyond the radars 0.33 / 0.44, 0.40 / 0.58, 0.34 / 0.35, 0.61 / 0.90. Precipitation fell at 22% of the reports. Radar alone, now (development, AUC): 0.83 within 120 km, 0.67 to 230, none beyond (0.51).
+Not known: how it does far from any airport (every place tested is one, and has others about as far as airports are apart); rain against snow, and how hard; FSS is not given, the truth being points.
