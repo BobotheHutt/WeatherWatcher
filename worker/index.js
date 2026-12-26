@@ -655,7 +655,7 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   const [store, obs, radar, est] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
     radarOf(+la, +lo, P, ctx, pic).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
-    (words ? regionNow(+la, +lo, fc.grid.elevation, P, now, ctx).catch((e) => { console.error('area now', la, lo, String(e)); return null; }) : Promise.resolve(null)).then((r) => r || nowPart(+la, +lo, fc.grid.elevation, E, now, ctx)).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
+    (pic ? regionNow(+la, +lo, fc.grid.elevation, P, now, ctx).catch((e) => { console.error('area now', la, lo, String(e)); return null; }) : Promise.resolve(null)).then((r) => r || nowPart(+la, +lo, fc.grid.elevation, E, now, ctx)).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}${pic && !PICTURE ? '/pic' : ''}${words ? '/2' : ''}`);
   if (why) {                    // the place's last timeline, when it is from the store and under an hour old, rather than other sources' numbers
     const hit = c ? await c.match(key).catch(() => null) : null, g = hit ? await hit.json().catch(() => null) : null;

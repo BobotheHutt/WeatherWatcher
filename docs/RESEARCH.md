@@ -3873,7 +3873,7 @@ scored on the 13th and 28th: 2.51 / 2.09):
 | dew point | 1.24 | | 1.15 [-0.12, -0.06] |
 | wind at an airport | 2.11 | | 1.83 [-0.36, -0.21] |
 
-Dew point at an airport with its report known: even (0.92 / 0.90). `now_files` in `pipeline/region.py`, `regionNow` in `worker/index.js`; on `/radar-test/` until the owner has judged it. The hours after now fade back to the forecast as in the lower 48.
+Dew point at an airport with its report known: even (0.92 / 0.90). `now_files` in `pipeline/region.py`, `regionNow` in `worker/index.js`; live by the owner's word, 2026-12-26. The hours after now fade back to the forecast as in the lower 48.
 
 **Audit (the same day), development days.** Large misses fall too: temperature over 5 deg F 9.4% (nearest airport) / 6.6% (NBM) / 5.3% (built), over 10 deg F 1.22 / 0.46 / 0.36%; dew point over 10 deg F 2.99 / 2.17 / 1.48%. Two stations were bad: Wheeler AFB's gauge (WAFH1) stands still on one reading, and Keamuku (KKUH1) reads 16 deg F too warm for its
 listed place at 3,978 m, which must be wrong; both are out (the scores do not change), Keamuku from the rain gauges too, and five that never report. A sensor on one reading for 18 hours is not used: in 13,280 station days that finds WAFH1 (66), KAHH1 (4) and one day elsewhere. A report stamped over 10 minutes ahead is left out. **Tried and left out:**
