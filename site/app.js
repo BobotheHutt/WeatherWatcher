@@ -2269,9 +2269,14 @@ function refreshDue(back) {
   if (map && AL.on && age(AL.at) >= 2 * MIN) alLoad();
   if (age(R.verAt) >= 60 * MIN) checkVersion();
 }
+// the parts the forecast of the place is made from: in an area beside the lower 48 that area's map, elsewhere the lower 48's; so a place does not ask again for another's update
+function partsHere() {
+  const l = S.loc, A = l && Object.entries((S.meta && S.meta.regions) || {}).find(([, { coords: [w, n, e, s] }]) => l.lon > w && l.lon < e && l.lat > s && l.lat < n);
+  return ['corr', 'days', 'type', 'pop', 'store', ...(A ? [A[0]] : ['radar', ...(VID.query ? ['field'] : [])])];
+}
 function partsMoved() {
   const a = S.meta && S.meta.manifest && S.meta.manifest.issues, b = P.tl && P.tl.versions && P.tl.versions.issues;
-  return !!a && ['corr', 'days', 'type', 'pop', 'radar', 'store', ...(VID.query ? ['field'] : []), ...(VID.parts || [])].some((k) => (a[k] || null) !== ((b && b[k]) || null));
+  return !!a && partsHere().some((k) => (a[k] || null) !== ((b && b[k]) || null));
 }
 // the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
 async function checkVersion() {

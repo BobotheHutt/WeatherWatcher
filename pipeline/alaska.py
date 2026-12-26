@@ -81,8 +81,8 @@ class Alaska(G.Area):
         s.C = [s.at_(s.C6, m + 30) for m in s.hours_()]      # the hours' chance: what the map shows in the middle of each
 
     def hours_file(s, path, base):                            # as Hawaii's, and after the five chances the share of snow in each hour (percent), so the hours name what the map draws
-        o = super().hours_file(path, base); g = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_LINEAR); C = [g(c) for c in s.C]; S = [g(np.clip((s.at_(s.sn, m + 30) - .35) / .3, 0, 1)) for m in s.hours_()]
-        np.rint(100 * np.stack(C + S, -1)).clip(0, 100).astype(np.uint8).tofile(path); o['hours'].update(width=V.W, height=V.H, n=len(C), snow=True); return o
+        o = super().hours_file(path, base); S = [np.clip((s.at_(s.sn, m + 30) - .35) / .3, 0, 1) for m in s.hours_()]
+        np.rint(100 * np.stack(s.C + S, -1)).clip(0, 100).astype(np.uint8).tofile(path); o['hours'].update(width=s.gw, height=s.gh, n=len(s.C), snow=True); return o      # on the chance's own grid
 
     def extra(s, p, f):                                       # a radar product near the moment, on our cells; zeros where there is none
         try:

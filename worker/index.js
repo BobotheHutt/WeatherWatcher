@@ -112,8 +112,8 @@ async function manifestMeta(url, ctx) {
   if (M.parts.field) { const { issue, base, index, rev } = M.parts.field; out.field = { issue, base, index, rev }; }      // the new radar's picture (pipeline/radarfield.py)
   // the areas beside the lower 48 (pipeline/region.py), each a piece of the same map, while it is no more than half an hour behind the radar
   const beside = REGIONS.filter((k) => M.parts[k] && Date.parse(R.issue) - Date.parse(M.parts[k].issue) <= 30 * 60e3);
-  if (beside.length) out.regions = Object.fromEntries(beside.map((k) => { const { issue, base, index, coords } = M.parts[k]; return [k, { issue, base, index, coords }]; }));
-  const trial = TRIAL.filter((k) => M.parts[k] && Date.parse(R.issue) - Date.parse(M.parts[k].issue) <= 30 * 60e3); if (trial.length) out.trial = Object.fromEntries(trial.map((k) => { const { issue, base, index, coords } = M.parts[k]; return [k, { issue, base, index, coords }]; }));
+  if (beside.length) out.regions = Object.fromEntries(beside.map((k) => { const { issue, base, index, coords, lite } = M.parts[k]; return [k, { issue, base, index, coords, lite }]; }));
+  const trial = TRIAL.filter((k) => M.parts[k] && Date.parse(R.issue) - Date.parse(M.parts[k].issue) <= 30 * 60e3); if (trial.length) out.trial = Object.fromEntries(trial.map((k) => { const { issue, base, index, coords, lite } = M.parts[k]; return [k, { issue, base, index, coords, lite }]; }));
   const pinned = asked && asked === M.id;
   return reply(JSON.stringify(out), 'application/json', pinned ? 'public, max-age=86400, immutable' : 'public, max-age=10');
 }

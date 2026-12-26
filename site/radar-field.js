@@ -22,13 +22,13 @@ class Run {
   get at() { return this.where || (this.where = frame(this.I.coords)); }      // the map's own script may still be loading when the run is read
   async read() {
     const r = await fetch(`${DATA}/${this.v.index}`); if (!r.ok) throw new Error('radar ' + r.status); this.I = await r.json(); this.I.issued = this.v.issue; for (let i = 0; i <= this.I.n0; i++) this.sharp[i] = this.sharpTo[i] = 0;
-    await this.load('soft'); this.ready = true; again(0); if (PHONE) { await this.alone; if (this.gone || this.mute) return; this.uploads.push(() => G.sharpen(this)); } this.fine();
+    await this.load('soft'); this.ready = true; again(0); if (PHONE) { await this.alone; if (this.gone || this.mute) return; this.uploads.push(() => G.sharpen(this)); } if (!this.v.light) this.fine();
   }
   async fine() {                // the 1 km detail; without it (after three tries) the run is drawn as it is
     for (let k = 0; k < 3 && !this.gone; k++) { try { await this.load('sharp'); return; } catch (e) { console.warn('radar detail', e); await new Promise((ok) => setTimeout(ok, 4000)); } } this.dull = true;
   }
   async load(name) {
-    const I = this.I, r = await fetch(`${DATA}/${this.v.base}${name}.bin`, { signal: AbortSignal.timeout(120e3) }); if (!r.ok) throw new Error('radar ' + r.status); const parts = Object.entries(I[name]).sort((a, b) => a[1][0] - b[1][0]), n = parts.reduce((s, x) => s + x[1][1], 0), buf = new Uint8Array(n), rd = r.body.getReader(), jobs = [], gate = []; let have = 0, k = 0, busy = 0; const turn = async (f) => { if (busy >= OPEN[name]) await new Promise((ok) => gate.push(ok)); else busy++; try { return await f(); } finally { if (gate.length) gate.shift()(); else busy--; } };
+    const I = this.I, r = await fetch(`${DATA}/${this.v.base}${(I.files && I.files[name]) || name + '.bin'}`, { signal: AbortSignal.timeout(120e3) }); if (!r.ok) throw new Error('radar ' + r.status); const parts = Object.entries(I[name]).sort((a, b) => a[1][0] - b[1][0]), n = parts.reduce((s, x) => s + x[1][1], 0), buf = new Uint8Array(n), rd = r.body.getReader(), jobs = [], gate = []; let have = 0, k = 0, busy = 0; const turn = async (f) => { if (busy >= OPEN[name]) await new Promise((ok) => gate.push(ok)); else busy++; try { return await f(); } finally { if (gate.length) gate.shift()(); else busy--; } };
     for (;;) { const { done, value } = await rd.read(); if (this.gone) { rd.cancel().catch(() => {}); throw new Error('dropped'); } if (value) { buf.set(value.subarray(0, Math.max(0, n - have)), have); have += value.length; }
       while (k < parts.length && parts[k][1][0] + parts[k][1][1] <= have) { const [id, [o, l]] = parts[k++]; const job = () => this.open(id, buf.slice(o, o + l)).then((f) => new Promise((ok) => { this.uploads.push(...(Array.isArray(f) ? f.slice(0, -1) : []), () => { (Array.isArray(f) ? f[f.length - 1] : f)(); ok(); }); again(0); })); jobs.push(PHONE ? turn(job) : job()); } if (done) break; }
     if (k < parts.length) throw new Error('radar short'); await Promise.all(jobs);
@@ -63,14 +63,21 @@ class Run {
 const frame = (c) => { const M = maplibregl.MercatorCoordinate, a = M.fromLngLat([c[0], c[1]]), b = M.fromLngLat([c[2], c[3]]); return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y }; };
 // an area beside the lower 48: its run, and the newer one that takes its place, both drawn for a moment as the lower 48's are
 class Area {
-  constructor(e) { Object.assign(this, { e, run: null, next: null, old: null, fadeAt: 0, retry: 0 }); }
+  constructor(e) { Object.assign(this, { e, run: null, next: null, old: null, fadeAt: 0, retry: 0, left: 0 }); }
   drop() { for (const R of [this.run, this.next, this.old]) if (R) R.drop(); this.run = this.next = this.old = null; }
-  seen() { const b = map.getBounds(), [w, n, e, s] = this.e.coords; return b.getWest() < e && b.getEast() > w && b.getSouth() < n && b.getNorth() > s; }
+  // in view: what is looked at, half of it or more, or a twelfth of the screen. A corner of it at the edge of the whole country's view is not: nothing of it is loaded or drawn, so it costs the lower 48 nothing
+  seen() {
+    const b = map.getBounds(), [w, n, e, s] = this.e.coords, y = (a) => Math.log(Math.tan(Math.PI / 4 + clamp(a, -85, 85) * Math.PI / 360)), X = Math.min(e, b.getEast()) - Math.max(w, b.getWest()), Y = y(Math.min(n, b.getNorth())) - y(Math.max(s, b.getSouth()));
+    return X > 0 && Y > 0 && (this.held() || X * Y >= 0.5 * (e - w) * (y(n) - y(s)) || X * Y >= (b.getEast() - b.getWest()) * (y(b.getNorth()) - y(b.getSouth())) / 12);
+  }
   held() { const c = map.getCenter(), [w, n, e, s] = this.e.coords; return c.lng > w && c.lng < e && c.lat > s && c.lat < n; }      // the middle of the view is in it: it is what is looked at
+  // what is asked for: the whole of it when it is what is looked at or near by, else its light one (pipeline/region.py light), a quarter of the size, which is all a wide view can show
+  pick() { const e = this.e; return e.lite && !this.held() && map.getZoom() < 4.6 ? { issue: e.issue, light: true, ...e.lite } : e; }
   step(now) {                   // -> what to draw of it: runs, each with its share
-    if (!this.run && !this.seen()) return []; const v = this.e, R = this.next || this.run;
+    if (!this.seen()) { this.left = this.left || now; if (this.run && now - this.left > (PHONE ? 0 : 60e3)) this.drop(); } else this.left = 0;      // out of view it is let go: at once on a phone, which holds little, elsewhere after a minute
+    if (!this.run && !this.seen()) return []; const v = this.pick(), R = this.next || this.run;
     // at the edge of the view it waits for the lower 48, whole and sharp, so it never slows that down
-    if (this.seen() && (this.held() || J.sharp.every((x) => x === 1) && !J.uploads.length && !NEW) && !this.next && now > this.retry && (!this.run || Date.parse(v.issue) > Date.parse(this.run.v.issue))) { const N = this.next = new Run(v, true); if (PHONE) N.go(); N.done.catch((x) => { if (this.next === N) this.next = null; N.drop(); this.retry = performance.now() + 15e3; console.warn('radar area', x); }); }
+    if (this.seen() && (this.held() || J.sharp.every((x) => x === 1) && !J.uploads.length && !NEW) && !this.next && now > this.retry && (!this.run || Date.parse(v.issue) > Date.parse(this.run.v.issue) || (this.run.v.light && !v.light))) { const N = this.next = new Run(v, true); if (PHONE) N.go(); N.done.catch((x) => { if (this.next === N) this.next = null; N.drop(); this.retry = performance.now() + 15e3; console.warn('radar area', x); }); }
     for (const q of [this.run, this.next]) if (q && q.I) q.up(2);
     if (this.next && this.next.ready && !this.next.uploads.length) { if (this.old) this.old.drop(); this.old = this.run; this.run = this.next; this.next = null; this.fadeAt = now; }
     if (!this.run) return []; const f = clamp((now - this.fadeAt) / FADE, 0, 1); if (f >= 1 && this.old) { this.old.drop(); this.old = null; } this.busy = f < 1 || !!R && !!R.uploads.length;
@@ -146,7 +153,8 @@ function setup(gl) {
   const bind = (n, k, target, t) => { gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(target, t); gl.uniform1i(n, k); }, flat = () => { gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.SCISSOR_TEST); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0); };
   const A2 = gl.TEXTURE_2D_ARRAY, D3 = gl.TEXTURE_3D, D2 = gl.TEXTURE_2D, lt = tex(D2, gl.LINEAR), setLut = () => { plain(); gl.bindTexture(D2, lt); gl.texImage2D(D2, 0, gl.RGBA, 512, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); };
   const slot = (w, h) => { const o = { w, h, f: gl.createFramebuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); ['d', 'e'].forEach((k, i) => { o[k] = tex(D2, gl.LINEAR); gl.texStorage2D(D2, 1, gl.RGBA8, w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, D2, o[k], 0); }); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); return o; }, drop = (o) => { if (o) { gl.deleteFramebuffer(o.f); gl.deleteTexture(o.d); gl.deleteTexture(o.e); } };
-  const POOL = [], take = (w, h) => { const i = POOL.findIndex((o) => o.w === w && o.h === h); return i < 0 ? slot(w, h) : POOL.splice(i, 1)[0]; }, give = (o) => { if (o) { POOL.push(o); if (POOL.length > 2) drop(POOL.shift()); } }, reset = (R) => { R.Q.splice(0).forEach(give); give(R.NX); R.NX = null; };
+  const POOL = [], take = (w, h) => { const i = POOL.findIndex((o) => o.w === w && o.h === h); return i < 0 ? slot(w, h) : POOL.splice(i, 1)[0]; }, give = (o) => { if (!o) return; POOL.push(o); const same = POOL.filter((q) => q.w === o.w && q.h === o.h), x = same.length > 2 ? same[0] : POOL.length > 5 ? POOL[0] : null; if (x) { POOL.splice(POOL.indexOf(x), 1); drop(x); } },      // two of a size are kept, so an area's do not push out the lower 48's
+    reset = (R) => { R.Q.splice(0).forEach(give); give(R.NX); R.NX = null; };
   const arr = (f, w, h, k, filter = gl.LINEAR) => { const t = tex(A2, filter); gl.texStorage3D(A2, 1, f, w, h, k); return t; };
   const sharpen = (R) => { const I = R.I; for (const n of ['S', 'P']) if (R.X[n]) gl.deleteTexture(R.X[n]); R.X.S = arr(gl.R8, ...I.atlas, I.n0 + 1); R.X.P = arr(gl.RG8UI, ...I.table, I.n0 + 1, gl.NEAREST); };      // room for the 1 km detail
   const soften = (R) => { for (const n of ['S', 'P']) if (R.X[n]) gl.deleteTexture(R.X[n]); R.X.S = arr(gl.R8, 1, 1, 1, gl.NEAREST); R.X.P = arr(gl.RG8UI, 1, 1, 1, gl.NEAREST); };                                         // the 1 km detail let go
@@ -189,10 +197,15 @@ function setup(gl) {
       const { w: cw, h: ch, of, box } = area(Rs), w = Math.max(16, Math.round(cw * detail)), h = Math.max(16, Math.round(ch * detail)), z = map.getZoom(); O.box = box; flat();
       if (O.w !== w || O.h !== h) { if (O.t) gl.deleteTexture(O.t); O.t = tex(D2, gl.LINEAR); gl.texStorage2D(D2, 1, gl.RGBA8, O.w = w, O.h = h); gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, D2, O.t, 0); } gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.clear(gl.COLOR_BUFFER_BIT);
       for (const [R, share] of Rs) {
-        const V = of(R), f = Math.min(1, 2 * V[2] / w), w2 = Math.max(16, Math.ceil(w * f)), h2 = Math.max(16, Math.ceil(h * f)); if (R.area && (V[0] > R.I.size[0] || V[1] > R.I.size[1] || V[0] + V[2] < 0 || V[1] + V[3] < 0)) continue;
+        let V = of(R), pw = w, ph = h, px = 0, py = 0;
+        if (R.area) {             // an area beside the lower 48 works on the piece of the screen it is on (to 32 points), not on all of it: a corner in view costs a corner
+          const [sx, sy] = R.I.size, g = 32, lo = (a) => Math.floor(clamp(a, 0, 1e6) / g) * g, hi = (a, m) => Math.min(m, Math.ceil(a / g) * g), X0 = lo(-V[0] / V[2] * w), X1 = hi((sx - V[0]) / V[2] * w, w), Y0 = lo(-V[1] / V[3] * h), Y1 = hi((sy - V[1]) / V[3] * h, h); if (X1 <= X0 || Y1 <= Y0) continue;
+          V = [V[0] + X0 / w * V[2], V[1] + Y0 / h * V[3], (X1 - X0) / w * V[2], (Y1 - Y0) / h * V[3]]; pw = X1 - X0; ph = Y1 - Y0; px = X0; py = h - Y1;
+        }
+        const f = Math.min(1, 2 * V[2] / pw), w2 = Math.max(16, Math.ceil(pw * f)), h2 = Math.max(16, Math.ceil(ph * f));
         const t = vt(S.T, R), end = R.I.t[R.I.t.length - 1]; if (!R.SC || R.SC.w !== w2 || R.SC.h !== h2) { drop(R.SC); R.SC = slot(w2, h2); }
-        const going = S.playing && t < end - 1e-6, parts = 6; if (!going) reset(R); if (!going || !slide(R, t, V, w2, h2, w, clamp(0.03 * S.speed * clamp(pace, 8, 50) * (parts + 1), 1.5, 14), parts)) values(R, t, V, R.SC.f, w2, h2, w);
-        const c = P2.u; gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.viewport(0, 0, w, h); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P2.p); bind(c.u_d, 0, D2, R.SC.d); bind(c.u_e, 1, D2, R.SC.e); bind(c.u_l, 2, D2, lt); gl.uniform2f(c.u_c, Math.max(1, V[2] / w) / V[2], Math.max(1, V[3] / h) / V[3]);
+        const going = S.playing && t < end - 1e-6, parts = 6; if (!going) reset(R); if (!going || !slide(R, t, V, w2, h2, pw, clamp(0.03 * S.speed * clamp(pace, 8, 50) * (parts + 1), 1.5, 14), parts)) values(R, t, V, R.SC.f, w2, h2, pw);
+        const c = P2.u; gl.bindFramebuffer(gl.FRAMEBUFFER, O.f); gl.viewport(px, py, pw, ph); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P2.p); bind(c.u_d, 0, D2, R.SC.d); bind(c.u_e, 1, D2, R.SC.e); bind(c.u_l, 2, D2, lt); gl.uniform2f(c.u_c, Math.max(1, V[2] / pw) / V[2], Math.max(1, V[3] / ph) / V[3]);
         gl.uniform1f(c.u_k, t <= 0 ? 0.11 : 0.11 - 0.06 * Math.min(1, t / 30)); gl.uniform1f(c.u_z, z); gl.uniform1f(c.u_soft, clamp((z - 6.6) / 1.6, 0, 1)); gl.uniform1f(c.u_a, share); squares(R, c, V, t, t);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, gl.canvas.width, gl.canvas.height); gl.activeTexture(gl.TEXTURE0); },
@@ -222,7 +235,7 @@ function together(gl) { G.wipe(); G.put(G.L.under); if (mid) mid(gl, mat); else 
 
 // ---- what app.js calls
 return {
-  pal, can, query: '&pic=1', parts: ['hawaii', 'alaska'], get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
+  pal, can, query: '&pic=1', get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
   // the version of the site's data to show: the newest, with the times and the motion of the radar run its picture is of, so that the map's clock and every view that follows it stay on one run
   async manifest() {
     const get = async (m) => { const r = await fetch(`${API}/v1/manifest${m ? '?m=' + m : ''}`); if (!r.ok) throw new Error('meta ' + r.status); return r.json(); }, M = await get(), F = M.field; if (!F) { if (!J) { bad = 'The radar is not available right now. Try again in a few minutes.'; notice(''); } return M; }
@@ -263,7 +276,7 @@ return {
   // hour, the picture at the middle of the same 1 km cell. "Possible" where it is less likely than not
   at(lat, lon) {
     if (!can() || bad || !drawn) return ''; let R = J, c = G.cell(lat, lon); if (!c) for (const a of AREAS.values()) if (a.run && a.run.X && (c = G.cell(lat, lon, a.run))) { R = a.run; break; } if (!c) return ''; const t = vt(S.T, R), s = Math.round(t / 5), say = (st, k, z, hail) => { const lv = LEVEL_DBZ[k === 'snow' ? 'snow' : 'rain'], w = `${z >= lv[1] ? 'heavy' : z >= lv[0] ? 'moderate' : 'light'} ${k === 'ice' ? 'freezing rain or sleet' : k}${hail && z >= 40 && k === 'rain' ? ' with hail' : ''}`; return st === 0 ? 'dry' : st === 1 ? 'possible ' + w : w; };
-    const b = Math.abs(t - s * 5) < 0.5 && s >= 0 && s <= 24 ? R.byte(...c, s) : null, g = G.read(...c, b == null ? t : s * 5, R), hail = g[4] > 0.25; if (b === 255) return ''; if (b != null) return say(b >> 4 & 3, ['rain', 'snow', 'ice'][b >> 6], (b & 15) * 5, hail);
+    const b = !R.v.light && Math.abs(t - s * 5) < 0.5 && s >= 0 && s <= 24 ? R.byte(...c, s) : null, g = G.read(...c, b == null ? t : s * 5, R), hail = g[4] > 0.25; if (b === 255) return ''; if (b != null) return say(b >> 4 & 3, ['rain', 'snow', 'ice'][b >> 6], (b & 15) * 5, hail);
     const u = clamp(t / 30, 0, 1), even = 0.47 + 0.46 * u * u * (3 - 2 * u); return say(g[1] < 0.1 ? 0 : g[1] < even ? 1 : 2, g[3] > 0.5 ? 'ice' : g[2] > 0.5 ? 'snow' : 'rain', g[0] * 75, hail);
   },
   arrows(list) { if (list === ARROWS) return; ARROWS = list; if (map && S.mapReady) this.show(); },      // the places of the motion arrows, or null

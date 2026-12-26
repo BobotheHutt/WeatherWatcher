@@ -199,6 +199,20 @@ class Area(V.Run):
         no = np.zeros((V.H, V.W), np.float32); return V.Picture(z.astype(np.float32), so, no, no, None)
 
 
+class Light(V.Run):
+    """the same run at a quarter of the size, for a page that has the area at the edge of a wide view: what it can show there, at a tenth of the weight. The moments of the full one, made smaller, on a frame of whole blocks of 32"""
+    def __init__(s, R, T): s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO
+    def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None)
+    def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
+    def picture(s, t): return s.P[t]
+
+
+def light(R, A, issued, out, stamp, base, lap):               # -> the manifest's part "lite"
+    end = R.TT[-1]; L = Light(R, [*range(-60, 1, 6), *(t for t in F.KEPT if t < end - 9), end]); w, h = (-(-n // 128) * 32 for n in A['size']); z = A.get('zoom', 1) * 4; c = Grid({**A, 'size': (w, h), 'zoom': z}).coords; F.use(w, h); L.fit(); tmp = os.path.join(out, 'lite'); st, ix, _ = F.write(L, issued, tmp, base, c, lambda: np.ones((V.H1, V.W1), bool), lap); d = os.path.join(out, stamp)
+    for n in ('soft.bin', 'sharp.bin'): os.replace(os.path.join(tmp, st, n), os.path.join(d, 'lite_' + n))
+    ix['files'] = {'soft': 'lite_soft.bin', 'sharp': 'lite_sharp.bin'}; json.dump(ix, open(os.path.join(d, 'lite.json'), 'w'), separators=(',', ':')); return {'lite': {'base': ix['base'], 'index': ix['base'] + 'lite.json', 'coords': c}}
+
+
 def ok(u):
     try: http(u, (0, 9)); return True
     except Exception: return False
@@ -213,7 +227,7 @@ def main():
     base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, R.covered, lap); S = json.load(open(a.gauges)) if a.gauges else {}
     try: now = now_files(A, S['met'], R.t0, os.path.join(a.out, stamp), ix['base'], S.get('same', {})) if S.get('met') else {}
     except Exception as e: now = {}; print('now: none', type(e).__name__, str(e)[:120])      # the words then take the nearest report, as before
-    hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
+    hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now, **(light(R, A, issued, a.out, stamp, base, lap) if a.area == 'alaska' else {})}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
 
 
 if __name__ == '__main__': main()
