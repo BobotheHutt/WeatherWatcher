@@ -14,7 +14,7 @@ let calls = [], latestId = ID1;
 globalThis.fetch = async (url, init) => {
   url = String(url); calls.push({ url, init });
   if (url.includes('/dispatches')) return new Response(null, { status: 204 });
-  if (url.endsWith('/manifest/latest.json')) return Response.json(MF[latestId]);
+  if (url.split('?')[0].endsWith('/manifest/latest.json')) return Response.json(MF[latestId]);
   const v = url.match(/\/manifest\/v\/(.+)\.json$/); if (v) return MF[v[1]] ? Response.json(MF[v[1]]) : new Response('x', { status: 404 });
   if (url.endsWith('/meta.json')) return Response.json({ issued: url.includes('222238') ? RADAR1.issue : RADAR2.issue, frames: [], sat: 'stale', uses: {} });
   if (url.includes('missing')) return new Response('x', { status: 404 });
@@ -61,8 +61,8 @@ assert.equal(await dispatch({}), 'no token');
 assert.equal(await dispatch({ GH_TOKEN: 't' }), 204);
 const d = calls.at(-1); assert.match(d.url, /BobotheHutt\/weatherwatcher\/actions\/workflows\/nowcast\.yml\/dispatches$/);
 assert.equal(d.init.headers.Authorization, 'Bearer t'); assert.deepEqual(JSON.parse(d.init.body), { ref: 'main' });
-let waited; const waits = [], wait = { waitUntil: (p) => waits.push(p) }, jobs = () => calls.filter((c) => c.url.includes('/dispatches') && !c.url.includes('/alarm.yml/')), n1 = jobs().length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, wait);
-assert.deepEqual(await Promise.all(waits), [204]);
+const waits = [], wait = { waitUntil: (p) => waits.push(p) }, jobs = () => calls.filter((c) => c.url.includes('/dispatches') && !c.url.includes('/alarm.yml/')); await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, wait);
+await Promise.all(waits); assert.deepEqual(await waits[0], [204]); assert.equal(waits.length, 2);      // the jobs, and the alarm's look on its own
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 5)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml']);   // a Monday
@@ -262,7 +262,7 @@ assert.equal(metarText(null, []), null);
   const prev = globalThis.fetch;
   globalThis.fetch = async (url, o) => {
     url = String(url);
-    if (url.endsWith('/manifest/latest.json')) return Response.json({ id: '20261203222500123-radar', time: issue, parts: { radar: { issue, soon: L } } });
+    if (url.split('?')[0].endsWith('/manifest/latest.json')) return Response.json({ id: '20261203222500123-radar', time: issue, parts: { radar: { issue, soon: L } } });
     if (url.endsWith('/' + file)) { const [a, b] = o.headers.Range.slice(6).split('-').map(Number); return new Response(blob.subarray(a, b + 1), { status: 206 }); }
     return prev(url, o);
   };

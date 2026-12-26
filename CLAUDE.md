@@ -11,6 +11,9 @@ Reading every document at the start fills the session's context before the work 
   redesign of how the site looks.
 - Do not change the site's look or layout (buttons, sections, layers, wording, layout) unless the owner asks, even when a document says
   to. Ask first, with a picture.
+- **Never remove anything without asking first.** That is code, files, data fields, pages, features, checks and old or "unused" leftovers. Before asking, list exactly what would go and everything that uses it, found by searching the whole repository
+  (pipeline, worker, site, workflows, checks), not from memory. "Nothing uses it" is said only after that search. Replacing something with its new version is part of the work, but say what the old one was and what else used it. (The owner, 2026-12-26: a field called unused was
+  taken out on 2026-12-23, and the snow forecast maps stood still for three days.)
 - Weather is a gray area: chances and degrees, not yes-or-no cutoffs. Smoothing and motion on the map stay.
 - A test result that undercuts an owner decision goes back to the owner, stated plainly with what visitors would see.
 - A fix for something failing on the live site goes to main once the owner has said to make it.

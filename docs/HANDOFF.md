@@ -15,6 +15,9 @@ stops Alaska's map. Known and older: the stated highs and lows of the NBM are ta
 **Clouds and snow of the three areas (RESEARCH 72): live by the owner's word.** Still missing there: our own cloud forecast over water, snow on the ground and past snowfall in Hawaii, ski areas in Alaska, town pages in Puerto Rico, and NOAA's own rain chance after 5 hours and amounts. HRRR, GFS, ACIS and SNOTEL are to be named among the
 sources (About page, the map's credit line).
 
+**The alarm for data that stops updating (the owner, 2026-12-26):** `worker/alarm.js`, looked at by the Worker's 5-minute timer; late data starts `.github/workflows/alarm.yml`, which fails on purpose so that GitHub writes to the owner, at most once a day in all. A new part of the manifest needs its limit in `LIMIT` there. Not watched: the daily scoring
+(it ran out of its 60 minutes on 2026-12-24 and twice on 2026-12-26, not looked into), the weekly training, the station list and ski areas.
+
 **The snow forecast maps stood still from 2026-12-23 19 UTC to 2026-12-26** for everyone: `snowmap.py` read a field ('base') taken out of the store's meta that day. Fixed; a forecast over 7 hours old is no longer named, and says so in the log.
 
 **Weather is done the same way for every place (the owner, 2026-12-26).** A new place gets the correction by stations, now and the hours ahead, with everything else the lower 48 has. What each has: temperature, humidity and wind now and the hours ahead by stations: Alaska and Hawaii built (RESEARCH 65, 68: `station_errors`, `areaNow`,
