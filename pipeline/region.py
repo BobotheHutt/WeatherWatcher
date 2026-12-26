@@ -16,9 +16,9 @@ The weights are pipeline/region.json. NOAA's RRFS (2.5 km, every hour) is not us
 import argparse, concurrent.futures as cf, datetime as dt, gzip, json, os, re, sys, time, urllib.request
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import radarmap as V, radarfield as F, gauges
+import radarmap as V, radarfield as F, gauges, hail
 
-AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (2272, 2112), 'zoom': 2, 'nbm': 'ak'},      # zoom 2: half the pixels a degree, since a degree is half as wide there (about 1.1 km a pixel at 62 N); pipeline/alaska.py
+AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (2272, 2112), 'zoom': 2, 'nbm': 'ak', 'arrows': (1.92, .96)},      # zoom 2: half the pixels a degree, since a degree is half as wide there (about 1.1 km a pixel at 62 N); pipeline/alaska.py
          'puertorico': {'mrms': 'CARIB', 'west': -69.1, 'north': 20.0, 'size': (544, 416), 'nbm': 'pr'},      # with the Virgin Islands; its north edge is the lower 48's south edge
          'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
 MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
@@ -99,7 +99,7 @@ def station_errors(A, area, met, sites, t0, out, base, same={}):
 
 class Area(V.Run):
     def __init__(s, A, at=None, models=True, rain=None):                  # models: False, the radar's part alone (research/hawaii/accuracy.py)
-        s.G, s.grid = None, Grid(A); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
+        s.G, s.grid, s.every = None, Grid(A), A.get('arrows', (.48, .48)); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
         now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); Z, FL = [{dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for d in {now.date(), (now - dt.timedelta(minutes=80)).date()} for k in re.findall(r'<Key>([^<]+)</Key>', http(f'{MRMS}?list-type=2&max-keys=1000&prefix={A["mrms"]}/{p}/{d:%Y%m%d}/').decode())} for p in ('MergedReflectivityQCComposite_00.50', 'PrecipFlag_00.00')]
         s.t0 = max(t for t in Z if t <= now); mins = lambda t: (t - s.t0).total_seconds() / 60; use = [t for t in sorted(Z) if -66 <= mins(t) <= 0][::-1][::2][::-1]; assert (now - s.t0).total_seconds() < 1800 and len(use) >= 8, 'no radar'
         flag = lambda t: FL[min(FL, key=lambda u: abs(u - t))]
@@ -107,11 +107,31 @@ class Area(V.Run):
         s.ST = np.array([mins(t) for t in use]); s.S, s.P = [], []
         for a, b in raw:                                      # the reflectivity at 1 km (10 where dry), and the share of each 2 km cell where something falls
             z, _, _ = g.mrms(a, True); s.cov = z > -998; s.S.append(np.where(z >= 10, z, 10).astype(np.float32)); f, v, on = g.mrms(b, False); wet = on(cv2.blur((v > 0).astype(np.float32), (3, 3))); s.P.append(cv2.resize(wet.clip(0, 1), (V.W, V.H), interpolation=cv2.INTER_AREA))
+        try: s.HL = s.hail_(A, use) if hail.ON else None
+        except Exception as e: s.HL = None; print('hail: none', type(e).__name__, str(e)[:80])      # the map is then without it
         s.models, s.past, s.C = models, bool(at), None
         if models: s.model_(A)
         s.motion_(); s.seen = cv2.GaussianBlur(cv2.resize(s.cov.astype(np.float32), (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), 6); s.seen = np.where(s.seen > .999, 1, s.seen).astype(np.float32); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
 
         if rain: s.rain_(gauges.Around(rain, s.t0))
+
+    def hail_(s, A, use):                                     # for each scan, where hail is drawn (pipeline/hail.py), at 4 km
+        K = hail.newest(http, MRMS, A['mrms'], use); n = max(1, round(hail.AROUND * s.km)); o = []; box = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * n + 1, 2 * n + 1))
+        with cf.ThreadPoolExecutor(8) as ex: B = list(ex.map(lambda t: http(MRMS + K[t]) if t in K else None, use))
+        for b in B: v = np.zeros((V.H, V.W), np.float32) if b is None else (lambda z: cv2.dilate(np.float32(z >= hail.SIZE), np.ones((3, 3), np.uint8)))(s.grid.mrms(b, True)[0]); v = v if v.shape == (V.H, V.W) else cv2.resize(v, (V.W, V.H), interpolation=cv2.INTER_AREA); o.append(cv2.dilate(np.float32(v > .02), box))
+        return o if any(x.any() for x in o) else None
+
+    def hail(s, t):                                           # at minute t: carried along with the storm, gone with it by 2 hours
+        if s.HL is None: return None
+        o = s.near(s.HL, s.ST, t, V.SC) if t <= 0 else cv2.remap(s.HL[-1], *s.back(min(t, 120), V.SC), cv2.INTER_LINEAR) * np.float32(1 - V.ss(t, 60, 120)); return np.float32(np.clip(o, 0, 1))
+
+    def arrows(s):                                            # where the page draws the motion arrows: as the lower 48's (pipeline/nowcast.py motion_vectors, every 0.96 degrees), where there is an echo of 25 dBZ around; as far apart as suits the size of the area (A['arrows']: degrees of longitude and latitude)
+        g = s.grid; z = s.S[-1]; o = []; dx, dy = s.every
+        for la in np.arange(np.floor(g.lat.min() / dy) * dy, g.lat.max(), dy):
+            for lo in np.arange(np.floor(g.lon.min() / dx) * dx, g.lon.max(), dx):
+                y, x = np.abs(g.lat - la) <= dy / 2, np.abs(g.lon - lo) <= dx / 2
+                if y.any() and x.any() and z[np.ix_(y, x)].max() >= 25: o.append([round(float(lo), 2), round(float(la), 2)])
+        return o
 
     def covered(s): return s.cov                              # where the words may read the picture
     def hours_(s): h = s.t0.replace(minute=0, second=0) + dt.timedelta(hours=1); return [((h + dt.timedelta(hours=k)) - s.t0).total_seconds() / 60 for k in range(5)]
@@ -199,14 +219,14 @@ class Area(V.Run):
         def around(km): b = lambda a: cv2.GaussianBlur(cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), km * s.km); q = b(m); return big(np.where(q > 2e-4, b(z * m) / np.maximum(q, 1e-6), 18.))      # the strength of the showers around
         if t > 0: z = np.where((z <= 12) & (big(so) > .02), around(8.) * .85, z)      # drawn, but the newest scan has nothing just there: weaker than what is around it
         if kf > 0: z = (1 - kf) * z + kf * np.where(big(so) > .02, around(30.) * .85, 10)      # past 2 hours no single shower is drawn
-        no = np.zeros((V.H, V.W), np.float32); return V.Picture(z.astype(np.float32), so, no, no, None)
+        no = np.zeros((V.H, V.W), np.float32); return V.Picture(z.astype(np.float32), so, no, no, s.hail(t))
 
 
 class Light(V.Run):
     """the same run at a quarter of the size, for a page that has the area at the edge of a wide view: what it can show there, at a tenth of the weight. The moments of the full one, made smaller, on a frame of whole blocks of 32"""
-    def __init__(s, R, T): s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO
-    def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None)
-    def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
+    def __init__(s, R, T): s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
+    def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None if p.hail is None else f(p.hail))
+    def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None if p.hail is None else pad(p.hail, V.H, V.W, 0)) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
     def picture(s, t): return s.P[t]
 
 

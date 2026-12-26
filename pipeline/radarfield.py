@@ -179,7 +179,7 @@ def write(R, issued, out, base, coords, covered, lap):
     with cf.ThreadPoolExecutor(3) as ex: g = [1.] * (n0 + 1) + list(ex.map(detail, T[n0 + 1:]))
     C = curves(T, K, L, O, g, D, R.MO); lap('detail and strengths'); stamp = issued[:19].replace('-', '').replace(':', '').replace('T', ''); d = os.path.join(out, stamp); os.makedirs(d, exist_ok=True)
     sm = lambda b: cv2.resize(b, (MW, MH), interpolation=cv2.INTER_AREA); mt, dm = list(range(-60, end + 1, 12)), list(range(0, end + 1, 12)); q16 = lambda b, s: np.clip(np.rint(b * s), -32767, 32767).astype('<i2')
-    ix = {'issued': issued, 'base': f'{base}{stamp}/', 't': T, 'n0': n0, 'g': g, 'curve': C, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'mt': [mt[0], 12, len(mt)], 'dt': [0, 12, len(dm)], 'wet': [LW // 8, LH // 8], 'coords': coords, 'soft': {}, 'sharp': {}}
+    ix = {'issued': issued, 'base': f'{base}{stamp}/', 't': T, 'n0': n0, 'g': g, 'curve': C, 'size': [W1, H1], 'low': [LW, LH], 'types': [YW, YH], 'motion': [MW, MH], 'mt': [mt[0], 12, len(mt)], 'dt': [0, 12, len(dm)], 'wet': [LW // 8, LH // 8], 'coords': coords, 'soft': {}, 'sharp': {}, **({'arrows': R.arrows()} if hasattr(R, 'arrows') else {})}
     def put(name, parts):
         o = 0
         with open(os.path.join(d, name + '.bin'), 'wb') as f:

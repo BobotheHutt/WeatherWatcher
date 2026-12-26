@@ -3976,3 +3976,20 @@ H+2 and 3 0.0618 / 0.0524; H+4 and 5 0.0614 / 0.0530 [-0.0107, -0.0063]. At 30%:
 Days 1 to 3 at a station: 1.47 / 1.41, 1.48 / 1.42, 1.50 / 1.46; wind 2.78 / 2.37, 2.94 / 2.47, 3.28 / 2.86 kt; lows 1.46 / 1.40; highs no better (1.18 / 1.19 [-0.01, +0.04]); away from one unchanged. MOS is at six places.
 
 Built: area `puertorico` in `pipeline/region.py` (80 KB a run, 30 s), `gauges.py --area`, `puertorico_*.json`, `outer.py`, the job in `nowcast.yml`; live 2026-12-26 by the owner's word.
+
+## 71. How often NOAA's hail signal is right (2026-12-26): the one the map uses, 7%; the expected hail size at 1 inch, 56%
+
+`research/hail/right.py`. Truth: hail reported to the Weather Service (IEM, every report of 2025 and 2026) within 25 km of a city's middle in the hour, 15 minutes before to 20 after; the signals within 15 km of it. 45 cities of the lower 48, April to August, 18 to 06 UTC: 24 days, then 50 others fixed before any score; both agree (6 and 7%). Together
+74 afternoons and evenings, 117 city hours with hail reported. 95% intervals over days:
+
+| Signal | City hours | Hail reported | Of the reported hours it has |
+|---|---|---|---|
+| Precipitation flag 7: the map's magenta and the words' "hail" now | 1,381 | 7% [5, 9] | 80% |
+| MESH, the largest size expected, 12 mm or more | 351 | 19% [13, 25] | 57% |
+| 19 mm | 129 | 34% [22, 46] | 38% |
+| 25 mm (1 inch) | 59 | 56% [38, 71] | 28% |
+| 32 mm | 29 | 72% [50, 88] | 18% |
+
+Hail can fall unreported, so the shares are the least it can be. Puerto Rico (every fourth day of two years, 7 towns): flag 734 hours, 1% reported; 12 mm 36 hours, 14%. Hawaii (140 days, 4 towns): flag 37 hours, none; no report at all. Alaska (124 summer days, 4 towns): flag 21 hours, 14%; 12 mm 4 hours, 2 of them: too few to give it a cutoff of its own.
+
+Proposed for every place alike: magenta and "with Hail" from 25 mm, "possibly hail" from 12. It would show much less hail and miss more of what falls. Built for the three areas (`pipeline/hail.py`, off); the lower 48 not yet, the owner's decision.
