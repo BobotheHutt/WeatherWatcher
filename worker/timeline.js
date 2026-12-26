@@ -745,7 +745,7 @@ export function check(T) {
     else {
       if (x.a !== sp[0].t) bad.push('next: the spell does not start at the first likely hour');
       if (x.b !== (e < 0 ? null : rest[e].t)) bad.push('next: the spell does not end at the first hour below 30%');
-      if (x.word !== typeWord(typeShares(sp), Math.max(0, ...sp.map((h) => h.thunder || 0)) >= 30)) bad.push('next: the word is not that of its hours');
+      if (x.word !== nameOf(summarize(sp, true, null, T.words))) bad.push('next: the word is not that of its hours');
     }
   } else if (x && !x.single) bad.push('next: a spell without a likely hour');
   else if (x && x.single) {

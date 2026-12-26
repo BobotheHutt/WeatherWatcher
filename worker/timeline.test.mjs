@@ -286,6 +286,9 @@ for (const f of process.argv.slice(2)) {
   assert.deepEqual(say((i) => i < 3 ? [45] : [0]), ['Heavy Rain', 'Heavy rain ending in about 15 minutes.']); assert.deepEqual(say((i) => i < 6 ? [i < 2 ? 25 : 45, i >= 2] : [0]), ['Light Rain', 'Light rain, possibly hail, ending in about 30 minutes.']);
   assert.equal(say((i) => i > 3 && i < 9 ? [45, true] : [0])[1], 'Rain, possibly hail, likely to start in about 20 minutes.'); assert.equal(say((i) => i < 3 ? [45, true] : [0], false)[0], 'Heavy Rain');
   const T = at((i) => i < 3 ? [45, true] : [0]); T.now.word = 'Heavy Rain'; assert.ok(check(T).some((x) => x.includes('the map has hail'))); assert.equal(T.hours.find((h) => h.wet).word, 'Heavy Rain');
+  // a place without a radar part (Alaska, Puerto Rico): the words of "Coming up" pass their check, rain or snow, light to heavy (2026-12-26: they did not, and no test had such a place)
+  for (const [mm, c] of [[0.5, 5], [2.54, 5], [30, 5], [2.54, -10], [30, -10]]) { const f = fc(); f.grid.quantitativePrecipitation = block([[0, 12, 0], [12, 12, mm], [24, 48, 0]]); if (c < 0) { f.grid.snowfallAmount = block([[0, 12, 0], [12, 12, mm * 10], [24, 48, 0]]); f.grid.weather = block([[0, 12, []], [12, 12, [{ coverage: 'likely', weather: 'snow', intensity: 'light' }]], [24, 48, []]]); }
+    const T = build({ fc: f, words: true, follows: true }, NOW); assert.deepEqual(T.checks, [], JSON.stringify(T.next)); assert.ok(T.next && !T.next.single); }
   let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let q = 0; q < 1500; q++) { let z = 0; const zs = Array.from({ length: 25 }, () => { if (rnd() < 0.3) z = rnd() < 0.4 ? 0 : 15 + 5 * Math.floor(rnd() * 9); return z; }); say((i) => [zs[i], zs[i] >= 40 && rnd() < 0.5]); }
 }
