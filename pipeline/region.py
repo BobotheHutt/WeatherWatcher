@@ -70,7 +70,7 @@ def message(get, url, rx, idx=None):
 
 
 NOWFIT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hawaii_now.json')))
-def now_files(A, met, t0, out, base):
+def now_files(A, met, t0, out, base, same={}):
     """temperature, dew point and wind at this moment, for the Worker (worker/index.js regionNow; RESEARCH 65): now.bin, the NBM on its own grid (tenths, int16) for 5 hours from the one before this, the run of two hours before so it covers every report; now.json,
     the stations' errors against it as pipeline/now.py writes them. Wind takes the airports alone, which count only close by. -> the manifest's part "now" (its path)"""
     import pygrib; g0 = t0.replace(minute=0, second=0, microsecond=0); H = [g0 + dt.timedelta(hours=k) for k in range(-1, 4)]; S = gauges.STATIONS; get = lambda q, h: f'{NBM}/blend.{q:%Y%m%d}/{q:%H}/core/blend.t{q:%H}z.core.f{int((h - q).total_seconds() // 3600):03d}.{A["nbm"]}.grib2'
@@ -84,7 +84,8 @@ def now_files(A, met, t0, out, base):
     la, lo = m.latlons(); lo = np.where(lo > 180, lo - 360, lo); my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); ny, nx = la.shape; x0, dx, y0, dy = lo[0, 0], (lo[0, -1] - lo[0, 0]) / (nx - 1), my(la[0, 0]), (my(la[-1, 0]) - my(la[0, 0])) / (ny - 1); Z = np.stack(Z).reshape(5, 3, ny, nx)
     if m.gridType != 'mercator' or np.abs(my(la[:, 0]) - y0 - dy * np.arange(ny)).max() > 1e-4: raise RuntimeError('the NBM grid is not the one expected')
     j0, j1 = (int((v - x0) / dx) for v in A['land'][:2]); k0, k1 = sorted(int((my(v) - y0) / dy) for v in A['land'][2:]); Z = Z[:, :, k0:k1 + 2, j0:j1 + 2]; x0, y0, ny, nx = x0 + j0 * dx, y0 + k0 * dy, *Z.shape[2:]      # the islands alone
-    np.rint(Z * 10).clip(-32000, 32000).astype('<i2').transpose(2, 3, 1, 0).tofile(os.path.join(out, 'now.bin')); first = gauges.minute(H[0]); ids = sorted(i for i in met if i in S and 0 <= gauges.minute(t0) + 5 - met[i][0] <= 95); o = {k: [] for k in ('temp', 'dpt', 'wind')}
+    np.rint(Z * 10).clip(-32000, 32000).astype('<i2').transpose(2, 3, 1, 0).tofile(os.path.join(out, 'now.bin')); first = gauges.minute(H[0]); ids = sorted(i for i in met if i in S and 0 <= gauges.minute(t0) + 5 - met[i][0] <= 95 and not (i in same and met[i][0] - same[i][1] >= gauges.STUCK))      # not a sensor on one reading for 18 hours: it is stuck
+    o = {k: [] for k in ('temp', 'dpt', 'wind')}
     for i in ids:
         x, y = (S[i][0] - x0) / dx, (my(S[i][1]) - y0) / dy; j, k = int(x), int(y); fx, fy = x - j, y - k; c = Z[:, :, k:k + 2, j:j + 2]; c = (c[..., 0, 0] * (1 - fx) + c[..., 0, 1] * fx) * (1 - fy) + (c[..., 1, 0] * (1 - fx) + c[..., 1, 1] * fx) * fy; u = min(max((met[i][0] - first) / 60, 0), 3.999); n = int(u); b = c[n] * (1 - u + n) + c[n + 1] * (u - n)
         for v, (nm, lim) in enumerate((('temp', 20), ('dpt', 20), ('wind', 25))): e = None if met[i][v + 1] is None or nm == 'wind' and S[i][3] != 'asos' else met[i][v + 1] - b[v]; o[nm].append(None if e is None or abs(e) > lim else int(round(e * 10)))
@@ -205,7 +206,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); R = Area(A, a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M'), rain=json.load(open(a.gauges)) if a.gauges else None); lap('radar and models read')
     if R.t0.isoformat() + 'Z' == a.have: print('already made:', a.have); return
     base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, lambda: R.cov, lap); S = json.load(open(a.gauges)) if a.gauges else {}
-    try: now = now_files(A, S['met'], R.t0, os.path.join(a.out, stamp), ix['base']) if S.get('met') else {}
+    try: now = now_files(A, S['met'], R.t0, os.path.join(a.out, stamp), ix['base'], S.get('same', {})) if S.get('met') else {}
     except Exception as e: now = {}; print('now: none', type(e).__name__, str(e)[:120])      # the words then take the nearest report, as before
     hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
 

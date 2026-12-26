@@ -5,11 +5,11 @@
 
 NOAA's feed of the river and mountain gauges (HADS: the running total, PC, every 15 minutes to an hour) and the airports' hourly reports (aviationweather.gov). An hour is the change of the total over it. The state is kept, so a feed that is down
 loses only its own hours: the hours known stay, and an hour nobody knows counts as not known (region.py), never as dry. STATE: {"end": the last hour, "st": {id: [lon, lat, one character an hour, oldest first: 0 dry, 1 wet, - not known]},
-"now": {id: [minute of its newest report, 1 when 0.01 in or more fell in the hour to it]}, "wx": {airport: [[minute of a report, 1 when it reports rain], ...] of the last 3 hours}}, minutes since 1970; "met": {station: [minute of its newest report, temperature and dew point in deg F, wind in kt]} (hawaii_stations.json, RESEARCH 65)"""
+"now": {id: [minute of its newest report, 1 when 0.01 in or more fell in the hour to it]}, "wx": {airport: [[minute of a report, 1 when it reports rain], ...] of the last 3 hours}}, minutes since 1970; "met": {station: [minute of its newest report, temperature and dew point in deg F, wind in kt]} (hawaii_stations.json, RESEARCH 65), "same": {station: [temperature, since when it has read just that]}. A report stamped over 10 minutes ahead is a wrong clock and is left out"""
 import argparse, bisect, collections, datetime as dt, json, os, re, sys, time, urllib.request
 import numpy as np
 HADS, METAR, SITES = 'https://hads.ncep.noaa.gov/nexhads2/servlet/DecodedData?sinceday={}&hsa=nil&state=HI&nesdis_ids=nil&of=1', 'https://aviationweather.gov/api/data/metar?ids={}&format=json&hours=26', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gauges.json')
-KEEP = 744; HOUR = dt.timedelta(hours=1); F = '%Y-%m-%d %H'
+KEEP, STUCK = 744, 18 * 60; HOUR = dt.timedelta(hours=1); F = '%Y-%m-%d %H'
 
 
 def get(u):
@@ -27,13 +27,17 @@ STATIONS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)
 def dew(t, rh): c = (t - 32) / 1.8; g = np.log(min(max(rh, 1), 100) / 100) + 17.625 * c / (243.04 + c); return 243.04 * g / (17.625 - g) * 1.8 + 32
 
 
+def ahead(t): return t > dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) + dt.timedelta(minutes=10)
+
+
 def weather(text, met):                                       # the gauges that report temperature (TA), humidity (XR) and wind (US, mph): the newest of each -> met
     P = collections.defaultdict(dict)
     for l in text.splitlines():
         q = l.split('|')
         if len(q) < 5 or q[2] not in ('TA', 'XR', 'US') or q[1] not in STATIONS: continue
-        try: P[q[1]].setdefault(minute(dt.datetime.strptime(q[3], '%Y-%m-%d %H:%M')), {})[q[2]] = float(q[4])
+        try: t, x = dt.datetime.strptime(q[3], '%Y-%m-%d %H:%M'), float(q[4])
         except ValueError: continue
+        if not ahead(t): P[q[1]].setdefault(minute(t), {})[q[2]] = x
     for i, r in P.items():
         T = [t for t, x in r.items() if 10 <= x.get('TA', -99) <= 110]
         if T: t = max(T); x = r[t]; h, w = x.get('XR', -1), x.get('US', -1); met[i] = [t, x['TA'], round(float(dew(x['TA'], h)), 1) if 2 <= h <= 101 else None, round(w * .868976, 1) if 0 <= w <= 100 else None]
@@ -46,7 +50,7 @@ def totals(text, last=None):                                             # HADS 
         if len(q) < 5 or q[2] != 'PC': continue
         try: v = float(q[4]); t = dt.datetime.strptime(q[3], '%Y-%m-%d %H:%M')
         except ValueError: continue
-        if v >= 0: P[q[1]][t] = v
+        if v >= 0 and not ahead(t): P[q[1]][t] = v
     for i, r in P.items():
         T = sorted(r); at = {}; k = bisect.bisect_right(T, T[-1] - dt.timedelta(minutes=58)) - 1
         if last is not None and k >= 0 and T[-1] - T[k] <= dt.timedelta(minutes=80) and -.001 <= r[T[-1]] - r[T[k]] <= 5: last[i] = [minute(T[-1]), int(r[T[-1]] - r[T[k]] >= .009)]
@@ -61,6 +65,7 @@ def airports(text, wx=None, met=None):                                          
     o = collections.defaultdict(dict)
     for m in json.loads(text):
         t = dt.datetime.fromisoformat(str(m['reportTime'])[:19].replace('Z', '')) if 'obsTime' not in m else dt.datetime.fromtimestamp(m['obsTime'], dt.timezone.utc).replace(tzinfo=None)
+        if ahead(t): continue
         if met is not None and m.get('temp') is not None and m['icaoId'] in STATIONS and minute(t) >= met.get(m['icaoId'], [0])[0]: f = lambda c: None if c is None else round(float(c) * 1.8 + 32, 1); w = m.get('wspd'); met[m['icaoId']] = [minute(t), f(m['temp']), f(m.get('dewp')), None if w is None else float(w)]
         if wx is not None: wx.setdefault(m['icaoId'], []).append([minute(t), int(bool(RAIN.search(m.get('wxString') or '')))])
         if t.minute >= 50: o[m['icaoId']][t.replace(minute=0, second=0)] = float(m.get('precip') or 0) if str(m.get('precip')).upper() != 'T' else 0.
@@ -75,7 +80,8 @@ def update(S, sites, days=-6):
     old, e0, st = (S or {}).get('st', {}), dt.datetime.strptime(S['end'], F) if S else end, {}
     for i, p in sites.items():
         a = dict(zip((e0 - HOUR * k for k in range(KEEP - 1, -1, -1)), old[i][2])) if i in old else {}; a.update({h: '1' if v >= .01 else '0' for h, v in new.get(i, {}).items()}); st[i] = [*p, ''.join(a.get(end - HOUR * k, '-') for k in range(KEEP - 1, -1, -1))]
-    wx = {i: sorted(q for q in v if minute(now) - q[0] <= 180) for i, v in (wx or (S or {}).get('wx', {})).items()}; return {'end': end.strftime(F), 'st': st, 'now': {i: v for i, v in last.items() if i in sites and minute(now) - v[0] <= 180}, 'wx': {i: v for i, v in wx.items() if v}, 'met': {i: v for i, v in met.items() if i in STATIONS and minute(now) - v[0] <= 180}}
+    same = {i: [v[1], (S or {}).get('same', {}).get(i, [None, 0])[1] if (S or {}).get('same', {}).get(i, [None])[0] == v[1] else v[0]] for i, v in met.items()}
+    wx = {i: sorted(q for q in v if minute(now) - q[0] <= 180) for i, v in (wx or (S or {}).get('wx', {})).items()}; return {'end': end.strftime(F), 'st': st, 'now': {i: v for i, v in last.items() if i in sites and minute(now) - v[0] <= 180}, 'wx': {i: v for i, v in wx.items() if v}, 'met': {i: v for i, v in met.items() if i in STATIONS and minute(now) - v[0] <= 180}, 'same': {i: v for i, v in same.items() if i in STATIONS}}
 
 
 class Around:
