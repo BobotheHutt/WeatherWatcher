@@ -22,7 +22,7 @@ name: Nowcast
 #              store version: the store's snowfall with the radar part); snow/index.json and the entry ("snow") last
 #   cleanup    after the radar job: deletes the radar files and manifest versions past their time
 #   field      after the radar job: the radar as one moving picture and the place forecast read from it (pipeline/radarfield.py) to radar/field/: what the map draws and the words read; a failure leaves the last
-#   hawaii     the radar of Hawaii as a piece of the same map (pipeline/region.py), to radar/region/hawaii/ (kept three hours) and the entry "hawaii"; on its own, so it never holds the rest up. Only /radar-test/ draws it so far
+#   hawaii     the radar of Hawaii as a piece of the same map (pipeline/region.py, with the rain gauges, pipeline/gauges.py), to radar/region/hawaii/ (kept three hours) and the entry "hawaii"; on its own, so it never holds the rest up. Only /radar-test/ draws it so far
 #   mapcheck   only when the map after 2 hours disagreed with the hours (pipeline/fieldcheck.py): fails, so the run shows as failed
 on:
   schedule:
@@ -250,7 +250,10 @@ jobs:
         run: |
           set -e
           have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - --only-show-errors | python -c "import json,sys; print((json.load(sys.stdin)['parts'].get('hawaii') or {}).get('issue') or '')" || true)
-          python pipeline/region.py hawaii "$RUNNER_TEMP/hawaii" --have "$have"
+          # the rain gauges: their last 31 days, kept in the bucket, with what the feeds have now. Without them the map is made of the radar and the models
+          g="$RUNNER_TEMP/gauges.json"; s=s3://ww-data/radar/region/hawaii/gauges.json; aws s3 cp --endpoint-url "$R2" "$s" "$g" --only-show-errors || rm -f "$g"
+          if python pipeline/gauges.py "$g"; then aws s3 cp --endpoint-url "$R2" "$g" "$s" --only-show-errors --content-type application/json --cache-control no-cache || true; else rm -f "$g"; fi
+          python pipeline/region.py hawaii "$RUNNER_TEMP/hawaii" --have "$have" $([ -s "$g" ] && echo --gauges "$g")
       - name: Upload it, name it in the manifest, and delete the sets past their time
         if: steps.make.outputs.made != ''
         run: |
