@@ -315,6 +315,9 @@ that is enforced, how day values are defined, and how the site gets there withou
 - **Words.** Headlines and sentences are generated from the timeline with a fixed vocabulary: the chance words follow the NWS terms
   (slight chance 20%, chance 30 to 50%, likely 60 to 70%, then no qualifier); the type words come from the type chances; intensity from
   the rate. Our words never come from a source's text.
+  **How hard, hail and thunder (the owner's list, 2026-12-26; `level`, `nameOf` and `nowAndSoon` in `worker/timeline.js`; on `/radar-test/` until judged):** what falls and how hard first, the hazard added after it. Light and heavy by the page's
+  own cutoffs, moderate has no word. Thunder is added to snow and ice ("Snow and Thunderstorms") and never hides them. "with Hail" only for now, where the map draws hail; for the minutes to come, or by strong radar alone, "possibly hail". How often
+  NOAA's hail signal is right has not been tested (the owner: later).
 
 ### 10.4 Every build checks itself before it publishes
 
