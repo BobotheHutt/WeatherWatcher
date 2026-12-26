@@ -76,11 +76,9 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
     <li><b>Snow on the ground:</b> our map was closer to measured depths than the daily national analysis it starts from, most of all after new snow.</li>
     <li><b>Radar forecast, first 2 hours:</b> about as good as pysteps, a respected open-source forecasting system.</li>
     <li><b>The map from 2 to 6 hours:</b> closer to what radar and stations recorded than our previous version, with far fewer false alarms.</li>
-    <li><b>Hawaii's chance of rain:</b> closer to what rain gauges measured than NOAA's National Blend of Models, for each of the next 5 hours.</li>
-    <li><b>Alaska's rain and snow:</b> closer to what airports reported than NOAA's National Blend of Models, now and for the next 6 hours.</li>
   </ul>
 
-  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 20 features</span></h2></summary>
+  <details class="sec" id="inside-box"><summary><h2>What's inside <span class="cnt">&middot; 21 features</span></h2></summary>
   <div class="fx-grid">
 
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🌡️</span><span class="fx-name">Current conditions</span><span class="fx-short">What it is like outside right now</span><span class="fx-dots" aria-hidden="true"><i class="ok"></i></span></summary>
@@ -193,6 +191,11 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p>Search for any place in the United States or use your location. Keep up to five favorites, and your last five other places are remembered too. Double-click anywhere on the map for the weather at that spot.</p>
       <p>Choose US or metric units and a light, dark or automatic theme. On the map, choose precipitation, clouds or snow, and add satellite imagery, motion arrows or color-vision-safe radar colors. Every page has its own address, so you can share exactly what you see.</p>
     </details>
+
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🗺️</span><span class="fx-name">Outer states</span><span class="fx-short">How Alaska and Hawaii did in testing</span><span class="fx-dots" aria-hidden="true"><i class="exp"></i></span></summary>
+      <p><b>Hawaii's chance of rain:</b> closer to what rain gauges measured than NOAA's National Blend of Models, for each of the next 5 hours.</p>
+      <p><b>Alaska's rain and snow:</b> closer to what airports reported than NOAA's National Blend of Models, now and for the next 6 hours.</p>
+      <div class="fx-tags"><span class="fx-tag exp">experimental</span></div></details>
 
   </div>
 
