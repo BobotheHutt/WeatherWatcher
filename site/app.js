@@ -2271,7 +2271,7 @@ function refreshDue(back) {
 }
 function partsMoved() {
   const a = S.meta && S.meta.manifest && S.meta.manifest.issues, b = P.tl && P.tl.versions && P.tl.versions.issues;
-  return !!a && ['corr', 'days', 'type', 'pop', 'radar', 'store', ...(VID.query ? ['field'] : [])].some((k) => (a[k] || null) !== ((b && b[k]) || null));
+  return !!a && ['corr', 'days', 'type', 'pop', 'radar', 'store', ...(VID.query ? ['field'] : []), ...(VID.parts || [])].some((k) => (a[k] || null) !== ((b && b[k]) || null));
 }
 // the script address in the page carries a hash of the script (?v=...); a different hash in the page as served now is a new version
 async function checkVersion() {

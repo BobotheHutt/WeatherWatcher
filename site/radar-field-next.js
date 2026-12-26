@@ -220,7 +220,7 @@ function together(gl) { G.wipe(); G.put(G.L.under); if (mid) mid(gl, mat); else 
 
 // ---- what app.js calls
 return {
-  pal, can, query: '&pic=1', get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
+  pal, can, query: '&pic=2', parts: ['hawaii'], get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
   // the version of the site's data to show: the newest, with the times and the motion of the radar run its picture is of, so that the map's clock and every view that follows it stay on one run
   async manifest() {
     const get = async (m) => { const r = await fetch(`${API}/v1/manifest${m ? '?m=' + m : ''}`); if (!r.ok) throw new Error('meta ' + r.status); return r.json(); }, M = await get(), F = M.field; if (!F) { if (!J) { bad = 'The radar is not available right now. Try again in a few minutes.'; notice(''); } return M; }

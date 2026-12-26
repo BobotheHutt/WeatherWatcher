@@ -6,7 +6,7 @@ import pickle; from gauges50 import *; from sklearn.ensemble import HistGradient
 LATE = 75; NAMES = ['nbm', 'mean', 'max', 'g8', 'g25', 'g60', 'h8', 'h25', 'day25', 'n25', 'mon8']
 
 
-def table_(d, g, part):
+def table_(d, g, part, extra=None, name='ground'):
     a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; O = checked(d, g); O.update({i: {h: float(v) for h, v in J[i].items() if v not in (None, '', 'M', 'None')} for i in a if i in J}); P = {**a, **b}; out = []; live = set(json.load(open(d + '/real.json'))) | set(a); code = {i: k for k, i in enumerate(sorted(P))}
     for f in sorted(glob.glob(f'{d}/{part}/2*.npz')):
         z = np.load(f); ids = list(z['ids']); t0 = dt.datetime.fromisoformat(str(z['t0'])); t = dt.datetime.strptime(os.path.basename(f)[:12], '%Y%m%d%H%M'); h1 = t0.replace(minute=0, second=0) + dt.timedelta(hours=1); X = np.array([[104 * P[i][0], 111.2 * P[i][1]] for i in ids]); D = np.hypot(*(X[:, None] - X[None]).transpose(2, 0, 1)); np.fill_diagonal(D, 1e9); D[D < .5] = 1e9
@@ -16,13 +16,14 @@ def table_(d, g, part):
         def near(km, q): K = np.exp(-.5 * (D / km) ** 2); n = K @ ok[:, :q].sum(1); return (K @ w0[:, :q].sum(1) + .08 * .3) / (n + .3), n / q      # toward the usual share (8%) where there are none
         G_ = [near(8, 1)[0], near(25, 1)[0], near(60, 1)[0], near(8, 3)[0], near(25, 3)[0], near(25, 24)[0], near(25, 1)[1], (lambda K, n, w: (K @ w + .08 * 100) / (K @ n + 100))(np.exp(-.5 * (D / 8) ** 2), *month(L))]
 
+        E_ = extra(t, ids, D) if extra else np.zeros((len(ids), 0))
         for k in range(5):
             h = h1 + dt.timedelta(hours=k); m = (h - t0).total_seconds() / 60; q = (z['T'] >= m - 5) & (z['T'] <= m + 65); N = z['N'][int(np.argmin(abs(z['NT'] - m - 30)))]; pm, px = z['P'][q].mean(0), z['P'][q].max(0)
             for i, s in enumerate(ids):
                 v = O.get(s, {}).get(f'{h:%Y-%m-%d %H}')
                 if v is None or not z['seen'][i] > .999: continue
-                out.append([int(os.path.basename(f)[:8]), k, v >= .01, N[i], pm[i], px[i], *[g_[i] for g_ in G_], code[s], s in a, h.hour])
-    np.save(f'{d}/ground_{part}.npy', np.array(out, np.float32)); print(part, len(out))
+                out.append([int(os.path.basename(f)[:8]), k, v >= .01, N[i], pm[i], px[i], *[g_[i] for g_ in G_], code[s], s in a, h.hour, *E_[i]])
+    np.save(f'{d}/{name}_{part}.npy', np.array(out, np.float32)); print(part, len(out))
 
 
 L_ = lambda p: np.log(np.clip(p, .01, .98) / (1 - np.clip(p, .01, .98)))

@@ -3819,3 +3819,21 @@ Development: 74 days (the 50 of section 62, and the 8ths and 22nds of 2026), day
 | Airports alone | 0.0499 | 0.0466 | [-0.0050, -0.0018] |
 
 At 30%: CSI 0.260 / 0.280, POD 0.40 / 0.39, FAR 0.57 / 0.51, bias 0.92 / 0.80. Stated and fell: 7 / 8%, 14 / 16%, 24 / 28%, 38 / 40%, 59 / 60%, 82 / 71%. The gauges stand on land; over the sea nothing can be measured, so there it is untested. FSS is not given: the truth is points, not a field.
+
+## 64. Hawaii's chance with the newest reports, and the words read from the map (2026-12-26): passes on 48 more new days
+
+`research/hawaii/fresh.py`. Section 63's inputs, and what is known at the moment itself: whether each gauge measured 0.01 in or more in the hour to its newest report (a gauge sends its reports once an hour at a minute of its own; what had been sent 10 minutes before counts), within about 8, 25 and 60 km, and whether the airports report rain now, within
+25 and 60 km. Fitted on all 122 days used before; the same two methods. **Test, once, on days fixed before (the 6th and 17th of every month of 2025 and 2026; 48 days, 124,672 station hours):**
+
+| Brier score | NBM | Section 63 | With the newest reports | Against section 63, 95% |
+|---|---|---|---|---|
+| All | 0.0882 | 0.0815 | 0.0804 | [-0.0017, -0.0004] |
+| H+1 | 0.0881 | 0.0782 | 0.0765 | [-0.0025, -0.0009] |
+| H+2, H+3 | 0.0874 | 0.0801 | 0.0790 | [-0.0018, -0.0004] |
+| H+4, H+5 | 0.0891 | 0.0845 | 0.0837 | [-0.0014, +0.0000] |
+
+At 30%, NBM / this: CSI 0.269 / 0.316, POD 0.44 / 0.47, FAR 0.59 / 0.50, bias 1.05 / 0.94. Stated and fell: 7 / 8%, 14 / 16%, 24 / 25%, 39 / 41%, 59 / 56%, 78 / 79%. At the 12 airports alone it is not better than section 63 (0.0464 / 0.0457 [-0.0002, +0.0015]); it is ahead of the NBM's 0.0482 there on the score alone (no interval of its own).
+
+**Rain at an airport now** is drawn on the map about 4 km around it and fades as such rain does (2 years, 12 airports, the test days left out): still raining after 20 minutes 87%, 45 minutes 65%, 60 minutes 49%.
+
+**The words** (`worker/index.js` regionPart, `timeline.js` `ground`): the steps to 2 hours from the area's place.bin, the hours from hours.bin, the very numbers the map is drawn from; none of the lower 48's fits apply. 8 places, 40 hours: words and map the same in all. Only `/radar-test/` asks for it (`&pic=2`). The answers of 10 places for every other page are unchanged.

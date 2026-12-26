@@ -10,4 +10,20 @@ const F = { issue, soon, place: { file: 'place.bin', issue, tile: 64, tiles_x: 2
 const v = await placePart(...at(10, 20), F, ctx), s = v.steps; assert.equal(s.length, 25); assert.deepEqual([s[0].code, s[0].dbz, s[0].psnow, s[0].near], [21, 45, 0, 21]); assert.deepEqual([s[6].code, s[6].dbz, s[6].psnow], [6, 25, 1]); assert.equal(s[24].dbz, null); assert.equal(v.hours[0].chance, 37);
 const d = await placePart(...at(11, 20), F, ctx); assert.equal(d.steps[0].code, 1); assert.equal(d.steps[0].near, 21); assert.equal(d.steps[0].dbz, 0); assert.equal((await placePart(...at(100, 20), F, ctx)).steps[0].code, 0);
 const P = { radar: { issue, soon }, field: F }, before = await soonPart(...at(10, 20), P.radar, ctx); asked = []; assert.deepEqual(await radarOf(...at(10, 20), P, ctx), before); assert.ok(!asked.includes('place.bin'), 'off: the picture is not read'); assert.equal((await radarOf(...at(10, 20), P, ctx, true)).picture, issue);
-const late = { ...P, radar: { issue: '2026-01-01T00:20:00Z', soon } }; assert.equal((await radarOf(...at(10, 20), late, ctx, true)).picture, undefined); console.log('place tests pass');
+const late = { ...P, radar: { issue: '2026-01-01T00:20:00Z', soon } }; assert.equal((await radarOf(...at(10, 20), late, ctx, true)).picture, undefined); 
+
+// an area beside the lower 48 (pipeline/region.py): every step and every hour of a place come from that area's map, and only for a page that asks for it
+{
+  const { deflateSync } = await import('node:zlib'), { radarOf, regionPart } = await import('./index.js'), { radarPart } = await import('./timeline.js'), real = globalThis.fetch;
+  const n = 25, T = 64, Q = 16, raw = new Uint8Array(n * T * T + n * Q * Q); raw.fill(0x24, 0, T * T); raw.fill(0x13, T * T, 2 * T * T);      // now: rain falling, 20 dBZ; 5 minutes: possible; then dry
+  const z = deflateSync(raw), place = new Uint8Array(8 + z.length); new Uint32Array(place.buffer, 0, 2).set([8, z.length]); place.set(z, 8);
+  const hours = new Uint8Array(32 * 32 * 5).map((_, i) => [40, 30, 20, 10, 5][i % 5]), iso = '2026-12-26T03:04:56Z';
+  const E = { issue: iso, coords: [-163.5, 25, -151.5, 15.8], place: { file: 'a/place.bin', tile: T, tiles_x: 1, width: T, height: T, steps: [0, 5, n] }, hours: { file: 'a/hours.bin', width: 32, height: 32, start: '2026-12-26T04:00:00Z', n: 5 } };
+  globalThis.fetch = async (u, o) => { const b = String(u).endsWith('place.bin') ? place : hours, [x, y] = o.headers.Range.slice(6).split('-').map(Number); return new Response(b.slice(x, y + 1), { status: 206 }); };
+  const P = { hawaii: E, radar: { issue: '2026-12-26T03:06:00Z' } }, R = await radarOf(21.3, -157.86, P, null, true, true);
+  assert.deepEqual(R.steps.slice(0, 3).map((s) => [s.code, s.dbz]), [[21, 20], [6, 15], [1, 0]]); assert.deepEqual(R.hours.map((h) => h.chance), [40, 30, 20, 10, 5]); assert.equal(R.ground, true);
+  assert.equal(await regionPart(39.7, -105, P, null), null); assert.equal(await regionPart(21.3, -157.86, { ...P, radar: { issue: '2026-12-26T03:40:00Z' } }, null), null);      // outside; its map too old
+  const H = 36e5, t0 = Date.parse('2026-12-26T03:00:00Z'), hrs = Array.from({ length: 8 }, (_, k) => ({ t: t0 + k * H, pop: 80, qpf: 0.1 })); radarPart(hrs, R, Date.parse(iso)); assert.deepEqual(hrs.map((h) => h.pop), [40, 40, 30, 20, 10, 5, 80, 80]);      // the map's numbers, a wet hour's too
+  globalThis.fetch = real;
+}
+console.log('place tests pass');

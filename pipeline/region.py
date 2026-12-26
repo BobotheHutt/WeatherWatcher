@@ -6,9 +6,10 @@
 The same picture and files as the lower 48's (pipeline/radarfield.py), so the page draws both the same way:
     the past hour       NOAA's combined radar of the area (MRMS: the cleaned composite, and the precipitation flag for where something falls)
     to 2 hours          the newest scan carried along the storms' motion of the past hour; how solid it is drawn is the chance that something still falls there, which spreads with time as the lower 48's estimate does
-    after 2 hours       the chance of rain at the ground in each hour (RESEARCH 63): the NBM's hourly chance, the radar's showers and what the rain gauges around measured (pipeline/gauges.py, ground.json). Nothing moves then: the picture is of where
+    after 2 hours       the chance of rain at the ground in each hour (RESEARCH 63, 64): the NBM's hourly chance, the radar's showers and what the rain gauges around measured (pipeline/gauges.py, ground.json). Nothing moves then: the picture is of where
                         rain is likely, not of single showers
     until then          the same chance also fills in, faintly, what the radars miss: about half of Hawaii's rain (RESEARCH 62)
+    now                 an airport that reports rain has it on the map, fading as such rain does (RAINS)
     without the gauges  section 60's chance of what the radars will see, from the radar, the NBM and GFS
     where no radar sees the NBM and GFS alone
 The weights are pipeline/region.json. NOAA's RRFS (2.5 km, every hour) is not used: its files are kept for two days, too few to test it on."""
@@ -31,9 +32,10 @@ def http(u, r=None):
             time.sleep(1 + 2 * k)
 
 
+RAINS = ((0, 1.), (20, .87), (45, .65), (60, .49), (90, .3), (120, 0))      # rain at an airport: minutes after its newest report, how often it still rains there (RESEARCH 64), brought to nothing by 2 hours
 GROUND = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ground.json')))
 def ground(k, X):
-    """the chance of 0.01 in or more at the ground in hour H+1+k (0 to 4), RESEARCH 63. X: a row a place, the columns GROUND['inputs']"""
+    """the chance of 0.01 in or more at the ground in hour H+1+k (0 to 4), RESEARCH 64. X: a row a place, the columns GROUND['inputs']"""
     u, l = k / 4, lambda p: np.log(np.clip(p, .01, .98) / (1 - np.clip(p, .01, .98))); Z = np.stack([l(X[:, GROUND['inputs'].index(n)]) for n in GROUND['use']], 1); w = np.array(GROUND['w']); m = Z.shape[1]; a = Z @ ((1 - u) * w[:m] + u * w[m:2 * m]) + u * w[2 * m] + w[-1]; b = np.full(len(X), GROUND['base'])
     for f, th, le, ri, v in GROUND['trees']:
         f, th, le, ri, v = map(np.array, (f, th, le, ri, v)); q = np.zeros(len(X), np.int32)
@@ -89,8 +91,15 @@ class Area(V.Run):
         for m in s.hours_(): q = [i for i, t in enumerate(T) if m - 5 <= t <= m + 65]; o.append(np.column_stack([pick(s.NP[int(np.argmin(abs(s.NT - m - 30)))]), P[q].mean(0), P[q].max(0), G]))
         return o
 
+    def reported(s, t):                                        # rain the airports report, about 4 km around each, at minute t: by the newest report before t, or before now for the minutes to come
+        o = np.zeros((V.H, V.W), np.float32); q = gauges.minute(s.t0)
+        for x, y, v in s.wx:
+            r = next((r for r in v[::-1] if r[0] <= q + min(t, 0)), None)
+            if r and r[1] and q + t - r[0] <= 120: d = np.hypot(s.gx - x, s.gy - y) / s.km; o = np.maximum(o, np.float32(np.interp(q + t - r[0], *zip(*RAINS))) * np.float32(1 - V.ss(d, 3, 9)))
+        return o
+
     def rain_(s, around):                                     # the chance of rain at the ground in each hour, on the grid: what the map after 2 hours is drawn from and the hours are read from
-        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); s.C = [ground(k, X).reshape(V.H, V.W) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
+        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [ground(k, X).reshape(V.H, V.W) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
 
     def model_(s, A):                                         # the newest runs that are there for the last hour needed: the NBM's hourly chance, and GFS (its rate as a square root, as fitted)
         g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1); dn = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA); f_ = lambda q, t: int((t - q).total_seconds() // 3600)
@@ -138,6 +147,10 @@ class Area(V.Run):
         if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * f([n, r], FIT['later']['models'])
         return np.float32(o)
 
+    def hours_file(s, path, base):                            # hours.bin: for each place of the grid the chance (percent) of the hours H+1 to H+5, five bytes together, so the Worker reads one place with one short request -> the manifest's part "hours"
+        if s.C is None: return {}
+        np.rint(100 * np.stack(s.C, -1)).clip(0, 100).astype(np.uint8).tofile(path); h = s.t0.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1); return {'hours': {'file': base + 'hours.bin', 'width': V.W, 'height': V.H, 'start': h.isoformat() + 'Z', 'n': len(s.C)}}
+
     def solid(s, t):
         """how solid the map is drawn at minute t: seen by radar, or the chance that something falls, faint at 10% to full at 50% as the lower 48's"""
         if t <= 0: return np.maximum(V.ss(s.near(s.P, s.ST, t, V.SC), .05, .3), s.fill(t)).astype(np.float32)
@@ -147,9 +160,9 @@ class Area(V.Run):
         return np.float32(o)
 
     def fill(s, t):
-        """the chance of rain at the ground as the map draws it (RESEARCH 63): faint at 10%, full at 50%. After 2 hours it is the map. Until then the radar's showers are, and this fills in what the radars miss, never as solid as rain that is falling"""
+        """the chance of rain at the ground as the map draws it (RESEARCH 63): faint at 10%, full at 50%. After 2 hours it is the map. Until then the radar's showers are drawn too, and this fills in what the radars miss; now and before, never as solid as rain that is falling, but where an airport reports it"""
         if s.C is None: return np.float32(0)
-        i = int(np.clip(np.searchsorted(s.CT, t, side='right') - 1, 0, 3)); f = float(np.clip((t - s.CT[i]) / 60, 0, 1)); o = np.clip(((1 - f) * s.C[i] + f * s.C[i + 1] - .1) / .4, 0, 1); k = float(V.ss(t, 90, 150)); return np.float32(o * (k + (1 - k) * .45))
+        i = int(np.clip(np.searchsorted(s.CT, t, side='right') - 1, 0, 3)); f = float(np.clip((t - s.CT[i]) / 60, 0, 1)); o = np.clip(((1 - f) * s.C[i] + f * s.C[i + 1] - .1) / .4, 0, 1); k = float(V.ss(t, 0, 30)); return np.maximum(np.float32(o * (k + (1 - k) * .45)), np.clip((s.reported(t) - .1) / .4, 0, 1))
 
     def picture(s, t):
         so = s.solid(t); kf = float(V.ss(t, 105, 135)); big = lambda a: cv2.resize(a, (V.W1, V.H1), interpolation=cv2.INTER_CUBIC); z = s.near(s.S, s.ST, t, 1) if t <= 0 else cv2.remap(s.S[-1], *s.back(min(t, 120), 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=10)
@@ -168,7 +181,7 @@ def ok(u):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); R = Area(A, a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M'), rain=json.load(open(a.gauges)) if a.gauges else None); lap('radar and models read')
     if R.t0.isoformat() + 'Z' == a.have: print('already made:', a.have); return
-    base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, lambda: R.cov, lap); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
+    base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, lambda: R.cov, lap); hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
 
 
 if __name__ == '__main__': main()

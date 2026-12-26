@@ -507,12 +507,15 @@ export function radarPart(hours, R, now) {
     h.popNbm = h.pop;
     let p = null, src = null;
     if (k < 0) {
-      if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.pop / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
+      // an area beside the lower 48: this hour as the map draws it, from its chance of H+1 (RESEARCH 64); no fit of the lower 48 applies there
+      if (R.ground) { if (cov && R.hours[0]) { p = R.hours[0].chance / 100; src = 'radar-ground'; } }
+      else if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.pop / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
     } else {
       const fx = R.hours[k];
       // H+1: a wet hour at its verified rate, else RESEARCH 34's fit. H+2 to H+5: made from the map's own chance (RESEARCH 57),
       // a wet hour included (it keeps its type, amount and times from the wet steps); at its verified rate it scored no better than live
-      if (k > 0 && fx && fx.chance != null) { p = fx.chance / 100; src = wet ? 'radar-fit-wet' : 'radar-fit'; }
+      if (R.ground && fx) { p = fx.chance / 100; src = 'radar-ground'; }
+      else if (k > 0 && fx && fx.chance != null) { p = fx.chance / 100; src = wet ? 'radar-fit-wet' : 'radar-fit'; }
       else if (wet) { p = RADAR_FIT.wetHour[k]; src = 'radar-wet'; }
       else if (fx && fx.chance != null) { p = fx.chance / 100; src = 'radar-fit'; }
       info.hours.push({ k, wet, usable: !!(fx && fx.fit && fx.chance != null), p });
@@ -540,7 +543,7 @@ export function radarPart(hours, R, now) {
     covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
     psnow: s.psnow,
     type: s.wet ? s.ty || stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
-  return { ...info, out };
+  return { ...info, ground: !!R.ground, out };
 }
 // ---- precipitation now and in the next 90 minutes at the place (rule 1; these were the page's own reading of the radar until step 5) --------
 // now.precip: where the radar covers the place it decides: the step at 0 minutes wet at the place ({kind, lv, src: 'radar', end}) or not
@@ -585,7 +588,9 @@ function nowAndSoon(out, R, src, cur, now) {
     sentence = e ? `${what(Math.max(s0.dbz ?? 0, 0))} ending in about ${e.minutes} minutes.` : `${what(Math.max(s0.dbz ?? 0, 0))} for at least the next 90 minutes.`;
   } else {
     const a = fc.find((s) => s.wet), e = fc.find((s) => s.near), W = word.charAt(0).toUpperCase() + word.slice(1);
-    sentence = !e ? (s0.near ? `${W} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`)
+    // an area beside the lower 48: showers are small and many, so rain near the place is not said to be coming to it
+    if (R.ground) sentence = a ? `${W} likely to start in about ${a.minutes} minutes.` : s0.near || e ? `${W} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`;
+    else sentence = !e ? (s0.near ? `${W} nearby, not expected here in the next 90 minutes.` : `No ${word} expected in the next 90 minutes.`)
       : a && a.minutes !== e.minutes ? `${W} likely to start in ${e.minutes} to ${a.minutes} minutes.` : `${W} likely to start in about ${e.minutes} minutes.`;
   }
   const end = s0.wet ? (fc.find((s) => !s.near) || {}).minutes ?? null : null;
@@ -596,6 +601,7 @@ function nowAndSoon(out, R, src, cur, now) {
 // the rest of today (rule 4, RESEARCH 37): the fit of the NBM day chance (per, before the radar) and the radar hours; null without either
 export function restOfToday(per, hrs, R) {
   if (!R || !R.okst || !per) return per;
+  if (R.ground) { const v = Math.max(per.v, ...hrs.map((h) => h.pop ?? 0)); return v > per.v ? { v, src: 'radar-day' } : per; }      // never under one of its own hours
   const end = hrs[hrs.length - 1].t + H1, nb = Math.max(...hrs.map((h) => h.popNbm ?? h.pop));
   const base = Math.max(per.v, nb) / 100;
   const inDay = R.hours.filter((x) => R.h1 + (x.k + 1) * H1 <= end);

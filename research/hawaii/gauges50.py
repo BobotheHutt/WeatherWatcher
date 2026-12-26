@@ -7,7 +7,7 @@ A gauge's reports, by rules that look at neither the radar nor a forecast: a day
 rained in over half of its hours. `lag`: which hour a report's time stands for, by the radars' hourly rain on development days."""
 import csv, collections, math; from hours import *
 DAYS = [x for x in (dt.date(y, m, q) for y in (2024, 2025, 2026) for m in range(1, 13) for q in (3, 26)) if dt.date(2024, 11, 26) <= x <= dt.date(2026, 12, 3)]
-CASES = [dt.datetime(x.year, x.month, x.day, h, (x.month * 7 + h) % 60) for x in DAYS for h in (2, 8, 14, 20)]; SETS = {'fifty': CASES, **{n: [dt.datetime(y, m, q, h, (m * 7 + h) % 60) for y in Y for m in range(1, 13) for q in Q for h in (2, 8, 14, 20)] for n, Y, Q in (('devg', (2026,), (8, 22)), ('last', (2025, 2026), (11, 19)))}}; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
+CASES = [dt.datetime(x.year, x.month, x.day, h, (x.month * 7 + h) % 60) for x in DAYS for h in (2, 8, 14, 20)]; SETS = {'fifty': CASES, **{n: [dt.datetime(y, m, q, h, (m * 7 + h) % 60) for y in Y for m in range(1, 13) for q in Q for h in (2, 8, 14, 20)] for n, Y, Q in (('devg', (2026,), (8, 22)), ('last', (2025, 2026), (11, 19)), ('final', (2025, 2026), (6, 17)))}}; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
 def dcp(g): return {f['properties']['sid']: f['geometry']['coordinates'][:2] for f in json.load(open(g + '/dcp.json'))['features'] if -160.6 < f['geometry']['coordinates'][0] < -154.5 and 18.5 < f['geometry']['coordinates'][1] < 22.6}
 def sites(d, g): a = json.load(open(d + '/gauges.json'))['st']; s = {k: v for k, v in a.items() if v[0] > A['west']}; return s, {k: v for k, v in dcp(g).items() if k not in s}
 
