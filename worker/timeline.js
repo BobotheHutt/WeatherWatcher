@@ -535,6 +535,7 @@ export function radarPart(hours, R, now) {
   const byT = new Map(hours.map((h) => [h.t, h]));
   const now0 = steps[0], restH0 = steps.filter((s) => s.minutes > 0 && s.t < h1);
   const info = { t0, h1, now: now0.covered && now0.wet, rest: restH0.some((s) => s.covered && s.wet), okst: now0.covered, hours: [] };
+  const named = (h, x) => { if (x.snow != null) { const i = h.types ? h.types.ice || 0 : 0; h.types = { rain: (1 - x.snow) * (1 - i), snow: x.snow * (1 - i), ice: i }; } };      // an area whose map tells rain from snow (Alaska): the hour names what it draws
   // the issue's hour (k = -1) and H+1 ... H+5 (k = 0 ... 4)
   for (let k = -1; k < 5; k++) {
     const a = k < 0 ? Math.floor(t0 / H1) * H1 : h1 + k * H1, h = byT.get(a);
@@ -546,13 +547,13 @@ export function radarPart(hours, R, now) {
     let p = null, src = null;
     if (k < 0) {
       // an area beside the lower 48: this hour as the map draws it, from its chance of H+1 (RESEARCH 64); no fit of the lower 48 applies there
-      if (R.ground) { if (cov && R.hours[0]) { p = R.hours[0].chance / 100; src = 'radar-ground'; } }
+      if (R.ground) { if (cov && R.hours[0]) { p = R.hours[0].chance / 100; src = 'radar-ground'; named(h, R.hours[0]); } }
       else if (cov && h.pop != null) { const f = RADAR_FIT.h0; p = sig(f.i + f.nbm * lg(h.pop / 100) + f.wet * (wet ? 1 : 0)); src = 'radar-hour'; }
     } else {
       const fx = R.hours[k];
       // H+1: a wet hour at its verified rate, else RESEARCH 34's fit. H+2 to H+5: made from the map's own chance (RESEARCH 57),
       // a wet hour included (it keeps its type, amount and times from the wet steps); at its verified rate it scored no better than live
-      if (R.ground && fx) { p = fx.chance / 100; src = 'radar-ground'; }
+      if (R.ground && fx) { p = fx.chance / 100; src = 'radar-ground'; named(h, fx); }
       else if (k > 0 && fx && fx.chance != null) { p = fx.chance / 100; src = wet ? 'radar-fit-wet' : 'radar-fit'; }
       else if (wet) { p = RADAR_FIT.wetHour[k]; src = 'radar-wet'; }
       else if (fx && fx.chance != null) { p = fx.chance / 100; src = 'radar-fit'; }

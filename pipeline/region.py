@@ -18,7 +18,8 @@ import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, radarfield as F, gauges
 
-AREAS = {'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi', 'land': (-160.7, -154.5, 18.6, 22.5)}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
+AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (2272, 2112), 'zoom': 2, 'nbm': 'ak'},      # zoom 2: half the pixels a degree, since a degree is half as wide there (about 1.1 km a pixel at 62 N); pipeline/alaska.py
+         'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi', 'land': (-160.7, -154.5, 18.6, 22.5)}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
 MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
 END, FIT = 360, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute; the weights
 lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
@@ -50,7 +51,7 @@ def ground(k, X):
 class Grid:
     """the area's pixels, and any GRIB message put on them"""
     def __init__(s, A):
-        s.w, s.h = A['size']; x0, y0 = V.gx(A['west']), V.gy(A['north']); inv = lambda y: np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * y / V.WORLD)))); s.lon, s.lat = (x0 + np.arange(s.w) + .5) / V.WORLD * 360 - 180, inv(y0 + np.arange(s.h) + .5); s.coords = [A['west'], A['north'], float((x0 + s.w) / V.WORLD * 360 - 180), float(inv(y0 + s.h))]
+        s.w, s.h = A['size']; z = A.get('zoom', 1); s.coords_zoom = z; x0, y0 = V.gx(A['west']), V.gy(A['north']); inv = lambda y: np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * y / V.WORLD)))); s.lon, s.lat = (x0 + (np.arange(s.w) + .5) * z) / V.WORLD * 360 - 180, inv(y0 + (np.arange(s.h) + .5) * z); s.coords = [A['west'], A['north'], float((x0 + s.w * z) / V.WORLD * 360 - 180), float(inv(y0 + s.h * z))]
 
     def read(s, b):
         import pygrib; m = pygrib.fromstring(b); return m, np.asarray(np.ma.filled(m.values, np.nan), np.float32)
@@ -95,7 +96,7 @@ def now_files(A, met, t0, out, base, same={}):
 
 class Area(V.Run):
     def __init__(s, A, at=None, models=True, rain=None):                  # models: False, the radar's part alone (research/hawaii/accuracy.py)
-        s.G, s.grid = None, Grid(A); g = s.grid; s.km = V.SC / (40075 / V.WORLD * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
+        s.G, s.grid = None, Grid(A); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
         now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); Z, FL = [{dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for d in {now.date(), (now - dt.timedelta(minutes=80)).date()} for k in re.findall(r'<Key>([^<]+)</Key>', http(f'{MRMS}?list-type=2&max-keys=1000&prefix={A["mrms"]}/{p}/{d:%Y%m%d}/').decode())} for p in ('MergedReflectivityQCComposite_00.50', 'PrecipFlag_00.00')]
         s.t0 = max(t for t in Z if t <= now); mins = lambda t: (t - s.t0).total_seconds() / 60; use = [t for t in sorted(Z) if -66 <= mins(t) <= 0][::-1][::2][::-1]; assert (now - s.t0).total_seconds() < 1800 and len(use) >= 8, 'no radar'
         flag = lambda t: FL[min(FL, key=lambda u: abs(u - t))]
@@ -109,6 +110,7 @@ class Area(V.Run):
 
         if rain: s.rain_(gauges.Around(rain, s.t0))
 
+    def covered(s): return s.cov                              # where the words may read the picture
     def hours_(s): h = s.t0.replace(minute=0, second=0) + dt.timedelta(hours=1); return [((h + dt.timedelta(hours=k)) - s.t0).total_seconds() / 60 for k in range(5)]
     def inputs(s, G, pick=lambda a: a.ravel()):               # for each hour H+1 to H+5: the inputs of GROUND, a row a place; G: the gauges' eight at the places
         T = range(0, END + 1, 10); P = np.stack([pick(s.chance(max(t, 1))) for t in T]); o = []
@@ -203,9 +205,12 @@ def ok(u):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); R = Area(A, a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M'), rain=json.load(open(a.gauges)) if a.gauges else None); lap('radar and models read')
+    ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); at = a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M')
+    if a.area == 'alaska': import alaska; R = alaska.Alaska(A, at)
+    else: R = Area(A, at, rain=json.load(open(a.gauges)) if a.gauges else None)
+    lap('radar and models read')
     if R.t0.isoformat() + 'Z' == a.have: print('already made:', a.have); return
-    base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, lambda: R.cov, lap); S = json.load(open(a.gauges)) if a.gauges else {}
+    base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, R.covered, lap); S = json.load(open(a.gauges)) if a.gauges else {}
     try: now = now_files(A, S['met'], R.t0, os.path.join(a.out, stamp), ix['base'], S.get('same', {})) if S.get('met') else {}
     except Exception as e: now = {}; print('now: none', type(e).__name__, str(e)[:120])      # the words then take the nearest report, as before
     hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')

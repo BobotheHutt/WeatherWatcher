@@ -267,6 +267,40 @@ jobs:
             if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
           done
 
+  # Alaska's piece of the map (pipeline/region.py, alaska.py; docs/RESEARCH.md sections 66 and 67), as Hawaii's. Only /radar-test/ draws it so far
+  alaska:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    continue-on-error: true
+    concurrency:
+      group: nowcast-alaska
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        if: env.R2 != ''
+        timeout-minutes: 2
+      - uses: ./.github/actions/pyenv
+        if: env.R2 != ''
+      - name: The picture of the newest scan, checked
+        id: make
+        if: env.R2 != ''
+        run: |
+          set -e
+          have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - --only-show-errors | python -c "import json,sys; print((json.load(sys.stdin)['parts'].get('alaska') or {}).get('issue') or '')" || true)
+          python pipeline/region.py alaska "$RUNNER_TEMP/alaska" --have "$have"
+      - name: Upload it, name it in the manifest, and delete the sets past their time
+        if: steps.make.outputs.made != ''
+        run: |
+          set -e
+          n="${{ steps.make.outputs.made }}"; b=s3://ww-data/radar/region/alaska; imm="public, max-age=86400, immutable"; q="--only-show-errors"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/alaska/$n" "$b/$n" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/alaska/$n" "$b/$n" --recursive --exclude '*' --include '*.json' $q --content-type application/json --cache-control "$imm"
+          python pipeline/manifest.py alaska "$RUNNER_TEMP/alaska/entry.json"
+          old=$(date -u -d '3 hours ago' +%Y%m%d%H%M%S)
+          for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
+            if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
+          done
+
   # The stations' errors now, for the temperature, dew point and wind at a place at this moment (pipeline/now.py; docs/RESEARCH.md section 52). On its
   # own, so that it neither waits for the radar nor holds it up; a run that fails leaves the last file, whose reports count until 90 minutes old.
   now:

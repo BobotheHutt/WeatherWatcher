@@ -3896,3 +3896,23 @@ its best case:
 
 Now at 40%, NBM / all: near a radar CSI 0.40 / 0.56, POD 0.51 / 0.74, FAR 0.34 / 0.30, bias 0.76 / 1.07; beyond the radars 0.33 / 0.44, 0.40 / 0.58, 0.34 / 0.35, 0.61 / 0.90. Precipitation fell at 22% of the reports. Radar alone, now (development, AUC): 0.83 within 120 km, 0.67 to 230, none beyond (0.51).
 Not known: how it does far from any airport (every place tested is one, and has others about as far as airports are apart); rain against snow, and how hard; FSS is not given, the truth being points.
+
+## 67. Alaska's map as built (2026-12-26): passes at every range; rain or snow right 96% of the time
+
+`pipeline/alaska.py`, `alaska.json`; `research/alaska/see.py` (fit3, fit4, test2), `kind.py`. Section 66's boosted trees drew rings and steps around lone airports, which no weather makes. **Built instead:** a logistic on lines of a few pieces of each input that never fall, so the chance is smooth and more of anything never lowers it; an airport alone says less far away;
+only the 154 airports the live file carried are inputs. It costs about 1% (development 0.1185 / 0.1201 beyond the radars). The test days of section 66 were scored a second time for it:
+
+| Brier score | NBM (refitted) | Built |
+|---|---|---|
+| Now, to 120 km of a radar | 0.0970 | 0.0765 [-0.0274, -0.0144] |
+| Now, 120 to 230 km | 0.1164 | 0.0976 [-0.0256, -0.0126] |
+| Now, beyond | 0.1421 | 0.1225 [-0.0268, -0.0131] |
+| +1 h | 0.1218 | 0.1041 [-0.0234, -0.0127] |
+| +2, +3 h | 0.1216 | 0.1066 [-0.0205, -0.0101] |
+| +4, +6 h | 0.1226 | 0.1086 [-0.0189, -0.0095] |
+
+Stated and fell: 7 / 6%, 14 / 16%, 25 / 29%, 39 / 42%, 60 / 60%, 83 / 82%. At 40%, now, near a radar: CSI 0.40 / 0.54, POD 0.51 / 0.74, FAR 0.34 / 0.33, bias 0.78 / 1.11.
+
+**Rain or snow** where something falls (HRRR's categories and temperature, the airports around), test, 33,840 reports: right 96.1%, by temperature alone 95.0%, by the HRRR's categories 89.8%; within 3 C of freezing 84.0, 78.9 and 77.9%. **Freezing rain:** the HRRR has it at 12% of the 127 reports of it and at 1.4% of the 33,713 others, so nearly always wrongly:
+the map draws ice only around an airport that reports it. Rain or snow at an airport goes on: 94% after 20 minutes, 87% after 45, 77% after an hour, 73% after 90 minutes (development).
+**Not tested:** the radars' echoes carried along for the first hour and a half while they give way to the chance; how strong the estimate is drawn (the HRRR's rate); places far from every airport, and the sea.
