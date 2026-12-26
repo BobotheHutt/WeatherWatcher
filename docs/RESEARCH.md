@@ -3858,3 +3858,19 @@ from the other stations only. A gauge's report counts once it had been sent. Dev
 - **Wind fails:** better on average only because most stations are not airports and stand in sheltered places or measure lower; at the airports it is worse. Not used.
 - Taking each station's usual error off before spreading today's gained 0.02 deg F at most on development days: left out.
 - Not tested: a place at a station, with that station's own report. There the report itself should count most.
+
+**What was built, and its own test (the same day).** One formula at a station and away from it: RESEARCH 52's kriging with most of a station's error alike only within 1.5 to 4 km (`pipeline/hawaii_now.json`), so a station counts nearly fully at its own spot and little a few miles off; no shares, no time of day. **The NBM run is the one of two hours before:** the newest run has no hour before its
+start, and most reports are older than that, so the test above threw them away (development: temperature away from stations 2.12 / 2.03, at a station 1.78 / 0.99). Wind takes the airports alone and counts only close to them. The test, once, on days fixed before (the 1st and 24th of every month of 2025 and 2026; 47 days, 188 moments; a first version was
+scored on the 13th and 28th: 2.51 / 2.09):
+
+| Mean absolute error now | Nearest airport (the page today) | NBM | Built |
+|---|---|---|---|
+| Temperature, away from stations | 2.49 | 2.15 | 1.99 [-0.56, -0.45] |
+| at the airports, each left out | 1.86 | 1.54 | 1.34 [-0.60, -0.45] |
+| Dew point, away from stations | 2.52 | 2.21 | 1.99 [-0.62, -0.44] |
+| Wind, kt, away from stations | 3.79 | 3.41 | 3.41 [-0.45, -0.31] |
+| At a station with its report known, against repeating it: temperature | 1.14 | | 0.98 [-0.18, -0.13] |
+| dew point | 1.24 | | 1.15 [-0.12, -0.06] |
+| wind at an airport | 2.11 | | 1.83 [-0.36, -0.21] |
+
+Dew point at an airport with its report known: even (0.92 / 0.90). `now_files` in `pipeline/region.py`, `regionNow` in `worker/index.js`; on `/radar-test/` until the owner has judged it. The hours after now fade back to the forecast as in the lower 48.

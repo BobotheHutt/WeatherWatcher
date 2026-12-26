@@ -3,7 +3,7 @@
     python research/hawaii/temps.py sites DIR GAUGES | get DIR GAUGES PART/OF | fit DIR GAUGES | test DIR GAUGES
 Moments: gauges50.py's SETS. Fixed before any score: development, the days of `fifty` and `devg` (the 3rd, 8th, 22nd and 26th; 74 days); the test, once, `last` and `final` (the 6th, 11th, 17th and 19th; 96 days). The model is the newest NBM run that was out (72 minutes).
 Stations: the airports (IEM asos.py: tmpf, dwpf, sknt) and Hawaii's other stations (IEM hads.py: TA, XR, US; a report counts when it had been sent, as fresh.py). A place is always predicted from the other stations only. A reading more than 20 F or 25 kt from the model is dropped, as pipeline/now.py."""
-from fresh import *; VAR = ['temp', 'dpt', 'wind']; NB = [r':TMP:2 m above ground:{} hour fcst:$', r':DPT:2 m above ground:{} hour fcst:$', r':WIND:10 m above ground:{} hour fcst:$']; QC = (20., 20., 25.); DEV, TEST = ('fifty', 'devg'), ('last', 'final')
+from fresh import *; VAR = ['temp', 'dpt', 'wind']; NB = [r':TMP:2 m above ground:{} hour fcst:$', r':DPT:2 m above ground:{} hour fcst:$', r':WIND:10 m above ground:{} hour fcst:$']; QC = (20., 20., 25.); DEV, TEST = ('fifty', 'devg'), ('last', 'final'); SETS['temps'], SETS['ship'] = ([t for t in SETS[x] if t < dt.datetime(2026, 12, 20)] for x in ('temps', 'ship'))
 
 
 def places_(d): S = json.load(open(d + '/tsites.json')); i = sorted(S); return i, np.array([S[k][:3] for k in i], float), [S[k][3] for k in i]
@@ -21,16 +21,16 @@ def sites_t(d, g):
         b = G.http(f'{IEM}/cgi-bin/request/asos.py?{ids}&data=tmpf&data=dwpf&data=sknt&year1={y}&month1=1&day1=1&year2={y + 1}&month2=1&day2=1&tz=Etc/UTC&format=onlycomma&missing=empty&report_type=3&report_type=4'); open(f'{g}/tw_{y}.csv', 'wb').write(b); print(y, len(b))
 
 
-def get(d, k, n):
-    import pygrib; ids, X, _ = places_(d); os.makedirs(d + '/tnbm', exist_ok=True)
+def get(d, k, n, old=False):                              # old: the run of two hours before the hour, so it covers every report, for "now" only (tnbm2)
+    import pygrib; ids, X, _ = places_(d); fo = 'tnbm2' if old else 'tnbm'; os.makedirs(f'{d}/{fo}', exist_ok=True)
     def one(t):
-        o = f'{d}/tnbm/{t:%Y%m%d%H%M}.npy'
+        o = f'{d}/{fo}/{t:%Y%m%d%H%M}.npy'
         if os.path.exists(o): return
         try:
-            r = (t - dt.timedelta(minutes=72)).replace(minute=0); h0 = t.replace(minute=0) - dt.timedelta(hours=1); H = [h0 + dt.timedelta(hours=q) for q in range(15)]; out = np.full((15, 3, len(ids)), np.nan, np.float32)
+            r = (t.replace(minute=0) - dt.timedelta(hours=2)) if old else (t - dt.timedelta(minutes=72)).replace(minute=0); h0 = t.replace(minute=0) - dt.timedelta(hours=1); H = [h0 + dt.timedelta(hours=q) for q in range(15)]; out = np.full((15, 3, len(ids)), np.nan, np.float32)
             for q, h in enumerate(H):
                 f = int((h - r).total_seconds() // 3600)
-                if f < 1: continue
+                if f < 1 or old and q > 3: continue
                 U = f'{G.NBM}/blend.{r:%Y%m%d}/{r:%H}/core/blend.t{r:%H}z.core.f{f:03d}.hi.grib2'; I = G.http(U + '.idx').decode().splitlines()
                 for v in range(3):
                     m = pygrib.fromstring(G.message(G.http, U, NB[v].format(f), I)); z = np.asarray(np.ma.filled(m.values, np.nan)); la, lo = m.latlons(); lo = np.where(lo > 180, lo - 360, lo); i = (X[:, 0] - lo[0, 0]) / (lo[0, -1] - lo[0, 0]) * (lo.shape[1] - 1); j = np.interp(X[:, 1], la[:, 0], np.arange(la.shape[0])) if la[0, 0] < la[-1, 0] else la.shape[0] - 1 - np.interp(X[:, 1], la[::-1, 0], np.arange(la.shape[0]))
@@ -38,7 +38,7 @@ def get(d, k, n):
             np.save(o, out)
         except Exception as e: print(t, type(e).__name__, str(e)[:90], flush=True)
     import concurrent.futures as cf
-    with cf.ThreadPoolExecutor(6) as ex: list(ex.map(one, sorted(sum(SETS.values(), []))[k::n]))
+    with cf.ThreadPoolExecutor(6) as ex: list(ex.map(one, sorted(sum((SETS[x] for x in (DEV + ('ship',) if old else SETS)), []))[k::n]))
 
 
 LEAD = (0, 1, 2, 3, 6, 9, 12); BASEFIT = dict(a=2.5, La=30.0, b=2.3, Lb=150.0, c=1.3, Lc=3.0, n=0.2, Lz=800.0, Lt=600.0)
@@ -58,10 +58,10 @@ def readings(d, g):                                           # {station: (minut
     return {k: np.array(sorted(set(v))) for k, v in o.items()}
 
 
-def cases(d, g, sets):                                        # a row a moment: what each station had last said and when, the model there, and what came after
+def cases(d, g, sets, fo='tnbm'):                                        # a row a moment: what each station had last said and when, the model there, and what came after
     ids, X, kind = places_(d); R = readings(d, g); M = json.load(open(d + '/minute_t.json')); out = []; pick = np.array
     for t in sorted(sum((SETS[s] for s in sets), [])):
-        f = f'{d}/tnbm/{t:%Y%m%d%H%M}.npy'
+        f = f'{d}/{fo}/{t:%Y%m%d%H%M}.npy'
         if not os.path.exists(f): continue
         N = np.load(f); m = (t - dt.datetime(1970, 1, 1)).total_seconds() / 60; h0 = m - t.minute - 60; at = lambda T: (lambda x, j: N[j, :, np.arange(len(ids))] * (1 - (x - j))[:, None] + N[j + 1, :, np.arange(len(ids))] * (x - j)[:, None])((T - h0) / 60, np.clip(((T - h0) / 60).astype(int), 0, 13))
         n = len(ids); tm = np.full(n, m); last = np.full((n, 3), np.nan); truth = np.full((len(LEAD), n, 3), np.nan); tt = np.tile(m + 60 * pick(LEAD, float)[:, None], (1, n))
@@ -127,10 +127,16 @@ def fit3(C, T_, Q, v, k):                                     # shares of today'
 
 
 P1 = {'wide': {}, 'near': dict(La=12.), 'smooth': dict(n=2.), 'smooth, heights': dict(n=2., Lz=400.)}; PU = dict(a=2.5, La=12., b=.5, Lb=100., c=1.3, Lc=3., n=2., Lz=300., Lt=1e9)
+# --- one formula at a station and away from it: the errors of near stations are alike only within a few km (c, Lc) and little beyond (a, b), so the weights themselves fall from nearly 1 at a station to little a few km away: no share
+def spread_(X, C, v, p, hide): import now as Nw; n = len(X); return np.array([Nw.krige(X[:, 1], X[:, 0], X[:, 2], np.full(n, c['m']), X[:, 1], X[:, 0], X[:, 2], c['tm'], np.where(abs(c['last'][:, v] - c['base'][:, v]) <= QC[v], c['last'][:, v] - c['base'][:, v], np.nan), p, np.arange(n) if hide else None) for c in C])
+def left(X, C, v, K, cc): y = np.array([c['truth'][0][:, v] - c['fut'][0][:, v] for c in C]); y = np.where(abs(y) <= QC[v], y, np.nan); return y, y - K - (np.array(cc)[hod(C, 0)][:, None] if cc is not None else 0)
+def own(C, v): return np.array([np.where(abs(c['last'][:, v] - c['base'][:, v]) <= QC[v], c['truth'][0][:, v] - c['last'][:, v], np.nan) for c in C])
+
+
 if __name__ == '__main__':
     what, d, g = sys.argv[1:4]
     if what == 'sites': sites_t(d, g)
-    elif what == 'get': get(d, *map(int, sys.argv[4].split('/')))
+    elif what == 'get': get(d, *map(int, sys.argv[4].split('/')), old=len(sys.argv) > 5)
     elif what == 'fit':
         ids, X, kind, C = cases(d, g, DEV); day = np.array([c['day'] for c in C]); print(len(C), 'moments', len(np.unique(day)), 'days'); fold = {x: i % 6 for i, x in enumerate(np.random.default_rng(3).permutation(np.unique(day)))}; fo = np.array([fold[x] for x in day]); best = {}
         OPT = {'mainland': {}, 'closer heights': dict(Lz=300.), 'closest heights': dict(Lz=150.), 'near': dict(La=12.), 'near, heights': dict(La=12., Lz=300.), 'noisier': dict(n=2.), 'noisier, heights': dict(n=2., Lz=300.), 'noisier, near, heights': dict(n=2., La=12., Lz=300.), 'noisiest, heights': dict(n=5., Lz=300.)}
@@ -163,6 +169,34 @@ if __name__ == '__main__':
             for tag, only in (('any station', None), ('airports only', air)):
                 nr = near(X, C, v, only); DD = D if only is None else np.where(only[None], D, 1e9); m = DD.min(1); print(nm, 'nearest report,', tag)
                 for lo, hi in ((0, 5), (5, 10), (10, 30)): k = (m >= lo) & (m < hi); q = np.isfinite(nr) & k[None]; print(line(f'    {lo}-{hi} km', day, {'NBM': np.where(q, tr, np.nan), 'nearest': np.where(q, tr + F0 - nr, np.nan), 'corrected': np.where(q, new, np.nan)}, 'nearest')) if k.any() else None
+    elif what == 'one':                                      # development: the settings of the one formula; hidden and at the station
+        import itertools; ids, X, kind, C = cases(d, g, DEV); day = np.array([c['day'] for c in C])
+        for v, nm in enumerate(VAR[:2]):
+            r = []
+            for a, La, b, c, Lc, n_, Lz in itertools.product((1., 2.5), (12., 30.), (0., 1.), (3., 7., 12.), (1.5, 3.), (.2, 1.), (800.,)):
+                q = dict(a=a, La=La, b=b, Lb=150., c=c, Lc=Lc, n=n_, Lz=Lz, Lt=600.); H_, V_ = (left(X, C[::3], v, spread_(X, C[::3], v, q, h), None)[1] for h in (True, False)); seen = np.isfinite(own(C[::3], v)); r.append((np.nanmean(abs(H_)) + np.nanmean(abs(np.where(seen, V_, np.nan))), np.nanmean(abs(H_)), np.nanmean(abs(np.where(seen, V_, np.nan))), q))
+            r.sort(key=lambda x: x[0]); print(nm, [(round(x[1], 3), round(x[2], 3), {k: x[3][k] for k in ('a', 'La', 'b', 'c', 'Lc', 'n')}) for x in r[:4]]); q = r[0][3]; y, H_ = left(X, C, v, spread_(X, C, v, q, True), None); V_ = left(X, C, v, spread_(X, C, v, q, False), None)[1]; o = own(C, v); k = np.isfinite(o); f = lambda e: np.where(k, e, np.nan)
+            print(line('  hidden:', day, {'NBM': y, 'one formula': H_}, 'NBM')); print(line('  at the station:', day, {'its own last report': f(o), 'NBM': f(y), 'one formula': f(V_)}, 'its own last report')); W_ = json.load(open(d + '/temps.json')); W_.setdefault('one', {})[nm] = q; json.dump(W_, open(d + '/temps.json', 'w'))
+    elif what == 'more':                                     # development: the older run; wind by one formula of the airports alone, near nothing but at them
+        ids, X, kind, C = cases(d, g, DEV); _, _, _, B = cases(d, g, DEV, 'tnbm2'); W_ = json.load(open(d + '/temps.json')); air = np.array([k == 'asos' for k in kind]); have = {(c['day'], c['h']) for c in B}; C = [c for c in C if (c['day'], c['h']) in have]; have = {(c['day'], c['h']) for c in C}; B = [c for c in B if (c['day'], c['h']) in have]; day = np.array([c['day'] for c in C])
+        for v, nm in enumerate(VAR[:2]):
+            for tag, h in (('hidden', True), ('at the station', False)): E = {n: left(X, c, v, spread_(X, c, v, W_['one'][nm], h), None)[1] for n, c in (('newest run', C), ('run 2 h before', B))}; k = np.isfinite(own(B, v)) if not h else True; print(line(f'  {nm} {tag}:', day, {n: np.where(k, e, np.nan) for n, e in E.items()}, 'newest run'))
+        A_ = [dict(c, last=np.where(air[:, None], c['last'], np.nan)) for c in B]; y = np.array([c['truth'][0][:, 2] - c['fut'][0][:, 2] for c in B]); o = np.where(air[None], own(B, 2), np.nan); best = []
+        for c_, n_, Lc in ((4., 2., 2.), (4., 4., 2.), (4., 8., 2.), (4., 2., 4.), (4., 4., 4.)): q = dict(a=0., La=30., b=0., Lb=150., c=c_, Lc=Lc, n=n_, Lz=800., Lt=600.); a, b = (left(X, A_, 2, spread_(X, A_, 2, q, h), None)[1] for h in (True, False)); best.append((np.nanmean(abs(np.where(np.isfinite(o), b, np.nan))) + np.nanmean(abs(a)), q, a, b))
+        _, q, a, b = min(best, key=lambda z: z[0]); print('wind', {k: q[k] for k in ('c', 'Lc', 'n')}); print(line('  hidden:', day, {'NBM': y, 'one formula': a}, 'NBM')); f = lambda e: np.where(np.isfinite(o), e, np.nan); print(line('  at an airport:', day, {'its own last report': f(o), 'NBM': f(y), 'one formula': f(b)}, 'its own last report')); W_['one']['wind'] = q; json.dump(W_, open(d + '/temps.json', 'w'))
+    elif what == 'ship':                                     # THE TEST of what is built, once: the 1st and 24th of every month; the run of two hours before, wind from the airports alone
+        ids, X, kind, C = cases(d, g, ('ship',), 'tnbm2'); day = np.array([c['day'] for c in C]); W_ = json.load(open(d + '/temps.json')); air = np.array([k == 'asos' for k in kind]); print('THE TEST', len(C), 'moments', len(np.unique(day)), 'days')
+        for v, nm in enumerate(VAR):
+            B = C if v < 2 else [dict(c, last=np.where(air[:, None], c['last'], np.nan)) for c in C]; nr = near(X, C, v, air); F0 = np.array([c['fut'][0][:, v] for c in C]); y = np.array([c['truth'][0][:, v] for c in C]) - F0; y = np.where(abs(y) <= QC[v], y, np.nan); H_, V_ = (left(X, B, v, spread_(X, B, v, W_['one'][nm], h), None)[1] for h in (True, False)); P = {'nearest airport (else NBM)': np.where(np.isfinite(nr), y + F0 - nr, y), 'NBM': y, 'built': H_}
+            print(line(f'  {nm} now, away from stations:', day, P, 'nearest airport (else NBM)')); print(line('      at airports, each left out:', day, {n: e[:, air] for n, e in P.items()}, 'nearest airport (else NBM)')); o = own(B, v); f = lambda e: np.where(np.isfinite(o), e, np.nan)
+            for t, q in (('a station', air | True), ('an airport', air)): print(line(f'      at {t}, its report known:', day, {n: e[:, q] for n, e in {'its own last report': f(o), 'NBM': f(y), 'built': f(V_)}.items()}, 'its own last report'))
+    elif what == 'last':                                     # THE TEST of the one formula, once: the 13th and 28th of every month
+        ids, X, kind, C = cases(d, g, ('temps',)); day = np.array([c['day'] for c in C]); W_ = json.load(open(d + '/temps.json')); air = np.array([k == 'asos' for k in kind]); print('THE TEST', len(C), 'moments', len(np.unique(day)), 'days')
+        for v, nm in enumerate(VAR):
+            nr = near(X, C, v, air); F0 = np.array([c['fut'][0][:, v] for c in C]); y = np.array([c['truth'][0][:, v] for c in C]) - F0; y = np.where(abs(y) <= QC[v], y, np.nan); P = {'nearest airport (else NBM)': np.where(np.isfinite(nr), y + F0 - nr, y), 'NBM': y}
+            if v < 2: H_, V_ = (left(X, C, v, spread_(X, C, v, W_['one'][nm], h), None)[1] for h in (True, False)); P['one formula'] = H_
+            print(line(f'  {nm} now, away from stations:', day, P, 'nearest airport (else NBM)')); print(line('      at airports, each left out:', day, {n: e[:, air] for n, e in P.items()}, 'nearest airport (else NBM)'))
+            if v < 2: o = own(C, v); f = lambda e: np.where(np.isfinite(o), e, np.nan); [print(line(f'      at {t}, its report known:', day, {n: e[:, q] for n, e in {'its own last report': f(o), 'NBM': f(y), 'one formula': f(V_)}.items()}, 'its own last report')) for t, q in (('a station', air | True), ('an airport', air))]
     else:
         ids, X, kind, C = cases(d, g, TEST); day = np.array([c['day'] for c in C]); W_ = json.load(open(d + '/temps.json')); print('THE TEST', len(C), 'moments', len(np.unique(day)), 'days'); air = np.array([k == 'asos' for k in kind])
         for v, nm in enumerate(VAR):

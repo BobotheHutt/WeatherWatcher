@@ -26,4 +26,16 @@ const late = { ...P, radar: { issue: '2026-01-01T00:20:00Z', soon } }; assert.eq
   const H = 36e5, t0 = Date.parse('2026-12-26T03:00:00Z'), hrs = Array.from({ length: 8 }, (_, k) => ({ t: t0 + k * H, pop: 80, qpf: 0.1 })); radarPart(hrs, R, Date.parse(iso)); assert.deepEqual(hrs.map((h) => h.pop), [40, 40, 30, 20, 10, 5, 80, 80]);      // the map's numbers, a wet hour's too
   globalThis.fetch = real;
 }
+
+// an area's temperature now (regionNow): the model between its four cells and two hours, the errors of its stations: at a station nearly its own report, far from all the model; null off the grid and when old
+{
+  const { regionNow } = await import('./index.js'), real = globalThis.fetch, my = (a) => Math.log(Math.tan(Math.PI / 4 + a * Math.PI / 360)), iso = '2026-12-26T03:30:00Z', t = Date.parse(iso), nx = 40, ny = 40, C = new Int16Array(nx * ny * 15);
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) for (let k = 0; k < 3; k++) for (let h = 0; h < 5; h++) C[(y * nx + x) * 15 + k * 5 + h] = [700, 600, 100][k] + 10 * h + (k ? 0 : x);      // 70 F, a tenth more a cell east, 1 F more an hour
+  const fit = (c, n, a = 1) => ({ a, La: 30, b: 0, Lb: 150, c, Lc: 1.5, n, Lz: 800, Lt: 600 }), g = { file: 'a/now.bin', nx, ny, x0: -160, dx: 0.1, y0: my(19), dy: (my(22) - my(19)) / 39, hours: 5, first: '2026-12-26T02:00:00Z' };
+  const N = { issue: iso, fits: { temp: fit(7, 0.2), dpt: fit(3, 1), wind: fit(4, 2, 0) }, near: 24, max_age: 100, id: ['S'], lat: [21], lon: [-158.05], elev: [10], t: [t / 60e3 - 5], temp: [50], dpt: [-20], wind: [null], grid: g }, buf = new Uint8Array(C.buffer);
+  globalThis.fetch = async (u, o) => { if (String(u).endsWith('now.json')) return Response.json(N); const [a, z] = o.headers.Range.slice(6).split('-').map(Number); return new Response(buf.slice(a, z + 1), { status: 206 }); };
+  const P = { hawaii: { issue: iso, coords: [-163.5, 25, -151.5, 15.8], now: { path: 'a/now.json' } } }, at = await regionNow(21, -158.05, 10, P, t, null), far = await regionNow(19.5, -156.5, 10, P, t, null);
+  assert.ok(Math.abs(at.model.temp - (70 + 1.5 + 1.95)) < 0.11, String(at.model.temp)); assert.ok(at.temp - at.model.temp > 4.7 && at.temp - at.model.temp < 5); assert.ok(at.dpt < at.model.dpt - 1); assert.ok(Math.abs(at.next.temp - at.model.temp - 0.5) < 1e-6);
+  assert.ok(Math.abs(far.temp - far.model.temp) < 0.05); assert.equal(await regionNow(24.5, -158, 0, P, t, null), null); assert.equal(await regionNow(21, -158, 0, P, t + 50 * 60e3, null), null); assert.equal(await regionNow(39.7, -105, 1600, P, t, null), null); globalThis.fetch = real;
+}
 console.log('place tests pass');

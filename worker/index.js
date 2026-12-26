@@ -368,6 +368,18 @@ export async function nowPart(lat, lon, elev, P, now, ctx) {
   out.n = near.filter((x) => x.d <= 100).length;
   return out;
 }
+// the same in an area beside the lower 48, from its own stations (pipeline/region.py now_files, RESEARCH 65): the NBM on its own grid, between the four cells around the place, and its errors at the stations. null: none, too old, or off the islands
+export async function regionNow(lat, lon, elev, P, now, ctx) {
+  const E = REGIONS.map((k) => P[k]).find((e) => e && e.now && lon > e.coords[0] && lat < e.coords[1] && lon < e.coords[2] && lat > e.coords[3]); if (!E || elev == null || now - Date.parse(E.issue) > 45 * 60e3) return null;
+  const N = await cached(`rn/${E.now.path}`, async () => { const r = await fetch(`${DATA}/${E.now.path}`); if (!r.ok) throw new Error('area now ' + r.status); return [await r.json(), 3 * 3600]; }, ctx);
+  const g = N.grid, x = (lon - g.x0) / g.dx, y = (Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) - g.y0) / g.dy, i = Math.floor(x), j = Math.floor(y), n = 3 * g.hours; if (i < 0 || j < 0 || i >= g.nx - 1 || j >= g.ny - 1) return null;
+  const v = await cached(`rn/${g.file}/${i},${j}`, () => Promise.all([0, 1].map(async (q) => { const a = ((j + q) * g.nx + i) * n * 2, r = await fetch(`${DATA}/${g.file}`, { headers: { Range: `bytes=${a}-${a + 4 * n - 1}` } }); if (r.status !== 206) throw new Error('area now ' + r.status); return Array.from(new Int16Array(await r.arrayBuffer())); })).then((r) => [r, 3 * 3600]), ctx);
+  const fx = x - i, fy = y - j, t0 = Date.parse(g.first), cell = (k, h) => { const c = k * g.hours + h; return ((v[0][c] * (1 - fx) + v[0][n + c] * fx) * (1 - fy) + (v[1][c] * (1 - fx) + v[1][n + c] * fx) * fy) / 10; };
+  const model = (k, t) => { const u = (t - t0) / H1, h = Math.floor(u); return u < 0 || u > g.hours - 1 ? null : u === h ? cell(k, h) : cell(k, h) * (1 - u + h) + cell(k, h + 1) * (u - h); };
+  const near = nearby(N, lat, lon, now), next = (Math.floor(now / H1) + 1) * H1, out = { t: now, n: near.filter((s) => s.d <= 100).length, model: {}, next: {} }; if (!near.length) return null;
+  for (const [q, k] of ['temp', 'dpt', 'wind'].entries()) { const m = model(q, now); if (m == null) return null; out[k] = m + (errorAt(N, near, elev, now, k) ?? 0); out.model[k] = m; out.next[k] = model(q, next); }
+  out.dpt = Math.min(out.dpt, out.temp); out.wind = Math.max(0, out.wind) * KT_MPH; return out;
+}
 // days 1 to 3 at the place (pipeline/days13.py): one tile of corr/days/ by byte range, as oursPart. Temperature and dew point are half the
 // NBM plus the MOS correction (th, dh; the page adds half the official forecast), wind the adjusted NBM wind in mph; null when there is none
 export async function daysPart(lat, lon, latest, ctx) {
@@ -643,7 +655,7 @@ export async function timelinePart(la, lo, lat, lon, ctx, now = Date.now(), M = 
   const [store, obs, radar, est] = await Promise.all([fresh ? again(() => storePart(+la, +lo, P.store, ctx)).catch((e) => { why = String((e && e.message) || e).slice(0, 160); console.error('store', la, lo, why); return null; }) : null,
     obsPart(fc.stations, lat, lon, fc.grid.elevation, ctx, more).catch(() => null),
     radarOf(+la, +lo, P, ctx, pic).catch((e) => { console.error('radar part', la, lo, String(e)); return null; }),
-    nowPart(+la, +lo, fc.grid.elevation, E, now, ctx).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
+    (words ? regionNow(+la, +lo, fc.grid.elevation, P, now, ctx).catch((e) => { console.error('area now', la, lo, String(e)); return null; }) : Promise.resolve(null)).then((r) => r || nowPart(+la, +lo, fc.grid.elevation, E, now, ctx)).catch((e) => { console.error('now part', la, lo, String(e)); return null; })]);
   const c = typeof caches !== 'undefined' ? caches.default : null, key = new Request(`https://cache.weatherwatcher.net/tlg/${la},${lo}${pic && !PICTURE ? '/pic' : ''}${words ? '/2' : ''}`);
   if (why) {                    // the place's last timeline, when it is from the store and under an hour old, rather than other sources' numbers
     const hit = c ? await c.match(key).catch(() => null) : null, g = hit ? await hit.json().catch(() => null) : null;
