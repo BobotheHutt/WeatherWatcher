@@ -3801,3 +3801,21 @@ At 30%, all places, NBM / map with the NBM: POD 0.39 / 0.10, FAR 0.59 / 0.33, CS
 with the words has to show the rain the radar misses, from the gauges and the NBM, and be tested against gauges.
 
 The 50 days have now been used; a next version is fitted on the 8ths and 22nds and needs other days for its test. `config/stations.json`, which every correction by stations reads, holds the lower 48 only.
+
+## 63. The chance of rain at the ground in Hawaii, with the gauges (2026-12-26): passes on 48 new days
+
+`research/hawaii/ground.py`. Truth: 0.01 in or more in the hour at 162 gauges and airports, each predicted from the *others* only, as a place without a gauge. Inputs: the NBM's hourly chance; the radar's showers carried along (section 60's chance, its mean and highest value over the hour); the share of the gauges
+around that measured rain in the last known hour (within about 8, 25 and 60 km), the last 3 and 24 hours, and the last 30 days. Only gauges that NOAA's live feed carries are inputs (HADS: 135 of the 143 reporting on 2026-12-26, newest report 10 to 70 minutes old), and only hours that ended 75 minutes or more before. The chance is the
+mean of a logistic and of boosted trees, both held so that more rain around never lowers it.
+
+Development: 74 days (the 50 of section 62, and the 8ths and 22nds of 2026), days left out in turn: NBM 0.0733, this 0.0687 [-0.0059, -0.0034]. **Test, once, on days fixed before (the 11th and 19th of every month of 2025 and 2026; 48 days, 124,889 station hours):**
+
+| Brier score | NBM (now) | With radar and gauges | Difference, 95% |
+|---|---|---|---|
+| All | 0.0768 | 0.0717 | [-0.0065, -0.0037] |
+| H+1 | 0.0771 | 0.0695 | [-0.0103, -0.0052] |
+| H+2, H+3 | 0.0769 | 0.0721 | [-0.0065, -0.0033] |
+| H+4, H+5 | 0.0765 | 0.0725 | [-0.0055, -0.0024] |
+| Airports alone | 0.0499 | 0.0466 | [-0.0050, -0.0018] |
+
+At 30%: CSI 0.260 / 0.280, POD 0.40 / 0.39, FAR 0.57 / 0.51, bias 0.92 / 0.80. Stated and fell: 7 / 8%, 14 / 16%, 24 / 28%, 38 / 40%, 59 / 60%, 82 / 71%. The gauges stand on land; over the sea nothing can be measured, so there it is untested. FSS is not given: the truth is points, not a field.

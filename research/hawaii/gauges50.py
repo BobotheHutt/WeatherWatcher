@@ -1,25 +1,25 @@
 """Section 61's test again on 50 days not used before (the 3rd and 26th of each month, 2024-11-26 to 2026-12-03; fixed, with the rules below, before any score was seen), at the airports and at Hawaii's other rain gauges (IEM HI_DCP).
 The weights are those of results/hawaii_hours.json as they were; one pass.
 
-    python research/hawaii/gauges50.py get DIR GAUGES PART/OF | lag DIR GAUGES | score DIR GAUGES         DIR as accuracy.py (gauges.json: the airports); GAUGES: dcp.json (sites), p_YYYYMM.csv (IEM hourlyprecip)
+    python research/hawaii/gauges50.py get DIR GAUGES PART/OF [SET] | lag DIR GAUGES | score DIR GAUGES         DIR as accuracy.py (gauges.json: the airports); GAUGES: dcp.json (sites), p_YYYYMM.csv (IEM hourlyprecip)
 
 A gauge's reports, by rules that look at neither the radar nor a forecast: a day counts with 20 hours or more; no hour over 5 in; a month counts unless the gauge measured nothing in it while the middle one of its 5 nearest had 20 hours of rain or more, or it
 rained in over half of its hours. `lag`: which hour a report's time stands for, by the radars' hourly rain on development days."""
 import csv, collections, math; from hours import *
 DAYS = [x for x in (dt.date(y, m, q) for y in (2024, 2025, 2026) for m in range(1, 13) for q in (3, 26)) if dt.date(2024, 11, 26) <= x <= dt.date(2026, 12, 3)]
-CASES = [dt.datetime(x.year, x.month, x.day, h, (x.month * 7 + h) % 60) for x in DAYS for h in (2, 8, 14, 20)]; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
+CASES = [dt.datetime(x.year, x.month, x.day, h, (x.month * 7 + h) % 60) for x in DAYS for h in (2, 8, 14, 20)]; SETS = {'fifty': CASES, **{n: [dt.datetime(y, m, q, h, (m * 7 + h) % 60) for y in Y for m in range(1, 13) for q in Q for h in (2, 8, 14, 20)] for n, Y, Q in (('devg', (2026,), (8, 22)), ('last', (2025, 2026), (11, 19)))}}; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
 def dcp(g): return {f['properties']['sid']: f['geometry']['coordinates'][:2] for f in json.load(open(g + '/dcp.json'))['features'] if -160.6 < f['geometry']['coordinates'][0] < -154.5 and 18.5 < f['geometry']['coordinates'][1] < 22.6}
 def sites(d, g): a = json.load(open(d + '/gauges.json'))['st']; s = {k: v for k, v in a.items() if v[0] > A['west']}; return s, {k: v for k, v in dcp(g).items() if k not in s}
 
 
-def get(d, g, k, n):
-    a, b = sites(d, g); P = {**a, **b}; ids = sorted(P); os.makedirs(d + '/fifty', exist_ok=True)
-    for t in CASES[k::n]:
-        o = f'{d}/fifty/{t:%Y%m%d%H%M}.npz'
+def get(d, g, k, n, part='fifty'):
+    a, b = sites(d, g); P = {**a, **b}; ids = sorted(P); os.makedirs(f'{d}/{part}', exist_ok=True)
+    for t in SETS[part][k::n]:
+        o = f'{d}/{part}/{t:%Y%m%d%H%M}.npz'
         if os.path.exists(o): continue
         try:
             R = G.Area(A, t); w, nn, e, s = R.grid.coords; x = np.array([(P[i][0] - w) / (e - w) * V.W for i in ids]).astype(int); y = np.array([(my(nn) - my(P[i][1])) / (my(nn) - my(s)) * V.H for i in ids]).astype(int); T = np.arange(0, 361, 10)
-            np.savez(o + '.t.npz', ids=ids, t0=R.t0.isoformat(), T=T, P=np.stack([R.chance(max(int(q), 1))[y, x] for q in T]), NT=R.NT, N=np.stack([q[y, x] for q in R.NP]), seen=R.seen[y, x]); os.replace(o + '.t.npz', o)
+            np.savez(o + '.t.npz', ids=ids, t0=R.t0.isoformat(), T=T, P=np.stack([R.chance(max(int(q), 1))[y, x] for q in T]), NT=R.NT, N=np.stack([q[y, x] for q in R.NP]), GT=R.GT, GR=np.stack([q[y, x] for q in R.GR]), seen=R.seen[y, x]); os.replace(o + '.t.npz', o)
         except Exception as e: print(t, type(e).__name__, str(e)[:90], flush=True)
 
 
@@ -78,7 +78,7 @@ def score(d, g):
 
 if __name__ == '__main__':
     F.use(*A['size']); cv2.setNumThreads(1); what, d = sys.argv[1:3]
-    if what == 'get': get(d, sys.argv[3], *map(int, sys.argv[4].split('/')))
+    if what == 'get': get(d, sys.argv[3], *map(int, sys.argv[4].split('/')), *sys.argv[5:6])
     elif what == 'lag': lag(d, sys.argv[3])
     elif what == 'score': score(d, sys.argv[3])
     if what == 'seen':                                        # does the radar see the rain the gauges measure? the 14 rainiest of the 50 days, every second hour: NOAA's radar rain of the hour, 0.01 in within about 2 km. (After the score; it changes nothing in it)
