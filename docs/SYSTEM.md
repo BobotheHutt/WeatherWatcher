@@ -316,8 +316,8 @@ that is enforced, how day values are defined, and how the site gets there withou
   (small chance 20%, the owner's word for the NWS's "slight"; chance 30 to 50%, likely 60 to 70%, then no qualifier); the type words come from the type chances; intensity from
   the rate. Our words never come from a source's text.
   **How hard, hail and thunder (the owner's list, 2026-12-26; `level`, `nameOf` and `nowAndSoon` in `worker/timeline.js`; live 2026-12-26):** what falls and how hard first, the hazard added after it. Light and heavy by the page's
-  own cutoffs, moderate has no word. Thunder is added to snow and ice ("Snow and Thunderstorms") and never hides them. "with Hail" only for now, where the map draws hail; for the minutes to come, or by strong radar alone, "possibly hail". How often
-  NOAA's hail signal is right has not been tested (the owner: later).
+  own cutoffs, moderate has no word. Thunder is added to snow and ice ("Snow and Thunderstorms") and never hides them. "with Hail" only for now, where the map draws hail; for the minutes to come, or where NOAA expects half an inch or more, "possibly hail"; "with Hail" from 1 inch (`pipeline/hail.py`). How
+  often that is right: RESEARCH 71.
 
 ### 10.4 Every build checks itself before it publishes
 

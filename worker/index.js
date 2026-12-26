@@ -567,6 +567,10 @@ export async function soonPart(lat, lon, radar, ctx) {
 // Off until the owner turns the new radar on: only a request that asks for it (&pic=1, as every page does) reads the picture and the areas beside the lower 48; &pic=2 (/radar-test/) has the areas being judged too (TRIAL); every other answer is as before
 const PICTURE = false;
 const SAID = { 0: 1, 1: 6, 2: 21 };        // dry, possible, falling, as the precipitation frames' codes: 11 and more counts as falling
+// hail at a step: `hail`, where the map draws it; `maybe`, whether it is possible (half an inch or more expected, RESEARCH 71). A run from before 2026-12-27 has the first alone
+function hailAt(a, D, s, i, T, Q) {
+  const n = D.steps[2], o = n * (T * T + Q * Q), bit = (p) => a[p + ((s * T * T + i) >> 3)] >> (7 - (i & 7)) & 1, h = bit(o); return D.hail === 2 ? { ...(h ? { hail: true } : {}), maybe: !!(h || bit(o + n * T * T / 8)) } : h ? { hail: true } : 0;
+}
 // place.bin at one spot: for each step to 2 hours what the picture shows there, and nearby
 function placeSteps(D, x, y, ctx) {
   const T = D.tile, Q = T / 4;
@@ -574,7 +578,7 @@ function placeSteps(D, x, y, ctx) {
     const get = async (a, l) => { const r = await fetch(`${DATA}/${D.file}`, { headers: { Range: `bytes=${a}-${a + l - 1}` } }); if (r.status !== 206) throw new Error('place ' + r.status); return r; };
     const k = Math.floor(y / T) * D.tiles_x + Math.floor(x / T), I = new Uint32Array(await (await get(8 * k, 8)).arrayBuffer()), r = await get(I[0], I[1]);
     const a = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), i = (y % T) * T + (x % T), j = Math.floor((y % T) / 4) * Q + Math.floor((x % T) / 4);
-    return [Array.from({ length: D.steps[2] }, (_, s) => [a[s * T * T + i], a[D.steps[2] * T * T + s * Q * Q + j], D.hail ? a[D.steps[2] * (T * T + Q * Q) + ((s * T * T + i) >> 3)] >> (7 - (i & 7)) & 1 : 0]), 3 * 3600];
+    return [Array.from({ length: D.steps[2] }, (_, s) => [a[s * T * T + i], a[D.steps[2] * T * T + s * Q * Q + j], D.hail ? hailAt(a, D, s, i, T, Q) : 0]), 3 * 3600];
   }, ctx);
 }
 export async function placePart(lat, lon, F, ctx) {
@@ -586,7 +590,7 @@ export async function placePart(lat, lon, F, ctx) {
   const steps = v.steps.map((s) => {
     const q = S[(s.minutes - D.steps[0]) / D.steps[1]]; if (!q) return s; const [c, m, hail] = q, radar = s.dbz != null || s.dbzNear != null;
     if (c === 255) return { ...s, code: 0, near: m >> 7 ? 21 : 0, dbz: null, dbzNear: radar ? m & 127 : null, psnow: null, pice: null };
-    const st = c >> 4 & 3, kd = c >> 6; return { ...s, code: SAID[st], near: m >> 7 ? 21 : st ? 6 : 1, dbz: s.minutes <= F.soon.steps.radar_last ? (st ? (c & 15) * 5 : 0) : null, dbzNear: s.minutes <= F.soon.steps.radar_last ? m & 127 : null, psnow: kd === 1 ? 1 : 0, pice: kd === 2 ? 1 : 0, ...(hail ? { hail: true } : {}) };
+    const st = c >> 4 & 3, kd = c >> 6; return { ...s, code: SAID[st], near: m >> 7 ? 21 : st ? 6 : 1, dbz: s.minutes <= F.soon.steps.radar_last ? (st ? (c & 15) * 5 : 0) : null, dbzNear: s.minutes <= F.soon.steps.radar_last ? m & 127 : null, psnow: kd === 1 ? 1 : 0, pice: kd === 2 ? 1 : 0, ...hail };
   });
   return { ...v, steps, picture: D.issue };
 }
@@ -599,7 +603,7 @@ export async function regionPart(lat, lon, P, ctx, trial = false) {
   const [S, C] = await Promise.all([placeSteps(D, x, y, ctx), cached(`rh/${H.file}/${i}`, async () => {
     const r = await fetch(`${DATA}/${H.file}`, { headers: { Range: `bytes=${i * nb}-${i * nb + nb - 1}` } }); if (r.status !== 206) throw new Error('hours ' + r.status); return [Array.from(new Uint8Array(await r.arrayBuffer())), 3 * 3600];
   }, ctx)]);
-  const steps = S.map(([c, m, hail], k) => { const st = c === 255 ? null : c >> 4 & 3; return { minutes: D.steps[0] + k * D.steps[1], kind: k ? 'fcst' : 'obs', src: 'radar', code: st == null ? 0 : SAID[st], near: m >> 7 ? 21 : st ? 6 : st == null ? 0 : 1, dbz: st == null ? null : st ? (c & 15) * 5 : 0, dbzNear: m & 127, psnow: H.snow && st ? +(c >> 6 === 1) : null, pice: H.snow && st ? +(c >> 6 === 2) : null, ...(hail ? { hail: true } : {}) }; });
+  const steps = S.map(([c, m, hail], k) => { const st = c === 255 ? null : c >> 4 & 3; return { minutes: D.steps[0] + k * D.steps[1], kind: k ? 'fcst' : 'obs', src: 'radar', code: st == null ? 0 : SAID[st], near: m >> 7 ? 21 : st ? 6 : st == null ? 0 : 1, dbz: st == null ? null : st ? (c & 15) * 5 : 0, dbzNear: m & 127, psnow: H.snow && st ? +(c >> 6 === 1) : null, pice: H.snow && st ? +(c >> 6 === 2) : null, ...hail }; });
   return { issue: E.issue, steps, hours: C.slice(0, H.n).map((c, k) => ({ t: Date.parse(H.start) + k * H1, fit: true, chance: c, amt: null, ...(H.snow ? { snow: C[H.n + k] / 100 } : {}) })), picture: E.issue, ground: true };
 }
 // the radar part of a place: from the picture, unless there is none or it is more than 15 minutes behind the newest radar run

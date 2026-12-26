@@ -113,23 +113,22 @@ class Run:
         for x in fld:
             a = png(x[1]); g, s = a[..., 1], a[..., 2] / 255; v = np.maximum(a[..., 0] - 1, 12); b = lambda q: cv2.GaussianBlur(q, (0, 0), 1.6); v = np.where(s > .02, b(v * s) / np.maximum(b(s), .01), 12)      # stored in steps of 5 dBZ: the steps smoothed
             self.F.append(np.dstack([s, np.where(g >= 128, 0, g / 100) * s, np.where(g >= 128, (g - 128) / 127, 0) * s, v * s]))
-        # the 1 km scans and forecast: reflectivity, and hail at 2 km
+        # the 1 km scans and forecast: reflectivity
         J = []
         for s in f['scans']:
             if B[s['file']]: b = B[s['file']]; ix = json.loads(b[8:8 + int(b[:8])]); J.append((mins(s['time']), b, ix['tiles'], ix['flow']))
         b = B[f['forecast']['file']]; ix = json.loads(b[8:8 + int(b[:8])])
         J += [(float(l), b, ix['frames'][str(l)], ix['flow']) for l in f['forecast'].get('leads_all', f['forecast']['leads'])]
         def put(j):
-            M, Q = np.zeros((NY * 512, NX * 512), np.uint8), np.zeros((NY * 256, NX * 256), np.uint8); any_ = False
+            M = np.zeros((NY * 512, NX * 512), np.uint8)
             for k, (o, n) in j[2].items():
                 x, y = map(int, k.split('/')); a = np.array(Image.open(io.BytesIO(j[1][o:o + n])))[16:-16, 16:-16]; y, x = y - TY, x - TX
-                M[y * 512:y * 512 + 512, x * 512:x * 512 + 512] = a[..., 0]; hl = a[..., 1] == 204
-                if hl.any(): any_ = True; Q[y * 256:y * 256 + 256, x * 256:x * 256 + 256] = hl.reshape(256, 2, 256, 2).max((1, 3)) * 255
-            return M, Q if any_ else None
+                M[y * 512:y * 512 + 512, x * 512:x * 512 + 512] = a[..., 0]
+            return (M,)
         with cf.ThreadPoolExecutor(4) as ex: Z = list(ex.map(put, J))
         order = np.argsort([j[0] for j in J]); self.ST = np.array([J[i][0] for i in order]); self.S = [Z[i] for i in order]
         near_ = lambda a: cv2.dilate(a, np.ones((3, 3), np.uint8))
-        with cf.ThreadPoolExecutor(4) as ex: self.P = list(ex.map(lambda z: (near_(pool(z[0])), None if z[1] is None else near_(pool(z[1], 32))), self.S))
+        with cf.ThreadPoolExecutor(4) as ex: self.P = list(ex.map(lambda z: (near_(pool(z[0])),), self.S))
         # the motion, 1 km pixels a minute
         sm = lambda v: cv2.GaussianBlur(cv2.resize(v, (GW, GH), interpolation=cv2.INTER_AREA), (0, 0), 2.5); seen, mo = {}, []
         for t, b, _, fl in J:
@@ -158,12 +157,11 @@ class Run:
         so = (1 - k) * n[0] + k * f[0]; q = np.maximum(so, .01); mix = lambda a, b: ((1 - k) * n[0] * a + k * f[0] * b) / q; return so, mix(n[1], f[1]), mix(n[2], f[2]), np.where(f[0] > .02, f[3], 12)
 
     def fine(self, t):
-        """the 1 km reflectivity over the country at minute t (10 where dry), hail (0 to 1, 2 km) or None, and the blocks that are not dry"""
+        """the 1 km reflectivity over the country at minute t (10 where dry), and the blocks that are not dry"""
         v = cv2.resize(self.MO[t], (W1 // 4, H1 // 4), interpolation=cv2.INTER_CUBIC); s = 1.3 if abs(t) < 1.5 else 2. if t < 0 else 2.2; q = np.exp(-.5 * ((self.ST - min(t, 120)) / s) ** 2); q = np.where(q > q.max() * .03, q, 0); q /= q.sum(); ix = np.nonzero(q)[0]
-        o, m = blend([self.S[i][0] for i in ix], [self.P[i][0] for i in ix], [np.float32(self.ST[i] - t) for i in ix], q[ix], v, (OX, OY), .25, H1, W1, BLK, 11); z = np.full((H1, W1), 10, np.float32); hx = [i for i in ix if self.S[i][1] is not None]
-        hl = blend([self.S[i][1] for i in hx], [self.P[i][1] for i in hx], [np.float32(self.ST[i] - t) for i in hx], q[hx] / 255, v / 2, (OX / 2, OY / 2), .5, H1 // 2, W1 // 2, 32, 0)[0] if hx else None
+        o, m = blend([self.S[i][0] for i in ix], [self.P[i][0] for i in ix], [np.float32(self.ST[i] - t) for i in ix], q[ix], v, (OX, OY), .25, H1, W1, BLK, 11); z = np.full((H1, W1), 10, np.float32)
         for i in spans(m, BLK, H1, W1): z[i] = np.maximum(5 + (o[i] - 1) * .5, 10)
-        return z, hl, m
+        return z, m
 
     def scan(self):                                           # the newest scan's bands, at 1 km (5 a dBZ) and at the country's 2 km
         z = self.fine(0)[0]; self.B1 = [np.clip(np.rint(b * 5), -127, 127).astype(np.int8) for b in bands(z, 1.)[0]]; self.strong = cv2.resize(np.float32(z >= 40), (W, H), interpolation=cv2.INTER_AREA); z = cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA); self.B2, self.m2 = bands(z, 1 / SC); self.N0 = above(z, self.coarse(0)[0])
@@ -174,6 +172,9 @@ class Run:
         n = above(cv2.resize(z, (W, H), interpolation=cv2.INTER_AREA), so); u = np.interp(-n, np.arange(len(LEVELS)) * 1e-6 - self.N0, LEVELS)
         q = np.maximum.accumulate(LEVELS + ss(LEVELS, 18, 28) * np.clip(u - LEVELS, -10, 10)); x = np.append(LEVELS, 100.); q = np.append(q, max(q[-1], 100.))
         for i in spans(m, BLK, H1, W1): z[i] = np.interp(z[i], x, q)
+
+    HA = None                                                 # where hail is drawn (pipeline/hail.py), set by whoever makes the picture
+    def hail(self, t): return self.HA.at(self, t) if self.HA else None
 
     def moved(self, t):                                       # how far what is at each place has come since the newest scan, 1 km pixels
         X, Y = np.meshgrid(np.arange(GW, dtype=np.float32), np.arange(GH, dtype=np.float32)); d = np.zeros((GH, GW, 2), np.float32)
@@ -222,8 +223,8 @@ class Run:
         so, sn, ic, fd = self.coarse(t); dr = (so > .02).astype(np.float32)
         def ex(a):                                            # beyond what is drawn, the values at its edge go on, so that neither compression nor the page's smooth reading has a hard step there
             b = cv2.blur(np.dstack([a * dr, dr]).astype(np.float32), (25, 25)); return np.where(dr > 0, a, np.where(b[..., 1] > .004, b[..., 0] / np.maximum(b[..., 1], 1e-3), 0)).astype(np.float32)
-        kf = float(ss(t, 106, 126)); z = hl = None
-        if kf < 1: z, hl, m = self.fine(t); hl = None if hl is None else hl * np.float32(1 - kf)
+        kf = float(ss(t, 106, 126)); z = None; hl = self.hail(t)
+        if kf < 1: z, m = self.fine(t)
         if kf > 0:
             g = np.maximum(ex(fd), 10).astype(np.float32); y, x = np.nonzero(g > 10); l = np.zeros((BH, BW), np.uint8); l[np.minimum((y / SC).astype(int) // BLK, BH - 1), np.minimum((x / SC).astype(int) // BLK, BW - 1)] = 1; l = cv2.dilate(l, np.ones((3, 3), np.uint8)) > 0; g = cv2.resize(g, (W1, H1), interpolation=cv2.INTER_CUBIC)
             if z is None: z, m = np.full((H1, W1), 10, np.float32), l

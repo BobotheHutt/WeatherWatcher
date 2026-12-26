@@ -107,23 +107,13 @@ class Area(V.Run):
         s.ST = np.array([mins(t) for t in use]); s.S, s.P = [], []
         for a, b in raw:                                      # the reflectivity at 1 km (10 where dry), and the share of each 2 km cell where something falls
             z, _, _ = g.mrms(a, True); s.cov = z > -998; s.S.append(np.where(z >= 10, z, 10).astype(np.float32)); f, v, on = g.mrms(b, False); wet = on(cv2.blur((v > 0).astype(np.float32), (3, 3))); s.P.append(cv2.resize(wet.clip(0, 1), (V.W, V.H), interpolation=cv2.INTER_AREA))
-        try: s.HL = s.hail_(A, use) if hail.ON else None
-        except Exception as e: s.HL = None; print('hail: none', type(e).__name__, str(e)[:80])      # the map is then without it
+        try: s.HA = hail.Hail(http, A['mrms'], s.t0, g.coords, (V.H, V.W))
+        except Exception as e: s.HA = None; print('hail: none', type(e).__name__, str(e)[:80])      # the map is then without it
         s.models, s.past, s.C = models, bool(at), None
         if models: s.model_(A)
         s.motion_(); s.seen = cv2.GaussianBlur(cv2.resize(s.cov.astype(np.float32), (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), 6); s.seen = np.where(s.seen > .999, 1, s.seen).astype(np.float32); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
 
         if rain: s.rain_(gauges.Around(rain, s.t0))
-
-    def hail_(s, A, use):                                     # for each scan, where hail is drawn (pipeline/hail.py), at 4 km
-        K = hail.newest(http, MRMS, A['mrms'], use); n = max(1, round(hail.AROUND * s.km)); o = []; box = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * n + 1, 2 * n + 1))
-        with cf.ThreadPoolExecutor(8) as ex: B = list(ex.map(lambda t: http(MRMS + K[t]) if t in K else None, use))
-        for b in B: v = np.zeros((V.H, V.W), np.float32) if b is None else (lambda z: cv2.dilate(np.float32(z >= hail.SIZE), np.ones((3, 3), np.uint8)))(s.grid.mrms(b, True)[0]); v = v if v.shape == (V.H, V.W) else cv2.resize(v, (V.W, V.H), interpolation=cv2.INTER_AREA); o.append(cv2.dilate(np.float32(v > .02), box))
-        return o if any(x.any() for x in o) else None
-
-    def hail(s, t):                                           # at minute t: carried along with the storm, gone with it by 2 hours
-        if s.HL is None: return None
-        o = s.near(s.HL, s.ST, t, V.SC) if t <= 0 else cv2.remap(s.HL[-1], *s.back(min(t, 120), V.SC), cv2.INTER_LINEAR) * np.float32(1 - V.ss(t, 60, 120)); return np.float32(np.clip(o, 0, 1))
 
     def arrows(s):                                            # where the page draws the motion arrows: as the lower 48's (pipeline/nowcast.py motion_vectors, every 0.96 degrees), where there is an echo of 25 dBZ around; as far apart as suits the size of the area (A['arrows']: degrees of longitude and latitude)
         g = s.grid; z = s.S[-1]; o = []; dx, dy = s.every

@@ -3992,4 +3992,5 @@ Built: area `puertorico` in `pipeline/region.py` (80 KB a run, 30 s), `gauges.py
 
 Hail can fall unreported, so the shares are the least it can be. Puerto Rico (every fourth day of two years, 7 towns): flag 734 hours, 1% reported; 12 mm 36 hours, 14%. Hawaii (140 days, 4 towns): flag 37 hours, none; no report at all. Alaska (124 summer days, 4 towns): flag 21 hours, 14%; 12 mm 4 hours, 2 of them: too few to give it a cutoff of its own.
 
-Proposed for every place alike: magenta and "with Hail" from 25 mm, "possibly hail" from 12. It would show much less hail and miss more of what falls. Built for the three areas (`pipeline/hail.py`, off); the lower 48 not yet, the owner's decision.
+The owner's decision (2026-12-26), for every place alike: magenta and "with Hail" from 25 mm, "possibly hail" from 12 mm, which also takes the place of "possibly hail" for any rain of 50 dBZ. Much less hail is shown, and more of what falls is missed. Built in `pipeline/hail.py`, read by the map and by place.bin (two bits a spot) for all four areas;
+the flag's hail in the scans' files (`fine.py`, `longrange.py`) is no longer read. In the St. Louis storm of 2025-05-16, 19:30 UTC, 37 of 38 reports within 7 minutes lie where it says "with hail". The lower 48's radar files are the same, byte for byte, apart from hail.

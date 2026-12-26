@@ -608,7 +608,7 @@ export function radarPart(hours, R, now) {
   }
   const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
     covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
-    psnow: s.psnow, ...(s.hail ? { hail: true } : {}),
+    psnow: s.psnow, ...(s.hail ? { hail: true } : {}), ...(s.maybe != null ? { maybe: s.maybe } : {}),
     type: s.wet ? s.ty || stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
   return { ...info, ground: !!R.ground, out };
 }
@@ -648,9 +648,9 @@ function nowAndSoon(out, R, src, cur, now) {
   if (!R || !s0) { out.soon = null; return; }
   const kind = pn && pn.kind ? pn.kind : hourKind(cur), word = KIND_WORD[kind];
   const lv = LEVEL_DBZ[kind] || LEVEL_DBZ.rain, fc = steps.filter((s) => s.kind === 'fcst');
-  // hail: "with hail" is only said of now, where the map draws it; for the minutes to come, or by the radar's strength alone, "possibly"
-  const later = src.words && fc.some((s) => s.wet && s.hail);
-  const what = (z, on) => src.words && kind === 'rain' && s0.hail && !on ? `${z >= lv[1] ? 'Heavy ' : ''}rain with hail`.replace(/^r/, 'R') : src.words && kind === 'rain' && (later || s0.hail) ? `${z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light '}rain, possibly hail,` : kind === 'ice' ? 'Freezing rain or sleet' : (z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light ') + kind + (z >= 50 && kind === 'rain' ? ', possibly hail,' : '');
+  // hail: "with hail" is only said of now, where the map draws it; for the minutes to come, or where half an inch or more is expected (RESEARCH 71), "possibly". A run that does not say so (from before it was made): by the radar's strength
+  const later = src.words && fc.some((s) => s.wet && (s.hail || s.maybe)), poss = s0.hail || s0.maybe, strong = s0.maybe == null ? 50 : 999;
+  const what = (z, on) => src.words && kind === 'rain' && s0.hail && !on ? `${z >= lv[1] ? 'Heavy ' : ''}rain with hail`.replace(/^r/, 'R') : src.words && kind === 'rain' && (later || poss) ? `${z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light '}rain, possibly hail,` : kind === 'ice' ? 'Freezing rain or sleet' : (z >= lv[1] ? 'Heavy ' : z >= lv[0] ? 'Moderate ' : 'Light ') + kind + (z >= strong && kind === 'rain' ? ', possibly hail,' : '');
   let sentence;
   if (!s0.covered) sentence = 'No radar data at this place right now.';
   else if (s0.wet) {

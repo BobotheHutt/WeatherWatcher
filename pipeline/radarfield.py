@@ -18,7 +18,7 @@ import argparse, collections, concurrent.futures as cf, datetime as dt, io, json
 import numpy as np, cv2
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import radarmap as V, growth
+import radarmap as V, growth, hail
 
 W1, H1, LW, LH, YW, YH, MW, MH = V.W1, V.H1, 1592, 1040, 398, 260, 110, 72; SQ = 32      # SQ: the squares in which there can be weather (`wet`), pixels of 1 km
 KEPT = (6, 12, 21, 30, 45, 60, 75, 90, 102, 111, 120, 132, 150, 165, 180, 204, 228, 252, 279, 309, 339, 369)      # closer where the picture itself changes: just after now, and into the later field near 2 hours
@@ -142,21 +142,21 @@ def says(z, s, sn, ic, t):
 
 def places(P, covered, path, K):
     """place.bin: (offset, length) of every tile as uint32, then the tiles, zlib: for the steps to 2 hours (25) the byte of says() at 64 x 64 spots (NONE where the radars do not reach), then by 4 km (16 x 16) the strongest
-    dBZ drawn within about 10 km and, as 128 more, whether precipitation falls within that; then, one bit a spot (64 x 64), where the map draws hail (as the page's place card: hail over a quarter, 40 dBZ or more, rain falling). Equal tiles are stored once: most are dry"""
-    steps = [t for t in STEPS if t <= P.I['t'][-1]]           # none past the end of the loop: the picture says nothing there, and the words are then the run's own (worker/index.js placePart)
+    dBZ drawn within about 10 km and, as 128 more, whether precipitation falls within that; then, one bit a spot (64 x 64), where the map draws hail (as the page's place card: hail over a quarter, 40 dBZ or more, rain falling), and one more where it is possible (pipeline/hail.py). Equal tiles are stored once: most are dry"""
+    HA = getattr(RUN, 'HA', None); steps = [t for t in STEPS if t <= P.I['t'][-1]]           # none past the end of the loop: the picture says nothing there, and the words are then the run's own (worker/index.js placePart)
     def step(t):
-        z, s, sn, ic, hl = P.at(t); good = t not in K or against(z, s, K[t], t); b = says(z, s, sn, ic, t); st = b >> 4 & 3; box = np.ones((19, 19), np.uint8); nz = cv2.dilate(np.where(st > 0, z, 0).astype(np.uint8), box)[2::4, 2::4]; nw = cv2.dilate((st == WET).astype(np.uint8), box)[2::4, 2::4]; hail = (st == WET) & (b >> 6 == 0) & ((b & 15) >= 8) & (hl > .25) & covered; b[~covered] = NONE; return b, np.minimum(nz, 127) | nw << 7, good, hail
+        z, s, sn, ic, hl = P.at(t); good = t not in K or against(z, s, K[t], t); b = says(z, s, sn, ic, t); st = b >> 4 & 3; box = np.ones((19, 19), np.uint8); nz = cv2.dilate(np.where(st > 0, z, 0).astype(np.uint8), box)[2::4, 2::4]; nw = cv2.dilate((st == WET).astype(np.uint8), box)[2::4, 2::4]; rain = (st == WET) & (b >> 6 == 0) & covered; big = rain & ((b & 15) >= 8) & (hl > .25); q = HA.at(RUN, t, hail.MAYBE) if HA else None; may = big if q is None else big | rain & (cv2.resize(q, (W1, H1), interpolation=cv2.INTER_LINEAR) > .5); b[~covered] = NONE; return b, np.minimum(nz, 127) | nw << 7, good, big, may
     with cf.ThreadPoolExecutor(3) as ex: R = list(ex.map(step, steps))
     bad = [t for t, x in zip(steps, R) if not x[2]]
     if bad: raise RuntimeError(f'the picture is not the map it stands for at {bad} minutes')
-    h, w = -(-H1 // TILE), -(-W1 // TILE); full = lambda a, k, fill: np.pad(a, ((0, 0), (0, h * TILE // k - a.shape[1]), (0, w * TILE // k - a.shape[2])), constant_values=fill); A, N = full(np.stack([r[0] for r in R]), 1, NONE), full(np.stack([r[1] for r in R]), 4, 0); L = full(np.stack([r[3] for r in R]), 1, False)
+    h, w = -(-H1 // TILE), -(-W1 // TILE); full = lambda a, k, fill: np.pad(a, ((0, 0), (0, h * TILE // k - a.shape[1]), (0, w * TILE // k - a.shape[2])), constant_values=fill); A, N = full(np.stack([r[0] for r in R]), 1, NONE), full(np.stack([r[1] for r in R]), 4, 0); L, Q = (full(np.stack([r[k] for r in R]), 1, False) for k in (3, 4))
     seen, blobs, ix, o = {}, [], np.zeros((h * w, 2), '<u4'), h * w * 8
-    raws = [A[:, y * 64:y * 64 + 64, x * 64:x * 64 + 64].tobytes() + N[:, y * 16:y * 16 + 16, x * 16:x * 16 + 16].tobytes() + np.packbits(L[:, y * 64:y * 64 + 64, x * 64:x * 64 + 64]).tobytes() for y in range(h) for x in range(w)]; uniq = list(dict.fromkeys(raws))
+    raws = [A[:, y * 64:y * 64 + 64, x * 64:x * 64 + 64].tobytes() + N[:, y * 16:y * 16 + 16, x * 16:x * 16 + 16].tobytes() + np.packbits(L[:, y * 64:y * 64 + 64, x * 64:x * 64 + 64]).tobytes() + np.packbits(Q[:, y * 64:y * 64 + 64, x * 64:x * 64 + 64]).tobytes() for y in range(h) for x in range(w)]; uniq = list(dict.fromkeys(raws))
     with cf.ThreadPoolExecutor(4) as ex:
         for r, b in zip(uniq, ex.map(lambda r: zlib.compress(r, 6), uniq)): seen[r] = (o, len(b)); blobs.append(b); o += len(b)
     for k, r in enumerate(raws): ix[k] = seen[r]
     with open(path, 'wb') as f: f.write(ix.tobytes()); f.writelines(blobs)
-    return A[:, :H1, :W1], {'tile': TILE, 'tiles_x': w, 'tiles_y': h, 'width': W1, 'height': H1, 'steps': [steps[0], 5, len(steps)], 'hail': True}, o
+    return A[:, :H1, :W1], {'tile': TILE, 'tiles_x': w, 'tiles_y': h, 'width': W1, 'height': H1, 'steps': [steps[0], 5, len(steps)], 'hail': 2}, o
 
 
 def against(z, s, K, t):                                      # the picture against the map as drawn -> False when outside LIMITS
@@ -199,10 +199,12 @@ def main():
     mf = json.loads(V.http(a.data + (f'manifest/latest.json?t={int(t1)}' if a.data.startswith('http') else 'manifest/latest.json'))); p = mf['parts']['radar']; m = json.loads(V.http(a.data + p['meta']))
     if m['issued'] == a.have: print('already made:', a.have); said(''); return
     if not (m.get('long') or {}).get('field'): print('this run has no later field; the last picture stays'); said(''); return
-    t0 = dt.datetime.fromisoformat(m['issued'][:19]); G = cf.ThreadPoolExecutor(1).submit(growth.Growth, t0); R = V.Run(a.data, p['base'], m); far = V.handover(R); R.scan(); lap(f'run {m["issued"]} read')
+    t0 = dt.datetime.fromisoformat(m['issued'][:19]); G = cf.ThreadPoolExecutor(1).submit(growth.Growth, t0); HA = cf.ThreadPoolExecutor(1).submit(hail.Hail, V.http, 'CONUS', t0, [-130, 55, -60, 20], (V.HD, V.W)); R = V.Run(a.data, p['base'], m); far = V.handover(R); R.scan(); lap(f'run {m["issued"]} read')
     if far > 14: print(f'::warning::the later forecast has the storms about {far:.0f} km from the radar forecast (a rough measure where little falls); one passes into the other as always')      # never a shorter loop: on 2026-12-26 two boxes of four without a match cut the lower 48 at 105 minutes
     try: R.growing(G.result(timeout=45))
     except Exception as e: R.G = None; print(f'::warning::no growth in this run ({type(e).__name__}: {str(e)[:120]}); the strengths stay as in the newest scan')
+    try: R.HA = HA.result(timeout=60)
+    except Exception as e: print(f'::warning::no hail in this run ({type(e).__name__}: {str(e)[:120]})')
     def covered(): o0 = np.array(Image.open(io.BytesIO(V.http(a.data + m['precip']['base'] + 'regional/o0.png')))); return cv2.resize(((o0 if o0.ndim == 2 else o0[..., 0]) > 0).astype(np.uint8), (W1, H1), interpolation=cv2.INTER_NEAREST) > 0
     stamp, ix, desc = write(R, m['issued'], a.out, 'radar/field/', [-130, 55, -60, 20], covered, lap)
     json.dump({'issue': m['issued'], 'base': ix['base'], 'index': ix['base'] + 'index.json', 'place': {'file': ix['base'] + 'place.bin', 'issue': m['issued'], **desc}, 'soon': p.get('soon'), 'rev': mf['id']}, open(os.path.join(a.out, 'entry.json'), 'w'), separators=(',', ':')); said(stamp)
