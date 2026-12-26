@@ -95,9 +95,9 @@ class Alaska(G.Area):
         x = (t - s.base) / 60; i = int(np.clip(np.searchsorted(LEAD, x, side='right') - 1, 0, len(LEAD) - 2)); f = float(np.clip((x - LEAD[i]) / (LEAD[i + 1] - LEAD[i]), 0, 1)); return D[LEAD[i]] * (1 - f) + D[LEAD[i + 1]] * f
     def big(s, a): return cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_CUBIC)
 
-    def fill(s, t):                                           # the chance as the map draws it: faint at 10%, full at 50%; until half an hour from now never as solid as what is seen, but where an airport says so
+    def fill(s, t):                                           # the chance as the map draws it: faint at 10%, full at 50%; until half an hour from now never as solid as what is seen, and a little more where an airport says that it falls: enough to read as falling (radarfield.even), no more, for 5 to 15 km from such an airport another says so only two times in three (RESEARCH 67)
         if not hasattr(s, 'C6'): return np.float32(0)
-        k = float(V.ss(t, 0, 30)); c = .45 + .55 * np.clip(s.big(s.sure) * 1.6, 0, 1); return np.clip((s.big(s.at_(s.C6, t)) - .1) / .4, 0, 1) * np.float32(k + (1 - k) * c)
+        k = float(V.ss(t, 0, 30)); c = .45 + .1 * np.clip(s.big(s.sure) * 1.6, 0, 1); return np.clip((s.big(s.at_(s.C6, t)) - .1) / .4, 0, 1) * np.float32(k + (1 - k) * c)
     def reported(s, t, ice=False):                            # what the airports report, strongest at each and gone by 40 km, fading as such weather does; ice: freezing rain or sleet alone
         o = np.zeros((V.H, V.W), np.float32); w, n, e, b = s.grid.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
         for lo, la, m, wet, _, fz in s.air.values():
@@ -109,7 +109,7 @@ class Alaska(G.Area):
     def edge(s):                                              # 1 inside, falling to 0 at the piece's own edges, and where the lower 48's picture begins (130 W, 55 N), so nothing ends in a line or is drawn twice
         if not hasattr(s, '_e'):
             f = lambda a, n: np.interp((np.arange(n) + .5) * len(a) / n - .5, np.arange(len(a)), a); lo, la = f(s.grid.lon, V.W)[None], f(s.grid.lat, V.H)[:, None]; w, n, e, b = s.grid.coords; g = lambda v, a, z: np.float32(V.ss(v, a, z))
-            s._e = g(lo, w, w + 1.2) * (1 - g(lo, e - 2.5, e)) * g(la, b, b + 1) * (1 - g(la, n - .5, n)) * (1 - g(lo, -130.9, -130.0) * (1 - g(la, 55.0, 55.5)))
+            s._e = g(lo, w, w + 3) * (1 - g(lo, e - 2.5, e)) * g(la, b, b + 1) * (1 - g(la, n - .5, n)) * (1 - g(lo, -130.9, -130.0) * (1 - g(la, 55.0, 55.5)))
         return s._e
     def solid(s, t):
         r = V.ss(s.near(s.P, s.ST, t, V.SC) if t <= 0 else cv2.remap(s.P[-1], *s.back(min(t, 120), V.SC), cv2.INTER_LINEAR), .05, .3); return np.float32(np.maximum(r * float(1 - V.ss(t, 30, 90)), s.fill(t)) * s.edge())

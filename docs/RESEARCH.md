@@ -3919,3 +3919,5 @@ the map draws ice only around an airport that reports it. Rain or snow at an air
 
 **An airport's own report** (`see.py` own, own_test; `Alaska.own_`): the chance there goes part of the way to how often it is still so: falling, 69% after an hour and 51% after 6; begun where it was dry, 8 and 13%; weights 0.55 to 0.20 (development). Test, at the airports: +1 h 0.1038 / 0.0863 [-0.0214, -0.0136], +2 and +3 h 0.1067 / 0.0993
 [-0.0097, -0.0052], +4 and +6 h 0.1087 / 0.1060 [-0.0041, -0.0015]. How far around an airport it should count (15 km) is not tested. The piece fades out over its last degrees and where the lower 48's picture begins. Its western edge is at 176 W: Adak and the islands beyond are not on it.
+
+**How alike airports are** (development): where one reports something falling, another does too in 67% of cases within 15 km, 62% to 50 km, 52% to 80, 49% to 120, 37% to 260 (21% overall). So an airport's spot is drawn just over what reads as falling, not solid: drawn solid the spots stood out as dots.
