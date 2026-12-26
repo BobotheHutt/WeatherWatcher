@@ -226,13 +226,13 @@ function withObs(out, src, now) {
   const r = src.obs && src.obs.obs, o = r && now - r.t <= OBS_MAX && r.temp != null ? r : null, e = src.est || null;
   const i = out.findIndex((h) => h.t <= now && now < h.t + H1);
   if ((!o && !e) || i < 0 || out[i].temp == null) return out;
-  if (e && e.err) {             // an area corrected by its own stations (areaNow): the model's error there on now and, by the share of it that is left, on the next 12 hours; then it fades out over 5 more
+  if (e && e.err) {             // an area corrected by its own stations (areaNow): the model's error there on now and, by the share of it that is left, on the next 12 hours; then it fades out over 6 more; the gust moves with the wind, and now is the report's, as elsewhere
     const x = (now - out[i].t) / H1, nx = out[i + 1], last = e.at.length - 1, share = (k, L) => { if (L >= e.at[last]) return e.share[k][last] * Math.max(0, 1 - (L - e.at[last]) / 6); let j = 0; while (e.at[j + 1] < L) j++; const f = Math.max(0, L - e.at[j]) / (e.at[j + 1] - e.at[j]); return e.share[k][j] * (1 - f) + e.share[k][j + 1] * f; };
     for (let j = i; j < out.length && (out[j].t - now) / H1 < 18; j++) {
-      const q = out[j], L = Math.max(0, (q.t - now) / H1); for (const k of ['temp', 'dpt', 'wind']) { if (q[k] == null) continue; const m = j === i && nx && nx[k] != null ? q[k] * (1 - x) + nx[k] * x : q[k], v = m + e.err[k] * share(k, L); if (k === 'temp') q.adj = v - q[k]; q[k] = k === 'wind' ? Math.max(0, v) : v; }
+      const q = out[j], L = Math.max(0, (q.t - now) / H1); for (const k of ['temp', 'dpt', 'wind']) { if (q[k] == null) continue; const m = j === i && nx && nx[k] != null ? q[k] * (1 - x) + nx[k] * x : q[k], v = m + e.err[k] * share(k, L); if (k === 'temp') q.adj = v - q[k]; if (k === 'wind') { const w = Math.max(0, v); if (q.gust != null) q.gust += w - q.wind; q.wind = w; } else q[k] = v; }
       if (q.dpt != null && q.dpt > q.temp) q.dpt = q.temp; if (q.gust != null && q.wind != null && q.gust <= q.wind) q.gust = null;
     }
-    out[i].obs = o ? o.t : e.t; if (o) { if (o.gust != null && o.gust > out[i].wind) out[i].gust = o.gust; if (o.wdir != null) out[i].wdir = o.wdir; } return out;
+    out[i].obs = o ? o.t : e.t; if (o) { out[i].gust = o.gust != null && o.gust > out[i].wind ? o.gust : null; if (o.wdir != null) out[i].wdir = o.wdir; } return out;
   }
   const h = out[i], n = out[i + 1];
   const diff = (k) => {
@@ -353,15 +353,19 @@ export function build(src, now = Date.now()) {
     for (const h of hours) if (h.thunder > h.pop) h.thunder = h.pop;
   }
   const S = src.store ? statedFromStore(src, C) : stated(src, C), notes = [];
-  // where the hours were corrected by the area's stations, a high or low that falls in them is corrected as its hour was, or it would draw them back (withObs, adj)
-  for (const [L, up] of [[S.hi, 1], [S.lo, -1]]) for (const s of L) { const hs = hours.filter((h) => h.t >= s.a && h.t < s.b && h.temp != null); if (hs.length) { const x = hs.reduce((q, h) => up * h.temp > up * q.temp ? h : q); if (x.adj) s.v += x.adj; } }
-  for (const h of hours) delete h.adj;
   // the inputs of the shared steps below, as they are now (the check of the store compares them: worker/storecheck.mjs)
   if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
   const R = radarPart(hours, src.radar, now);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
+  // where an area's stations corrected the hours (withObs), the highs and lows shape the model's own curve and the correction goes on top of it, so it stays as smooth as it was made; a stated value is then the one of its corrected hours
+  const fixed = hours.some((h) => h.adj); if (fixed) for (const h of hours) if (h.adj) h.temp -= h.adj;
   reach(hours, [...S.hi.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: true })), ...S.lo.filter((s) => s.a >= h0).map((s) => ({ ...s, warm: false }))], notes);
+  if (fixed) {
+    for (const h of hours) if (h.adj) h.temp += h.adj;
+    for (const [L, up, inW] of [[S.hi, 1, inHigh], [S.lo, -1, inLow]]) for (const s of L) { const w = hours.filter((h) => h.t >= s.a && h.t < s.b && h.temp != null && inW(h)); if (w.some((h) => h.adj)) s.v = up * Math.max(...w.map((h) => up * h.temp)); }
+  }
+  for (const h of hours) delete h.adj;
   for (const h of hours) {
     if (h.dpt != null && h.temp != null) h.dpt = Math.min(h.dpt, h.temp);
     h.rh = h.temp != null && h.dpt != null ? rhFrom(h.temp, h.dpt) : null;

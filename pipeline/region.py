@@ -222,7 +222,7 @@ def main():
     lap('radar and models read')
     if R.t0.isoformat() + 'Z' == a.have: print('already made:', a.have); return
     base = a.base or f'radar/region/{a.area}/'; issued = R.t0.isoformat() + 'Z'; stamp, ix, desc = F.write(R, issued, a.out, base, R.grid.coords, R.covered, lap); S = json.load(open(a.gauges)) if a.gauges else {}
-    met, st, same = (R.met, R.sites, {}) if a.area == 'alaska' else (S.get('met', {}), gauges.STATIONS, S.get('same', {}))
+    met, st, same = (getattr(R, 'met', {}), getattr(R, 'sites', {}), {}) if a.area == 'alaska' else (S.get('met', {}), gauges.STATIONS, S.get('same', {}))
     try: now = station_errors(A, a.area, met, st, R.t0, os.path.join(a.out, stamp), ix['base'], same) if met else {}
     except Exception as e: now = {}; print('now: none', type(e).__name__, str(e)[:120])      # the words then take the nearest report, as before
     hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now, **(light(R, A, issued, a.out, stamp, base, lap) if a.area == 'alaska' else {})}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')

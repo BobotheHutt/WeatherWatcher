@@ -200,7 +200,7 @@ def main():
     if m['issued'] == a.have: print('already made:', a.have); said(''); return
     if not (m.get('long') or {}).get('field'): print('this run has no later field; the last picture stays'); said(''); return
     t0 = dt.datetime.fromisoformat(m['issued'][:19]); G = cf.ThreadPoolExecutor(1).submit(growth.Growth, t0); R = V.Run(a.data, p['base'], m); far = V.handover(R); R.scan(); lap(f'run {m["issued"]} read')
-    if far > 14: print(f'::warning::the later forecast has the storms {far:.0f} km from the radar forecast; the loop ends at 105 minutes'); R.TT = [t for t in R.TT if t <= 105]
+    if far > 14: print(f'::warning::the later forecast has the storms about {far:.0f} km from the radar forecast (a rough measure where little falls); one passes into the other as always')      # never a shorter loop: on 2026-12-26 two boxes of four without a match cut the lower 48 at 105 minutes
     try: R.growing(G.result(timeout=45))
     except Exception as e: R.G = None; print(f'::warning::no growth in this run ({type(e).__name__}: {str(e)[:120]}); the strengths stay as in the newest scan')
     def covered(): o0 = np.array(Image.open(io.BytesIO(V.http(a.data + m['precip']['base'] + 'regional/o0.png')))); return cv2.resize(((o0 if o0.ndim == 2 else o0[..., 0]) > 0).astype(np.uint8), (W1, H1), interpolation=cv2.INTER_NEAREST) > 0

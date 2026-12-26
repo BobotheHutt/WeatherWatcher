@@ -49,8 +49,10 @@ class Alaska(G.Area):
         for r in csv.DictReader(L[k:]):
             try: la, lo, m = float(r['latitude']), float(r['longitude']), (s.t0 - dt.datetime.fromisoformat(r['observation_time'][:19])).total_seconds() / 60
             except ValueError: continue
-            x = r['wx_string'] or ''; tc, dc, w = f(r['temp_c']), f(r['dewpoint_c']), f(r['wind_speed_kt'])      # the same reports give the temperature now (region.station_errors)
-            if 50 < la < 73 and -180 < lo < -125 and -6 <= m <= 90 and tc is not None and -60 <= tc <= 45 and f(r['elevation_m']) is not None: s.sites[r['station_id']] = [lo, la, f(r['elevation_m']), 'asos']; s.met[r['station_id']] = [G.gauges.minute(dt.datetime.fromisoformat(r['observation_time'][:19])), round(tc * 1.8 + 32, 1), None if dc is None or dc > tc + .6 else round(dc * 1.8 + 32, 1), w if w is not None and w <= 100 else None]
+            x = r['wx_string'] or ''
+            try: tc, dc, w, el = f(r['temp_c']), f(r['dewpoint_c']), f(r['wind_speed_kt']), f(r['elevation_m'])
+            except ValueError: tc = dc = w = el = None      # the same reports give the temperature now (region.station_errors)
+            if 50 < la < 73 and -180 < lo < -125 and -6 <= m <= 90 and tc is not None and -60 <= tc <= 45 and el is not None: s.sites[r['station_id']] = [lo, la, el, 'asos']; s.met[r['station_id']] = [G.gauges.minute(dt.datetime.fromisoformat(r['observation_time'][:19])), round(tc * 1.8 + 32, 1), None if dc is None or dc > tc + .6 else round(dc * 1.8 + 32, 1), w if w is not None and w <= 100 else None]
             if 50 < la < 73 and -180 < lo < -125 and -6 <= m <= 75 and (x or 'AO2' in r['raw_text'] or 'AUTO' not in r['raw_text']): o[r['station_id']] = [lo, la, max(m, 0), float(bool(RX.search(x))), .5 if SN.search(x) and RA.search(x) else 1. if SN.search(x) else 0. if RA.search(x) else np.nan, bool(FZ.search(x))]
         return o
 

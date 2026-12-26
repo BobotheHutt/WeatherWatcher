@@ -3936,4 +3936,4 @@ the map draws ice only around an airport that reports it. Rain or snow at an air
 | +12 h | 2.63 / 2.56 [-0.12, -0.03] | 2.63 / 2.49 [-0.24, -0.07] | not corrected | not corrected |
 
 Alaska's own last report repeated: 1.07 now. The nearest airport's report away from one: 2.46, no better than the NBM. Dew point passes at every hour to 12 in both; wind in Alaska to 6 hours, in Hawaii only near an airport. Section 65 judged Hawaii's hours ahead by places away from stations alone: towns stand at stations. Built without a map of the
-model: the hours the Worker has are the NBM's, so the errors alone are sent (Alaska 9 KB, Hawaii 4 KB, for 1.4 MB). A stated high or low that falls in the corrected hours is moved as its hour was. Past 12 hours the correction fades over 6 more.
+model: the hours the Worker has are the NBM's, so the errors alone are sent (Alaska 9 KB, Hawaii 4 KB, for 1.4 MB). The highs and lows shape the model's curve first and the correction goes on top. Past 12 hours the correction fades over 6 more.

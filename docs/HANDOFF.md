@@ -7,6 +7,9 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Audit of 2026-12-26 (Alaska's and Hawaii's temperatures).** Found and fixed: a large correction lifted a stated high by the wrong hour's amount (Talkeetna 22.7 at 6 AM, 26.9 at 7 AM): the correction now goes on top of the curve its highs and lows shaped; the gust now moves with the wind and is the report's now; an airport report with an unreadable number no longer
+stops Alaska's map. Known and older: the stated highs and lows of the NBM are taken for 12 to 00 and 00 to 12 UTC, in Alaska 3 AM to 3 PM, which leaves steps in its hours at 3 PM and 3 AM; to be settled with days 1 to 3 (`research/outer/days.py`, begun, not scored).
+
 **Weather is done the same way for every place (the owner, 2026-12-26).** A new place gets the correction by stations, now and the hours ahead, with everything else the lower 48 has. What each has: temperature, humidity and wind now and the hours ahead by stations: Alaska and Hawaii built (RESEARCH 65, 68: `station_errors`, `areaNow`,
 `<area>_now.json`; live 2026-12-26 by the owner's word), Puerto Rico no. Rain and snow on the map and in the words: Alaska and Hawaii yes, Puerto Rico no. **Days 1 to 3 corrected: none of the three.** Hail on the map: none of the three. Our daily chance of rain and the amounts have not been tested in any of the three.
 
@@ -166,7 +169,7 @@ back at 1:40: the 1 km forecast had faded out (85 to 105 minutes) before the lat
 passed over between 106 and 126 minutes, and a run whose storms drop by more than 40% from one key to the next is not published. The strongest storms still weaken over that
 half hour (631 to 200 cells), as the later field itself is weaker. The shading of the land is under the water's fill.
 Every run checks the storms' positions by itself: at 117 minutes the 1 km forecast against the later field (4 to 6 km apart in 6 runs of one evening; pushed 24 km apart on purpose it read 23). Over
-14 km the loop ends at 105 minutes and goes on updating. A run whose storms jump more than 8 km from one key to the next is not published. Not yet tried on other days or in summer storms.
+14 km the loop ended at 105 minutes (taken out 2026-12-26: on a quiet night two boxes of four had no match, read as 26 km, and the lower 48 stopped at 105 minutes for one run; it is only logged now). A run whose storms jump more than 8 km from one key to the next is not published. Not yet tried on other days or in summer storms.
 Test 5 (the owner found now to 90 minutes cartoon-like next to the rest and chose this from pictures): the newest scan's own detail is carried along the motion and added to the smooth 1 km
 forecast, by bands of size, only as much as makes it vary as real radar does (`detail()`); and how solid it is drawn follows the chance from 10% to 50%, as after 2 hours, instead of a
 step at 50% (fully from 30 minutes on). Scored on 5 runs of one evening against the scans that followed (30, 45, 60 minutes; 3 runs at 60): 30 dBZ CSI 0.533, 0.476, 0.419 smooth and 0.531, 0.471, 0.410
