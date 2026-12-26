@@ -3736,3 +3736,32 @@ off before, 3 km after (limit 8). Where and how strongly storms are drawn at eac
 - **Alaska again, at any strength and with NOAA's other products** (`alaska2.py`, 2026-12-24 and 25, every 6 hours, 375 reports with precipitation; the count above asked for 10 dBZ, too much for light snow). Within about 10 km, reported / dry: MRMS precipitation flag 63% / 22% to 120 km from a
   radar, 35% / 17% at 120 to 230, none past 230. The multi-sensor hourly amount (`MultiSensor_QPE_01H`, radar with gauges and a model where no radar sees) 51% / 11%, 43% / 14% and, past 230 km, 29% / 13%. So the radars see Alaska's snow better than first said near them, and NOAA has a filled
   product for the rest; over half of these reports are past 230 km.
+
+## 60. The Hawaii picture on a year of days (2026-12-26): to 2 hours it passes; the later hours as first built fail
+
+`research/hawaii/accuracy.py`, `later_year.py`. 2026, four times a day. Development: the 8th and 22nd (96 cases, 24 days); held out: the 15th (48 cases, 12 days), scored once. Truth: the MRMS precipitation flag of that time on 2 km cells (what the radars see, not what reaches
+the ground). Brier score x 1000, 95% intervals over days, against the baseline.
+
+**To 2 hours: the newest scan carried along the storms' motion, spread with time** (fitted on development dates: a logistic on the share within a spread of 4 to 16 km and within 40 km; `results/hawaii_fit.json`). Held out:
+
+| Minutes | Scan left where it is | First guess | Fitted | CSI at 30%: left / fitted | POD, FAR, bias of the fitted | FSS 30 km: left / fitted |
+|---|---|---|---|---|---|---|
+| 15 | 18.0 | 10.2 | 9.4 [-14.9, -3.7] | 0.54 / 0.65 | 0.82, 0.24, 1.08 | 0.937 / 0.941 |
+| 30 | 22.2 | 12.9 | 12.2 [-17.1, -4.3] | 0.47 / 0.56 | 0.75, 0.31, 1.09 | 0.883 / 0.878 |
+| 60 | 27.0 | 17.2 | 16.0 [-18.2, -5.0] | 0.39 / 0.46 | 0.67, 0.40, 1.12 | 0.793 / 0.767 |
+| 120 | 31.8 | 22.0 | 20.7 [-17.4, -5.5] | 0.33 / 0.35 | 0.54, 0.50, 1.09 | 0.700 / 0.633 |
+
+From 60 minutes on the neighborhood score is a little under the scan left alone: the spread chance crosses 30% in smoother shapes.
+
+**2 to 6 hours.** The first guess (half the RRFS, half the NBM's hourly chance) cannot be scored on the year, since RRFS files are kept for two days. On those two (nearly dry: falling at 0.12%) it stated 30% or more at 111,599 places and nothing fell at any. With the NBM alone in its place, on the year,
+it is worse than one chance for all places. What is archived, held out:
+
+| | 150 to 180 min | 240 to 360 min | CSI, drawing as much as fell |
+|---|---|---|---|
+| One chance for all | 30.7 | 30.6 | 0.03 / 0.03 |
+| NBM hourly chance | 28.8 [-5.7, +0.6] | 28.4 [-6.4, +0.3] | 0.11 / 0.12 |
+| GFS | 27.3 [-8.8, -0.1] | 27.1 [-9.3, -0.2] | 0.18 / 0.19 |
+| Radar carried to 2 hours, spread 40 and 90 km | 21.6 [-18.4, -1.9] | 22.9 [-17.3, -1.4] | 0.33 / 0.29 |
+| All of them | 21.2 [-19.3, -2.0] | 22.1 [-19.1, -1.7] | 0.34 / 0.31 |
+
+So around Hawaii where the radar has showers now says more about 3 to 6 hours ahead than the models do. Weights: `results/hawaii_later.json`. The RRFS is left out until enough of its runs have been kept to test it.

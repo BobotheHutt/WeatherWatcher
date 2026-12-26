@@ -57,7 +57,7 @@ def message(get, url, rx, idx=None):
 
 
 class Area(V.Run):
-    def __init__(s, A, at=None):
+    def __init__(s, A, at=None, models=True):                  # models: False, the radar's part alone (research/hawaii/accuracy.py)
         s.G, s.grid = None, Grid(A); g = s.grid; s.km = V.SC / (40075 / V.WORLD * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
         now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); Z, FL = [{dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for d in {now.date(), (now - dt.timedelta(minutes=80)).date()} for k in re.findall(r'<Key>([^<]+)</Key>', http(f'{MRMS}?list-type=2&max-keys=1000&prefix={A["mrms"]}/{p}/{d:%Y%m%d}/').decode())} for p in ('MergedReflectivityQCComposite_00.50', 'PrecipFlag_00.00')]
         s.t0 = max(t for t in Z if t <= now); mins = lambda t: (t - s.t0).total_seconds() / 60; use = [t for t in sorted(Z) if -66 <= mins(t) <= 0][::-1][::2][::-1]; assert (now - s.t0).total_seconds() < 1800 and len(use) >= 8, 'no radar'
@@ -66,7 +66,9 @@ class Area(V.Run):
         s.ST = np.array([mins(t) for t in use]); s.S, s.P = [], []
         for a, b in raw:                                      # the reflectivity at 1 km (10 where dry), and the share of each 2 km cell where something falls
             z, _, _ = g.mrms(a, True); s.cov = z > -998; s.S.append(np.where(z >= 10, z, 10).astype(np.float32)); f, v, on = g.mrms(b, False); wet = on(cv2.blur((v > 0).astype(np.float32), (3, 3))); s.P.append(cv2.resize(wet.clip(0, 1), (V.W, V.H), interpolation=cv2.INTER_AREA))
-        s.model_(A); s.motion_(); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
+        s.MT = None
+        if models: s.model_(A)
+        s.motion_(); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
 
     def model_(s, A):                                         # the newest RRFS run that is there whole for the hours needed, else the one before it
         g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1)
@@ -94,7 +96,7 @@ class Area(V.Run):
                 if j is None: break
                 a, b = img(Z[i]), img(Z[j]); f = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM); v = (f.calc(a, b, None) - f.calc(b, a, None)) / 2 * k / (T[j] - T[i]); w = np.maximum(a, b).astype(np.float32); sm = lambda q: cv2.resize(q, (V.GW, V.GH), interpolation=cv2.INTER_AREA); num += sm(v * w[..., None]); den += sm(w)
             m = num.sum((0, 1)) / max(den.sum(), 1e-3); b = lambda q: cv2.GaussianBlur(q, (0, 0), 3); e = .02 * max(float(den.max()), 1e-3); return (b(num) + e * m) / (b(den) + e)[..., None]
-        r = between([half(z) for z in s.S], s.ST, 8, 2); m = between(s.MZ, s.MT, 14, 1 / V.SC); s.TT = list(range(-60, s.end + 1, V.DT)); s.MO = {}
+        r = between([half(z) for z in s.S], s.ST, 8, 2); m = r if s.MT is None else between(s.MZ, s.MT, 14, 1 / V.SC); s.TT = list(range(-60, (120 if s.MT is None else s.end) + 1, V.DT)); s.MO = {}
         for t in s.TT: k = np.float32(V.ss(t, 100, 150)); s.MO[t] = (1 - k) * r + k * m
 
     def back(s, t, scale):                                    # where in the newest scan (scale 1: 1 km, V.SC: 4 km) what is at each place at minute t comes from
