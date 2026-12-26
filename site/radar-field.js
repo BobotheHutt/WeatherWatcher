@@ -66,9 +66,11 @@ class Area {
   constructor(e) { Object.assign(this, { e, run: null, next: null, old: null, fadeAt: 0, retry: 0 }); }
   drop() { for (const R of [this.run, this.next, this.old]) if (R) R.drop(); this.run = this.next = this.old = null; }
   seen() { const b = map.getBounds(), [w, n, e, s] = this.e.coords; return b.getWest() < e && b.getEast() > w && b.getSouth() < n && b.getNorth() > s; }
+  held() { const c = map.getCenter(), [w, n, e, s] = this.e.coords; return c.lng > w && c.lng < e && c.lat > s && c.lat < n; }      // the middle of the view is in it: it is what is looked at
   step(now) {                   // -> what to draw of it: runs, each with its share
     if (!this.run && !this.seen()) return []; const v = this.e, R = this.next || this.run;
-    if (this.seen() && !this.next && now > this.retry && (!this.run || Date.parse(v.issue) > Date.parse(this.run.v.issue))) { const N = this.next = new Run(v, true); if (PHONE) N.go(); N.done.catch((x) => { if (this.next === N) this.next = null; N.drop(); this.retry = performance.now() + 15e3; console.warn('radar area', x); }); }
+    // at the edge of the view it waits for the lower 48, whole and sharp, so it never slows that down
+    if (this.seen() && (this.held() || J.sharp.every((x) => x === 1) && !J.uploads.length && !NEW) && !this.next && now > this.retry && (!this.run || Date.parse(v.issue) > Date.parse(this.run.v.issue))) { const N = this.next = new Run(v, true); if (PHONE) N.go(); N.done.catch((x) => { if (this.next === N) this.next = null; N.drop(); this.retry = performance.now() + 15e3; console.warn('radar area', x); }); }
     for (const q of [this.run, this.next]) if (q && q.I) q.up(2);
     if (this.next && this.next.ready && !this.next.uploads.length) { if (this.old) this.old.drop(); this.old = this.run; this.run = this.next; this.next = null; this.fadeAt = now; }
     if (!this.run) return []; const f = clamp((now - this.fadeAt) / FADE, 0, 1); if (f >= 1 && this.old) { this.old.drop(); this.old = null; } this.busy = f < 1 || !!R && !!R.uploads.length;
@@ -220,7 +222,7 @@ function together(gl) { G.wipe(); G.put(G.L.under); if (mid) mid(gl, mat); else 
 
 // ---- what app.js calls
 return {
-  pal, can, query: '&pic=1', parts: ['hawaii'], get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
+  pal, can, query: '&pic=1', parts: ['hawaii', 'alaska'], get bad() { return bad; }, get issued() { return J && J.I && J.I.issued; },
   // the version of the site's data to show: the newest, with the times and the motion of the radar run its picture is of, so that the map's clock and every view that follows it stay on one run
   async manifest() {
     const get = async (m) => { const r = await fetch(`${API}/v1/manifest${m ? '?m=' + m : ''}`); if (!r.ok) throw new Error('meta ' + r.status); return r.json(); }, M = await get(), F = M.field; if (!F) { if (!J) { bad = 'The radar is not available right now. Try again in a few minutes.'; notice(''); } return M; }

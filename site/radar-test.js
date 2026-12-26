@@ -11,6 +11,6 @@
 addEventListener('DOMContentLoaded', () => {
   const b = document.createElement('div'); b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:120px;z-index:60;display:flex;gap:6px;padding:8px;border-radius:12px;background:var(--card);box-shadow:0 2px 14px rgba(0,0,0,.35)';
   for (const [t, c, z] of [['Alaska', [-151, 62.5], 3.6], ['Lower 48', [-96, 38.5], 4], ['All', [-125, 48], 2.4]]) { const x = document.createElement('button'); x.type = 'button'; x.className = 'tbtn'; x.textContent = t; x.onclick = () => { try { map.easeTo({ center: c, zoom: z, duration: 1200 }); } catch (e) {} }; b.append(x); }
-  VR.parts.push('alaska'); document.body.append(b); if (location.hash !== '#radar') location.hash = '#radar';
+  document.body.append(b); if (location.hash !== '#radar') location.hash = '#radar';
   const go = setInterval(() => { try { if (map && S.mapReady && S.meta) { clearInterval(go); map.jumpTo({ center: [-151, 62.5], zoom: 3.6 }); } } catch (e) {} }, 200);
 });

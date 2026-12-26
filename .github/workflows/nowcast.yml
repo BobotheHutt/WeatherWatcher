@@ -267,7 +267,7 @@ jobs:
             if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
           done
 
-  # Alaska's piece of the map (pipeline/region.py, alaska.py; docs/RESEARCH.md sections 66 and 67), as Hawaii's. Only /radar-test/ draws it so far
+  # Alaska's piece of the map (pipeline/region.py, alaska.py; docs/RESEARCH.md sections 66 and 67), as Hawaii's
   alaska:
     runs-on: ubuntu-latest
     timeout-minutes: 6
