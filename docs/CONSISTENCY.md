@@ -37,7 +37,7 @@ The timeline (`worker/timeline.js`, SYSTEM.md Part 10) was meant to be the one s
 | 4 | "Now" column label "Rain" with drops | radar (`d.pn`) | the "Now" column's icon (partly cloudy) | timeline hour icon | Yes: seen |
 | 5 | Current words ("Light Rain") | radar or station | the timeline's current-hour word | NWS grid weather | Yes; the page overrides, the timeline still holds the other |
 | 6 | Intensity now (Light, Moderate, Heavy) | radar dBZ | the hour's amount and rate symbol | NWS 6-hour amount spread | Yes |
-| 7 | Rain end time "ending in about N min" | radar | the timeline's spell end in "Coming up" ("ending around ...") | timeline hours (NBM chance) | Yes. Since 2026-12-26 on `/radar-test/` it follows the steps (REDESIGN section 3 rule 1; `comingUp` and its check `checkFollows` in `worker/timeline.js`); the other pages still have it |
+| 7 | Rain end time "ending in about N min" | radar | the timeline's spell end in "Coming up" ("ending around ...") | timeline hours (NBM chance) | Fixed 2026-12-26: it follows the steps (REDESIGN section 3 rule 1; `comingUp` and its check `checkFollows` in `worker/timeline.js`) |
 | 8 | Hour chance | NBM | the hour's amount (drops) and the day's amount | NWS QPF, spread evenly over 6 hours | Yes: a low chance with an amount, or a high chance with none |
 | 9 | Hour type, first 10 hours | ours (`ptype`) | the hour type after that, and the NWS words for the day | NWS grid weather | Yes, at the handover |
 | 10 | Day and night words in the Week view | timeline | the NWS written forecast quoted beside them (kept by the owner 2026-12-22, REDESIGN step 7) | NWS forecast office text | Yes (the text is labeled as the NWS's) |
