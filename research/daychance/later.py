@@ -28,13 +28,16 @@ def later(d, g, part, far=False):                             # far: H+43 to H+1
     np.save(f'{d}/later{"far" if far else ""}_{part}.npy', np.array(out)); print(part, len(out))
 
 
-def X(T, keep, day, six=False, cap=1.):                                          # the NBM, our H+5 against it, fading over `keep` hours, the time of day
+def X(T, keep, day, six=False, cap=1., blend=False):
+    if blend: g = np.exp(-(T[:, 3] - 5) / keep); n = lg(np.minimum(T[:, 5], cap)); return np.column_stack([g * lg(T[:, 6]), g * (n - lg(np.minimum(T[:, 7], cap))), (1 - g) * n, (1 - g) * T[:, 10], g, 1 - g])      # our H+5 handing over to the NBM refitted: where ours ends it is ours
+    return X1(T, keep, day, six, cap)
+def X1(T, keep, day, six, cap):                                          # the NBM, our H+5 against it, fading over `keep` hours, the time of day
     c = [lg(np.minimum(T[:, 5], cap)), np.exp(-(T[:, 3] - 5) / keep) * (lg(T[:, 6]) - lg(T[:, 7]))]
     if six: c += [T[:, 10]]      # the logit of the NBM's chance of the 6 hours it lies in, in a line from the middle of one to the next: steadier than its single hours
     if day: h = T[:, 9] * np.pi / 12; c += [np.cos(h), np.sin(h)]
     return np.column_stack(c + [np.ones(len(T))])
 def fitL(Z, y): f = lambda w: (lambda z: (np.logaddexp(0, z).mean() - (y * z).mean() + 1e-5 * (w ** 2).sum(), Z.T @ (sig(z) - y) / len(y) + 2e-5 * w))(Z @ w); return minimize(f, np.zeros(Z.shape[1]), jac=True, method='L-BFGS-B').x
-WAYS = {'refitted': (1e-6, False), 'refitted, day': (1e-6, True), **{f'fading over {k} h, day': (k, True) for k in (3, 6, 12, 24)}, 'fading over 6 h': (6, False), 'with the 6 hours, fading over 6 h': (6, False, True), 'with the 6 hours, up to 60%': (6, False, True, .6), 'with the 6 hours, up to 80%': (6, False, True, .8)}
+WAYS = {'refitted': (1e-6, False), 'refitted, day': (1e-6, True), **{f'fading over {k} h, day': (k, True) for k in (3, 6, 12, 24)}, 'fading over 6 h': (6, False), 'with the 6 hours, fading over 6 h': (6, False, True), 'with the 6 hours, up to 60%': (6, False, True, .6), 'with the 6 hours, up to 80%': (6, False, True, .8), **{f'handing over within {k} h': (k, False, True, .8, True) for k in (2, 3, 4, 6, 9)}}
 BANDS = [('H+6 to H+8', 6, 8), ('H+9 to H+12', 9, 12), ('H+13 to H+24', 13, 24), ('H+25 to H+42', 25, 42)]
 loadL = lambda s: (lambda T: T[T[:, 3] > 5])(np.concatenate([np.load(f'{d}/later_{q}.npy') for q in s.split(',')]))
 
@@ -49,7 +52,7 @@ if __name__ == '__main__':
     if what in ('table', 'tablefar'): later(d, REST[0], REST[1], what == 'tablefar')
     elif what == 'dev':
         T = loadL(REST[0]); u = np.unique(T[:, 0]); fold = {x: i % 6 for i, x in enumerate(np.random.default_rng(3).permutation(u))}; fo = np.array([fold[x] for x in T[:, 0]]); S = {'the site now': T[:, 5]}
-        for n, how in WAYS.items():
+        for n, how in {k: v for k, v in WAYS.items() if len(REST) < 2 or REST[1] in k}.items():
             Z = X(T, *how); S[n] = np.zeros(len(T))
             for i in range(6): S[n][fo == i] = sig(Z[fo == i] @ fitL(Z[fo != i], T[fo != i, 4]))
         for nm, lo, hi in BANDS: k = (T[:, 3] >= lo) & (T[:, 3] <= hi); tell2(T[k], {n: p[k] for n, p in S.items()}, nm)

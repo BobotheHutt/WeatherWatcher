@@ -48,6 +48,25 @@ def get(d, k, n):
         except Exception as x: print(t, type(x).__name__, str(x)[:100], flush=True)
 
 
+def far(d, k, n):                                             # the NBM's chances of 6 and 12 hours from hour 36 to 174 of the same runs
+    import pygrib, pyproj; os.makedirs(d + '/far', exist_ok=True); S = json.load(open(d + '/sites.json')); q = None
+    for f in sorted(glob.glob(d + '/case/2*.npz'))[k::n]:
+        o = f.replace('/case/', '/far/')
+        if os.path.exists(o): continue
+        ids = list(np.load(f)['ids']); P = np.array([S[i] for i in ids]); run = run_at(dt.datetime.strptime(os.path.basename(f)[:12], '%Y%m%d%H%M')); R = {}
+        try:
+            for h in range(42, 175, 6):
+                u = f'{G.NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{h:03d}.ak.grib2'; I = G.http(u + '.idx').decode().splitlines()
+                for l in (6, 12):
+                    try: m = pygrib.fromstring(G.message(G.http, u, rf':APCP:surface:{h - l}-{h} hour acc fcst:prob >0.254', I))
+                    except StopIteration: continue
+                    z = np.asarray(np.ma.filled(m.values, np.nan), np.float32)
+                    if q is None: p = pyproj.Proj(m.projparams); la, lo = m.latlons(); (x0, y0), (x1, y1), (px, py) = p(lo[0, 0], la[0, 0]), p(lo[-1, -1], la[-1, -1]), p(P[:, 0], P[:, 1]); q = np.rint((py - y0) / (y1 - y0) * (z.shape[0] - 1)).astype(int), np.rint((px - x0) / (x1 - x0) * (z.shape[1] - 1)).astype(int)
+                    R[f'n{h - l}_{h}'] = z[q] / 100
+            np.savez(o + '.t.npz', **R); os.replace(o + '.t.npz', o)
+        except Exception as x: print(run, type(x).__name__, str(x)[:100], flush=True)
+
+
 def table(d, part):                                           # later.py's rows
     lg = lambda p: np.log(np.clip(p, .005, .995) / (1 - np.clip(p, .005, .995))); R = reports(d); W = {i: (T, [bool(alaska.RX.search(x)) for x in v]) for i, (T, v) in R.items()}; out = []
     for t in SETS[part]:
@@ -75,4 +94,5 @@ if __name__ == '__main__':
                 if os.path.exists(f): continue
                 b = G.http(f"{IEM}/cgi-bin/request/asos.py?{'&'.join('station=' + i for i in L[k:k + 40])}&data=wxcodes&year1={y}&month1=1&day1=1&year2={y + 1}&month2=1&day2=1&tz=Etc/UTC&format=onlycomma&missing=empty&report_type=3&report_type=4"); open(f, 'wb').write(b); print(y, k, len(b), flush=True); time.sleep(2)
     elif what == 'get': get(d, *map(int, sys.argv[3].split('/')))
+    elif what == 'far': far(d, *map(int, sys.argv[3].split('/')))
     elif what == 'table': [table(d, q) for q in SETS]
