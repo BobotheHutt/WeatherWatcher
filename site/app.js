@@ -1364,19 +1364,24 @@ const OVERLAY = {
       + 'void main() { v_t = a_t; gl_Position = u_m * vec4(a_p.x + u_dx, a_p.y, 0.0, 1.0); }'));
     gl.attachShader(this.prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 v_t; uniform vec4 u_c; void main() { gl_FragColor = u_c; }'));
     gl.linkProgram(this.prog);
-    const C = COORDS.map(([lon, lat]) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat }));
-    const x0 = C[0].x, x1 = C[1].x, y0 = C[0].y, y1 = C[2].y, W = 4;
-    const quad = (a, b, c, d) => [a, c, 0, 0, b, c, 1, 0, a, d, 0, 1, b, c, 1, 0, b, d, 1, 1, a, d, 0, 1];
-    this.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([].concat(quad(x0, x1, y0, y1),
-      quad(x0 - W, x0, -1, 2), quad(x1, x1 + W, -1, 2), quad(x0, x1, -1, y0), quad(x0, x1, y1, 2))), gl.STATIC_DRAW);
-    this.gl = gl; this.map = m;
+    this.buf = gl.createBuffer(); this.gl = gl; this.map = m; this.cut = null; this.around(gl);
+  },
+  // the tint covers what no radar map of ours covers: all but the lower 48's rectangle and those of the areas beside it (Alaska, Hawaii, Puerto Rico) while they are on the map
+  around(gl) {
+    const A = Object.values((S.meta && S.meta.regions) || {}).map((e) => e.coords), key = JSON.stringify(A); if (key === this.cut) return; this.cut = key;
+    const at = (lon, lat) => maplibregl.MercatorCoordinate.fromLngLat({ lon, lat }), box = ([w, n, e, s]) => { const a = at(w, n), b = at(e, s); return [a.x, a.y, b.x, b.y]; }, R = [[COORDS[0][0], COORDS[0][1], COORDS[1][0], COORDS[2][1]], ...A].map(box), W = 4;
+    const line = (lo, hi, i) => [...new Set([lo, hi, ...R.flatMap((q) => [q[i], q[i + 2]])])].sort((a, b) => a - b), X = line(R[0][0] - W, R[0][2] + W, 0), Y = line(-1, 2, 1), o = [], quad = (a, b, c, d) => o.push(a, c, 0, 0, b, c, 1, 0, a, d, 0, 1, b, c, 1, 0, b, d, 1, 1, a, d, 0, 1);
+    for (let j = 0; j + 1 < Y.length; j++) for (let i = 0, from = null; i < X.length; i++) {          // each band of latitude, from one rectangle's edge to the next, but for what a rectangle holds
+      const x = (X[i] + X[i + 1]) / 2, y = (Y[j] + Y[j + 1]) / 2, clear = i + 1 < X.length && !R.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]);
+      if (clear && from == null) from = X[i]; if (!clear && from != null) { quad(from, X[i], Y[j], Y[j + 1]); from = null; }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(o), gl.STATIC_DRAW); this.n = o.length / 4;
   },
   prerender(gl, matrix) { if (vid()) VID.pre(gl, matrix); else if (S.layer === 'clouds') cloudPre(gl); },
   render(gl, matrix) {
     if (S.layer === 'snow') VID.stale();
     if (S.layer === 'snow') { this.renderSnow(gl, matrix); return; }
-    const P = this.prog, mid = (COORDS[0][0] + COORDS[1][0]) / 2;
+    const P = this.prog, mid = (COORDS[0][0] + COORDS[1][0]) / 2; this.around(gl);
     gl.useProgram(P); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     const ap = gl.getAttribLocation(P, 'a_p'), at = gl.getAttribLocation(P, 'a_t');
     gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 16, 0);
@@ -1386,7 +1391,7 @@ const OVERLAY = {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const [r, g, b, a] = this.veil;
     gl.uniform4f(gl.getUniformLocation(P, 'u_c'), r / 255 * a, g / 255 * a, b / 255 * a, a);
-    gl.drawArrays(gl.TRIANGLES, 6, 24);
+    gl.drawArrays(gl.TRIANGLES, 0, this.n);
     if (S.layer === 'clouds') { VID.between(gl, matrix, (g, m) => CL.paint(g, () => this.renderClouds(g, m)), cloudPre); return; }
     VID.render(gl, matrix);
   },
