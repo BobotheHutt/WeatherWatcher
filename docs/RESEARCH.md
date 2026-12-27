@@ -4044,3 +4044,36 @@ spikes over that tell nothing more), how far our H+5 is from the NBM's at it, fa
 From H+5 to H+6 20 points or more: 10% to 2%; from hour to hour after that 3.5% to 0.0%. At 50%, H+6 to H+8: POD 0.20 / 0.01, FAR 0.59 / 0.25, bias 0.48 / 0.02. **What it costs:** an hour there hardly ever says 50% or more, for nothing tells in which hour a shower comes, and on the test days, wetter than those it was fitted on (rain in 9% of the hours, 6% there),
 it was too low where it was high. The chance of the rest of today and of tonight (section 73) is as good with these hours under it (0.1427 and 0.1283); tomorrow's is never over all its hours together. A day's chance is no longer lifted by a spike of one hour. Amounts are the NBM's as before. FSS is not given, the truth being points.
 Built: `laterHours`, `RADAR_FIT.later` in `worker/timeline.js`, for the store's area `pr` alone, also when the area's map is missing. Live data of 01:32 UTC: Hawaii, Alaska and 190 places of the lower 48 the same to the last number.
+
+## 75. Alaska's hours after our own, and its days and nights (2026-12-27): of anything falling, as the map: passes
+
+`research/daychance/alaska.py`, `later.py` (its way "handing over within 6 h"), `alaska_days.py`. Our first hours and the map in Alaska are of rain or snow falling at all (sections 66 and 67); after H+5 and for the days the site gave the NBM's chance of 0.01 in or more: 9% on the whole where something fell at 22% of the reports, and a jump of 20 points or more from H+5 to H+6 in 22% of the cases.
+Our map was made again at 380 past moments with what the airports had reported then. Truth: rain or snow falling (blowing snow and showers in the vicinity left out) in the report nearest the middle of the hour, at 154 airports or so; for a day or night, in any of its hours. To fit on: the 4th and 18th of 2025 and 2026 (48 days). **Test, once, the 11th and 26th (47 days).**
+
+**Hours.** Our H+5 hands over within about 6 hours to the NBM refitted: its hour (counted to 80%) and its 6-hour chance, in a line between the middles of the 6 hours. A form as Puerto Rico's (section 74) left jumps at 12% on the fitting days; this one 3%, and scored better.
+
+| Brier score | The site | Ours | Stated and fell, site | Ours |
+|---|---|---|---|---|
+| H+6 to H+8 | 0.128 | 0.102 [-0.036, -0.017] | 1 / 10, 18 / 41, 38 / 60 | 4 / 4, 18 / 22, 39 / 39, 60 / 58 |
+| H+9 to H+12 | 0.136 | 0.109 [-0.037, -0.019] | 1 / 11, 18 / 42, 38 / 59 | 5 / 4, 18 / 20, 39 / 42, 59 / 59 |
+| H+13 to H+24 | 0.141 | 0.115 [-0.035, -0.018] | 1 / 12, 18 / 41, 38 / 58 | 5 / 5, 18 / 18, 39 / 40, 59 / 61 |
+| H+25 to H+42 | 0.144 | 0.121 [-0.033, -0.016] | 1 / 12, 18 / 40, 39 / 55 | 5 / 5, 18 / 18, 39 / 38, 59 / 60 |
+| H+43 to H+72, the same weights | 0.148 | 0.132 [-0.023, -0.009] | 2 / 12, 17 / 37 | 6 / 7, 19 / 16, 39 / 33, 78 / 73 |
+| H+73 to H+120 | 0.165 | 0.146 [-0.026, -0.012] | 3 / 14, 17 / 38 | 6 / 9, 19 / 16, 38 / 34, 76 / 71 |
+| H+121 to H+160 | 0.189 | 0.164 [-0.034, -0.017] | 4 / 18, 16 / 37 | 7 / 11, 20 / 19, 37 / 34, 75 / 62 |
+
+From H+5 to H+6 20 points or more: 22% to 3%; hour to hour after that 3.7% to 0.8%. At 50%, H+6 to H+8: POD 0.27 / 0.51, FAR 0.17 / 0.30, bias 0.33 / 0.73.
+
+**Days and nights**, with these hours under them: a logistic on the logits of the NBM's chance of the period, of all its hours together and of its highest hour; never under the highest, never over all together.
+
+| Brier score | The site | Ours | At 50%: POD, FAR, bias | Stated and fell, site | Ours |
+|---|---|---|---|---|---|
+| The rest of today | 0.140 | 0.117 [-0.030, -0.017] | 0.65, 0.11, 0.74 / 0.79, 0.15, 0.93 | 18 / 34, 40 / 65 | 17 / 12, 39 / 40, 60 / 63 |
+| Tonight | 0.139 | 0.122 [-0.022, -0.011] | 0.65, 0.14, 0.75 / 0.77, 0.18, 0.95 | 18 / 33, 40 / 60 | 16 / 11, 40 / 41, 60 / 62 |
+| Tomorrow | 0.202 | 0.145 [-0.069, -0.043] | 0.54, 0.07, 0.58 / 0.84, 0.17, 1.02 | 19 / 48, 39 / 75 | 18 / 19, 40 / 39, 61 / 60 |
+| Day 2 | 0.238 | 0.171 [-0.085, -0.051] | 0.46, 0.08, 0.51 / 0.82, 0.21, 1.05 | 19 / 50, 39 / 73 | 18 / 25, 40 / 39, 61 / 60 |
+| Days 3 to 5 | 0.266 | 0.197 [-0.088, -0.050] | 0.41, 0.12, 0.47 / 0.82, 0.27, 1.13 | 19 / 50, 39 / 70 | 20 / 33, 40 / 44, 61 / 54 |
+
+**What it means for a visitor:** a chance in Alaska is then of any snow or rain, a few flakes too, all week, as it is now for the first 5 hours; the NBM's, and the lower 48's, is of 0.01 in or more. Something falls on 6 days of 10. Scored against 0.01 in it would be too high; that was not tested (the airports' gauges miss light snow).
+Live data of 02:37 UTC: jumps after our last hour at 25 of 152 places before, 1 after; no day over all its hours; the mean chance of days 3 to 5 from about 20% to 47%. Where no type is given for a dry-looking day it reads "Small Chance of Precipitation". Everywhere else the same to the last number. Amounts are not changed.
+Built: `laterHours`, `areaPeriod`, `RADAR_FIT.later.ak` and `.days.ak` in `worker/timeline.js`. FSS is not given, the truth being points.

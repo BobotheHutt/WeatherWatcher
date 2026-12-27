@@ -307,7 +307,13 @@ for (const f of process.argv.slice(2)) {
   const P = { 1: new Map(), 6: new Map([[0, 0.3], [6 * H1, 0.3], [12 * H1, 0.3]]), 12: new Map() }, row = () => [[10, 40], [12, 45], [0, 40], [0, 98], [0, 40]].map(([a, n], i) => ({ t: i * H1, pop: i < 2 ? a : n, thunder: 90, ...(i < 2 ? { popSrc: 'radar-ground', popNbm: n } : {}) }));
   const lg = (p) => Math.log(p / (1 - p)), want = (n, L) => Math.round(100 / (1 + Math.exp(-(0.2322 * lg(Math.min(n, 0.6)) + 0.2444 * Math.exp(-L / 6) * (lg(0.12) - lg(0.45)) + 0.5101 * lg(0.3) - 1.8906))));
   const h = row(); laterHours(h, 'pr', P); assert.deepEqual(h.map((x) => x.pop), [10, 12, want(0.4, 1), want(0.98, 2), want(0.4, 3)]); assert.ok(h.slice(2).every((x) => x.thunder <= x.pop && x.popSrc === 'area-later')); assert.equal(h[3].popNbm, 98);
-  for (const [area, p] of [['conus', P], ['hi', P], ['ak', P], [undefined, P], ['pr', null], ['pr', { ...P, 6: new Map() }]]) { const q = row(); laterHours(q, area, p); assert.deepEqual(q, row()); }
+  for (const [area, p] of [['conus', P], ['hi', P], [undefined, P], ['pr', null], ['pr', { ...P, 6: new Map() }]]) { const q = row(); laterHours(q, area, p); assert.deepEqual(q, row()); }
   const q = row().map(({ t, pop }) => ({ t, pop, thunder: 0 })); laterHours(q, 'pr', P); assert.ok(q.every((x) => x.popSrc === 'area-later' && x.pop < 30));      // the area's map missing: refitted all the same
+}
+// Alaska (RESEARCH 74): our last hour handed over within 6 hours, no step where it ends; every day and night by its own fit, within its hours
+{
+  const P = { 1: new Map(), 6: new Map([[0, 0.1], [6 * H1, 0.1]]), 12: new Map() }, h = Array.from({ length: 12 }, (_, i) => ({ t: i * H1, pop: i < 6 ? 45 : 9, thunder: 0, ...(i < 6 ? { popSrc: 'radar-ground', popNbm: 9 } : {}) })); laterHours(h, 'ak', P);
+  const lg = (p) => Math.log(p / (1 - p)), g = Math.exp(-1 / 6), z = g * (1.326 * lg(0.45) + 0.4074) + (1 - g) * (0.1226 * lg(0.09) + 0.4259 * lg(0.1) - 0.1981); assert.equal(h[6].pop, Math.round(100 / (1 + Math.exp(-z)))); for (let i = 6; i < 12; i++) assert.ok(Math.abs(h[i].pop - h[i - 1].pop) <= 12, h.map((x) => x.pop).join());
+  const day = (v, T) => areaPeriod({ v }, T.map((pop) => ({ pop })), null, 'ak'), d = day(19, [20, 30, 25, 20]); assert.ok(d.v >= 30 && d.v <= 95 && d.src === 'area-period'); assert.equal(day(90, [1, 1, 1]).v, 3); assert.equal(day(5, [95, 10]).v >= 95, true); assert.equal(areaPeriod(null, [{ pop: 5 }], null, 'ak'), null); assert.equal(areaPeriod({ v: 50 }, [{ pop: 5 }], null, 'hi'), null);
 }
 console.log('timeline tests pass');
