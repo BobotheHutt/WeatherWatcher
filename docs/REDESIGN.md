@@ -31,7 +31,7 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 **To do, the newest (2026-12-26). One at a time, and only when the owner says so: they asked not to be drawn away by side work.**
 - **a. Check first:** the snow forecast maps of the three areas and the cloud forecast of Alaska and Hawaii come with the first store made by the new code. At 23:55 UTC on 2026-12-26 they were not out yet: the first hourly run with the new code (52027235343) started at 23:48 and such runs take 30 to 35 minutes. Until then the clouds of Alaska and Hawaii stand still after now (the owner saw it; the past hour moves). If they still do after that run, it is a fault: look into it before anything else. To check: `late()` of `worker/alarm.js` on the live manifest, and `map.areas` in the store's meta.
 - **b. The stale-data alarm:** done, live by the owner's word (2026-12-27), an email for each new thing that is late. A test email arrived.
-- **c. The daily scoring ran out of its 60 minutes:** found and fixed (RESEARCH 82), on the branch; it goes live with the owner's word.
+- **c. The daily scoring ran out of its 60 minutes:** found and fixed (RESEARCH 82), live by the owner's word (2026-12-27).
 - **d. Credits** for the new snow sources (HRRR, GFS, ACIS, SNOTEL) on the map's credit line and the About page: show the wording first.
 - **e. Ski areas in Alaska.** The list has the 48 states only (`snowmap.py`).
 - **f. Town pages for Puerto Rico** (`build_places.py`, `make_pages.py`).
