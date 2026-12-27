@@ -8,7 +8,8 @@ name: Daily scoring
 # each radar run writes, record/radar/) are scored against what stations reported falling (pipeline/score_precip.py: scores/precip/;
 # the station reports are kept in archive/wx/). The official 12-hour chance of precipitation shown for the week is scored against measured
 # precipitation next to the NBM's, for the issue day 8 days back (pipeline/score_pop.py: scores/pop/, with the chance the site showed for whole days, kept each morning in record/pop/; hourly amounts kept in archive/p01/). Started by the Cloudflare Worker at 13:20 UTC, when the 12 hours after the last issue of the day before
-# are in the archive; GitHub's schedule is a backup. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
+# are in the archive; GitHub's schedule is a backup. What the site showed in Alaska, Hawaii and Puerto Rico (record/areas/, kept by hourly.yml) is scored by pipeline/score_areas.py (scores/areas/; docs/RESEARCH.md 82). The station
+# reports of a day are fetched once for all of these (pipeline/iem.py). A part that fails does not hold up the others, what was fetched and scored is kept all the same, and the job then fails, so that GitHub writes to the owner. Needs the repository secrets R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT.
 on:
   schedule:
     - cron: '50 13 * * *'
@@ -64,32 +65,47 @@ jobs:
           aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/precip/daily/ "$RUNNER_TEMP/out/scores/precip/daily/" --only-show-errors
           aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/pop/daily/ "$RUNNER_TEMP/out/scores/pop/daily/" --only-show-errors
           aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/p01/ "$RUNNER_TEMP/p01/" --only-show-errors
+          for k in 9 8 7 6 5 4 3 2 1 0; do aws s3 sync --endpoint-url "$R2" s3://ww-data/record/areas/ "$RUNNER_TEMP/areas/" --only-show-errors --exclude "*" --include "$(date -u -d "$k days ago" +%Y%m%d)*"; done
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/scores/areas/daily/ "$RUNNER_TEMP/out/scores/areas/daily/" --only-show-errors
+          aws s3 sync --endpoint-url "$R2" s3://ww-data/archive/areas/ "$RUNNER_TEMP/truth/" --only-show-errors; mkdir -p "$RUNNER_TEMP/gauges"
+          for a in hawaii puertorico; do aws s3 cp --endpoint-url "$R2" "s3://ww-data/radar/region/$a/gauges.json" "$RUNNER_TEMP/gauges/$a.json" --only-show-errors || echo "no gauges of $a"; done
           d=$(date -u -d '8 days ago' +%Y%m%d); mkdir -p "$RUNNER_TEMP/shown"      # the chances the site showed that morning (store.yml)
           aws s3 cp --endpoint-url "$R2" "s3://ww-data/record/pop/$d.json" "$RUNNER_TEMP/shown/$d.json" --only-show-errors 2>/dev/null || echo "no record of the chances shown on $d"
       - name: Score
         if: steps.cfg.outputs.skip != '1'
+        timeout-minutes: 45      # over it the step fails and what there is is uploaded; the job's own limit would throw it away without a word
         run: |
-          python pipeline/score.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY"
+          set +e; export WW_IEM="$RUNNER_TEMP/iem"; bad=""
+          python pipeline/score.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" || bad="$bad hourly-correction"
           python pipeline/score13.py "$RUNNER_TEMP/archive" "$RUNNER_TEMP/out" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" \
-            --maxmin "$RUNNER_TEMP/maxmin" --stations "$RUNNER_TEMP/stations.json"
+            --maxmin "$RUNNER_TEMP/maxmin" --stations "$RUNNER_TEMP/stations.json" || bad="$bad days-1-to-3"
           python pipeline/score_precip.py "$RUNNER_TEMP/record" "$RUNNER_TEMP/out" --stations "$RUNNER_TEMP/stations.json" \
-            --wx "$RUNNER_TEMP/wx" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" || echo "precipitation scoring failed"
+            --wx "$RUNNER_TEMP/wx" --last 2 --window 30 --md "$GITHUB_STEP_SUMMARY" || bad="$bad precipitation"
           python pipeline/score_pop.py "$RUNNER_TEMP/out" --stations "$RUNNER_TEMP/stations.json" --p01 "$RUNNER_TEMP/p01" --record "$RUNNER_TEMP/shown" \
-            --window 30 --md "$GITHUB_STEP_SUMMARY" || echo "chance of precipitation scoring failed"
+            --window 30 --md "$GITHUB_STEP_SUMMARY" || bad="$bad chance-of-precipitation"
+          python pipeline/score_areas.py "$RUNNER_TEMP/areas" "$RUNNER_TEMP/out" --truth "$RUNNER_TEMP/truth" --gauges "$RUNNER_TEMP/gauges" --window 30 --md "$GITHUB_STEP_SUMMARY" || bad="$bad alaska-hawaii-puerto-rico"
+          if [ -n "$bad" ]; then echo "::error title=Daily scoring::failed, or worse than it should be:$bad"; exit 1; fi
       - name: Upload
-        if: steps.cfg.outputs.skip != '1'
+        if: ${{ !cancelled() && steps.cfg.outputs.skip != '1' }}
         run: |
           set -e
+          if [ -d "$RUNNER_TEMP/truth" ]; then
+            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/truth/" s3://ww-data/archive/areas/ --only-show-errors --exclude "*.t.npz"
+          fi
           if [ -d "$RUNNER_TEMP/maxmin" ]; then
-            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/maxmin/" s3://ww-data/archive/maxmin/ --only-show-errors
+            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/maxmin/" s3://ww-data/archive/maxmin/ --only-show-errors --exclude "*.t.npz"
           fi
           if [ -d "$RUNNER_TEMP/p01" ]; then
-            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/p01/" s3://ww-data/archive/p01/ --only-show-errors
+            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/p01/" s3://ww-data/archive/p01/ --only-show-errors --exclude "*.t.npz"
           fi
           if [ -d "$RUNNER_TEMP/wx" ]; then
-            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/wx/" s3://ww-data/archive/wx/ --only-show-errors
+            aws s3 sync --endpoint-url "$R2" "$RUNNER_TEMP/wx/" s3://ww-data/archive/wx/ --only-show-errors --exclude "*.t.npz"
           fi
           cd "$RUNNER_TEMP/out"
+          if [ -f scores/areas/summary.json ]; then
+            aws s3 sync --endpoint-url "$R2" scores/areas/daily/ s3://ww-data/scores/areas/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
+            aws s3 cp --endpoint-url "$R2" scores/areas/summary.json s3://ww-data/scores/areas/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"
+          fi
           if [ -f scores/pop/summary.json ]; then
             aws s3 sync --endpoint-url "$R2" scores/pop/daily/ s3://ww-data/scores/pop/daily/ --only-show-errors --content-type application/json --cache-control "public, max-age=300"
             aws s3 cp --endpoint-url "$R2" scores/pop/summary.json s3://ww-data/scores/pop/summary.json --only-show-errors --content-type application/json --cache-control "no-cache"

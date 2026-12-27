@@ -156,6 +156,27 @@ jobs:
             if [ "$p" \< "$OLD" ]; then aws s3 rm --endpoint-url "$R2" --recursive "s3://ww-data/nbm1h/$p/" --only-show-errors; fi
           done
 
+  # What the site shows in Alaska, Hawaii and Puerto Rico at this moment, kept four times a day for the daily scoring (worker/recordareas.mjs, score.yml). On its own: it holds up nothing
+  areas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    continue-on-error: true
+    steps:
+      - name: Is it one of the hours
+        id: due
+        run: h=$(date -u +%H); case "$h" in 02|08|14|20) [ -n "$R2" ] && echo "k=record/areas/$(date -u +%Y%m%d)$h.json" >> "$GITHUB_OUTPUT";; esac; true
+      - uses: actions/checkout@v5
+        if: steps.due.outputs.k != ''
+      - uses: actions/setup-node@v5
+        if: steps.due.outputs.k != ''
+        with:
+          node-version: '22'
+      - name: Record
+        if: steps.due.outputs.k != ''
+        run: |
+          node worker/recordareas.mjs "$RUNNER_TEMP/areas.json"
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/areas.json" "s3://ww-data/${{ steps.due.outputs.k }}" --only-show-errors --content-type application/json
+
   # The store (pipeline/store.py, store.yml), composed again with this hour's correction and type; also when either failed (the previous
   # issue is used while it is fresh enough).
   store:

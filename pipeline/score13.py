@@ -101,7 +101,7 @@ def maxmin_obs(X, cache, stations):
     except Exception as e:
         print('maximum and minimum not fetched for', X.date(), str(e)[-100:], flush=True); return None
     os.makedirs(cache, exist_ok=True)
-    np.savez_compressed(f, mx=mx, mn=mn)
+    maxmin.iem.save(f, mx=mx, mn=mn)
     print('maximum and minimum fetched for', X.date(), 'stations', int(np.isfinite(mx).sum()), int(np.isfinite(mn).sum()), flush=True)
     return mx, mn
 

@@ -4186,3 +4186,12 @@ Neither picture was wrong. Puerto Rico at 120 minutes: a wide field of a middlin
 | Half of it missing | 1.6 to 3.0 | 14 to 44% |
 
 Every spoiled one fails, every true one passes. The lower 48 keeps the check cell by cell.
+
+## 82. The daily scoring: out of time, and without Alaska, Hawaii and Puerto Rico (2026-12-27)
+
+**Out of time.** From 2026-12-26 every run was stopped at 60 minutes (four of four) and nothing was scored. Nearly all of it was waiting for the station reports of the Iowa Environmental Mesonet, asked for state by state by three scripts one after another (about 150 requests a day of data). The archive allows one request a second from an address (GitHub's machines share theirs) and, since 2026-12-22, 10 networks a request, and asks for few large ones.
+A stopped job also threw away what it had fetched, so the next began again. Now a day is fetched once for all, in 12 requests (`pipeline/iem.py`): 30 s against 343 s here. The same day both ways: highs and lows at 1,608 and 1,624 stations, 54,814 hourly amounts and 119,199 reports, all the same. A part that fails no longer stops the others, what is fetched is kept, and the job then fails, so that GitHub writes to the owner.
+
+**The three areas.** `worker/recordareas.mjs` (from `hourly.yml`, 02, 08, 14 and 20 UTC) keeps what the site shows at 379 stations and gauges, built by the Worker's own code from the live data, beside the NBM's own; 12 s. `pipeline/score_areas.py` scores it: the hours after 3 days, the days and nights after 7, by area and how far ahead, over the last 30 days (`scores/areas/summary.json`, and the job's page).
+Truth: gauges and airports (0.01 in in the hour); in Alaska rain or snow falling at the airports, as a chance means there, so the NBM's score beside it is no fair race. Checked: a forecast made of the measurements themselves scores 0, the same an hour late does not; the site's gauge hours against the archive's: 11,774 wet in both, 24 in one alone (an hour off: about 8,800).
+The job fails, and GitHub writes, when over 10 days or more ours is worse than the NBM's by over 3% with an interval above zero, or when no record has come for two days.

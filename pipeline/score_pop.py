@@ -27,10 +27,9 @@ per UTC day (YYYYmmdd.npz), written once the day has been over for 3 hours.
 import os, sys, io, re, csv, glob, json, argparse, datetime as dt, urllib.parse
 import numpy as np, pygrib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import corrlib as C
+import corrlib as C, iem
 
 NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com'
-IEM = 'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py'
 NP = 14
 BINS = np.array([0, 5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 101])     # percent; the official forecast uses whole tens
 NBOOT = 2000
@@ -43,30 +42,24 @@ def p01_fetch(a, b, stations, cache):
     need = [d for d in days if not os.path.exists(os.path.join(cache, f'{d:%Y%m%d}.npz'))]
     if not need:
         return
-    a, b = min(need), max(need) + dt.timedelta(days=1)
     P = {d: np.full((24, len(stations)), np.nan, np.float32) for d in need}
-    for st in sorted({s['state'] for s in stations}):
-        q = '&'.join(f'station={s["id"]}' for s in stations if s['state'] == st)
-        txt = C.http(f'{IEM}?{q}&data=p01i&year1={a.year}&month1={a.month}&day1={a.day}&hour1=0&minute1=0'
-                     f'&year2={b.year}&month2={b.month}&day2={b.day}&hour2=0&minute2=0'
-                     f'&tz=Etc/UTC&format=onlycomma&report_type=3&missing=M&trace=0.0001', tries=6, timeout=600).decode()
-        for r in csv.DictReader(io.StringIO(txt)):
-            i = idx.get(r.get('station')); v = r.get('p01i')
-            if i is None or not v or v == 'M':
-                continue
-            t = dt.datetime.strptime(r['valid'], '%Y-%m-%d %H:%M')
-            if t.minute < 45:
-                continue
-            end = t.replace(minute=0) + dt.timedelta(hours=1)
-            h = end - dt.timedelta(hours=1)
-            d = h.replace(hour=0)
-            if d in P:
-                P[d][h.hour, i] = float(v)
+    for r in (r for d in need for r in iem.day(d, 3)):
+        i = idx.get(r.get('station')); v = r.get('p01i')
+        if i is None or not v or v == 'M':
+            continue
+        t = dt.datetime.strptime(r['valid'], '%Y-%m-%d %H:%M')
+        if t.minute < 45:
+            continue
+        end = t.replace(minute=0) + dt.timedelta(hours=1)
+        h = end - dt.timedelta(hours=1)
+        d = h.replace(hour=0)
+        if d in P:
+            P[d][h.hour, i] = float(v)
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     os.makedirs(cache, exist_ok=True)
     for d, p in P.items():
         if d + dt.timedelta(days=1, hours=3) < now:
-            np.savez_compressed(os.path.join(cache, f'{d:%Y%m%d}.npz'), p=p)
+            iem.save(os.path.join(cache, f'{d:%Y%m%d}.npz'), p=p)
 
 
 def truth(ends, cache, n):

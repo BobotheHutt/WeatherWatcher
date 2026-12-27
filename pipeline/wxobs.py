@@ -7,17 +7,15 @@
         typ    0 none, 1 rain, 2 drizzle, 3 snow, 4 mixed (snow with rain or drizzle), 5 freezing rain or drizzle, 6 ice pellets, 7 unknown
         inten  0 none, 1 light, 2 moderate, 3 heavy (the first precipitation code)
         auto   1 if the report is fully automated (AUTO)
-Reports come from the Iowa Environmental Mesonet's METAR archive (routine and special reports), one request per state, one after another
-(it refuses parallel bursts). With cache_dir, the table is kept as cache_dir/YYYYmmdd.npz (once the day is over
+Reports: the day's routine and special ones (pipeline/iem.py). With cache_dir, the table is kept as cache_dir/YYYYmmdd.npz (once the day is over
 by 3 hours, so late reports are in) and read from there next time. With csv, the
 IEM output (columns station, valid, wxcodes, metar) is read from that gzip file instead of fetched (research reuse).
 The same rules as research/premise_report.py (RESEARCH.md section 16).
 """
-import os, io, csv, gzip, datetime as dt
+import os, csv as csvs, gzip, datetime as dt
 import numpy as np
-import corrlib as C
+import iem
 
-IEM = 'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py'
 PRECIP = ('DZ', 'RA', 'SN', 'SG', 'PL', 'GR', 'GS', 'UP')
 TYPES = ['none', 'rain', 'drizzle', 'snow', 'mixed', 'freezing', 'ice pellets', 'unknown']
 
@@ -57,9 +55,9 @@ def parse(codes):
     return 1, ty, inten
 
 
-def _rows(text, idx):
+def _rows(reports, idx):
     out = []
-    for r in csv.DictReader(io.StringIO(text)):
+    for r in reports:
         i = idx.get(r.get('station'))
         if i is None or not r.get('valid'):
             continue
@@ -78,19 +76,13 @@ def table(day, stations, cache_dir=None, csv=None):
     rows = []
     if csv:
         with gzip.open(csv, 'rt') as f:
-            rows = _rows(f.read(), idx)
+            rows = _rows(csvs.DictReader(f), idx)
     else:
-        b = day + dt.timedelta(days=1)
-        for st in sorted({s['state'] for s in stations}):
-            q = '&'.join(f'station={s["id"]}' for s in stations if s['state'] == st)
-            txt = C.http(f'{IEM}?{q}&data=wxcodes&data=metar&year1={day.year}&month1={day.month}&day1={day.day}&hour1=0&minute1=0'
-                         f'&year2={b.year}&month2={b.month}&day2={b.day}&hour2=0&minute2=0'
-                         f'&tz=Etc/UTC&format=onlycomma&report_type=3&report_type=4&missing=empty', tries=6, timeout=300).decode()
-            rows += _rows(txt, idx)
+        rows = [r for r in _rows([*iem.day(day, 3), *iem.day(day, 4)], idx) if r[1] < (day + dt.timedelta(days=1)).replace(tzinfo=dt.timezone.utc).timestamp()]
     a = np.array(rows, dtype=float).reshape(-1, 6)
     T = {'st': a[:, 0].astype(np.int32), 't': a[:, 1].astype(np.int64), 'precip': a[:, 2].astype(np.int8), 'typ': a[:, 3].astype(np.int8),
          'inten': a[:, 4].astype(np.int8), 'auto': a[:, 5].astype(np.int8)}
     if fn and day + dt.timedelta(days=1, hours=3) < dt.datetime.now(dt.timezone.utc).replace(tzinfo=None):   # only whole days
         os.makedirs(cache_dir, exist_ok=True)
-        np.savez_compressed(fn, **T)
+        iem.save(fn, **T)
     return T
