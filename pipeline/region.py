@@ -18,8 +18,10 @@ import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, radarfield as F, gauges, hail
 
+# Puerto Rico, Mona, Vieques, Culebra, St. Thomas and St. John, St. Croix (longitude, latitude; a little wider than they are): near them the forecast is whole, and from there it thins out to where the NBM ends (Grid.within)
+ISLANDS = [[(-67.30, 18.38), (-67.17, 18.53), (-66.0, 18.52), (-65.55, 18.42), (-65.57, 18.20), (-65.80, 17.96), (-66.2, 17.89), (-67.22, 17.90), (-67.24, 18.12)], [(-67.97, 18.13), (-67.83, 18.13), (-67.83, 18.02), (-67.97, 18.02)], [(-65.60, 18.17), (-65.25, 18.17), (-65.25, 18.05), (-65.60, 18.05)], [(-65.40, 18.38), (-65.20, 18.38), (-65.20, 18.26), (-65.40, 18.26)], [(-65.10, 18.42), (-64.65, 18.39), (-64.65, 18.28), (-65.10, 18.28)], [(-64.92, 17.80), (-64.55, 17.80), (-64.42, 17.77), (-64.55, 17.68), (-64.92, 17.66)]]
 AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (2272, 2112), 'zoom': 2, 'nbm': 'ak', 'arrows': (1.92, .96)},      # zoom 2: half the pixels a degree, since a degree is half as wide there (about 1.1 km a pixel at 62 N); pipeline/alaska.py
-         'puertorico': {'mrms': 'CARIB', 'west': -69.1, 'north': 20.0, 'size': (544, 416), 'nbm': 'pr'},      # with the Virgin Islands; its north edge is the lower 48's south edge
+         'puertorico': {'mrms': 'CARIB', 'west': -69.1, 'north': 20.0, 'size': (544, 416), 'nbm': 'pr', 'land': ISLANDS},      # with the Virgin Islands; its north edge is the lower 48's south edge
          'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
 MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
 END, FIT = 360, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute; the weights
@@ -66,8 +68,11 @@ class Grid:
         m, v = s.read(gzip.decompress(b)); q = m.iDirectionIncrementInDegrees; n = max(1, round(.01 / q)); la0, lo0 = m.latitudeOfFirstGridPointInDegrees, (m.longitudeOfFirstGridPointInDegrees + 180) % 360 - 180; x, y = np.meshgrid(((s.lon - lo0) / q).astype(np.float32), ((la0 - s.lat) / q).astype(np.float32)); f = lambda a: cv2.remap(a, x, y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=-999)
         return f(cv2.dilate(v, np.ones((n, n), np.uint8)) if top else v), v, f
 
-    def within(s, b, km=25.):                                 # 1 on the model's own grid, falling to 0 within km beyond it: Puerto Rico's NBM covers 40% of its map, and model() has the grid's last values out there, which drew stripes to the map's edge. All of Puerto Rico and the Virgin Islands is on the grid
-        import pygrib; la, lo = pygrib.fromstring(b).latlons(); lo = np.where(lo > 180, lo - 360, lo); out = lambda a, lo_, hi: np.maximum(np.maximum(lo_ - a, a - hi), 0) * 111.2; x, y = np.meshgrid(out(s.lon, lo.min(), lo.max()) * np.cos(np.radians(s.lat.mean())), out(s.lat, la.min(), la.max())); return np.float32(1 - V.ss(np.hypot(x, y), 0, km))
+    def reach(s, b, land):                                    # km from the islands (less 10), from the model's own edges when inside them (their corners rounded), and beyond them, at each pixel
+        import pygrib; la, lo = pygrib.fromstring(b).latlons(); lo = np.where(lo > 180, lo - 360, lo); kx = 111.2 * np.cos(np.radians(s.lat.mean())); X, Y = np.meshgrid(s.lon, s.lat); m = np.ones((s.h, s.w), np.uint8); px = lambda p: ((p[0] - s.lon[0]) / (s.lon[1] - s.lon[0]), np.interp(-p[1], -s.lat, np.arange(s.h)))
+        for q in land: cv2.fillPoly(m, [np.int32(np.rint([px(p) for p in q]))], 0)
+        side = [(X - lo.min()) * kx, (lo.max() - X) * kx, (Y - la.min()) * 111.2, (la.max() - Y) * 111.2]; edge = sum(1 / np.maximum(d, .01) ** 2 for d in side) ** -.5
+        return np.float32(np.maximum(cv2.distanceTransform(m, cv2.DIST_L2, 5) * (s.lon[1] - s.lon[0]) * kx - 10, 0)), np.float32(edge), np.float32(np.hypot(*(np.maximum(np.maximum(-side[i], -side[i + 1]), 0) for i in (0, 2))))
 
     def model(s, b, fill):                                    # a model grid (regular in its own projection): bilinear, by its own latitudes and longitudes
         m, v = s.read(b); la, lo = m.latlons(); lo = np.where(lo > 180, lo - 360, lo)
@@ -141,7 +146,7 @@ class Area(V.Run):
         return o
 
     def rain_(s, around):                                     # the chance of rain at the ground in each hour, on the grid: what the map after 2 hours is drawn from and the hours are read from
-        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W) * s.inn for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
+        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [s.offshore(ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W)) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
 
     def model_(s, A):                                         # the newest runs that are there for the last hour needed: the NBM's hourly chance, and GFS (its rate as a square root, as fitted)
         g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1); dn = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA); f_ = lambda q, t: int((t - q).total_seconds() // 3600)
@@ -156,7 +161,7 @@ class Area(V.Run):
         n = newest(a.replace(minute=0, second=0), 1, nu, 9); q = newest(b.replace(hour=b.hour // 6 * 6, minute=0, second=0), 6, gu, 5); L = [f_(n, h) + i for i in range(1, END // 60 + 2)]; M = [f_(q, h) + i for i in range(0, END // 60 + 2)]
         X, Y = np.meshgrid(((g.lon % 360) / .25).astype(np.float32), ((90 - g.lat) / .25).astype(np.float32)); at = lambda b: np.sqrt(dn(cv2.remap(g.read(b)[1] * 3600, X, Y, cv2.INTER_LINEAR)).clip(0, 25))
         with cf.ThreadPoolExecutor(6) as ex: C = list(ex.map(lambda f: message(http, nu(n, f), rf':APCP:surface:{f - 1}-{f} hour acc fcst:prob >0.254'), L)); D = list(ex.map(lambda f: message(http, gu(q, f), rf':PRATE:surface:(anl|{f} hour fcst)'), M))
-        s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [dn(g.model(b, 0.)) / 100 for b in C]; s.inn = dn(g.within(C[0])); s.GT = np.array([(q + dt.timedelta(hours=f) - s.t0).total_seconds() / 60 for f in M]); s.GR = [at(b) for b in D]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, NBM {n:%d %H}Z, GFS {q:%d %H}Z')
+        s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [dn(g.model(b, 0.)) / 100 for b in C]; s.sea = [dn(a) for a in g.reach(C[0], A['land'])] if 'land' in A else None; s.GT = np.array([(q + dt.timedelta(hours=f) - s.t0).total_seconds() / 60 for f in M]); s.GR = [at(b) for b in D]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, NBM {n:%d %H}Z, GFS {q:%d %H}Z')
 
     def motion_(s):                                           # the storms' motion over the past hour, 1 km pixels a minute; after 2 hours it comes to rest, as the picture does
         img = lambda z: np.clip(cv2.GaussianBlur(np.maximum(z - 10, 0), (0, 0), 2) * 6, 0, 255).astype(np.uint8); half = lambda z: cv2.resize(z, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
@@ -176,6 +181,14 @@ class Area(V.Run):
     def near(s, Z, T, t, scale):                              # the pictures either side of t, both moved to it
         i = int(np.clip(np.searchsorted(T, t, side='right') - 1, 0, len(T) - 2)); f = np.float32(np.clip((t - T[i]) / (T[i + 1] - T[i]), 0, 1)); g = (s.fx, s.fy) if scale == 1 else (s.gx, s.gy); k = min(s.MO, key=lambda u: abs(u - t)); v = cv2.resize(s.MO[k], g[0].shape[::-1], interpolation=cv2.INTER_CUBIC) * np.float32(scale); at = lambda j: cv2.remap(Z[j], g[0] + np.float32(T[j] - t) * v[..., 0], g[1] + np.float32(T[j] - t) * v[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); return (1 - f) * at(i) + f * at(i + 1)
 
+    def offshore(s, a):
+        """a chance where the NBM ends inside the map (Puerto Rico's covers 40% of it; model() has its last values beyond, which drew stripes): as it is to 10 km from the islands; over the sea its hard lines softened, and past the NBM's edge what lies along it blurred on, all of it thinning out from a fifth of the way to the edge to 52 km beyond (the map's own northern edge), so that the rain stops in no line"""
+        if s.sea is None: return a
+        off, edge, out = s.sea; on = (out <= 0).astype(np.float32); a = np.float32(a); ss = lambda x, u, v: V.ss(x, u, v).astype(np.float32)
+        def soft(km): b = lambda q: cv2.GaussianBlur(q, (0, 0), km * s.km, borderType=cv2.BORDER_REPLICATE); return b(a * on) / np.maximum(b(on), 1e-3)
+        m = ss(off, 0, 30); far = soft(30.); v = a * (1 - m) + soft(6.) * m; e = 1 - (1 - ss(edge, 0, 40)) * m; v = far + (v - far) * e; w = ss(np.clip((edge + 52 - out) / (.8 * (off + edge) + 52), 0, 1), 0, 1)
+        return np.where(off <= 0, a, (v - np.maximum(v - .1, 0) * (1 - w)) * ss(w, 0, .25))      # the map begins to draw at 10%: what is over it thins evenly
+
     def chance(s, t):
         """the chance that something falls at minute t (over 0): RESEARCH 60"""
         sp = lambda a, km: cv2.GaussianBlur(a, (0, 0), max(km * s.km, .3)); g = lambda z: 1 / (1 + np.exp(-z)); T = [x[0] for x in FIT['to2h']]; k = float(V.ss(t, 120, 150)); m = min(max(t, T[0]), T[-1]); o = 0
@@ -185,8 +198,8 @@ class Area(V.Run):
         if not s.models: return np.float32(o)
         def at(Z, U): i = int(np.clip(np.searchsorted(U, t, side='right') - 1, 0, len(U) - 2)); f = np.clip((t - U[i]) / (U[i + 1] - U[i]), 0, 1); return (1 - f) * Z[i] + f * Z[i + 1]
         n, r = lg(at(s.NP, s.NT)), at(s.GR, s.GT); u = max(t - 150, 0) / 210; f = lambda X, w: g(sum((w[i] + u * w[len(X) + i]) * x for i, x in enumerate(X)) + u * w[2 * len(X)] + w[-1])
-        if k > 0: o = o + k * s.inn * f([near, lg(sp(p, 90.)), n, r], FIT['later']['all'])
-        if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * s.inn * f([n, r], FIT['later']['models'])
+        if k > 0: o = o + k * s.offshore(f([near, lg(sp(p, 90.)), n, r], FIT['later']['all']))
+        if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * s.offshore(f([n, r], FIT['later']['models']))
         return np.float32(o)
 
     def hours_file(s, path, base):                            # hours.bin: for each place of the grid the chance (percent) of the hours H+1 to H+5, five bytes together, so the Worker reads one place with one short request -> the manifest's part "hours"
