@@ -369,6 +369,7 @@ export function build(src, now = Date.now()) {
   // the inputs of the shared steps below, as they are now (the check of the store compares them: worker/storecheck.mjs)
   if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
   const R = radarPart(hours, src.radar, now);
+  laterHours(hours, src.store && src.store.area, P);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
   // where an area's stations corrected the hours (withObs), the highs and lows shape the model's own curve and the correction goes on top of it, so it stays as smooth as it was made; a stated value is then the one of its corrected hours
@@ -553,6 +554,8 @@ export const RADAR_FIT = {
   day: [0.8391, 0.7997, 0.1919, 0.456, 0.4479, -2.5324, -0.2992],
   // the same beside the lower 48, by area, for today and for tonight (RESEARCH 73): intercept, logit(NBM chance of the period), logit(our hours combined), the share of its hours that are ours, that share times logit(NBM chance)
   area: { puertorico: [0.8112, 0.6933, 0.5465, -1.7756, -0.5276] },
+  // the hours after ours there (RESEARCH 74), by the store's area: the NBM's hour (counted to `cap`), how far our last hour is from the NBM's at it (fading over `keep` hours), the NBM's 6 hours around, a constant
+  later: { pr: { w: [0.2322, 0.2444, 0.5101, -1.8906], cap: 0.6, keep: 6 } },
 };
 const stepType = (s) => s.psnow == null ? null : s.pice != null && s.pice >= 0.5 ? { rain: 0, snow: 0, ice: 1 } : s.psnow >= 0.5 ? { rain: 0, snow: 1, ice: 0 } : { rain: 1, snow: 0, ice: 0 };
 export function radarPart(hours, R, now) {
@@ -670,6 +673,16 @@ function nowAndSoon(out, R, src, cur, now) {
     steps: steps.map((s) => ({ minutes: s.minutes, kind: s.kind, here: s.wet, near: s.near, ...(s.hail ? { hail: true } : {}), dbz: s.dbz, dbzNear: s.dbzNear })) };
 }
 
+// the hours after ours in an area beside the lower 48 that has a fit for them (RESEARCH 74): the NBM's chance refitted to what is measured there, starting from where our last hour stands, so the row does not jump where ours ends
+export function laterHours(hours, area, P) {
+  const F = RADAR_FIT.later[area]; if (!F || !P) return;
+  const i5 = hours.findLastIndex((h) => h.popSrc === 'radar-ground'), o = i5 < 0 ? null : hours[i5], off = o ? lg(o.pop / 100) - lg(o.popNbm / 100) : 0, W = [...P[6].entries()].sort((a, b) => a[0] - b[0]).map(([a, v]) => [a + 3 * H1, lg(v)]); if (!W.length) return;
+  const six = (t) => { const k = W.findIndex((w) => w[0] >= t); if (k <= 0) return W[k < 0 ? W.length - 1 : 0][1]; const [a, x] = W[k - 1], [b, y] = W[k]; return x + (y - x) * (t - a) / (b - a); };
+  for (let i = i5 + 1; i < hours.length; i++) {
+    const h = hours[i]; if (h.pop == null) continue;
+    h.popNbm = h.pop; h.pop = Math.round(100 * sig(F.w[0] * lg(Math.min(h.pop / 100, F.cap)) + F.w[1] * (o ? Math.exp(-(h.t - o.t) / H1 / F.keep) : 0) * off + F.w[2] * six(h.t + H1 / 2) + F.w[3])); h.popSrc = 'area-later'; h.popBlock = null; if (h.thunder > h.pop) h.thunder = h.pop;
+  }
+}
 // a day or night in an area beside the lower 48 that has some of our hours in it (RESEARCH 73): the NBM's chance of the period and our hours in one fit, never under its highest hour and never over all its hours together. null: the area has no fit, or the period none of our hours
 export function areaPeriod(per, hrs, R) {
   const f = R && R.ground && RADAR_FIT.area[R.area], ours = f && per ? hrs.filter((h) => h.popSrc === 'radar-ground') : []; if (!ours.length) return null;

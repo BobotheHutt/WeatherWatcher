@@ -2,7 +2,7 @@
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
 import { nearby, errorAt } from './now.js';
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -301,5 +301,13 @@ for (const f of process.argv.slice(2)) {
   assert.equal(areaPeriod({ v: 90 }, hs([1, 1, 1], []), R).v, 3); assert.equal(areaPeriod({ v: 5 }, hs([10, 60], [40]), R).v, 60);
   for (const [per, H, r] of [[{ v: 90 }, hs([], [40, 50]), R], [null, hs([5], []), R], [{ v: 90 }, hs([5], []), { ground: true, area: 'hawaii' }], [{ v: 90 }, hs([5], []), { ground: false }], [{ v: 90 }, hs([5], []), null]]) assert.equal(areaPeriod(per, H, r), null);
   const T = build({ fc: fc(), words: true }, NOW); assert.deepEqual(T.checks, []); T.days[0].popSrc = 'area-period'; T.days[0].pop = 100; for (const h of T.hours) h.pop = Math.min(h.pop, 1); assert.ok(check(T).some((x) => x.includes('over all its hours together')));
+}
+// the hours after ours in Puerto Rico (RESEARCH 74): worked out by hand from the published weights; no spike, no step where ours ends; other areas and a store without 6-hour chances untouched
+{
+  const P = { 1: new Map(), 6: new Map([[0, 0.3], [6 * H1, 0.3], [12 * H1, 0.3]]), 12: new Map() }, row = () => [[10, 40], [12, 45], [0, 40], [0, 98], [0, 40]].map(([a, n], i) => ({ t: i * H1, pop: i < 2 ? a : n, thunder: 90, ...(i < 2 ? { popSrc: 'radar-ground', popNbm: n } : {}) }));
+  const lg = (p) => Math.log(p / (1 - p)), want = (n, L) => Math.round(100 / (1 + Math.exp(-(0.2322 * lg(Math.min(n, 0.6)) + 0.2444 * Math.exp(-L / 6) * (lg(0.12) - lg(0.45)) + 0.5101 * lg(0.3) - 1.8906))));
+  const h = row(); laterHours(h, 'pr', P); assert.deepEqual(h.map((x) => x.pop), [10, 12, want(0.4, 1), want(0.98, 2), want(0.4, 3)]); assert.ok(h.slice(2).every((x) => x.thunder <= x.pop && x.popSrc === 'area-later')); assert.equal(h[3].popNbm, 98);
+  for (const [area, p] of [['conus', P], ['hi', P], ['ak', P], [undefined, P], ['pr', null], ['pr', { ...P, 6: new Map() }]]) { const q = row(); laterHours(q, area, p); assert.deepEqual(q, row()); }
+  const q = row().map(({ t, pop }) => ({ t, pop, thunder: 0 })); laterHours(q, 'pr', P); assert.ok(q.every((x) => x.popSrc === 'area-later' && x.pop < 30));      // the area's map missing: refitted all the same
 }
 console.log('timeline tests pass');
