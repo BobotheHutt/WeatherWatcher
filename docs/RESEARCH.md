@@ -4077,3 +4077,20 @@ From H+5 to H+6 20 points or more: 22% to 3%; hour to hour after that 3.7% to 0.
 **What it means for a visitor** (decided by the owner, 2026-12-27; live)**:** a chance in Alaska is then of any snow or rain, a few flakes too, all week, as it is now for the first 5 hours; the NBM's, and the lower 48's, is of 0.01 in or more. Something falls on 6 days of 10. Scored against 0.01 in it would be too high; that was not tested (the airports' gauges miss light snow).
 Live data of 02:37 UTC: jumps after our last hour at 25 of 152 places before, 1 after; no day over all its hours; the mean chance of days 3 to 5 from about 20% to 47%. Where no type is given for a dry-looking day it reads "Small Chance of Precipitation". Everywhere else the same to the last number. Amounts are not changed.
 Built: `laterHours`, `areaPeriod`, `RADAR_FIT.later.ak` and `.days.ak` in `worker/timeline.js`. FSS is not given, the truth being points.
+
+## 76. Alaska's amounts of the first 6 hours (2026-12-27): like set against like: passes; the rule until now gave too much
+
+`research/daychance/amounts.py`. The site multiplied the NBM's amount by our chance over the NBM's (section 48's rule, tested in the lower 48 alone) and gave at least 0.01 in and 0.1 in of snow to every hour drawn wet. In Alaska our chance is of anything falling and the NBM's of 0.01 in, so the snow came to about twice the NBM's on 2026-12-26. The moments and days of section 75; truth: the melted amount
+measured at 142 airports, the hour of the issue and the 5 after together. **Built:** the NBM's amount times our chance over what the NBM's comes to as a chance of anything falling (a logistic, on the days to fit on), at most 1.5 times, no least amount. **Test, once (47 days, 22,670 sums, 475 in measured):**
+
+| | Total against measured | Mean absolute error, in | Squared error of the roots x 1000 | CSI at 0.02, 0.05, 0.1 in |
+|---|---|---|---|---|
+| The site until now | 1.37 | 0.0247 | 15.9 | 0.38, 0.38, 0.37 |
+| The NBM as it is | 1.29 | 0.0235 [-0.0021, -0.0003] | 15.2 [-1.5, -0.1] | 0.41, 0.39, 0.38 |
+| Built | 1.05 | 0.0206 [-0.0049, -0.0034] | 12.9 [-3.6, -2.5] | 0.44, 0.42, 0.40 |
+| October to April: site / NBM / built | 1.67 / 1.47 / 1.23 | 0.0233 / 0.0208 / 0.0184 | 15.1 / 13.3 / 11.4 | |
+| Our chance 30% or more: site / NBM / built | 1.60 / 1.40 / 1.27 | 0.0774 / 0.0688 / 0.0643 | 45.0 / 39.2 / 35.9 | |
+
+Limits: gauges catch too little snow in wind, so the totals in the cold half are nearer the truth than they look, for all three alike; under a chance of 30% it gives a third of what was measured (little in all: a quarter of the total falls then). Snowfall itself was not measured by the hour: it takes the same factor. An hour drawn as snowing can now have no amount, as a few flakes do.
+Built in `radarPart` (`RADAR_FIT.amount`, `worker/timeline.js`) and `pipeline/snowarea.py` (`LIKE`), so the hours and the snow maps' forecast stay one: 300 totals at 100 places, no difference. Live data: 7.7 in in all at 152 places before, 2.7 after, the NBM's 4.5; chances unchanged; everywhere else the same to the last number.
+With it, a name for what may fall in Alaska where neither the NBM nor the NWS names a type: snow at 34 deg F or less, else rain (the cutoff itself not tested; section 67: temperature alone is right 95% of the time). "Small Chance of Precipitation" at 30 of 1,216 days before, none after.

@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); FIT = json.load(open(HERE + '
 # the picture's rectangle (west, east, south, north) and widths; where the page reads a place from it; the store's area
 AREAS = {'alaska': dict(box=satarea.AREAS['alaska']['box'], sizes={'n': 720, 'r': 1440}, here=(-195., -129.9, 50., 73.5), store='ak', kinds=True), 'hawaii': dict(box=satarea.AREAS['hawaii']['box'], sizes={'n': 528, 'r': 1056}, here=(-168., -146., 15.6, 28.5), store='hi'),
          'puertorico': dict(box=(-68.6, -64.0, 17.2, 19.0), sizes={'n': 230, 'r': 460}, here=(-68.6, -64.0, 17.2, 19.0), store='pr')}
+LIKE = {'alaska': (.5745, .6698, 1.5)}      # the amounts of the first 6 hours, as RADAR_FIT.amount in worker/timeline.js
 H1 = dt.timedelta(hours=1); g_ = lambda a, s: np.arcsinh(np.maximum(a, 0) / s); inv = lambda a, s: np.maximum(np.sinh(a) * s, 0); iso = lambda t: t.isoformat() + 'Z'
 
 
@@ -50,7 +51,9 @@ def forecast(data, k, A, P):
         if a not in hrs or a not in near: continue
         f = [j for j, m in enumerate(mins) if max(a, t0) <= t0 + dt.timedelta(minutes=m) < a + H1 and t0 + dt.timedelta(minutes=m) < h0 + 6 * H1]; B = Z[:, py, px][f] if f else np.zeros((0, ny, nx), np.uint8); cov, wet_ = (B != 255), (B != 255) & ((B >> 4 & 3) == 2); wet, all_ = wet_.any(0), cov.all(0); sn0 = np.nan_to_num(fall(a))
         c2 = blk(len(hrs) + near.index(a), np.int16).reshape(2, ny, nx).astype(np.float64); c2[c2 == -32768] = np.nan; pop, ts = c2[0], np.nan_to_num(c2[1] / 1000); p = C[..., max(i, 0)] / 100; ok = all_ if i < 0 else np.ones_like(all_)
-        kind = (B >> 6 == 1) * 1. if A.get('kinds') else ts[None]; share = np.where(wet_, kind, 0).sum(0) / np.maximum(wet_.sum(0), 1); v = np.where(wet & (share >= .5), np.maximum(sn0, .1), sn0); dry = ~wet & ok & (pop >= 1); v = np.where(dry, sn0 * p / np.where(dry, pop / 100, 1), v); new[a] = np.where(inn, v, sn0)
+        kind = (B >> 6 == 1) * 1. if A.get('kinds') else ts[None]; share = np.where(wet_, kind, 0).sum(0) / np.maximum(wet_.sum(0), 1); v = np.where(wet & (share >= .5), np.maximum(sn0, .1), sn0); dry = ~wet & ok & (pop >= 1); v = np.where(dry, sn0 * p / np.where(dry, pop / 100, 1), v); L_ = LIKE.get(k)
+        if L_: lg = lambda q: np.log(np.clip(q, .005, .995) / (1 - np.clip(q, .005, .995))); v = np.where(ok, sn0 * np.minimum(L_[2], p * (1 + np.exp(-(L_[0] * lg(np.nan_to_num(pop) / 100) + L_[1])))), sn0)      # Alaska: like for like, no least amount (RESEARCH 76)
+        new[a] = np.where(inn, v, sn0)
     miss = ~np.isfinite(fall(h0))
     for n2 in (24, 48, 72):
         hs = [h0 + q * H1 for q in range(n2)]

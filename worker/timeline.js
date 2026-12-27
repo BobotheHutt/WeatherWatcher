@@ -559,6 +559,8 @@ export const RADAR_FIT = {
   later: { pr: { w: [0.2322, 0.2444, 0.5101, -1.8906], cap: 0.6, keep: 6 }, ak: { over: [1.326, 0.5524, 0.1226, 0.4259, 0.4074, -0.1981], cap: 0.8, keep: 6 } },
   // every day and night there, by the store's area: logit(NBM chance of the period), logit(all its hours together), logit(its highest hour), a constant
   days: { ak: [0.1137, 0.1541, 0.7395, 0.9141] },
+  // the amounts of the first 6 hours there (RESEARCH 76; pipeline/snowarea.py has the same): the NBM's, times our chance of anything falling over what the NBM's chance of 0.01 in comes to as one of anything falling, at most `most` times; no least amount
+  amount: { alaska: { any: [0.5745, 0.6698], most: 1.5 } },
 };
 const stepType = (s) => s.psnow == null ? null : s.pice != null && s.pice >= 0.5 ? { rain: 0, snow: 0, ice: 1 } : s.psnow >= 0.5 ? { rain: 0, snow: 1, ice: 0 } : { rain: 1, snow: 0, ice: 0 };
 export function radarPart(hours, R, now) {
@@ -595,6 +597,8 @@ export function radarPart(hours, R, now) {
       else if (fx && fx.chance != null) { p = fx.chance / 100; src = 'radar-fit'; }
       info.hours.push({ k, wet, usable: !!(fx && fx.fit && fx.chance != null), p });
     }
+    const like = R.ground && RADAR_FIT.amount[R.area];
+    if (like && p != null) { const f = Math.min(like.most, p / sig(like.any[0] * lg((h.popNbm ?? 0) / 100) + like.any[1])); h.qpf = (h.qpf || 0) * f; h.snow = (h.snow || 0) * f; }
     if (wet) {
       h.wet = true; h.wetSteps = wetS.length; h.wetFrom = wetS[0].t; h.wetTo = wetS[wetS.length - 1].t + 5 * 60e3; h.wetDbz = wetS.some((s) => s.dbz != null) ? Math.max(...wetS.map((s) => s.dbz ?? 0)) : null;
       // the type: each wet step's own (the learned type, to 120 minutes) or else the hour's; the hour's type is their mean. A step of the
@@ -602,19 +606,21 @@ export function radarPart(hours, R, now) {
       const ty = { rain: 0, snow: 0, ice: 0 };
       for (const s of wetS) { const x = stepType(s) || h.types || { rain: 1, snow: 0, ice: 0 }; if (s.src === 'transition') s.ty = x; for (const q in ty) ty[q] += x[q] / wetS.length; }
       h.types = ty; h.typeSrc = 'radar';
+      if (!like) {
       // amounts (rule 5; T4 did not pass): the NBM amount of the hour, at least 0.01 in (0.1 in of snow for a snow hour), spread over its wet steps
       h.qpf = Math.max(h.qpf || 0, 0.01);
       if (ty.snow >= 0.5) h.snow = Math.max(h.snow || 0, 0.1);
+      }
       for (const s of wetS) { s.qpf = h.qpf / wetS.length; s.snow = (h.snow || 0) / wetS.length; }
     }
     // a dry hour's amount follows its chance (RESEARCH 48): the NBM amount times our chance over the NBM's, where the NBM's is 1% or more
     // snowfall by the same ratio, so the NBM's snow-to-liquid ratio is kept (decided by the owner 2026-12-21; no hourly snowfall to test on)
     // toward snow the scaling comes with the hour (R.hours amt), so the chance that snow is falling does not raise the amount (RESEARCH 53)
-    if (!wet && p != null && h.popNbm >= 1) { const r = (k >= 0 && R.hours[k] ? R.hours[k].amt : null) ?? p / (h.popNbm / 100); h.qpf = (h.qpf || 0) * r; h.snow = (h.snow || 0) * r; }
+    if (!like && !wet && p != null && h.popNbm >= 1) { const r = (k >= 0 && R.hours[k] ? R.hours[k].amt : null) ?? p / (h.popNbm / 100); h.qpf = (h.qpf || 0) * r; h.snow = (h.snow || 0) * r; }
     if (p != null) { h.pop = Math.round(100 * p); h.popSrc = src; h.popBlock = null; }
     if (h.thunder > h.pop) h.thunder = h.pop;
   }
-  const out = { issue: R.issue, steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
+  const out = { issue: R.issue, ...(R.ground && RADAR_FIT.amount[R.area] ? { trace: true } : {}), steps: steps.filter((s) => s.t + 5 * 60e3 > now - 60 * 60e3).map((s) => ({ t: s.t, minutes: s.minutes, kind: s.kind, src: s.src,
     covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
     psnow: s.psnow, ...(s.hail ? { hail: true } : {}), ...(s.maybe != null ? { maybe: s.maybe } : {}),
     type: s.wet ? s.ty || stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
@@ -686,6 +692,7 @@ export function laterHours(hours, area, P) {
     const h = hours[i]; if (h.pop == null) continue;
     const g = o ? Math.exp(-(h.t - o.t) / H1 / F.keep) : 0, w = F.over, z = w ? (g ? g * (w[0] * lg(o.pop / 100) + w[1] * (nb(h.pop) - nb(o.popNbm)) + w[4]) : 0) + (1 - g) * (w[2] * nb(h.pop) + w[3] * six(h.t + H1 / 2) + w[5]) : F.w[0] * nb(h.pop) + F.w[1] * g * off + F.w[2] * six(h.t + H1 / 2) + F.w[3];
     h.popNbm = h.pop; h.pop = Math.round(100 * sig(z)); h.popSrc = 'area-later'; h.popBlock = null; if (h.thunder > h.pop) h.thunder = h.pop;
+    if (w && !h.types && h.temp != null) { const cold = h.temp <= 34; h.types = { rain: cold ? 0 : 1, snow: cold ? 1 : 0, ice: 0 }; }      // Alaska: a chance of anything falling needs a name also where the NBM and the NWS name nothing: by the temperature (alone right 95% of the time, RESEARCH 67)
   }
 }
 // a day or night in an area beside the lower 48 that has some of our hours in it (RESEARCH 73): the NBM's chance of the period and our hours in one fit, never under its highest hour and never over all its hours together. null: the area has no fit, or the period none of our hours
@@ -745,7 +752,7 @@ export function checkRadar(T) {
     const h = byT.get(a); if (!h) continue;
     const w = ss.filter((s) => s.wet);
     if (!!h.wet !== (w.length > 0) && ss.length === ss.filter((s) => s.t >= a).length) bad.push(`radar: hour ${new Date(a).toISOString()} wet ${!!h.wet}, wet steps ${w.length}`);
-    if (h.wet && !(h.qpf >= 0.01)) bad.push(`radar: wet hour ${new Date(a).toISOString()} with ${h.qpf} in`);
+    if (h.wet && !T.radar.trace && !(h.qpf >= 0.01)) bad.push(`radar: wet hour ${new Date(a).toISOString()} with ${h.qpf} in`);
     if (h.wet && w.length && Math.abs(w.reduce((q, s) => q + (s.qpf || 0), 0) - h.qpf) > 1e-9) bad.push(`radar: steps of ${new Date(a).toISOString()} do not add to the hour`);
   }
   return bad;
