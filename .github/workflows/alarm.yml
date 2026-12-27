@@ -1,12 +1,12 @@
 name: Stale data alarm
 
-# Started by the Worker (worker/alarm.js) when something the site shows has stopped updating, at most once a day. It fails on purpose: that is what makes GitHub write to the owner. It changes nothing.
+# Started by the Worker (worker/alarm.js) when something the site shows has stopped updating: for each new thing, and for the same thing at most once a day. The letters at the end of the title are how the Worker knows what it has told. It fails on purpose: that is what makes GitHub write to the owner. It changes nothing.
 run-name: 'Not updating: ${{ inputs.short }}'
 on:
   workflow_dispatch:
     inputs:
       what: { description: 'What is late', required: true }
-      short: { description: 'The first of it, for the title', required: true }
+      short: { description: 'The first of it and the letters of all of it, for the title', required: true }
 
 permissions: {}
 
