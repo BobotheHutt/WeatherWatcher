@@ -13,8 +13,10 @@ station itself left out, against the report; and the same for the nearest statio
 
 score: the daily sums and the last --window days (scores/now/). Exit code 1 when the newest day's temperature is not better than the nearest
 station's report."""
-import argparse, csv, datetime as dt, glob, gzip, io, json, os, sys, urllib.request
+import argparse, csv, datetime as dt, glob, io, json, os, sys
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import metars
 
 VARS = ('temp', 'dpt', 'wind')
 QC = {'temp': 20.0, 'dpt': 20.0, 'wind': 25.0}
@@ -23,7 +25,6 @@ NEAR = 24
 FIT = dict(a=2.5, La=30.0, b=2.3, Lb=150.0, c=1.3, Lc=3.0, n=0.2, Lz=800.0, Lt=600.0)      # RESEARCH 52; distances km, heights m, times min
 FITS = {'temp': FIT, 'dpt': FIT, 'wind': {**FIT, 'c': 4.0, 'Lc': 4.0, 'n': 2.0}}
 MIN_STATIONS = 1000
-CSV = 'https://aviationweather.gov/data/cache/metars.cache.csv.gz'
 
 
 def distance(la, lo, lb, ob):
@@ -91,8 +92,7 @@ def run(a):
     st = json.load(open(a.stations)); ids = [('K' + s['id']) if len(s['id']) == 3 else s['id'] for s in st]
     pos = {k: i for i, k in enumerate(ids)}; n = len(st)
     la, lo = np.array([s['lat'] for s in st]), np.array([s['lon'] for s in st]); el = np.array([s['elev'] or 0.0 for s in st])
-    raw = open(a.csv, 'rb').read() if a.csv else urllib.request.urlopen(urllib.request.Request(CSV, headers={'User-Agent': 'weatherwatcher.net'}), timeout=60).read()
-    v, t = reports((gzip.decompress(raw) if raw[:2] == b'\x1f\x8b' else raw).decode('utf-8', 'replace'), pos, n, nm)
+    v, t = reports(metars.check(open(a.csv, 'rb').read())[0] if a.csv else metars.text(), pos, n, nm)      # no good copy: the run fails and the last corrections stay
     z = np.load(a.archive); T = dt.datetime.strptime(str(z['issue']), '%Y%m%d%H').replace(tzinfo=dt.timezone.utc).timestamp() / 60
     if not 0 <= nm - T < 180:
         print('the model hour is too old'); sys.exit(1)

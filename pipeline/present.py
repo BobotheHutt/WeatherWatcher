@@ -22,13 +22,14 @@ motion to 90 minutes.
     python pipeline/present.py static STATIONS OUT.npz      the fixed grids: ground height and beam height (STATIONS: research/premise
                                                             stations.json, which lists the radars)
 """
-import os, io, re, gzip, csv, math, json, time, pickle, datetime as dt, urllib.request
+import os, io, re, gzip, csv, math, json, sys, time, pickle, datetime as dt, urllib.request
 import concurrent.futures as cf
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import metars
 
 MRMS = 'https://noaa-mrms-pds.s3.amazonaws.com'
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
-METARS = 'https://aviationweather.gov/data/cache/metars.cache.csv.gz'
 PROD = {'z': 'MergedReflectivityQCComposite_00.50', 'rate': 'PrecipRate_00.00', 'flag': 'PrecipFlag_00.00', 'rqi': 'RadarQualityIndex_00.00',
         'wbt': 'Model_WetBulbTemp_00.50'}
 HK = ('prate', 'csnow', 'crain', 'cfrzr', 'cicep', 'tcdc', 'refc', 't2m')
@@ -219,7 +220,11 @@ def station_reports(t, stations, text=None):
     """the latest report within 75 minutes before t (and up to 5 minutes after) of each listed station, from aviationweather.gov's cache:
     -> (lat, lon, precipitating, snow, kind, icing) arrays (kind: parse_wx; icing: icing())"""
     want = {icao(s): (v['lat'], v['lon']) for s, v in stations.items()}
-    text = text if text is not None else gzip.decompress(http(METARS, timeout=30)).decode()
+    if text is None:
+        try:
+            text = metars.text()
+        except metars.Bad as e:                               # the map is made all the same, and the log says that it lacks them
+            print(f'::warning::the estimate of precipitation is made without airport reports: {e}', flush=True); return None
     best = {}
     for r in csv.DictReader(io.StringIO(text)):
         sid = r.get('station_id')

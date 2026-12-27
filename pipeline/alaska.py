@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Alaska's piece of the one map (pipeline/region.py makes and writes it; docs/RESEARCH.md sections 66 and 67): the radars see what falls near them, and most of the state is far from any. So the map is the chance that rain or snow is falling, from NOAA's HRRR-Alaska, the NBM, what the
 airports report now, and the radars, now and to 6 hours (alaska.json, the model tested), with the radars' own echoes on it where there are any: the past hour as seen, then carried along their motion for an hour and a half while they give way to the chance."""
-import concurrent.futures as cf, csv, datetime as dt, gzip, json, os, re, sys, numpy as np, cv2
+import concurrent.futures as cf, csv, datetime as dt, json, os, re, sys, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import radarmap as V, region as G
-HRRR, METAR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com', 'https://aviationweather.gov/data/cache/metars.cache.csv.gz'
+import radarmap as V, region as G, metars
+HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
 M = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'alaska.json'))); LEAD = (0, 1, 2, 3, 4, 6); RX, SN, RA, FZ = (re.compile(x) for x in ('RA|DZ|SN|SG|PL|IC|GS|GR|UP|SH', 'SN|SG|GS|IC', 'RA|DZ', 'FZRA|FZDZ|PL')); LAST = M['last']      # LAST: minutes after a report, how often it still falls there
 BAND = (53., 57., 61., 65., 69.)                              # latitudes at which a distance is turned into pixels; rows between are blended
 
@@ -45,8 +45,8 @@ class Alaska(G.Area):
 
     def airports(s):                                          # {id: [lon, lat, minutes since the report, falls, snow share or nan, ice]} of the last 75 minutes
         if hasattr(s, 'reports'): return s.reports            # a past time: given by the caller
-        b = G.http(METAR); L = (gzip.decompress(b) if b[:2] == b'\x1f\x8b' else b).decode(errors='replace').splitlines(); k = next(i for i, l in enumerate(L) if l.startswith('raw_text,')); o = {}; s.met, s.sites = {}, {}; f = lambda x: float(x) if x not in ('', None) else None
-        for r in csv.DictReader(L[k:]):
+        L = metars.text().splitlines(); o = {}; s.met, s.sites = {}, {}; f = lambda x: float(x) if x not in ('', None) else None      # no good copy: the run fails and the last map stays
+        for r in csv.DictReader(L):
             try: la, lo, m = float(r['latitude']), float(r['longitude']), (s.t0 - dt.datetime.fromisoformat(r['observation_time'][:19])).total_seconds() / 60
             except ValueError: continue
             w0 = r['wx_string'] or ''; x = G.gauges.falling(w0)

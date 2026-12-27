@@ -7,6 +7,9 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**The airports' reports, one checked download (2026-12-27; on the branch, not live).** The job "now" failed on 2026-12-26 16:55 and 12-27 03:45 UTC: aviationweather.gov's file came without its line of names (empty, or a page of words; a file cut in half gives another error). The last corrections stayed, so visitors saw nothing. But an empty file would have made the
+main map's estimate without any airport and without a word. `pipeline/metars.py` (tests: `metars_test.py`, run by hand) now reads it for `now.py`, `present.py` and `alaska.py`: checked, asked for again for up to 20 seconds, the best copy used, what came written to the log. No good copy: "now" and Alaska fail and the last stays; the main map is made without airports, with a warning.
+
 **Audit of the three areas (2026-12-27, asked for by the owner; live data of about 240 stations). Two faults fixed, live by the owner's word (2026-12-27):** (1) Puerto Rico's map drew stripes of rain to its edges: the NBM covers 40% of it and `Grid.model` repeats its last values beyond; the forecast chance now ends within 25 km past the NBM's grid
 (`Grid.within`; the radar's echoes stay). Same moment, before and after: Hawaii and Alaska the same files, no hour changed at any station. (2) Airports: showers in the vicinity, thunder alone and blowing snow counted as rain or snow falling there (18% of such reports in Puerto Rico, 5% at 12 airports of Alaska, 0.3% in Hawaii, 2026); `gauges.falling`. How often it still falls an hour later hardly changes (46 / 42, 75 / 74,
 58 / 58%), so the built shares stay; Alaska's weights were fitted with the old reading and are not refitted.
