@@ -66,6 +66,9 @@ class Grid:
         m, v = s.read(gzip.decompress(b)); q = m.iDirectionIncrementInDegrees; n = max(1, round(.01 / q)); la0, lo0 = m.latitudeOfFirstGridPointInDegrees, (m.longitudeOfFirstGridPointInDegrees + 180) % 360 - 180; x, y = np.meshgrid(((s.lon - lo0) / q).astype(np.float32), ((la0 - s.lat) / q).astype(np.float32)); f = lambda a: cv2.remap(a, x, y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=-999)
         return f(cv2.dilate(v, np.ones((n, n), np.uint8)) if top else v), v, f
 
+    def within(s, b, km=25.):                                 # 1 on the model's own grid, falling to 0 within km beyond it: Puerto Rico's NBM covers 40% of its map, and model() has the grid's last values out there, which drew stripes to the map's edge. All of Puerto Rico and the Virgin Islands is on the grid
+        import pygrib; la, lo = pygrib.fromstring(b).latlons(); lo = np.where(lo > 180, lo - 360, lo); out = lambda a, lo_, hi: np.maximum(np.maximum(lo_ - a, a - hi), 0) * 111.2; x, y = np.meshgrid(out(s.lon, lo.min(), lo.max()) * np.cos(np.radians(s.lat.mean())), out(s.lat, la.min(), la.max())); return np.float32(1 - V.ss(np.hypot(x, y), 0, km))
+
     def model(s, b, fill):                                    # a model grid (regular in its own projection): bilinear, by its own latitudes and longitudes
         m, v = s.read(b); la, lo = m.latlons(); lo = np.where(lo > 180, lo - 360, lo)
         if m.gridType != 'mercator': raise RuntimeError(f'grid {m.gridType}')
@@ -138,7 +141,7 @@ class Area(V.Run):
         return o
 
     def rain_(s, around):                                     # the chance of rain at the ground in each hour, on the grid: what the map after 2 hours is drawn from and the hours are read from
-        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
+        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W) * s.inn for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
 
     def model_(s, A):                                         # the newest runs that are there for the last hour needed: the NBM's hourly chance, and GFS (its rate as a square root, as fitted)
         g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1); dn = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA); f_ = lambda q, t: int((t - q).total_seconds() // 3600)
@@ -153,7 +156,7 @@ class Area(V.Run):
         n = newest(a.replace(minute=0, second=0), 1, nu, 9); q = newest(b.replace(hour=b.hour // 6 * 6, minute=0, second=0), 6, gu, 5); L = [f_(n, h) + i for i in range(1, END // 60 + 2)]; M = [f_(q, h) + i for i in range(0, END // 60 + 2)]
         X, Y = np.meshgrid(((g.lon % 360) / .25).astype(np.float32), ((90 - g.lat) / .25).astype(np.float32)); at = lambda b: np.sqrt(dn(cv2.remap(g.read(b)[1] * 3600, X, Y, cv2.INTER_LINEAR)).clip(0, 25))
         with cf.ThreadPoolExecutor(6) as ex: C = list(ex.map(lambda f: message(http, nu(n, f), rf':APCP:surface:{f - 1}-{f} hour acc fcst:prob >0.254'), L)); D = list(ex.map(lambda f: message(http, gu(q, f), rf':PRATE:surface:(anl|{f} hour fcst)'), M))
-        s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [dn(g.model(b, 0.)) / 100 for b in C]; s.GT = np.array([(q + dt.timedelta(hours=f) - s.t0).total_seconds() / 60 for f in M]); s.GR = [at(b) for b in D]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, NBM {n:%d %H}Z, GFS {q:%d %H}Z')
+        s.NT = np.array([(n + dt.timedelta(hours=f, minutes=-30) - s.t0).total_seconds() / 60 for f in L]); s.NP = [dn(g.model(b, 0.)) / 100 for b in C]; s.inn = dn(g.within(C[0])); s.GT = np.array([(q + dt.timedelta(hours=f) - s.t0).total_seconds() / 60 for f in M]); s.GR = [at(b) for b in D]; print(f'radar {s.t0:%Y-%m-%d %H:%M}, NBM {n:%d %H}Z, GFS {q:%d %H}Z')
 
     def motion_(s):                                           # the storms' motion over the past hour, 1 km pixels a minute; after 2 hours it comes to rest, as the picture does
         img = lambda z: np.clip(cv2.GaussianBlur(np.maximum(z - 10, 0), (0, 0), 2) * 6, 0, 255).astype(np.uint8); half = lambda z: cv2.resize(z, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
@@ -182,8 +185,8 @@ class Area(V.Run):
         if not s.models: return np.float32(o)
         def at(Z, U): i = int(np.clip(np.searchsorted(U, t, side='right') - 1, 0, len(U) - 2)); f = np.clip((t - U[i]) / (U[i + 1] - U[i]), 0, 1); return (1 - f) * Z[i] + f * Z[i + 1]
         n, r = lg(at(s.NP, s.NT)), at(s.GR, s.GT); u = max(t - 150, 0) / 210; f = lambda X, w: g(sum((w[i] + u * w[len(X) + i]) * x for i, x in enumerate(X)) + u * w[2 * len(X)] + w[-1])
-        if k > 0: o = o + k * f([near, lg(sp(p, 90.)), n, r], FIT['later']['all'])
-        if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * f([n, r], FIT['later']['models'])
+        if k > 0: o = o + k * s.inn * f([near, lg(sp(p, 90.)), n, r], FIT['later']['all'])
+        if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * s.inn * f([n, r], FIT['later']['models'])
         return np.float32(o)
 
     def hours_file(s, path, base):                            # hours.bin: for each place of the grid the chance (percent) of the hours H+1 to H+5, five bytes together, so the Worker reads one place with one short request -> the manifest's part "hours"

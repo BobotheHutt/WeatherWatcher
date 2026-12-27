@@ -21,7 +21,8 @@ def get(u):
             time.sleep(2 + 3 * k)
 
 
-RAIN = re.compile('RA|DZ|SH|UP|TS'); minute = lambda t: int((t - dt.datetime(1970, 1, 1)).total_seconds() // 60)
+RAIN = re.compile('RA|DZ|SH|UP'); minute = lambda t: int((t - dt.datetime(1970, 1, 1)).total_seconds() // 60)
+def falling(wx): return ' '.join(g for g in (wx or '').split() if not re.match(r'VC|[-+]?(BL|DR)', g))      # a report's weather without what does not fall at the airport: showers in the vicinity (VCSH), snow or dust that the wind lifts (BLSN, DRSN). Thunder alone (TS) is no rain either
 
 
 def use(area): global STATES, SITES, STATIONS; STATES, SITES, f = AREAS[area]; SITES, f = (os.path.join(os.path.dirname(os.path.abspath(__file__)), x) for x in (SITES, f)); STATIONS = json.load(open(f)) if os.path.exists(f) else {}
@@ -69,7 +70,7 @@ def airports(text, wx=None, met=None):                                          
         t = dt.datetime.fromisoformat(str(m['reportTime'])[:19].replace('Z', '')) if 'obsTime' not in m else dt.datetime.fromtimestamp(m['obsTime'], dt.timezone.utc).replace(tzinfo=None)
         if ahead(t): continue
         if met is not None and m.get('temp') is not None and m['icaoId'] in STATIONS and minute(t) >= met.get(m['icaoId'], [0])[0]: f = lambda c: None if c is None else round(float(c) * 1.8 + 32, 1); w = m.get('wspd'); met[m['icaoId']] = [minute(t), f(m['temp']), f(m.get('dewp')), None if w is None else float(w)]
-        if wx is not None: wx.setdefault(m['icaoId'], []).append([minute(t), int(bool(RAIN.search(m.get('wxString') or '')))])
+        if wx is not None: wx.setdefault(m['icaoId'], []).append([minute(t), int(bool(RAIN.search(falling(m.get('wxString')))))])
         if t.minute >= 50: o[m['icaoId']][t.replace(minute=0, second=0)] = float(m.get('precip') or 0) if str(m.get('precip')).upper() != 'T' else 0.
     return o
 
