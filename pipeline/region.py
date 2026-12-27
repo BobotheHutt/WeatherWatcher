@@ -230,7 +230,9 @@ class Area(V.Run):
 
 class Light(V.Run):
     """the same run at a quarter of the size, for a page that has the area at the edge of a wide view: what it can show there, at a tenth of the weight. The moments of the full one, made smaller, on a frame of whole blocks of 32"""
-    def __init__(s, R, T): s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
+    def __init__(s, R, T):
+        if hasattr(R, 'still'): s.still = R.still      # as the full run was judged (radarfield.follows); these cells are too coarse to tell
+        s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
     def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None if p.hail is None else f(p.hail))
     def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None if p.hail is None else pad(p.hail, V.H, V.W, 0)) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
     def picture(s, t): return s.P[t]

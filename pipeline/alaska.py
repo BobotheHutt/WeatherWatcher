@@ -19,6 +19,7 @@ def chance(L, X):                                             # the model tested
 
 
 class Alaska(G.Area):
+    still = None                                              # whether the picture is not moved after now: radarfield.follows tells, with the run
     def covered(s): return np.ones((V.H1, V.W1), bool)        # the estimate is everywhere, not only where the radars reach
     def model_(s, A):
         import pygrib, pyproj; g, t = s.grid, s.t0; back = lambda m: t - dt.timedelta(minutes=m)
