@@ -4024,3 +4024,23 @@ so the lower 48's was taken. **Test, once, the 1st and 24th of 2025 and 2026 (48
 
 What it costs: high chances are said less often, so fewer of the wet evenings have 50% or more; in the last 6 hours of a day hardly any. Tonight it was a little low on the test days. **Tomorrow** has none of our hours: refitting the NBM's chance there gains nothing (0.195 / 0.196 [-0.006, +0.006]), left as it is. FSS is not given, the truth being points.
 On 2026-12-27 00:58 UTC the rest of today stood over all its hours together at 20 of 25 places before and none after; Hawaii, Alaska and 188 places of the lower 48 the same to the last number. Built: `areaPeriod` and `RADAR_FIT.area` in `worker/timeline.js`, with a check that stops such a forecast. Not done: Hawaii (4 of 61 places) and Alaska (none), not tested.
+
+## 74. The hours after our own in Puerto Rico (2026-12-27): the NBM refitted, without the jump after hour 5: passes
+
+`research/daychance/later.py`. After H+5 the site gave the NBM's chance as it is: at a jump of 20 points or more from ours at 10% of the places and moments, and too high (it said 58%, 36 to 40% fell). The places, moments, truth and NBM runs of section 73. The fit, a logistic: the logit of the NBM's hour (counted to 60%: its
+spikes over that tell nothing more), how far our H+5 is from the NBM's at it, fading over 6 hours, and the logit of the NBM's 6-hour chance, in a line from the middle of one 6 hours to the next. Chosen on the 6th, 11th, 17th and 19th of 2025 and 2026 (95 days), where the 6-hour chance was worth about 3% and the time of day nothing; the time it fades over hardly matters.
+**Test, once, the 1st and 24th (48 days; used in section 73 for the day's chance, not for these hours).** Brier score, 95% intervals over days:
+
+| | The site | Refitted | Stated and fell, site | Refitted |
+|---|---|---|---|---|
+| H+6 to H+8 | 0.0766 | 0.0691 [-0.0129, -0.0023] | 38 / 25, 58 / 39, 79 / 49 | 16 / 23, 37 / 54 |
+| H+9 to H+12 | 0.0756 | 0.0674 [-0.0139, -0.0028] | 38 / 24, 58 / 40, 78 / 44 | 17 / 22, 36 / 53 |
+| H+13 to H+24 | 0.0764 | 0.0694 [-0.0108, -0.0034] | 38 / 22, 58 / 36, 78 / 40 | 16 / 22, 36 / 50 |
+| H+25 to H+42 | 0.0694 | 0.0646 [-0.0084, -0.0010] | 38 / 22, 58 / 39, 77 / 53 | 16 / 18, 37 / 54 |
+| H+43 to H+72 (the same weights) | 0.0627 | 0.0591 [-0.0065, +0.0001] | 38 / 27, 58 / 40 | 15 / 18, 35 / 41 |
+| H+73 to H+120 | 0.0650 | 0.0600 [-0.0071, -0.0029] | 38 / 23, 57 / 34 | 15 / 14, 35 / 41 |
+| H+121 to H+160 | 0.0605 | 0.0567 [-0.0060, -0.0021] | 38 / 20, 58 / 36 | 14 / 15, 35 / 40 |
+
+From H+5 to H+6 20 points or more: 10% to 2%; from hour to hour after that 3.5% to 0.0%. At 50%, H+6 to H+8: POD 0.20 / 0.01, FAR 0.59 / 0.25, bias 0.48 / 0.02. **What it costs:** an hour there hardly ever says 50% or more, for nothing tells in which hour a shower comes, and on the test days, wetter than those it was fitted on (rain in 9% of the hours, 6% there),
+it was too low where it was high. The chance of the rest of today and of tonight (section 73) is as good with these hours under it (0.1427 and 0.1283); tomorrow's is never over all its hours together. A day's chance is no longer lifted by a spike of one hour. Amounts are the NBM's as before. FSS is not given, the truth being points.
+Built: `laterHours`, `RADAR_FIT.later` in `worker/timeline.js`, for the store's area `pr` alone, also when the area's map is missing. Live data of 01:32 UTC: Hawaii, Alaska and 190 places of the lower 48 the same to the last number.
