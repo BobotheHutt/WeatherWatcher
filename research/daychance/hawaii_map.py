@@ -40,6 +40,8 @@ else:
     J = lambda q: json.dumps(q)
     open(out, 'w').write("// How wet a place in Hawaii is, in the fit of its days after today (docs/RESEARCH.md section 79): made by research/daychance/hawaii_map.py, do not edit. From the mean rainfall of a year (Rainfall Atlas of Hawaii, University of Hawaii, 2013), how often\n"
         "// the rain gauges measured rain since 2024-11, and the NBM's usual chance there. One character for each 0.01 degree of land: runs of cells, [row, column, characters].\n"
+        "// Giambelluca, T.W., Q. Chen, A.G. Frazier, J.P. Price, Y.-L. Chen, P.-S. Chu, J.K. Eischeid, and D.M. Delparte, 2013: Online Rainfall Atlas of Hawai‘i. Bull. Amer. Meteor. Soc. 94, 313-316, doi: 10.1175/BAMS-D-11-00228.1.\n"
+        "// The atlas and what is made from it, this file too: for non-commercial use, with the source prominently stated (the atlas's Conditions of Use).\n"
         f"const WEST = {W0}, NORTH = {N0}, STEP = {S}, LEAST = {B:.4f}, UNIT = {T_};\nconst RUNS = {J(rows_)};\nlet cells = null;\n"
         "// the number at a place, or null off the land of the map\nexport function wetness(lat, lon) {\n  if (lat == null || lon == null) return null;\n"
         "  if (!cells) { cells = new Map(); for (const q of RUNS) { const a = q.indexOf(','), b = q.indexOf(',', a + 1), r = +q.slice(0, a), c = +q.slice(a + 1, b); for (let i = b + 1; i < q.length; i++) { const v = q.charCodeAt(i); cells.set(r * 1000 + c + i - b - 1, v - 35 - (v > 92 ? 1 : 0)); } } }\n"

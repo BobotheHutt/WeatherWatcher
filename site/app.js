@@ -1154,6 +1154,7 @@ function staleNote(failed) {
 }
 function busy(on) { $('busy').hidden = !on; }
 async function loadForecast() {
+  $('hicredit').hidden = !(S.loc && S.loc.lat > 18.5 && S.loc.lat < 22.6 && S.loc.lon > -160.7 && S.loc.lon < -154.5);      // the rain chances of its days are made with that atlas, which asks to be named (docs/RESEARCH.md section 79)
   if (!S.loc) { showFoot(); $('intro').hidden = false; for (const id of ['now', 'next', 'today', 'hourscard', 'weekcard', 'hAlert']) $(id).hidden = true; setHH(); openSearch(true, false); $('alerts').innerHTML = ''; return; }
   const tok = ++F.token, { lat, lon } = S.loc, key = placeKey();
   $('intro').hidden = true;

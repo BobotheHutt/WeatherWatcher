@@ -196,14 +196,15 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
   <p class="fx-legend">The tags show whose work each part is. <span class="fx-tag ok">official data</span> comes from the agency. <span class="fx-tag ours">our calculation</span> is simple math on official data, such as totals, averages and rankings. <span class="fx-tag exp">experimental</span> is WeatherWatcher's own forecasting.</p>
   </details>
 
-  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 14 sources</span></h2></summary>
+  <details class="sec" id="src-box"><summary><h2>Where the data comes from <span class="cnt">&middot; 15 sources</span></h2></summary>
   <ul>
     <li><b>Forecasts, alerts and station reports:</b> <a href="https://www.weather.gov/documentation/services-web-api" rel="noopener">National Weather Service API</a>.</li>
     <li><b>Alert areas on the map:</b> NWS forecast zone, fire weather zone and county boundaries, from the <a href="https://www.weather.gov/gis/" rel="noopener">NWS GIS data</a>.</li>
     <li><b>Radar:</b> NOAA Multi-Radar Multi-Sensor (MRMS), through NOAA's open data program.</li>
-    <li><b>Hawaii's rain gauges:</b> NOAA <a href="https://hads.ncep.noaa.gov" rel="noopener">Hydrometeorological Automated Data System (HADS)</a>.</li>
+    <li><b>Rain gauges in Hawaii, Puerto Rico and the U.S. Virgin Islands:</b> NOAA <a href="https://hads.ncep.noaa.gov" rel="noopener">Hydrometeorological Automated Data System (HADS)</a>.</li>
+    <li><b>Hawaii's rainfall pattern:</b> <a href="https://rainfall.geography.hawaii.edu/" rel="noopener">Rainfall Atlas of Hawai‘i</a>, University of Hawai‘i at Mānoa. Giambelluca, T.W., Q. Chen, A.G. Frazier, J.P. Price, Y.-L. Chen, P.-S. Chu, J.K. Eischeid, and D.M. Delparte, 2013: Online Rainfall Atlas of Hawai‘i. <i>Bull. Amer. Meteor. Soc.</i> 94, 313-316, doi: <a href="https://doi.org/10.1175/BAMS-D-11-00228.1" rel="noopener">10.1175/BAMS-D-11-00228.1</a>.</li>
     <li><b>Satellite:</b> NOAA GOES-19 and GOES-18 Clear Sky Mask and infrared imagery, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
-    <li><b>Snow:</b> NOAA National Operational Hydrologic Remote Sensing Center (NOHRSC): SNODAS snow depth, through the <a href="https://nsidc.org/data/g02158" rel="noopener">National Snow and Ice Data Center</a>, and the <a href="https://www.nohrsc.noaa.gov/snowfall/" rel="noopener">National Snowfall Analysis</a>; forecast snowfall from the NOAA National Blend of Models.</li>
+    <li><b>Snow:</b> NOAA National Operational Hydrologic Remote Sensing Center (NOHRSC): SNODAS snow depth, through the <a href="https://nsidc.org/data/g02158" rel="noopener">National Snow and Ice Data Center</a>, and the <a href="https://www.nohrsc.noaa.gov/snowfall/" rel="noopener">National Snowfall Analysis</a>; forecast snowfall from the NOAA National Blend of Models. In Alaska: NOAA's HRRR and GFS models, station reports through ACIS, and mountain stations of the <a href="https://wcc.sc.egov.usda.gov/" rel="noopener">USDA's SNOTEL network</a>.</li>
     <li><b>Ski areas:</b> <a href="https://openskimap.org" rel="noopener">OpenSkiMap</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</li>
     <li><b>Forecast models:</b> NOAA National Blend of Models, HRRR and GFS, and the NWS National Digital Forecast Database, through the <a href="https://registry.opendata.aws/" rel="noopener">AWS Open Data Registry</a>.</li>
     <li><b>Station statistics for days 1 to 3:</b> NWS GFS MOS, through the <a href="https://mesonet.agron.iastate.edu/mos/" rel="noopener">Iowa Environmental Mesonet</a>.</li>

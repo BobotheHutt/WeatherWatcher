@@ -4159,6 +4159,7 @@ Fitted on the days of section 78, its test included (143 days). **Test, once, th
 
 Stated and fell, the site: 18 / 42, 39 / 66, 59 / 78; with a gauge 19 / 20, 40 / 41, 60 / 59, 80 / 77. At 50%, POD, FAR, bias: 0.19, 0.19, 0.24 / 0.62, 0.29, 0.88. By place it is off by 28 points before, 6 with a gauge, 10 without. FSS is not given, the truth being points.
 **What it costs:** at the driest places (under 15% of days) with no gauge within a few km it says about 17% where 12% falls, a little worse than now. Days 6 and 7 use the same fit and were not tested. The NBM's usual is that of 2025 and 2026: a new version of the NBM needs it made again.
+**The atlas's Conditions of Use** (read by the owner, 2026-12-27): its data, and any product made from it, for non-commercial use alone, the source prominently stated, in its own citation. The site states it at the foot of the forecast for places in Hawaii, and on the About page. Should the site ever carry ads, sponsors, donations or anything paid: ask the university first (rainfall@hawaii.edu), or take the atlas out.
 Built: `worker/hawaii-wet.js` (one number for each 0.01 degree of land; against the gauges' own numbers 0.08 rms), `RADAR_FIT.days.hi.after`, `areaPeriod`. Off the map's land (Niihau has values; the sea none) as before. Live data of 18:11 UTC, 62 places, days 2 to 6: 6 to 9% before, 25 to 29% after; Hilo 6 to 29% before, 54 to 82% after; Puerto Rico and 190 places of the lower 48 the same to the last number.
 
 ## 80. Alaska without its map (2026-12-27): refused by a check that does not fit it
