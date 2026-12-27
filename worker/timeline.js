@@ -414,7 +414,7 @@ export function build(src, now = Date.now()) {
     const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
     const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null);
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
-      summarize(x.hrs, day, areaPeriod(per, x.hrs, R, src.store && src.store.area) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per), src.words));
+      summarize(x.hrs, day, areaPeriod(per, x.hrs, R, src.store && src.store.area, now, first) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per), src.words));
     // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;
@@ -553,13 +553,14 @@ export const RADAR_FIT = {
   // the rest of today (t10.json.gz coef): intercept, logit(NBM day chance), logit(radar hours combined), now wet, rest of the issue's
   // hour wet, share of the window the radar hours cover, that share times logit(NBM day chance)
   day: [0.8391, 0.7997, 0.1919, 0.456, 0.4479, -2.5324, -0.2992],
-  // the same beside the lower 48, by area, for today and for tonight (RESEARCH 73): intercept, logit(NBM chance of the period), logit(our hours combined), the share of its hours that are ours, that share times logit(NBM chance)
+  // the same beside the lower 48, by area, for today and for tonight alone (RESEARCH 73): intercept, logit(NBM chance of the period), logit(our hours combined), the share of its hours that are ours, that share times logit(NBM chance)
   area: { puertorico: [0.8112, 0.6933, 0.5465, -1.7756, -0.5276] },
   // the hours after ours there (RESEARCH 74), by the store's area: the NBM's hour (counted to `cap`), how far our last hour is from the NBM's at it (fading over `keep` hours), the NBM's 6 hours around, a constant
-  // Alaska's (`over`): our last hour handing over to the NBM refitted: ours, how the NBM changes from there, the NBM's hour, its 6 hours, and a constant for each side. There a chance is of any rain or snow falling, as the map and the first hours have it; the NBM's is of 0.01 in
-  later: { pr: { w: [0.2322, 0.2444, 0.5101, -1.8906], cap: 0.6, keep: 6 }, ak: { over: [1.326, 0.5524, 0.1226, 0.4259, 0.4074, -0.1981], cap: 0.8, keep: 6 } },
-  // every day and night there, by the store's area: logit(NBM chance of the period), logit(all its hours together), logit(its highest hour), a constant
-  days: { ak: [0.1137, 0.1541, 0.7395, 0.9141] },
+  // Alaska's and Hawaii's (RESEARCH 75, 78; `over`): our last hour handing over to the NBM refitted: ours, how the NBM changes from there, the NBM's hour, its 6 hours, and a constant for each side. In Alaska a chance is of any rain or snow falling, as the map and the first hours have it; the NBM's is of 0.01 in
+  later: { pr: { w: [0.2322, 0.2444, 0.5101, -1.8906], cap: 0.6, keep: 6 }, ak: { over: [1.326, 0.5524, 0.1226, 0.4259, 0.4074, -0.1981], cap: 0.8, keep: 6 }, hi: { over: [1.2385, 0.2904, 0.1101, 0.6998, -0.009, -0.7218], cap: 0.8, keep: 6 } },
+  // the days and nights there, by the store's area. Alaska's, all of them: logit(NBM chance of the period), logit(all its hours together), logit(its highest hour), a constant
+  // Hawaii's (`by`, RESEARCH 78), today and tonight alone (for the days after, one fit for all its places gives the dry sides far too much): logit(NBM chance), logit(all its hours together), how many days ahead it starts (at most 2), that times logit(NBM chance), the share of its hours that are ours, that times logit(NBM chance), its length in days, a constant
+  days: { ak: [0.1137, 0.1541, 0.7395, 0.9141], hi: { by: [0.5614, 0.4075, 0.1885, -0.1793, 0.2179, -0.0749, 0.1958, -0.6012] } },
   // the amounts of the first 6 hours there (RESEARCH 76; pipeline/snowarea.py has the same): the NBM's, times our chance of anything falling over what the NBM's chance of 0.01 in comes to as one of anything falling, at most `most` times; no least amount
   amount: { alaska: { any: [0.5745, 0.6698], most: 1.5 } },
 };
@@ -693,14 +694,20 @@ export function laterHours(hours, area, P) {
     const h = hours[i]; if (h.pop == null) continue;
     const g = o ? Math.exp(-(h.t - o.t) / H1 / F.keep) : 0, w = F.over, z = w ? (g ? g * (w[0] * lg(o.pop / 100) + w[1] * (nb(h.pop) - nb(o.popNbm)) + w[4]) : 0) + (1 - g) * (w[2] * nb(h.pop) + w[3] * six(h.t + H1 / 2) + w[5]) : F.w[0] * nb(h.pop) + F.w[1] * g * off + F.w[2] * six(h.t + H1 / 2) + F.w[3];
     h.popNbm = h.pop; h.pop = Math.round(100 * sig(z)); h.popSrc = 'area-later'; h.popBlock = null; if (h.thunder > h.pop) h.thunder = h.pop;
-    if (w && !h.types && h.temp != null) { const cold = h.temp <= 34; h.types = { rain: cold ? 0 : 1, snow: cold ? 1 : 0, ice: 0 }; }      // Alaska: a chance of anything falling needs a name also where the NBM and the NWS name nothing: by the temperature (alone right 95% of the time, RESEARCH 67)
+    if (w && !h.types && h.temp != null) { const cold = h.temp <= 34; h.types = { rain: cold ? 0 : 1, snow: cold ? 1 : 0, ice: 0 }; }      // a chance raised here needs a name also where the NBM and the NWS name nothing: by the temperature (alone right 95% of the time, RESEARCH 67)
   }
 }
 // a day or night in an area beside the lower 48 that has some of our hours in it (RESEARCH 73): the NBM's chance of the period and our hours in one fit, never under its highest hour and never over all its hours together. null: the area has no fit, or the period none of our hours
-export function areaPeriod(per, hrs, R, area) {
+// now: the moment; near: the period is today or tonight, the only ones the fits of Puerto Rico and Hawaii are used for (in the evening tomorrow has some of our hours too)
+export function areaPeriod(per, hrs, R, area, now, near = true) {
   const D = per && RADAR_FIT.days[area], T = hrs.map((h) => h.pop || 0), high = Math.max(...T), sum = Math.min(100, T.reduce((q, p) => q + p, 0));
-  if (D) return { v: Math.max(high, Math.min(sum, Math.round(100 * sig(D[0] * lg(per.v / 100) + D[1] * lg(1 - T.reduce((q, p) => q * (1 - p / 100), 1)) + D[2] * lg(high / 100) + D[3])))), src: 'area-period' };
-  const f = R && R.ground && RADAR_FIT.area[R.area], ours = f && per ? hrs.filter((h) => h.popSrc === 'radar-ground') : []; if (!ours.length) return null;
+  if (D && D.by && !near) return null;
+  if (D) {
+    const b = D.by, n = lg(per.v / 100), all = lg(1 - T.reduce((q, p) => q * (1 - p / 100), 1)), lead = b && Math.min(2, Math.max(0, (hrs[0].t - Math.floor(now / H1) * H1) / (24 * H1))), own = b && hrs.filter((h) => h.popSrc === 'radar-ground').length / hrs.length;
+    const z = b ? b[0] * n + b[1] * all + b[2] * lead + b[3] * lead * n + b[4] * own + b[5] * own * n + b[6] * hrs.length / 24 + b[7] : D[0] * n + D[1] * all + D[2] * lg(high / 100) + D[3];
+    return { v: Math.max(high, Math.min(sum, Math.round(100 * sig(z)))), src: 'area-period' };
+  }
+  const f = near && R && R.ground && RADAR_FIT.area[R.area], ours = f && per ? hrs.filter((h) => h.popSrc === 'radar-ground') : []; if (!ours.length) return null;
   const share = ours.length / hrs.length, lb = lg(per.v / 100), comb = 1 - ours.reduce((q, h) => q * (1 - h.pop / 100), 1), top = Math.max(...hrs.map((h) => h.pop || 0)), all = Math.min(100, hrs.reduce((q, h) => q + (h.pop || 0), 0));
   return { v: Math.max(top, Math.min(all, Math.round(100 * sig(f[0] + f[1] * lb + f[2] * lg(comb) + f[3] * share + f[4] * share * lb)))), src: 'area-period' };
 }

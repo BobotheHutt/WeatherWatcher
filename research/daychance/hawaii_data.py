@@ -11,9 +11,10 @@ def get(q, f=None):
             if f: open(f + '.t', 'wb').write(b); os.replace(f + '.t', f)
             return b
         except Exception as e: print(q[:90], str(e)[:60], flush=True); time.sleep(15 * (k + 1))
+    raise SystemExit('no answer: ' + q[:90])
 F = json.loads(get(f'{IEM}/geojson/network/HI_DCP.geojson'))['features']; json.dump({'features': F}, open(w + '/dcp.json', 'w')); last, t = collections.defaultdict(set), collections.defaultdict(set)
 for l in get('https://hads.ncep.noaa.gov/nexhads2/servlet/DecodedData?sinceday=1&hsa=nil&state=HI&nesdis_ids=nil&of=1').decode(errors='replace').splitlines():
-    q = l.split('|')
+    q = [x.strip() for x in l.split('|')]                 # one gauge's name comes with spaces after it, which no address may hold
     if len(q) >= 5: t[q[2]].add(q[1]); last[q[1]].add(q[3]) if q[2] == 'PC' else None
 real = sorted(t['PC']); json.dump(real, open(d + '/real.json', 'w')); json.dump({i: statistics.mode(int(x[-2:]) for x in last[i]) if len({x[-2:] for x in last[i]}) == 1 else 0 for i in real}, open(d + '/minute.json', 'w'))
 A = {f['properties']['sid']: f['geometry']['coordinates'][:2] for f in json.loads(get(f'{IEM}/geojson/network/HI_ASOS.geojson'))['features']}; ids = '&'.join('station=' + i for i in A)

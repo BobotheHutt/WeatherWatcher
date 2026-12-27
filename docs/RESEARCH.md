@@ -4022,7 +4022,7 @@ so the lower 48's was taken. **Test, once, the 1st and 24th of 2025 and 2026 (48
 | 7 hours or more | 0.205 | 0.165 [-0.056, -0.025] | 0.79, 0.43, 1.38 / 0.64, 0.28, 0.89 | 60 / 42, 80 / 60 | 60 / 59, 80 / 76 |
 | Tonight | 0.159 | 0.129 [-0.041, -0.020] | 0.58, 0.48, 1.11 / 0.35, 0.25, 0.46 | 39 / 23, 60 / 38, 81 / 63 | 38 / 45, 59 / 68, 78 / 83 |
 
-What it costs: high chances are said less often, so fewer of the wet evenings have 50% or more; in the last 6 hours of a day hardly any. Tonight it was a little low on the test days. **Tomorrow** has none of our hours: refitting the NBM's chance there gains nothing (0.195 / 0.196 [-0.006, +0.006]), left as it is. FSS is not given, the truth being points.
+What it costs: high chances are said less often, so fewer of the wet evenings have 50% or more; in the last 6 hours of a day hardly any. Tonight it was a little low on the test days. **Tomorrow** has none of our hours: refitting the NBM's chance there gains nothing (0.195 / 0.196 [-0.006, +0.006]), left as it is. (Found with section 78: from 7 PM on tomorrow does hold some of our hours, and the code used the fit for it: no better, 0.194 / 0.197 [-0.011, +0.016], and too low, it said 60% where rain fell in 77%. It now goes by today and tonight alone.) FSS is not given, the truth being points.
 On 2026-12-27 00:58 UTC the rest of today stood over all its hours together at 20 of 25 places before and none after; Hawaii, Alaska and 188 places of the lower 48 the same to the last number. Built: `areaPeriod` and `RADAR_FIT.area` in `worker/timeline.js`, with a check that stops such a forecast. Not done: Hawaii (4 of 61 places) and Alaska (none), not tested.
 
 ## 74. The hours after our own in Puerto Rico (2026-12-27): the NBM refitted, without the jump after hour 5: passes
@@ -4107,3 +4107,29 @@ On the 8ths and 22nds (48 moments an area) the motion of the last hour kept was 
 | Alaska | 17 / 33 [+5, +25] | 19 / 34 [+6, +23] | 93% |
 
 Built: one line in `site/radar-field.js` (`turn`): an area's arrows take the motion of now at every later time. The picture itself still comes to rest. As in the lower 48, the arrows stand where the storms are now.
+
+## 78. Hawaii's hours after our own, and its rest of today and tonight (2026-12-27): passes; one fit for all days does not
+
+`research/daychance/hawaii_data.py`, `later.py` ("handing over within 6 h"), `hawaii_days.py`. Our map made again at 572 past moments; 160 gauges and airports, each from the others only, with the newest reports as the site has them. Truth: 0.01 in or more. To fit on: the 6th, 13th, 17th and 28th of 2025 and 2026 (95 days). **Test, once, the 1st and 24th (48 days).** Brier score, 95% intervals over days:
+
+| | The site | Ours | Stated and fell, site | Ours |
+|---|---|---|---|---|
+| H+6 to H+8 | 0.0726 | 0.0692 [-0.0054, -0.0015] | 37 / 32, 58 / 48, 78 / 64 | 39 / 39, 59 / 54, 77 / 64 |
+| H+9 to H+12 | 0.0696 | 0.0664 [-0.0048, -0.0015] | 37 / 31, 58 / 49, 78 / 59 | 38 / 39, 58 / 58, 76 / 62 |
+| H+13 to H+24 | 0.0711 | 0.0686 [-0.0036, -0.0014] | 37 / 36, 58 / 50, 78 / 53 | 37 / 45, 58 / 61, 77 / 45 |
+| H+25 to H+42 | 0.0798 | 0.0741 [-0.0083, -0.0034] | 16 / 31, 37 / 43 | 15 / 20, 36 / 57 |
+| H+43 to H+72, the same weights | 0.0738 | 0.0693 [-0.0064, -0.0028] | 2 / 7, 14 / 37 | 3 / 5, 16 / 20 |
+| H+73 to H+120 | 0.0818 | 0.0769 [-0.0076, -0.0029] | 2 / 8, 15 / 35 | 3 / 6, 16 / 20 |
+| H+121 to H+160 | 0.0912 | 0.0852 [-0.0092, -0.0033] | 2 / 9, 14 / 31 | 4 / 7, 16 / 22 |
+| The rest of today | 0.1475 | 0.1323 [-0.0194, -0.0112] | 39 / 42, 59 / 68 | 39 / 39, 59 / 63 |
+| Tonight | 0.1390 | 0.1262 [-0.0163, -0.0096] | 39 / 47, 59 / 68 | 39 / 45, 59 / 71 |
+
+From H+5 to H+6 20 points or more: 7% to 0%; hour to hour after that 1.3% to 0.0%. Over all its hours together by 5 points: today 12% and tonight 11% of the cases before, none after. At 50%, POD, FAR, bias: H+6 to H+8 0.16, 0.48, 0.30 / 0.15, 0.44, 0.27; today 0.44, 0.27, 0.61 / 0.55, 0.25, 0.73; tonight 0.41, 0.26, 0.56 / 0.48, 0.21, 0.60. FSS is not given, the truth being points.
+
+**The days after: passes on the average, fails by place, not built.** The same fit scored far better for tomorrow (0.208 / 0.171) and days 2 to 5 (0.284 / 0.212), since the NBM's chance is much too low on the wet sides. But where it rains on fewer than 3 days in 10 (52 of 170 places) it was worse, 0.123 / 0.150, and much too high: Honolulu 45% where rain fell on 13% of the days (the site: 16%),
+Kona 41 / 13 (13), Kahului 38 / 16 (12); Hilo 57 / 74 (26). The NBM's chance does not tell a dry side from a wet one here; a fit needs how often it rains at the place itself. This look at the places used the test days, so such a fit needs days not used before.
+
+**By place, what is built** (six groups from the driest tenth to the wettest): the hours are better or not worse in every group; no gain at H+6 to H+12 at the wettest tenth (+0.0055 [-0.0012, +0.0125]); after H+42 the driest tenth is a little worse (+0.0008; it says 4% where 2% falls). Today and tonight are better in every group. **The same look at what is live:** Puerto Rico better in every group; Alaska too, but for today and tonight at its driest tenth (0.107 / 0.114).
+
+**What it costs:** tomorrow is a little worse in Hawaii, 0.2082 / 0.2123 [+0.0024, +0.0061]: single spikes among the old hours had lifted a chance that is too low anyway. The days after change by less than 0.001.
+Built: `RADAR_FIT.later.hi`, `RADAR_FIT.days.hi` (today and tonight alone), `areaPeriod` in `worker/timeline.js`. Live data of 09:39 UTC: jumps after our last hour at 2 of 62 places before (6 of 62 a few minutes earlier), none after; Alaska, Puerto Rico and 185 places of the lower 48 the same to the last number.

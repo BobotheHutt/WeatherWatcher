@@ -294,12 +294,13 @@ for (const f of process.argv.slice(2)) {
   let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let q = 0; q < 1500; q++) { let z = 0; const zs = Array.from({ length: 25 }, () => { if (rnd() < 0.3) z = rnd() < 0.4 ? 0 : 15 + 5 * Math.floor(rnd() * 9); return z; }); say((i) => [zs[i], zs[i] >= 40 && rnd() < 0.5]); }
 }
-// a day or night beside the lower 48 with our hours in it (RESEARCH 73): never over all its hours together, never under the highest; Hawaii and Alaska, which have no fit, as before
+// a day or night beside the lower 48 with our hours in it (RESEARCH 73): never over all its hours together, never under the highest; tomorrow, which has some of our hours in the evening, as before; an area without a fit too
 {
   const hs = (ours, late) => [...ours.map((pop) => ({ pop, popSrc: 'radar-ground' })), ...late.map((pop) => ({ pop, popSrc: 'nbm-1h' }))], R = { ground: true, area: 'puertorico' };
   assert.equal(areaPeriod({ v: 90 }, hs([3, 3, 13, 19], []), R).v, 27); assert.ok(areaPeriod({ v: 90 }, hs([3, 3, 13, 19], []), R).v <= 38);      // San Juan, 2026-12-26: it said 90%
   assert.equal(areaPeriod({ v: 90 }, hs([1, 1, 1], []), R).v, 3); assert.equal(areaPeriod({ v: 5 }, hs([10, 60], [40]), R).v, 60);
   for (const [per, H, r] of [[{ v: 90 }, hs([], [40, 50]), R], [null, hs([5], []), R], [{ v: 90 }, hs([5], []), { ground: true, area: 'hawaii' }], [{ v: 90 }, hs([5], []), { ground: false }], [{ v: 90 }, hs([5], []), null]]) assert.equal(areaPeriod(per, H, r), null);
+  assert.equal(areaPeriod({ v: 90 }, hs([3, 3], [40]), R, 'pr', 0, false), null);
   const T = build({ fc: fc(), words: true }, NOW); assert.deepEqual(T.checks, []); T.days[0].popSrc = 'area-period'; T.days[0].pop = 100; for (const h of T.hours) h.pop = Math.min(h.pop, 1); assert.ok(check(T).some((x) => x.includes('over all its hours together')));
 }
 // the hours after ours in Puerto Rico (RESEARCH 74): worked out by hand from the published weights; no spike, no step where ours ends; other areas and a store without 6-hour chances untouched
@@ -307,14 +308,22 @@ for (const f of process.argv.slice(2)) {
   const P = { 1: new Map(), 6: new Map([[0, 0.3], [6 * H1, 0.3], [12 * H1, 0.3]]), 12: new Map() }, row = () => [[10, 40], [12, 45], [0, 40], [0, 98], [0, 40]].map(([a, n], i) => ({ t: i * H1, pop: i < 2 ? a : n, thunder: 90, ...(i < 2 ? { popSrc: 'radar-ground', popNbm: n } : {}) }));
   const lg = (p) => Math.log(p / (1 - p)), want = (n, L) => Math.round(100 / (1 + Math.exp(-(0.2322 * lg(Math.min(n, 0.6)) + 0.2444 * Math.exp(-L / 6) * (lg(0.12) - lg(0.45)) + 0.5101 * lg(0.3) - 1.8906))));
   const h = row(); laterHours(h, 'pr', P); assert.deepEqual(h.map((x) => x.pop), [10, 12, want(0.4, 1), want(0.98, 2), want(0.4, 3)]); assert.ok(h.slice(2).every((x) => x.thunder <= x.pop && x.popSrc === 'area-later')); assert.equal(h[3].popNbm, 98);
-  for (const [area, p] of [['conus', P], ['hi', P], [undefined, P], ['pr', null], ['pr', { ...P, 6: new Map() }]]) { const q = row(); laterHours(q, area, p); assert.deepEqual(q, row()); }
+  for (const [area, p] of [['conus', P], [undefined, P], ['pr', null], ['pr', { ...P, 6: new Map() }]]) { const q = row(); laterHours(q, area, p); assert.deepEqual(q, row()); }
   const q = row().map(({ t, pop }) => ({ t, pop, thunder: 0 })); laterHours(q, 'pr', P); assert.ok(q.every((x) => x.popSrc === 'area-later' && x.pop < 30));      // the area's map missing: refitted all the same
 }
 // Alaska (RESEARCH 74): our last hour handed over within 6 hours, no step where it ends; every day and night by its own fit, within its hours
 {
   const P = { 1: new Map(), 6: new Map([[0, 0.1], [6 * H1, 0.1]]), 12: new Map() }, h = Array.from({ length: 12 }, (_, i) => ({ t: i * H1, pop: i < 6 ? 45 : 9, thunder: 0, ...(i < 6 ? { popSrc: 'radar-ground', popNbm: 9 } : {}) })); laterHours(h, 'ak', P);
   const lg = (p) => Math.log(p / (1 - p)), g = Math.exp(-1 / 6), z = g * (1.326 * lg(0.45) + 0.4074) + (1 - g) * (0.1226 * lg(0.09) + 0.4259 * lg(0.1) - 0.1981); assert.equal(h[6].pop, Math.round(100 / (1 + Math.exp(-z)))); for (let i = 6; i < 12; i++) assert.ok(Math.abs(h[i].pop - h[i - 1].pop) <= 12, h.map((x) => x.pop).join());
-  const day = (v, T) => areaPeriod({ v }, T.map((pop) => ({ pop })), null, 'ak'), d = day(19, [20, 30, 25, 20]); assert.ok(d.v >= 30 && d.v <= 95 && d.src === 'area-period'); assert.equal(day(90, [1, 1, 1]).v, 3); assert.equal(day(5, [95, 10]).v >= 95, true); assert.equal(areaPeriod(null, [{ pop: 5 }], null, 'ak'), null); assert.equal(areaPeriod({ v: 50 }, [{ pop: 5 }], null, 'hi'), null);
+  const day = (v, T) => areaPeriod({ v }, T.map((pop) => ({ pop })), null, 'ak'), d = day(19, [20, 30, 25, 20]); assert.ok(d.v >= 30 && d.v <= 95 && d.src === 'area-period'); assert.equal(day(90, [1, 1, 1]).v, 3); assert.equal(day(5, [95, 10]).v >= 95, true); assert.equal(areaPeriod(null, [{ pop: 5 }], null, 'ak'), null);
+}
+// Hawaii (RESEARCH 78): the hours as Alaska's, by its own weights; today and tonight by the NBM's chance, their hours, how far ahead they start, what of them is ours, their length: worked out by hand, within its hours
+{
+  const lg = (p) => Math.log(p / (1 - p)), P = { 1: new Map(), 6: new Map([[0, 0.3], [6 * H1, 0.3]]), 12: new Map() }, h = Array.from({ length: 12 }, (_, i) => ({ t: i * H1, pop: i < 6 ? 45 : 9, thunder: 0, ...(i < 6 ? { popSrc: 'radar-ground', popNbm: 9 } : {}) })); laterHours(h, 'hi', P);
+  const g = Math.exp(-1 / 6), z = g * (1.2385 * lg(0.45) - 0.009) + (1 - g) * (0.1101 * lg(0.09) + 0.6998 * lg(0.3) - 0.7218); assert.equal(h[6].pop, Math.round(100 / (1 + Math.exp(-z)))); assert.ok(Math.abs(h[6].pop - 45) < 20);
+  const now = 100 * H1 + 5 * 60e3, hrs = (from, n, ours, pop) => Array.from({ length: n }, (_, i) => ({ t: (100 + from + i) * H1, pop, popSrc: i < ours ? 'radar-ground' : 'area-later' })), all = (n, p) => lg(1 - (1 - p) ** n), want = (v, n, p, lead, own) => { const x = 0.5614 * lg(v) + 0.4075 * all(n, p) + 0.1885 * lead - 0.1793 * lead * lg(v) + 0.2179 * own - 0.0749 * own * lg(v) + 0.1958 * n / 24 - 0.6012; return Math.round(100 / (1 + Math.exp(-x))); };
+  assert.equal(areaPeriod({ v: 40 }, hrs(0, 12, 6, 10), null, 'hi', now).v, want(0.4, 12, 0.1, 0, 0.5)); assert.equal(areaPeriod({ v: 40 }, hrs(12, 24, 0, 10), null, 'hi', now).v, want(0.4, 24, 0.1, 0.5, 0)); assert.equal(areaPeriod({ v: 40 }, hrs(84, 24, 0, 10), null, 'hi', now, false), null);
+  assert.equal(areaPeriod({ v: 90 }, hrs(0, 3, 3, 2), null, 'hi', now).v, 6); assert.equal(areaPeriod({ v: 5 }, hrs(0, 3, 3, 70), null, 'hi', now).v >= 70, true); assert.equal(areaPeriod(null, hrs(0, 3, 3, 70), null, 'hi', now), null);
 }
 // Alaska's amounts of the first 6 hours (RESEARCH 76): like set against like, at most 1.5 times, nothing added where the NBM has nothing; the lower 48's and Hawaii's as before. And a name for what may fall on a quiet day
 {

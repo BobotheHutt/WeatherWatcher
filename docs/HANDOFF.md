@@ -7,6 +7,9 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Hawaii's hours after hour 5, its rest of today and tonight (2026-12-27; on the branch, not live, waits for the owner's word).** As Puerto Rico's and Alaska's, tested (RESEARCH 78). Its days from tomorrow on are far too low on the wet sides, but one fit for all places made Honolulu, Kona and Kahului far too high: not built; it needs how often it rains at the place, and new test days.
+**An average can hide this: score by place, dry and wet apart, before shipping a fit** (`hawaii_days.py places`). In the same change, a slip in Puerto Rico's live fit: from 7 PM on it was used for tomorrow too, which had not been tested and came out too low; now today and tonight alone.
+
 **"Coming up" from 5:00 to 5:00 (2026-12-27; live by the owner's word).** One wet step alone in an hour's last minutes started, rounded up, where its hour ended (K1YT); the check then held back the place's whole forecast for its last good one. It now ends at least 5 minutes after it starts (`comingUp`; every minute and place tested in `timeline.test.mjs`).
 
 **Two things the owner saw in the new areas (2026-12-27; live by the owner's word).** The storm arrows went out at 2 hours: they now stay to the end (RESEARCH 77). The tint over land without a radar map of ours knew only the lower 48's rectangle: Alaska's, Hawaii's and Puerto Rico's are cut out of it too, in both themes (`OVERLAY.around` in `site/app.js`). **Puerto Rico's rain after 2 hours ended in a square edge**, where the NBM's grid ends:
