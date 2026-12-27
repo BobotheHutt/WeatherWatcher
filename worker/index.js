@@ -12,6 +12,7 @@
 //     id, time and issue times; /v1/meta.json is the same answer under its earlier name.
 
 import { nearby, errorAt, weightsAt, km } from './now.js';
+import { alarm } from './alarm.js';
 import { build as buildTimeline } from './timeline.js';
 
 const GH_REPO = 'BobotheHutt/weatherwatcher';
@@ -723,10 +724,17 @@ export async function dispatch(env, workflow = WORKFLOW) {
   return r.status;
 }
 
+// the list of what is live, as it is this moment; tried three times, so that one slow answer is no alarm
+async function liveManifest() {
+  for (let k = 0; ; k++) try { const r = await fetch(`${DATA}/manifest/latest.json?alarm=${Date.now()}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error('manifest ' + r.status); return await r.json(); } catch (e) { if (k >= 2) throw e; await new Promise((ok) => setTimeout(ok, 3000)); }
+}
+
 export default {
   fetch: (request, env, ctx) => handleFetch(request, env, ctx),
   scheduled: (event, env, ctx) => {
     const when = event && event.scheduledTime ? event.scheduledTime : Date.now();
     ctx.waitUntil(Promise.all(workflowsAt(when).map((w) => dispatch(env, w).catch((e) => console.log('dispatch error', w, String(e))))));
+    // has anything stopped updating (alarm.js); on its own, so it can never hold up the jobs
+    ctx.waitUntil(alarm(env, when, liveManifest).then((x) => { if (x !== 'all fresh') console.log('alarm', x); }).catch((e) => console.log('alarm error', String(e))));
   },
 };

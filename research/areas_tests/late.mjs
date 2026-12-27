@@ -1,0 +1,1 @@
+import { late } from '../../worker/alarm.js'; const m = await (await fetch('https://data.weatherwatcher.net/manifest/latest.json?q=' + Date.now())).json(); console.log(new Date().toISOString().slice(11, 16), 'store', m.parts.store.issue, 'late now:', late(m.parts, Date.now()));
