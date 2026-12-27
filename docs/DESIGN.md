@@ -12,7 +12,7 @@ Status: planning. This describes what we intend to build and why. The evidence b
 
 ## Scope
 
-United States first. The radar mosaic (MRMS) covers the contiguous US; Alaska, Hawaii and territories use separate domains and are later work. Outside the US there is no equivalent free radar, so a global version would
+United States first. The radar mosaic (MRMS) covers the contiguous US; Alaska, Hawaii and territories use separate domains and were added on 2026-12-26 (`docs/HANDOFF.md`). Outside the US there is no equivalent free radar, so a global version would
 rely on forecasts and satellite rain estimates only.
 
 ## What we compute and what we take from NOAA (decided 2026-12-04)
@@ -358,5 +358,5 @@ Each tab has a short plain answer at the top, its detail, and **its own map** (t
 ## Open questions
 
 - The license (the repository is public, which keeps Actions minutes free).
-- Alaska, Hawaii and Canada (see the coverage list under Site design).
+- Canada (Alaska, Hawaii and Puerto Rico are built, 2026-12-26; see the coverage list under Site design).
 - Terms of use for every data source before launch; some free services allow non-commercial use only.

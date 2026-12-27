@@ -2,7 +2,7 @@
 
 Written so a new session can continue without the earlier conversation. First written 2026-12-03; the updates below are newest first.
 
-**Start here (2026-12-25):** read `CLAUDE.md` ("What the owner wants" first), then `docs/REDESIGN.md` section 0, whose first list
+**Start here (2026-12-26):** read `CLAUDE.md` ("What the owner wants" first), then `docs/REDESIGN.md` section 0, whose first list
 says what is live and what is left. The entries below are a history: where two disagree, the newer one holds. `docs/PLAN.md` traces the plan from the
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
@@ -12,22 +12,23 @@ stops Alaska's map. Known and older: the stated highs and lows of the NBM are ta
 
 **Puerto Rico and the Virgin Islands (2026-12-26; RESEARCH 70): the map, the words, the temperatures now, the hours ahead and days 1 to 3 are built, pass, and are live by the owner's word. Storm arrows and hail are in all three areas; hail everywhere goes by NOAA's expected size, not its flag (RESEARCH 71, `pipeline/hail.py`), live by the owner's word.**
 
-**Clouds and snow of the three areas (RESEARCH 72): live by the owner's word.** Still missing there: our own cloud forecast over water, snow on the ground and past snowfall in Hawaii, ski areas in Alaska, town pages in Puerto Rico, and NOAA's own rain chance after 5 hours and amounts. HRRR, GFS, ACIS and SNOTEL are to be named among the
+**Clouds and snow of the three areas (RESEARCH 72): live by the owner's word (main, 2026-12-26 23:20 UTC); their forecast maps come with the first store after that, not yet seen live at 23:52.** Still missing there: our own cloud forecast over water, snow on the ground and past snowfall in Hawaii, ski areas in Alaska, town pages in Puerto Rico, and NOAA's own rain chance after 5 hours and amounts. HRRR, GFS, ACIS and SNOTEL are to be named among the
 sources (About page, the map's credit line).
+
+**The alarm for data that stops updating (the owner, 2026-12-26): built, on the branch, not live yet (REDESIGN section 0, to do b).** `worker/alarm.js`, looked at by the Worker's 5-minute timer; late data starts `.github/workflows/alarm.yml`, which fails on purpose so that GitHub writes to the owner, at most once a day in all. A new part of the manifest needs its limit in `LIMIT` there. Not watched: the daily scoring
+(it ran out of its 60 minutes on 2026-12-24 and twice on 2026-12-26, not looked into), the weekly training, the station list and ski areas.
 
 **The snow forecast maps stood still from 2026-12-23 19 UTC to 2026-12-26** for everyone: `snowmap.py` read a field ('base') taken out of the store's meta that day. Fixed; a forecast over 7 hours old is no longer named, and says so in the log.
 
-**Weather is done the same way for every place (the owner, 2026-12-26).** A new place gets the correction by stations, now and the hours ahead, with everything else the lower 48 has. What each has: temperature, humidity and wind now and the hours ahead by stations: Alaska and Hawaii built (RESEARCH 65, 68: `station_errors`, `areaNow`,
-`<area>_now.json`; live 2026-12-26 by the owner's word), Puerto Rico no. Rain and snow on the map and in the words: Alaska and Hawaii yes, Puerto Rico no. **Days 1 to 3 corrected: Alaska and Hawaii built (RESEARCH 69; live 2026-12-26 by the owner's word), Puerto Rico no.** Hail on the map: none of the three. Our daily chance of rain and the amounts have not been tested in any of the three.
+**Weather is done the same way for every place (the owner, 2026-12-26).** A new place gets the correction by stations, now and the hours ahead, with everything else the lower 48 has. All three have it since 2026-12-26 (RESEARCH 59 to 72), with days 1 to 3, storm arrows, hail, clouds and snow. What a place still lacks is in the to-do list of `docs/REDESIGN.md` section 0.
 
 **Hawaii on the one map (2026-12-26; RESEARCH 59 to 64). Live by the owner's word.** `pipeline/region.py` (job "hawaii", about a minute, on its own) makes a second picture in the lower 48's format from NOAA's Hawaii radar; `site/radar-field.js`
 draws it as a piece of the same map and loads it only when it is in view. The radar misses about half of Hawaii's rain, so the chance of rain at the ground (`pipeline/ground.json`: NBM, radar, 135 gauges from HADS, airports; `pipeline/gauges.py` keeps 31 days in the bucket, `radar/region/hawaii/gauges.json`) fills it in and is the map after 2 hours.
-The words read the same numbers (`regionPart` in `worker/index.js`, `hours.bin`); an area over half an hour old leaves the map and the words together. Tested on two sets of 48 unused days. Temperature, humidity and wind **now** come from Hawaii's own stations (`now_files`, `regionNow`, RESEARCH 65, live 2026-12-26); the hours ahead gain too little to correct. Not done: hail there, the sea (no gauges), Alaska and Puerto Rico.
+The words read the same numbers (`regionPart` in `worker/index.js`, `hours.bin`); an area over half an hour old leaves the map and the words together. Tested on two sets of 48 unused days. Temperature, humidity and wind **now** come from Hawaii's own stations (`now_files`, `regionNow`, RESEARCH 65, live 2026-12-26); the hours ahead: RESEARCH 68. Not done: the sea (no gauges).
 **Alaska on the one map (2026-12-26; RESEARCH 66, 67). Live by the owner's word.** `pipeline/alaska.py` (job "alaska", a minute): radar where it reaches, elsewhere the chance that rain or snow falls (HRRR-Alaska, NBM, about 154 airports, `alaska.json`), rain or snow told apart, ice only at an airport that reports it.
 The words read the same numbers (`regionPart`; `hours.bin` with the share of snow). `TRIAL` and `REGIONS` in `worker/index.js` say which areas only the test page has. **What the areas may cost the lower 48 (the owner, 2026-12-26: "I'm not sure you truly considered the efficiency we had before"): nothing.** A corner of an area in view loads and draws nothing (`Area.seen`: what is looked at, half of it, or a twelfth of the screen); in a wide view its light picture (`region.light`, 0.3 MB for 1.9), after the lower 48 is
 whole and sharp; its drawing works on its own piece of the screen; the working pictures are kept by size (`POOL`), or two areas throw out each other's; out of view it is let go. A page asks for its forecast again only for the map of its own place (`partsHere` in `app.js`; from the day Hawaii went live every page did for Hawaii's too).
-**Measuring speed:** the radar lowers its own detail once after 90 slow frames; count only after that (`VR.state().detail`), or runs differ for no reason. Not done: temperature
-and wind now, freezing rain from a model, islands west of 176 W, how far from airports it holds.
+**Measuring speed:** the radar lowers its own detail once after 90 slow frames; count only after that (`VR.state().detail`), or runs differ for no reason. Not done: freezing rain from a model, islands west of 176 W, how far from airports it holds.
 **Words for how hard, hail and thunder (2026-12-26):** live, with "Small Chance" in place of "Slight"; how often NOAA's hail signal is right is to be tested later. **"Coming up" follows the radar's steps** (CONSISTENCY 7), live.
 
 **The map stood still, and why it cannot for that reason again (2026-12-25, live by the owner's word).** From 16:14 to 17:08 UTC the map stayed at 16:08 while the words moved on. The hours' chances and the map after 2 hours were two calculations; the check that
