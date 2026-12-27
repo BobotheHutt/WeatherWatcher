@@ -17,6 +17,8 @@ Reading every document at the start fills the session's context before the work 
 - Weather is a gray area: chances and degrees, not yes-or-no cutoffs. Smoothing and motion on the map stay.
 - A test result that undercuts an owner decision goes back to the owner, stated plainly with what visitors would see.
 - A fix for something failing on the live site goes to main once the owner has said to make it.
+- **Do not fix again what is fixed.** `docs/REDESIGN.md` section 0 lists what is settled, Alaska, Hawaii and Puerto Rico first: do not audit, refit or rebuild it unless the owner reports something, the alarm or the daily scoring does, or the owner asks. When a piece of work is done, say so and stop; do not end every message with
+  another thing to do. (The owner, 2026-12-27: "you have been adding the same things over and over and over again".)
 - `docs/AUDIT3.md` (2026-12-22) explains why these are written here.
 
 ## Project

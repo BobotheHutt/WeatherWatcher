@@ -2,7 +2,30 @@
 
 Status: being built; step 1 done (section 0). Revision 4, after audits of revisions 1, 2 and 3 (findings at the end) and the owner's answers to them.
 
-## 0. Start here (a new session reads this section first; last updated 2026-12-26)
+## 0. Start here (a new session reads this section first; last updated 2026-12-27)
+
+### Alaska, Hawaii and Puerto Rico are finished (2026-12-27). Do not audit, refit or rebuild them again
+
+The owner, 2026-12-27: "I swear you have been adding the same things over and over", and that the next session would "fix what you fixed". Everything here is live, tested on days kept apart, and settled. **Open one again only when (1) the owner reports something they see, (2) the alarm or the daily scoring writes that it is late or worse than the NBM, or (3) the owner asks for it.**
+Do not propose work on these areas at the end of a message. A number that looks odd is first looked up here: it has most likely been measured.
+
+| Settled | What it is | Where |
+|---|---|---|
+| The first 5 hours' chance | our own, from the map; not changed since 2026-12-26 | RESEARCH 63, 64, 66, 70 |
+| The hours after | the NBM's refitted in each area, starting where ours end | 74 Puerto Rico, 75 Alaska, 78 Hawaii |
+| Today and tonight | our hours in them, never over all their hours together | 73, 75, 78 |
+| The days after | Alaska refitted; Hawaii refitted with how wet the place is; Puerto Rico's NBM as it is: a refit gained nothing | 75, 79, 73 |
+| A chance in Alaska | is of any rain or snow falling, a few flakes too (the owner's decision); elsewhere of 0.01 in. Not a fault | 75 |
+| Amounts of the first 6 hours | Alaska its own rule; Hawaii and Puerto Rico the lower 48's, tested and kept: 11 others were no better | 76, 83 |
+| Storm arrows, the map's edges, the tint | as they are | 77, HANDOFF |
+| The checks that may refuse a map | Alaska `follows`, Hawaii and Puerto Rico `alike`; the lower 48's refused good maps for hours. Do not put those back | 80, 81 |
+| The alarm and the daily scoring | live, the three areas in both. First hours scored about 2026-12-31, days about 2027-01-04 | 82 |
+| The Rainfall Atlas of Hawai'i | non-commercial use, its credit stays | 79 |
+
+Known and accepted: tomorrow in Alaska's and Hawaii's driest places reads a little high; days 6 and 7 are not tested; amounts in all are under what the gauges measure (Hawaii 0.83 to 0.98 of it, Puerto Rico 0.62 to 0.67) while each is nearer than the NBM's.
+**Not done, and only when the owner asks:** e, f, g and h below; Alaska's "past 24 hours" of snow can end 30 hours ago.
+
+### The rest of the site
 
 **Where things stand (2026-12-25). Everything below is live on main, and nothing is half done.** The newest entries at the top of `docs/HANDOFF.md` hold the measurements.
 
@@ -26,24 +49,24 @@ Status: being built; step 1 done (section 0). Revision 4, after audits of revisi
 
 **Alaska, Hawaii, Puerto Rico and the Virgin Islands (2026-12-26, live):** the same map, words, temperatures by stations, days 1 to 3, storm arrows, hail, clouds and snow as the lower 48, but for the gaps in the list below. How each is made and tested: the top of `docs/HANDOFF.md`, RESEARCH 59 to 72.
 
-**Where the last session stopped (2026-12-26, about 23:58 UTC).** The docs and the rule in `CLAUDE.md` never to remove anything without asking are on main by the owner's word (2026-12-27). The branch `claude/exciting-brahmagupta-w8xk6e` has the alarm besides, not live; **pushing that branch to main switches the alarm on**, so ask first. **Next, in the owner's words: "we need to do 5 and 6", which are e and f below** (ski areas in Alaska, town pages for Puerto Rico); not started. Build and test on the branch, and show the owner before anything goes live.
+**Where the last session stopped (2026-12-27).** Nothing is half done and nothing waits: the branch `claude/relaxed-galileo-mmyzlf` is on main whole. The next step is whatever the owner asks for.
 
 **To do, the newest (2026-12-26). One at a time, and only when the owner says so: they asked not to be drawn away by side work.**
-- **a. Check first:** the snow forecast maps of the three areas and the cloud forecast of Alaska and Hawaii come with the first store made by the new code. At 23:55 UTC on 2026-12-26 they were not out yet: the first hourly run with the new code (52027235343) started at 23:48 and such runs take 30 to 35 minutes. Until then the clouds of Alaska and Hawaii stand still after now (the owner saw it; the past hour moves). If they still do after that run, it is a fault: look into it before anything else. To check: `late()` of `worker/alarm.js` on the live manifest, and `map.areas` in the store's meta.
+- **a.** Done: the snow forecast maps of the three areas and the cloud forecast of Alaska and Hawaii are out.
 - **b. The stale-data alarm:** done, live by the owner's word (2026-12-27), an email for each new thing that is late. A test email arrived.
 - **c. The daily scoring ran out of its 60 minutes:** found and fixed (RESEARCH 82), live by the owner's word (2026-12-27).
-- **d. Credits** for the new snow sources (HRRR, GFS, ACIS, SNOTEL) on the map's credit line and the About page: show the wording first.
+- **d. Credits:** done (2026-12-27).
 - **e. Ski areas in Alaska.** The list has the 48 states only (`snowmap.py`).
 - **f. Town pages for Puerto Rico** (`build_places.py`, `make_pages.py`).
 - **g. Snow on the ground and past snowfall in Hawaii:** no source found that measures the summits.
 - **h. Our own cloud forecast over water** for Alaska and Hawaii: needs its own test.
-- **i. In the three areas, still NOAA's own, not tested by us:** the chance of rain after 5 hours, amounts, rain or snow after the map's hours.
+- **i.** Done but for one: rain or snow after the map's hours is NOAA's own. The chances and the amounts are tested (the table above).
 
 **What is left from before (nothing here is approved yet; ask first):**
 1. On land the clouds still change from sharp to soft when the loop passes from the satellite to the forecast: the forecast there is NOAA's, so that it matches the hourly numbers (RESEARCH 39: more accurate than ours). Our cloud forecast over water was tested to 8 hours, not beyond.
 2. To look at again in summer, with live storms: the map against the hours' chances, and the radar's speed with many storms.
 3. Not tried on a real iPhone: the radar and the clouds.
-4. The morning run of the daily scoring came near its 60-minute limit (46 minutes on 2026-12-23) and was stopped by it on 2026-12-24; the later run covered it. If it goes on, find out why it is slow.
+4. Done: the daily scoring's time limit (RESEARCH 82).
 5. Page tests (Playwright), step 8: not part of the site's checks. Scripts used by hand are in `research/radar_field/tests/` and `research/cloud_motion/` (`page_*`); they expect helper files next to them (`live.cjs`, `srv2.cjs`) and a copy of `site/`.
 6. Rain outside the HRRR's area disappearing at 2 hours (RESEARCH 50): recheck, may be solved. About 1% of forecast requests could not read the store: read what `versions.why` recorded.
 7. Weekly retraining of the temperature correction failed on 2026-12-14 and 21 at 03:10 UTC and passed when run again; the cause was not found.

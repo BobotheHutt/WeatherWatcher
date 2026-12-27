@@ -4195,3 +4195,19 @@ A stopped job also threw away what it had fetched, so the next began again. Now 
 **The three areas.** `worker/recordareas.mjs` (from `hourly.yml`, 02, 08, 14 and 20 UTC) keeps what the site shows at 379 stations and gauges, built by the Worker's own code from the live data, beside the NBM's own; 12 s. `pipeline/score_areas.py` scores it: the hours after 3 days, the days and nights after 7, by area and how far ahead, over the last 30 days (`scores/areas/summary.json`, and the job's page).
 Truth: gauges and airports (0.01 in in the hour); in Alaska rain or snow falling at the airports, as a chance means there, so the NBM's score beside it is no fair race. Checked: a forecast made of the measurements themselves scores 0, the same an hour late does not; the site's gauge hours against the archive's: 11,774 wet in both, 24 in one alone (an hour off: about 8,800).
 The job fails, and GitHub writes, when over 10 days or more ours is worse than the NBM's by over 3% with an interval above zero, or when no record has come for two days.
+
+## 83. Hawaii's and Puerto Rico's amounts of the first 6 hours (2026-12-27): the rule there is kept
+
+`research/daychance/amounts_islands.py`. The site gives the NBM's amount times our chance over the NBM's, at least 0.01 in in an hour drawn wet: section 48's rule, tested in the lower 48 alone until now. The moments, gauges and chances of sections 73 and 78; truth: the hour of the issue and the 5 after together. On the days to fit on, 11 other rules (the ratio held to 1, 1.5, 2 or 3 times, its root, against the NBM as it comes true, our chance times the usual amount, halves of them): none better in all that counts.
+The ratio held to 1 has a mean error 1 to 3% smaller by saying less than falls. **Test, once (Hawaii the 4th and 20th, Puerto Rico the 1st and 24th; 48 days each):**
+
+| | Total against measured | Mean absolute error, in | CSI at 0.02, 0.1, 0.25 in |
+|---|---|---|---|
+| Hawaii: the site | 0.83 | 0.0396 | 0.38, 0.28, 0.20 |
+| the NBM as it is | 1.15 | 0.0495 [+0.0081, +0.0120] | 0.31, 0.23, 0.16 |
+| held to 1 | 0.75 | 0.0386 [-0.0015, -0.0006] | 0.37, 0.26, 0.18 |
+| Puerto Rico: the site | 0.62 | 0.0557 | 0.39, 0.32, 0.25 |
+| the NBM as it is | 1.14 | 0.0745 [+0.0150, +0.0227] | 0.30, 0.28, 0.24 |
+| held to 1 | 0.58 | 0.0549 [-0.0015, -0.0002] | 0.38, 0.31, 0.24 |
+
+The site's is 20 to 25% nearer than the NBM's and finds the wet hours better at every amount; in all it says less than falls, most of it from showers under a chance of 30%. **Nothing changed.**
