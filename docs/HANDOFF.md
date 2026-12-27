@@ -7,6 +7,9 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Two things the owner saw in the new areas (2026-12-27; on the branch, not live).** The storm arrows went out at 2 hours: they now stay to the end (RESEARCH 77). The tint over land without a radar map of ours knew only the lower 48's rectangle: Alaska's, Hawaii's and Puerto Rico's are cut out of it too, in both themes (`OVERLAY.around` in `site/app.js`). Seen besides, open: after 2 hours Puerto Rico's rain
+ends in a square edge, where the NBM's grid ends (`Grid.within`, 25 km); a longer fade was offered.
+
 **The airports' reports, one checked download (2026-12-27; live by the owner's word).** The job "now" failed on 2026-12-26 16:55 and 12-27 03:45 UTC: aviationweather.gov's file came without its line of names (empty, or a page of words; a file cut in half gives another error). The last corrections stayed, so visitors saw nothing. But an empty file would have made the
 main map's estimate without any airport and without a word. `pipeline/metars.py` (tests: `metars_test.py`, run by hand) now reads it for `now.py`, `present.py` and `alaska.py`: checked, asked for again for up to 20 seconds, the best copy used, what came written to the log. No good copy: "now" and Alaska fail and the last stays; the main map is made without airports, with a warning.
 

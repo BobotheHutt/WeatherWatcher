@@ -4094,3 +4094,16 @@ measured at 142 airports, the hour of the issue and the 5 after together. **Buil
 Limits: gauges catch too little snow in wind, so the totals in the cold half are nearer the truth than they look, for all three alike; under a chance of 30% it gives a third of what was measured (little in all: a quarter of the total falls then). Snowfall itself was not measured by the hour: it takes the same factor. An hour drawn as snowing can now have no amount, as a few flakes do.
 Built in `radarPart` (`RADAR_FIT.amount`, `worker/timeline.js`) and `pipeline/snowarea.py` (`LIKE`), so the hours and the snow maps' forecast stay one: 300 totals at 100 places, no difference. Live data: 7.7 in in all at 152 places before, 2.7 after, the NBM's 4.5; chances unchanged; everywhere else the same to the last number.
 With it, a name for what may fall in Alaska where neither the NBM nor the NWS names a type: snow at 34 deg F or less, else rain (the cutoff itself not tested; section 67: temperature alone is right 95% of the time). "Small Chance of Precipitation" at 30 of 1,216 days before, none after.
+
+## 77. Storm arrows after 2 hours in Alaska, Hawaii and Puerto Rico (2026-12-27): the storms' motion of the last hour kept: passes
+
+`research/areas_motion/later.py`. The arrows there went out at about 2 hours (Alaska 90 minutes), for the picture's motion comes to rest then (sections 60 and 67) and they are turned by it. Which way do storms go later? Truth: their motion measured from the radar 3 and 5 hours on, where an arrow would then stand (an echo of 25 dBZ); two moments a day of 2026.
+On the 8ths and 22nds (48 moments an area) the motion of the last hour kept was better than GFS's wind at 925, 850 or 700 mb, and than any mix of the two or level with it. **Held out, the 15ths (24 moments an area), mean error of direction, last motion kept / wind of 850 and 700 mb; 95% intervals of the difference over days:**
+
+| | +3 h | +5 h | Kept: within 45 degrees at +5 h |
+|---|---|---|---|
+| Hawaii | 9 / 21 [+7, +19] | 14 / 22 [+1, +14] | 95% |
+| Puerto Rico | 13 / 14 [-5, +9] | 16 / 15 [-11, +13] | 92% |
+| Alaska | 17 / 33 [+5, +25] | 19 / 34 [+6, +23] | 93% |
+
+Built: one line in `site/radar-field.js` (`turn`): an area's arrows take the motion of now at every later time. The picture itself still comes to rest. As in the lower 48, the arrows stand where the storms are now.
