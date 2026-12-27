@@ -39,7 +39,7 @@ def score(d, part):
             q = (X[:, 0] == h) & moving; u = np.unique(day[q]); pick = np.random.default_rng(1).integers(0, len(u), (2000, len(u))); base = None; N = np.array([(day[q] == z).sum() for z in u])
             for n, v in C.items():
                 a = np.degrees(np.abs(np.angle((v[q, 0] + 1j * v[q, 1]) * (y[q, 0] - 1j * y[q, 1])))); s = np.array([a[day[q] == z].sum() for z in u]); base = s if base is None else base; e = (s - base)[pick].sum(1) / N[pick].sum(1)
-                if part == 'dev' or n in ('hold', *sys.argv[4:]): print(f'  +{h} h {n:42s} off by {a.mean():4.0f} deg on the whole [{np.percentile(e, 2.5):+.0f}, {np.percentile(e, 97.5):+.0f}], within 45: {100 * (a <= 45).mean():.0f}%, over 90: {100 * (a > 90).mean():.0f}%, speed off by {np.abs(ms(v[q]) - ms(y[q])).mean():.1f} of {ms(y[q]).mean():.1f} m/s')
+                if part == 'dev' or n in ('hold', *sys.argv[4:]): print(f'  +{h} h {n:42s} off by {a.mean():4.0f} deg on the whole [{np.percentile(e, 2.5):+.0f}, {np.percentile(e, 97.5):+.0f}], within 45: {100 * (a <= 45).mean():.0f}%, over 90: {100 * (a > 90).mean():.0f}%, speed off by {np.abs(ms(v) - ms(y))[q].mean():.1f} of {ms(y)[q].mean():.1f} m/s')
 
 
 if __name__ == '__main__': get(sys.argv[2], sys.argv[3], *map(int, sys.argv[4].split('/'))) if sys.argv[1] == 'get' else score(sys.argv[2], sys.argv[3])
