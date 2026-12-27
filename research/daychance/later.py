@@ -7,9 +7,9 @@ COLS = ['day', 'code', 'moment', 'L', 'wet', 'nbm', 'ours5', 'nbm5', 'ours', 'lo
 
 
 def later(d, g, part, far=False):                             # far: H+43 to H+160, every third hour
-    T = np.load(f'{d}/ground_{part}.npy'); a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; O = checked(d, g); O.update({i: {h: float(v) for h, v in J[i].items() if v not in (None, '', 'M', 'None')} for i in a if i in J}); ids = sorted({**a, **b}); p = np.zeros(len(T))
+    T = rows_(d, g, part); a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; O = checked(d, g); O.update({i: {h: float(v) for h, v in J[i].items() if v not in (None, '', 'M', 'None')} for i in a if i in J}); ids = sorted({**a, **b}); p = np.zeros(len(T))
     for k in range(5):
-        for h in np.unique(T[:, 16]): q = (T[:, 1] == k) & (T[:, 16] == h); p[q] = G.ground(k, T[q, 3:14], int(h)) if q.any() else 0
+        for h in np.unique(T[:, 16]): q = (T[:, 1] == k) & (T[:, 16] == h); p[q] = G.ground(k, inp(T[q]), int(h)) if q.any() else 0
     M = {}; [M.setdefault((int(r[0]), int(r[16] - 1 - r[1]) % 24, int(r[14])), {}).__setitem__(int(r[1]), float(v)) for r, v in zip(T, p)]; TS = {(int(np.float32(int(f'{t:%Y%m%d}'))), t.hour): t for t in SETS[part]}; NB, out = {}, []
     for (day, hr, c), P in M.items():
         t = TS.get((day, hr)); i = ids[c]

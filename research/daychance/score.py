@@ -18,12 +18,18 @@ EP = dt.datetime(2024, 1, 1)
 
 
 LATER = {'puertorico': (.2322, .2444, .5101, -1.8906, .6, 6)}      # section 74 (later.py): the hours after ours refitted; with it `table2` makes the rows again
+NEWEST = AREA == 'hawaii'                                      # Hawaii's hours know the newest reports too (research/hawaii/fresh.py), Puerto Rico's do not
+def rows_(d, g, part):
+    f = f"{d}/{'fresh' if NEWEST else 'ground'}_{part}.npy"
+    if not os.path.exists(f):
+        if NEWEST: import fresh; Q.table_(d, g, part, fresh.known(d, g), 'fresh')
+        else: Q.table_(d, g, part)
+    return np.load(f)
+inp = lambda T: np.column_stack([T[:, 3:14], T[:, 17:23]]) if NEWEST else T[:, 3:14]
 def periods(d, g, part, new=False):
-    f = f'{d}/ground_{part}.npy'
-    if not os.path.exists(f): Q.table_(d, g, part)
-    T = np.load(f); a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; O = checked(d, g); O.update({i: {h: float(v) for h, v in J[i].items() if v not in (None, '', 'M', 'None')} for i in a if i in J}); ids = sorted({**a, **b}); p = np.zeros(len(T))
+    T = rows_(d, g, part); a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; O = checked(d, g); O.update({i: {h: float(v) for h, v in J[i].items() if v not in (None, '', 'M', 'None')} for i in a if i in J}); ids = sorted({**a, **b}); p = np.zeros(len(T))
     for k in range(5):
-        for h in np.unique(T[:, 16]): q = (T[:, 1] == k) & (T[:, 16] == h); p[q] = G.ground(k, T[q, 3:14], int(h)) if q.any() else 0
+        for h in np.unique(T[:, 16]): q = (T[:, 1] == k) & (T[:, 16] == h); p[q] = G.ground(k, inp(T[q]), int(h)) if q.any() else 0
     M = {}; [M.setdefault((int(r[0]), int(r[16] - 1 - r[1]) % 24, int(r[14])), {}).__setitem__(int(r[1]), float(v)) for r, v in zip(T, p)]; TS = {(int(np.float32(int(f'{t:%Y%m%d}'))), t.hour): t for t in SETS[part]}      # the table keeps the day in 32 bits, which rounds it; still one number a day
     NB, out = {}, []
     for (day, hr, c), P in M.items():
