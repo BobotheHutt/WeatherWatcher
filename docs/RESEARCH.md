@@ -4169,3 +4169,19 @@ The check asks, in boxes of 300 km, whether storms are where the motion takes th
 **The lower 48's cure (section 58, the motion measured on the map as drawn) does not carry over.** Each kept moment hidden and made again from its two neighbors, 8 moments of that day: mean error 0.234 with the motion as it is, 0.295 with the measured one [+0.049, +0.073], 0.240 without any; worse in 8 of 8, though the check would then have passed. Not built.
 **Instead the check asks that very question** (`follows`): the error of the moments between when moved along the motion, over the error when not. 22 moments (14 of the 4th and 18th, 8 of that day): 0.76 to 1.06; reversed 1.11 to 1.38; 2.5 times too fast 1.10 to 1.86. Limit 1.15, then 12 moments of the 11th and 26th, not looked at before: 0.76 to 0.99, reversed 1.18 to 1.34.
 **Over the limit the map is published all the same,** and after now its moments pass into each other in place, not moved: a little less smooth, never missing. Run whole both ways. In Hawaii one ordinary moment with a few tiny showers came to 1.30, so it is for Alaska alone; Hawaii, Puerto Rico and the lower 48 keep the storms' check.
+
+## 81. Hawaii and Puerto Rico without their maps (2026-12-27): the packed picture judged cell by cell
+
+The same day Hawaii was without its map for 85 minutes (07:15 UTC) and for 5 hours 49 minutes (10:00), Puerto Rico for 3 hours 40 minutes (14:25) and again from 19:03: 92 of 300 and 50 of 260 runs refused with "the picture is not the map it stands for" (`radarfield.against`: wet or dry, at half solid, may differ in 6% of the cells).
+Neither picture was wrong. Puerto Rico at 120 minutes: a wide field of a middling chance lies on the very line, and rounding turns 17% of it; how solid it is differs by 0.004. Hawaii now: showers of a few km, in their places, a little softer in the packed picture (13%).
+**For the areas the two are now compared over about 5 km** (`alike`), and a turn from wet to dry counts when how solid it is differs by more than 0.1. Limits 1.2 dBZ and 3%. Runs made again whole, `research/areas_checks/test.py` spoils them on purpose:
+
+| | Strength, dBZ | Wet or dry |
+|---|---|---|
+| 18 moments of Hawaii, Puerto Rico and Alaska, 9 of them refused before | 0.05 to 0.77 | 0 to 1.9% |
+| Moved 7 km | 0.8 to 3.7 | 5 to 44% |
+| 5 dBZ stronger | 1.6 to 4.0 | the same |
+| Half as solid | 2.0 to 4.1 | 37 to 83% |
+| Half of it missing | 1.6 to 3.0 | 14 to 44% |
+
+Every spoiled one fails, every true one passes. The lower 48 keeps the check cell by cell.

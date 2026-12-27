@@ -23,7 +23,7 @@ import radarmap as V, growth, hail
 W1, H1, LW, LH, YW, YH, MW, MH = V.W1, V.H1, 1592, 1040, 398, 260, 110, 72; SQ = 32      # SQ: the squares in which there can be weather (`wet`), pixels of 1 km
 KEPT = (6, 12, 21, 30, 45, 60, 75, 90, 102, 111, 120, 132, 150, 165, 180, 204, 228, 252, 279, 309, 339, 369)      # closer where the picture itself changes: just after now, and into the later field near 2 hours
 def use(w1, h1):                                              # another area (pipeline/region.py), as radarmap.use
-    global W1, H1, LW, LH, YW, YH, MW, MH, SQ
+    global W1, H1, LW, LH, YW, YH, MW, MH, SQ, AREA; AREA = True
     V.use(w1, h1); W1, H1, LW, LH, YW, YH, MW, MH, SQ = w1, h1, w1 // 2, h1 // 2, w1 // 16, h1 // 16, max(w1 // 58, 8), max(h1 // 58, 8), 16
 
 
@@ -31,6 +31,7 @@ LEV, NODES = np.arange(10, 75.01, .25), np.arange(10, 75.01, 2.5)
 STEPS, TILE = tuple(range(0, 121, 5)), 64
 Drawn = collections.namedtuple('Drawn', 'dbz solid low_dbz low_solid types storms'); RUN = None      # RUN: the run, seen by every process that draws
 LIMITS = {'dbz': 1.5, 'wet': .06, 'strong': (.8, 1.25), 'jump': 8, 'left': .6}         # the mean difference where drawn, the share of the wet area that is wet in one and dry in the other, the area of 40 dBZ against the map's; km the storms may be from where the motion takes them, and the share of them that must be left, from one time to the next (on five runs at most 3 km and at least 0.87)
+AREA, ALIKE = False, {'dbz': 1.2, 'wet': .03}               # an area beside the lower 48: how far its packed picture may be from the map as drawn, over about 5 km (alike); cell by cell, LIMITS refused good maps of Hawaii and Puerto Rico for hours on 2026-12-27 (RESEARCH 81)
 CARRIED = 1.15      # Alaska: how much further off the moments between may be when moved along the motion than when not (follows). Most of that map is an estimate, not radar: a few soft patches, and `jump` refused good maps for hours on 2026-12-27 (RESEARCH 80)
 DRY, POSSIBLE, WET, NONE = 0, 1, 2, 255
 code = lambda z: np.rint((np.clip(z, 10, 75) - 10) / 65 * 255).astype(np.uint8)
@@ -175,9 +176,16 @@ def places(P, covered, path, K):
     return A[:, :H1, :W1], {'tile': TILE, 'tiles_x': w, 'tiles_y': h, 'width': W1, 'height': H1, 'steps': [steps[0], 5, len(steps)], 'hail': 2}, o
 
 
+def alike(z, s, q, o, on, t):
+    """an area: the same over about 5 km, for a shower of a few km is a little softer in the packed picture, and a wide field of a middling chance lies on the very line between wet and dry; there a hair's breadth is no fault. A map 7 km out of place, 5 dBZ too strong, half as solid or half missing fails (RESEARCH 81)"""
+    g = lambda a: cv2.GaussianBlur(np.float32(a), (0, 0), 2); S, O = g(s), g(o); e = float(np.abs(g(np.maximum(z - 10, 0) * s) - g(np.maximum(q - 10, 0) * o))[on].mean()); w = float((((S > .5) != (O > .5)) & (np.abs(S - O) > .1))[on].mean())
+    print(f'  against the map drawn at {t} minutes, over 5 km: {e:.2f} dBZ, wet or dry differs {w:.3f}'); return e <= ALIKE['dbz'] and w <= ALIKE['wet']
+
+
 def against(z, s, K, t):                                      # the picture against the map as drawn -> False when outside LIMITS
     q = 10 + K.dbz.astype(np.float32) * 65 / 255; o = cv2.resize(K.solid, (W1, H1), interpolation=cv2.INTER_CUBIC); wet = o > 128; on = np.maximum(s * 255, o) > 76
     if on.sum() < 5000: return True
+    if AREA: return alike(z, s, q, o / np.float32(255), on, t)
     e = float(np.abs(z - q)[on].mean()); w = float(((s > .5) != wet)[on].mean()); a, b = int(((z >= 40) & (s > .5)).sum()), int(((q >= 40) & wet).sum()); print(f'  against the map drawn at {t} minutes: {e:.2f} dBZ, wet or dry differs {w:.3f}, 40 dBZ area {a / max(b, 1):.2f}')
     return e <= LIMITS['dbz'] and w <= LIMITS['wet'] and (b <= 3000 or LIMITS['strong'][0] <= a / b <= LIMITS['strong'][1])
 

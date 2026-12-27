@@ -8,7 +8,7 @@ first commit and `docs/AUDIT3.md` records where the redesign departed from it on
 Do not read every document first.
 
 **Alaska's map was gone for hours (2026-12-27; fixed, live by the owner's word).** A check made for the lower 48's storms refused its runs, and a map 30 minutes old is taken off the site, with all the area's precipitation. It now has a check of its own, and never goes without a map over it (RESEARCH 80, `radarfield.follows`).
-Hawaii (6 hours) and Puerto Rico (3 hours 40) were without theirs the same day by another check, `against`: open. A failing area does not fail the run, so nobody is told.
+Hawaii (6 hours) and Puerto Rico (3 hours 40) were without theirs the same day by another check, `against`: a fix (RESEARCH 81, `radarfield.alike`) is on the branch, not live, and waits for the owner's word. A failing area does not fail the run, so nobody is told.
 
 **Hawaii's days after today (2026-12-27; live by the owner's word).** The NBM's chance is far too low on the wet sides; refitted with how wet the place is (`worker/hawaii-wet.js`, made by `research/daychance/hawaii_map.py`), tested on new days, dry and wet places apart (RESEARCH 79).
 
