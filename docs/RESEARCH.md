@@ -4007,3 +4007,20 @@ the day's own stations on a scale that is a logarithm when large (asinh), then w
 **Built** (`pipeline/snowarea.py`; job `snowarea`): Alaska every 3 hours from the newest day with enough readings (in the evening UTC of the next day, so up to a day old); above the highest station the height of the ground no longer counts. The forecast maps of Alaska, Hawaii and Puerto Rico are the store's snowfall as the places' hours have it: 300 totals at 100
 places of Alaska, up to 21.9 in, no difference (`worker/snowareacheck.mjs`, before anything is written). Hawaii has the forecast alone: nothing measures its summits. **Clouds** of Alaska and Hawaii: `pipeline/satarea.py` (GOES-18; job `satarea`) and `cloudwide.area` (the store's cover, GFS beyond it); our own cloud forecast over water (`cloudmotion.ahead`) is not used there: not tested.
 Puerto Rico's cloud forecast on the map is now the store's, as in its words. The lower 48's Clouds and Snow layers: the same pixels before and after, and no file of an area loaded.
+
+## 73. The chance for the rest of today and tonight in Puerto Rico with our own hours in it (2026-12-27): passes
+
+`research/daychance/` (`get.py`, `score.py`). The site gave the NBM's chance of the period as it is, beside first hours that are ours (section 70), so the two could contradict: San Juan on 2026-12-26 said 90% for the rest of today over hours of 3 to 19%. The lower 48 has a fit for this since section 37; the areas had none. Our map was made again
+at 576 past moments (02, 08, 14 and 20 UTC and some minutes) and each hour's chance taken at 81 gauges and airports from the others only, by the published weights, which were fitted on other days than all of these. The NBM: the run the site had then, by the site's own rules. Truth: 0.01 in or more in any hour of the period.
+The fit: a logistic on the logits of the NBM's chance and of our hours together (1 less the product of their being dry), the share of the period they cover, and that share times the first; never under the highest hour, never over all hours together. Fitted on the 6th, 11th, 17th and 19th of 2025 and 2026 (95 days with data); two other forms tied with it there,
+so the lower 48's was taken. **Test, once, the 1st and 24th of 2025 and 2026 (48 days, not used before for rain in Puerto Rico).** Brier score, 95% intervals over days:
+
+| | The site | With our hours | At 50%, site / ours: POD, FAR, bias | Stated and fell, site | Ours |
+|---|---|---|---|---|---|
+| The rest of today | 0.184 | 0.143 [-0.056, -0.029] | 0.76, 0.46, 1.40 / 0.59, 0.28, 0.83 | 60 / 39, 80 / 59, 94 / 85 | 60 / 59, 80 / 76, 95 / 93 |
+| 6 hours or less of it | 0.122 | 0.074 [-0.070, -0.027] | 0.42, 0.74, 1.63 / 0.02, 0.33, 0.02 | 18 / 7, 39 / 14, 59 / 20, 78 / 37 | 17 / 24, 37 / 62 (few) |
+| 7 hours or more | 0.205 | 0.165 [-0.056, -0.025] | 0.79, 0.43, 1.38 / 0.64, 0.28, 0.89 | 60 / 42, 80 / 60 | 60 / 59, 80 / 76 |
+| Tonight | 0.159 | 0.129 [-0.041, -0.020] | 0.58, 0.48, 1.11 / 0.35, 0.25, 0.46 | 39 / 23, 60 / 38, 81 / 63 | 38 / 45, 59 / 68, 78 / 83 |
+
+What it costs: high chances are said less often, so fewer of the wet evenings have 50% or more; in the last 6 hours of a day hardly any. Tonight it was a little low on the test days. **Tomorrow** has none of our hours: refitting the NBM's chance there gains nothing (0.195 / 0.196 [-0.006, +0.006]), left as it is. FSS is not given, the truth being points.
+On 2026-12-27 00:58 UTC the rest of today stood over all its hours together at 20 of 25 places before and none after; Hawaii, Alaska and 188 places of the lower 48 the same to the last number. Built: `areaPeriod` and `RADAR_FIT.area` in `worker/timeline.js`, with a check that stops such a forecast. Not done: Hawaii (4 of 61 places) and Alaska (none), not tested.

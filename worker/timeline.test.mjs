@@ -2,7 +2,7 @@
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
 import { nearby, errorAt } from './now.js';
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -293,5 +293,13 @@ for (const f of process.argv.slice(2)) {
     const T = build({ fc: f, words: true, follows: true }, NOW); assert.deepEqual(T.checks, [], JSON.stringify(T.next)); assert.ok(T.next && !T.next.single); }
   let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let q = 0; q < 1500; q++) { let z = 0; const zs = Array.from({ length: 25 }, () => { if (rnd() < 0.3) z = rnd() < 0.4 ? 0 : 15 + 5 * Math.floor(rnd() * 9); return z; }); say((i) => [zs[i], zs[i] >= 40 && rnd() < 0.5]); }
+}
+// a day or night beside the lower 48 with our hours in it (RESEARCH 73): never over all its hours together, never under the highest; Hawaii and Alaska, which have no fit, as before
+{
+  const hs = (ours, late) => [...ours.map((pop) => ({ pop, popSrc: 'radar-ground' })), ...late.map((pop) => ({ pop, popSrc: 'nbm-1h' }))], R = { ground: true, area: 'puertorico' };
+  assert.equal(areaPeriod({ v: 90 }, hs([3, 3, 13, 19], []), R).v, 27); assert.ok(areaPeriod({ v: 90 }, hs([3, 3, 13, 19], []), R).v <= 38);      // San Juan, 2026-12-26: it said 90%
+  assert.equal(areaPeriod({ v: 90 }, hs([1, 1, 1], []), R).v, 3); assert.equal(areaPeriod({ v: 5 }, hs([10, 60], [40]), R).v, 60);
+  for (const [per, H, r] of [[{ v: 90 }, hs([], [40, 50]), R], [null, hs([5], []), R], [{ v: 90 }, hs([5], []), { ground: true, area: 'hawaii' }], [{ v: 90 }, hs([5], []), { ground: false }], [{ v: 90 }, hs([5], []), null]]) assert.equal(areaPeriod(per, H, r), null);
+  const T = build({ fc: fc(), words: true }, NOW); assert.deepEqual(T.checks, []); T.days[0].popSrc = 'area-period'; T.days[0].pop = 100; for (const h of T.hours) h.pop = Math.min(h.pop, 1); assert.ok(check(T).some((x) => x.includes('over all its hours together')));
 }
 console.log('timeline tests pass');

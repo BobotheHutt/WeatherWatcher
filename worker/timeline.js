@@ -413,7 +413,7 @@ export function build(src, now = Date.now()) {
     const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
     const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null);
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
-      summarize(x.hrs, day, day && x.k === todayK ? restOfToday(per, x.hrs, R) : per, src.words));
+      summarize(x.hrs, day, areaPeriod(per, x.hrs, R) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per), src.words));
     // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;
@@ -551,6 +551,8 @@ export const RADAR_FIT = {
   // the rest of today (t10.json.gz coef): intercept, logit(NBM day chance), logit(radar hours combined), now wet, rest of the issue's
   // hour wet, share of the window the radar hours cover, that share times logit(NBM day chance)
   day: [0.8391, 0.7997, 0.1919, 0.456, 0.4479, -2.5324, -0.2992],
+  // the same beside the lower 48, by area, for today and for tonight (RESEARCH 73): intercept, logit(NBM chance of the period), logit(our hours combined), the share of its hours that are ours, that share times logit(NBM chance)
+  area: { puertorico: [0.8112, 0.6933, 0.5465, -1.7756, -0.5276] },
 };
 const stepType = (s) => s.psnow == null ? null : s.pice != null && s.pice >= 0.5 ? { rain: 0, snow: 0, ice: 1 } : s.psnow >= 0.5 ? { rain: 0, snow: 1, ice: 0 } : { rain: 1, snow: 0, ice: 0 };
 export function radarPart(hours, R, now) {
@@ -610,7 +612,7 @@ export function radarPart(hours, R, now) {
     covered: s.covered, wet: s.wet, near: s.near != null && s.near >= 11, value: s.code ? (s.code - 1) / 20 : null, dbz: s.dbz, dbzNear: s.dbzNear,
     psnow: s.psnow, ...(s.hail ? { hail: true } : {}), ...(s.maybe != null ? { maybe: s.maybe } : {}),
     type: s.wet ? s.ty || stepType(s) : null, ...(s.qpf != null ? { qpf: s.qpf, snow: s.snow } : {}) })) };
-  return { ...info, ground: !!R.ground, out };
+  return { ...info, ground: !!R.ground, area: R.area || null, out };
 }
 // ---- precipitation now and in the next 90 minutes at the place (rule 1; these were the page's own reading of the radar until step 5) --------
 // now.precip: where the radar covers the place it decides: the step at 0 minutes wet at the place ({kind, lv, src: 'radar', end}) or not
@@ -668,6 +670,12 @@ function nowAndSoon(out, R, src, cur, now) {
     steps: steps.map((s) => ({ minutes: s.minutes, kind: s.kind, here: s.wet, near: s.near, ...(s.hail ? { hail: true } : {}), dbz: s.dbz, dbzNear: s.dbzNear })) };
 }
 
+// a day or night in an area beside the lower 48 that has some of our hours in it (RESEARCH 73): the NBM's chance of the period and our hours in one fit, never under its highest hour and never over all its hours together. null: the area has no fit, or the period none of our hours
+export function areaPeriod(per, hrs, R) {
+  const f = R && R.ground && RADAR_FIT.area[R.area], ours = f && per ? hrs.filter((h) => h.popSrc === 'radar-ground') : []; if (!ours.length) return null;
+  const share = ours.length / hrs.length, lb = lg(per.v / 100), comb = 1 - ours.reduce((q, h) => q * (1 - h.pop / 100), 1), top = Math.max(...hrs.map((h) => h.pop || 0)), all = Math.min(100, hrs.reduce((q, h) => q + (h.pop || 0), 0));
+  return { v: Math.max(top, Math.min(all, Math.round(100 * sig(f[0] + f[1] * lb + f[2] * lg(comb) + f[3] * share + f[4] * share * lb)))), src: 'area-period' };
+}
 // the rest of today (rule 4, RESEARCH 37): the fit of the NBM day chance (per, before the radar) and the radar hours; null without either
 export function restOfToday(per, hrs, R) {
   if (!R || !R.okst || !per) return per;
@@ -726,6 +734,8 @@ export function checkRadar(T) {
 // ---- the checks (10.4): a list of failures; an empty list means the timeline may be published ------------------------------------------
 export function check(T) {
   const bad = [], C = clock(T.tz), eps = 1e-6;
+  // a chance made with our hours is never over all of its hours together (an area beside the lower 48: areaPeriod)
+  const over = (x, hrs) => x.popSrc === 'area-period' && x.pop > Math.max(...hrs.map((h) => h.pop), Math.min(100, hrs.reduce((q, h) => q + h.pop, 0)));
   const fut = T.hours.filter((h) => !h.past);
   for (let i = 1; i < T.hours.length; i++) if (T.hours[i].t - T.hours[i - 1].t !== H1) bad.push(`hour step at ${new Date(T.hours[i].t).toISOString()}`);
   for (const h of T.hours) for (const k of ['temp', 'dpt', 'pop', 'qpf']) if (h[k] != null && !Number.isFinite(h[k])) bad.push(`${k} not a number at ${h.t}`);
@@ -735,6 +745,7 @@ export function check(T) {
     if (temps.some((v) => v > d.hi + eps)) bad.push(`${d.k}: an hour above the high`);
     if (temps.length && Math.abs(Math.max(...temps) - d.hi) > eps) bad.push(`${d.k}: the curve does not reach the high`);
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
+    if (over(d, hrs)) bad.push(`${d.k}: chance for the day ${d.pop} over all its hours together`);
     if (d.pop < mh) bad.push(`${d.k}: chance for the day ${d.pop} below the highest hourly chance ${mh}`);
     if (Math.abs(d.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`${d.k}: amount is not the sum of its hours`);
     if (T.words && d.lv !== level(d, 'day')) bad.push(`${d.k}: light or heavy is not that of its amount`);
@@ -755,6 +766,7 @@ export function check(T) {
     if (temps.some((v) => v < n.lo - eps)) bad.push(`night ${n.k}: an hour below the low`);
     if (temps.length && Math.abs(Math.min(...temps) - n.lo) > eps) bad.push(`night ${n.k}: the curve does not reach the low`);
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
+    if (over(n, hrs)) bad.push(`night ${n.k}: chance ${n.pop} over all its hours together`);
     if (n.pop < mh) bad.push(`night ${n.k}: chance ${n.pop} below the highest hourly chance ${mh}`);
     if (Math.abs(n.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`night ${n.k}: amount is not the sum of its hours`);
     if (T.words && n.lv !== level(n, 'day')) bad.push(`night ${n.k}: light or heavy is not that of its amount`);

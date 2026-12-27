@@ -23,7 +23,8 @@ def periods(d, g, part):
     T = np.load(f); a, b = sites(d, g); J = json.load(open(d + '/gauges.json'))['p']; O = checked(d, g); O.update({i: {h: float(v) for h, v in J[i].items() if v not in (None, '', 'M', 'None')} for i in a if i in J}); ids = sorted({**a, **b}); p = np.zeros(len(T))
     for k in range(5):
         for h in np.unique(T[:, 16]): q = (T[:, 1] == k) & (T[:, 16] == h); p[q] = G.ground(k, T[q, 3:14], int(h)) if q.any() else 0
-    M = {}; [M.setdefault((int(r[0]), int(r[16] - 1 - r[1]) % 24, int(r[14])), {}).__setitem__(int(r[1]), float(v)) for r, v in zip(T, p)]; TS = {(int(f'{t:%Y%m%d}'), t.hour): t for t in SETS[part]}; NB, out = {}, []
+    M = {}; [M.setdefault((int(r[0]), int(r[16] - 1 - r[1]) % 24, int(r[14])), {}).__setitem__(int(r[1]), float(v)) for r, v in zip(T, p)]; TS = {(int(np.float32(int(f'{t:%Y%m%d}'))), t.hour): t for t in SETS[part]}      # the table keeps the day in 32 bits, which rounds it; still one number a day
+    NB, out = {}, []
     for (day, hr, c), P in M.items():
         t = TS.get((day, hr)); i = ids[c]
         if t is None or len(P) < 5: continue
