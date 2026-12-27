@@ -4074,6 +4074,6 @@ From H+5 to H+6 20 points or more: 22% to 3%; hour to hour after that 3.7% to 0.
 | Day 2 | 0.238 | 0.171 [-0.085, -0.051] | 0.46, 0.08, 0.51 / 0.82, 0.21, 1.05 | 19 / 50, 39 / 73 | 18 / 25, 40 / 39, 61 / 60 |
 | Days 3 to 5 | 0.266 | 0.197 [-0.088, -0.050] | 0.41, 0.12, 0.47 / 0.82, 0.27, 1.13 | 19 / 50, 39 / 70 | 20 / 33, 40 / 44, 61 / 54 |
 
-**What it means for a visitor:** a chance in Alaska is then of any snow or rain, a few flakes too, all week, as it is now for the first 5 hours; the NBM's, and the lower 48's, is of 0.01 in or more. Something falls on 6 days of 10. Scored against 0.01 in it would be too high; that was not tested (the airports' gauges miss light snow).
+**What it means for a visitor** (decided by the owner, 2026-12-27; live)**:** a chance in Alaska is then of any snow or rain, a few flakes too, all week, as it is now for the first 5 hours; the NBM's, and the lower 48's, is of 0.01 in or more. Something falls on 6 days of 10. Scored against 0.01 in it would be too high; that was not tested (the airports' gauges miss light snow).
 Live data of 02:37 UTC: jumps after our last hour at 25 of 152 places before, 1 after; no day over all its hours; the mean chance of days 3 to 5 from about 20% to 47%. Where no type is given for a dry-looking day it reads "Small Chance of Precipitation". Everywhere else the same to the last number. Amounts are not changed.
 Built: `laterHours`, `areaPeriod`, `RADAR_FIT.later.ak` and `.days.ak` in `worker/timeline.js`. FSS is not given, the truth being points.
