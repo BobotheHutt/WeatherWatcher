@@ -408,15 +408,21 @@ export function build(src, now = Date.now()) {
   }
   for (const x of days) x.ext = x.hrs.filter(inHigh);
   const wetHere = src.store && src.store.area === 'hi' ? wetness(src.lat, src.lon) : null;
+  // the first day and night are what is left of them; the period's chance, as fin states it
+  const firstOf = (x, day) => x.k === todayK || (!day && x.k === C.day(now - 12 * H1)), chanceOf = (x, day) => { const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null); return areaPeriod(per, x.hrs, R, src.store && src.store.area, now, firstOf(x, day), wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per); };
+  // Hawaii and Puerto Rico: a day or night as likely as not to have 0.01 in or more has at least that, spread over its hours by their chance (none is drawn wet, or it would have it): the chance is ours, the amount the NBM's, and "rain likely" with no amount is a contradiction (2026-12-27). In Alaska a chance is of a few flakes too
+  if (src.store && ['hi', 'pr'].includes(src.store.area)) for (const [L, day] of [[days, true], [nights, false]]) for (const x of L) {
+    if (!x.hrs.length) continue; const c = chanceOf(x, day), sum = x.hrs.reduce((q, h) => q + (h.qpf || 0), 0), all = x.hrs.reduce((q, h) => q + (h.pop || 0), 0); if (!c || Math.max(c.v, ...x.hrs.map((h) => h.pop || 0)) < 50 || sum >= 0.01 || !all) continue;
+    for (const h of x.hrs) h.qpf = (h.qpf || 0) + (0.0100001 - sum) * (h.pop || 0) / all;
+  }
   const fin = (x, day) => {
     if (!x.hrs.length) x.hrs = x.ext;
     const temps = x.ext.map((h) => h.temp).filter((v) => v != null);
     const st = (day ? S.hi : S.lo).find((s) => s.k === x.k);
     // partial: the forecast ends inside it (the first day and night are what is left of them, and are not partial)
-    const span = day ? 24 : 12, first = x.k === todayK || (!day && x.k === C.day(now - 12 * H1));
-    const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null);
+    const span = day ? 24 : 12, first = firstOf(x, day);
     Object.assign(x, { t0: x.hrs[0].t, t1: x.hrs[x.hrs.length - 1].t + H1, today: x.k === todayK, n: x.hrs.length, partial: !first && x.hrs.length < span },
-      summarize(x.hrs, day, areaPeriod(per, x.hrs, R, src.store && src.store.area, now, first, wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per), src.words));
+      summarize(x.hrs, day, chanceOf(x, day), src.words));
     // no high once today's daytime period is over (as the NWS forecast drops "Today" in the evening); likewise no low
     if (day) { x.hi = temps.length ? Math.max(...temps) : null; x.hiStated = st ? st.v : null; } else { x.lo = temps.length ? Math.min(...temps) : null; x.loStated = st ? st.v : null; }
     delete x.hrs; delete x.ext; return x;

@@ -218,7 +218,7 @@ function fromTimeline(tl, alerts) {
       dayP: d.periods.find((p) => p.day && dayKey(p.a) === k && p.b > now), nightP: d.periods.find((p) => !p.day && dayKey(p.a) === k && hourOf(p.a) >= 12),
       snowy: hrs.some((h) => h.pop >= 30 && snowy(h)),
       name: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'short' }), long: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'long' }),
-      date: fmt(x.t0 + 12 * H1, { month: 'short', day: 'numeric' }) };
+      date: fmt(k === todayK ? now : x.t0 + 12 * H1, { month: 'short', day: 'numeric' }) };      // today begins at the hour in progress: 12 hours on is tomorrow from noon
   });
   return d;
 }

@@ -12,6 +12,8 @@ Hawaii (6 hours) and Puerto Rico (3 hours 40) were without theirs the same day b
 
 **The daily scoring (2026-12-27; live by the owner's word; RESEARCH 82).** It had not finished since 2026-12-25: the station reports are now fetched once a day of data (`pipeline/iem.py`). Alaska, Hawaii and Puerto Rico are in it (`worker/recordareas.mjs`, `pipeline/score_areas.py`): first hours 3 days after it goes live, first days and nights after 7, a verdict after 10 scored days.
 
+**The Week view's date of today (2026-12-27; live by the owner's word).** From noon it was tomorrow's, everywhere (12 hours after the hour in progress, `site/app.js`, since 2026-12-25 or before); now the date of the moment.
+
 **Hawaii's days after today (2026-12-27; live by the owner's word).** The NBM's chance is far too low on the wet sides; refitted with how wet the place is (`worker/hawaii-wet.js`, made by `research/daychance/hawaii_map.py`), tested on new days, dry and wet places apart (RESEARCH 79). **It uses the Rainfall Atlas of Hawai‘i, which is for non-commercial use with a prominent credit: before any ads, sponsors, donations or payments on the site, read section 79.**
 
 **Hawaii's hours after hour 5, its rest of today and tonight (2026-12-27; live by the owner's word).** As Puerto Rico's and Alaska's, tested (RESEARCH 78). Its days from tomorrow on are far too low on the wet sides, but one fit for all places made Honolulu, Kona and Kahului far too high: not built; it needs how often it rains at the place, and new test days.
