@@ -7,6 +7,8 @@ says what is live and what is left. The entries below are a history: where two d
 first commit and `docs/AUDIT3.md` records where the redesign departed from it on 2026-12-18 to 12-22 and what the owner changed back.
 Do not read every document first.
 
+**Hawaii's days after today (2026-12-27; on the branch, not live, waits for the owner's word).** The NBM's chance is far too low on the wet sides; refitted with how wet the place is (`worker/hawaii-wet.js`, made by `research/daychance/hawaii_map.py`), tested on new days, dry and wet places apart (RESEARCH 79).
+
 **Hawaii's hours after hour 5, its rest of today and tonight (2026-12-27; live by the owner's word).** As Puerto Rico's and Alaska's, tested (RESEARCH 78). Its days from tomorrow on are far too low on the wet sides, but one fit for all places made Honolulu, Kona and Kahului far too high: not built; it needs how often it rains at the place, and new test days.
 **An average can hide this: score by place, dry and wet apart, before shipping a fit** (`hawaii_days.py places`). In the same change, a slip in Puerto Rico's live fit: from 7 PM on it was used for tomorrow too, which had not been tested and came out too low; now today and tonight alone.
 

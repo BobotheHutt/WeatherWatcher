@@ -4133,3 +4133,30 @@ Kona 41 / 13 (13), Kahului 38 / 16 (12); Hilo 57 / 74 (26). The NBM's chance doe
 
 **What it costs:** tomorrow is a little worse in Hawaii, 0.2082 / 0.2123 [+0.0024, +0.0061]: single spikes among the old hours had lifted a chance that is too low anyway. The days after change by less than 0.001.
 Built: `RADAR_FIT.later.hi`, `RADAR_FIT.days.hi` (today and tonight alone), `areaPeriod` in `worker/timeline.js`. Live data of 09:39 UTC: jumps after our last hour at 2 of 62 places before (6 of 62 a few minutes earlier), none after; Alaska, Puerto Rico and 185 places of the lower 48 the same to the last number.
+
+## 79. Hawaii's days after today, with how wet the place is (2026-12-27): passes, dry places and wet ones apart
+
+`research/daychance/hawaii_place.py`, `hawaii_map.py`. Section 78's one fit for all places failed on the dry sides. Here the fit also has, for each place: how often a day there has 0.01 in or more, from the mean rainfall of a year (Rainfall Atlas of Hawaii, Giambelluca et al. 2013, 250 m; a line on its logarithm fitted to 167 gauges) and within 3 km of a gauge from what it has measured since 2024-11;
+and the NBM's usual (mean) chance there. Tried on the fitting days and left out: the month's rainfall, elevation, a wider reach of the gauges, day and night apart (each worth 0.0003 or less in Brier score, or nothing at a place without a gauge). Without the NBM's usual, Honolulu came out too high.
+Fitted on the days of section 78, its test included (143 days). **Test, once, the 4th and 20th of 2025 and 2026 (48 days, not used before in Hawaii; no gauge's count has them in it).** Each place twice: as one with a gauge, and with its own gauge left out. Brier score, 95% intervals over days:
+
+| | Fell | The site, said and score | With a gauge | Without one |
+|---|---|---|---|---|
+| Tomorrow | 46% | 29%, 0.216 | 47%, 0.159 [-0.071, -0.043] | 48%, 0.166 [-0.063, -0.036] |
+| Its night | 34% | 21%, 0.192 | 33%, 0.158 [-0.045, -0.023] | 34%, 0.163 [-0.040, -0.018] |
+| Days 2 to 5 | 49% | 21%, 0.286 | 49%, 0.184 [-0.122, -0.077] | 49%, 0.192 [-0.115, -0.069] |
+| Their nights | 35% | 18%, 0.222 | 35%, 0.175 [-0.061, -0.031] | 35%, 0.180 [-0.056, -0.026] |
+| Places with rain on under 15% of days | 12% | 13%, 0.0854 | 14%, 0.0856 [-0.0015, +0.0019] | 17%, 0.0917 [+0.0034, +0.0094] |
+| 15 to 30% | 21% | 14%, 0.145 | 23%, 0.138 [-0.013, -0.001] | 25%, 0.141 [-0.011, +0.004] |
+| 30 to 50% | 38% | 19%, 0.251 | 39%, 0.205 [-0.060, -0.031] | 39%, 0.213 [-0.051, -0.023] |
+| 50 to 70% | 59% | 26%, 0.338 | 56%, 0.218 [-0.150, -0.088] | 55%, 0.225 [-0.141, -0.081] |
+| Over 70% | 76% | 34%, 0.352 | 75%, 0.166 [-0.215, -0.153] | 75%, 0.170 [-0.211, -0.149] |
+| Honolulu | 16% | 20%, 0.1081 | 18%, 0.1080 | 24%, 0.1128 [+0.0001, +0.0093] |
+| Kona | 14% | 14%, 0.108 | 13%, 0.107 | 14%, 0.107 |
+| Kahului | 21% | 14%, 0.158 | 19%, 0.150 [-0.016, -0.000] | 18%, 0.150 |
+| Lihue | 62% | 31%, 0.319 | 53%, 0.224 | 43%, 0.251 |
+| Hilo | 72% | 33%, 0.319 | 70%, 0.160 | 72%, 0.160 |
+
+Stated and fell, the site: 18 / 42, 39 / 66, 59 / 78; with a gauge 19 / 20, 40 / 41, 60 / 59, 80 / 77. At 50%, POD, FAR, bias: 0.19, 0.19, 0.24 / 0.62, 0.29, 0.88. By place it is off by 28 points before, 6 with a gauge, 10 without. FSS is not given, the truth being points.
+**What it costs:** at the driest places (under 15% of days) with no gauge within a few km it says about 17% where 12% falls, a little worse than now. Days 6 and 7 use the same fit and were not tested. The NBM's usual is that of 2025 and 2026: a new version of the NBM needs it made again.
+Built: `worker/hawaii-wet.js` (one number for each 0.01 degree of land; against the gauges' own numbers 0.08 rms), `RADAR_FIT.days.hi.after`, `areaPeriod`. Off the map's land (Niihau has values; the sea none) as before. Live data of 18:11 UTC, 62 places, days 2 to 6: 6 to 9% before, 25 to 29% after; Hilo 6 to 29% before, 54 to 82% after; Puerto Rico and 190 places of the lower 48 the same to the last number.
