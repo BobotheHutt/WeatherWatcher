@@ -472,7 +472,8 @@ export function comingUp(T, hours, period) {
   const from = !S.wet ? t0 : t0 + (S.end ?? 95) * M, on = (h, p) => wetIn(h, from).length > 0 || (h.t >= from && !h.wet && h.pop >= p) || (h.t >= from && h.wet && h.pop >= p);
   const i = hours.findIndex((h) => on(h, 50)); if (i < 0) return period();
   const rest = hours.slice(i), e = rest.findIndex((h) => !on(h, 30)), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true, null, T.words), f = sp[0], l = sp[sp.length - 1], w = wetIn(l, from), five = (t) => Math.ceil(t / (5 * M)) * 5 * M;      // "about": to 5 minutes, never before the step
-  return { a: f.t >= from && f.pop >= 50 ? f.t : five(wetIn(f, from)[0].t), b: e < 0 ? null : w.length && l.pop < 30 && reach >= l.t + H1 ? five(w[w.length - 1].t + 5 * M) : l.t + H1,
+  const a = f.t >= from && f.pop >= 50 ? f.t : five(wetIn(f, from)[0].t);
+  return { a, b: e < 0 ? null : Math.max(a + 5 * M, w.length && l.pop < 30 && reach >= l.t + H1 ? five(w[w.length - 1].t + 5 * M) : l.t + H1),      // a lone step in an hour's last minutes starts, rounded, where the hour ends
     word: nameOf(x), qpf: x.qpf, snow: x.snow, pop: x.pop };
 }
 // the two displays against each other: "Coming up" may not give what is falling another end than the main sentence does, nor call precipitation falling where it is dry

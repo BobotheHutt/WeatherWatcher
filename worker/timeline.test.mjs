@@ -323,4 +323,13 @@ for (const f of process.argv.slice(2)) {
   assert.deepEqual(run('alaska', 20, 0, 0, 80)[0].slice(0, 6).map((h) => [h.qpf, h.snow]), Array(6).fill([0, 0])); const [b, Q] = run('hawaii', 20, 0, 0, 80); assert.equal(b[0].qpf, 0.01); assert.equal(b[0].snow, 0.1); assert.equal(Q.out.trace, undefined);
   const P = { 1: new Map(), 6: new Map([[0, 0.1]]), 12: new Map() }, q = [{ t: 0, pop: 5, temp: 12, thunder: 0, types: null }, { t: H1, pop: 5, temp: 50, thunder: 0, types: null }]; laterHours(q, 'ak', P); assert.deepEqual(q.map((h) => [h.types.snow, h.types.rain]), [[1, 0], [0, 1]]);
 }
+// one wet step alone, at every minute of the clock and every place in the 2 hours: "Coming up" never ends where it starts (K1YT, 2026-12-27: a step at 4:58, "from 5:00 to 5:00")
+{
+  for (let m = 0; m < 60; m++) for (let k = 1; k < 25; k++) {
+    const iss = T0 + m * 6e4 + 20e3, hours = Array.from({ length: 72 }, (_, i) => ({ t: T0 - H1 + i * H1, temp: 40, dpt: 35, wind: 5, gust: null, wdir: 180, sky: 50, pop: 10, thunder: 0, psrc: 1, src: 0, tcode: 1, wx: null, qpf: 0.01, snow: 0, popBlock: null }));
+    const T = build({ fc: { tz: 'America/Los_Angeles', grid: {}, periods: [] }, store: { version: 'x', area: 'conus', base: 'nbm', first: T0 - H1, end: T0 + 70 * H1, hours, hilo: [], windows: [] }, obs: null, words: true, follows: true, lat: 46, lon: -120,
+      radar: { issue: new Date(iss).toISOString(), steps: Array.from({ length: 25 }, (_, i) => ({ minutes: 5 * i, kind: i ? 'fcst' : 'obs', src: 'radar', code: i === k ? 21 : 1, near: i === k ? 21 : 1, dbz: i === k ? 20 : 0, dbzNear: 0, psnow: 0, pice: 0 })), hours: Array.from({ length: 5 }, (_, q) => ({ t: T0 + H1 + q * H1, fit: true, chance: 10, amt: null })) } }, iss + 12e4);
+    assert.deepEqual(T.checks, [], `${m} ${k}`); assert.ok(T.next.b >= T.next.a + 5 * 60e3 && T.next.a >= iss + 5 * k * 60e3 && T.next.a < iss + 5 * (k + 1) * 60e3, `${m} ${k}`);
+  }
+}
 console.log('timeline tests pass');
