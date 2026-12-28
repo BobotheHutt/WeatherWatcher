@@ -16,6 +16,7 @@ class Shelf:
             if not rng: return h.read()
             h.seek(int(rng[0])); return h.read() if rng[1] in ('', None) else h.read(int(rng[1]) - int(rng[0]) + 1)
     def http(s, url, rng=None):
+        if url.startswith(DATA + 'gather/'): return s.file(url[len(DATA) + 7:], rng)
         if url.startswith(NBM) and not url.startswith(NBM + '?'): return s.file('nbm/' + url[len(NBM):], rng)
         if url.startswith(NDFD + '?'):
             p = urllib.parse.parse_qs(url.split('?', 1)[1])['prefix'][0]; d = os.path.join(s.d, 'ndfd', p); K = sorted(p + f for f in os.listdir(d)) if os.path.isdir(d) else []
@@ -26,6 +27,18 @@ class Shelf:
             if r not in s.mos: s.mos[r] = json.loads(s.file(f'mos/{r}.json', None))['rows']
             return json.dumps({'data': [{'station': i, **dict(zip(COL, v))} for i in q['station'] for v in s.mos[r].get(i, [])]}).encode()
         return None
+
+
+DATA = 'https://data.weatherwatcher.net/'
+
+
+def mos(run, http):
+    """what the gatherer saved of a GFS MOS run -> (rows as Iowa gives them, the stations it asked for: those without rows have none), read with http (corrlib.http). Nothing saved, or not readable: ([], set()), and the job asks Iowa itself as it always did"""
+    try:
+        J = json.loads(http(f'{DATA}gather/mos/{run:%Y%m%d%H}.json', tries=2, timeout=30))
+        if J['run'][:13] != f'{run:%Y-%m-%dT%H}': raise ValueError(f"it is of {J['run']}")
+        R = [{'station': i, **dict(zip(COL, v))} for i, V in J['rows'].items() for v in V]; A = set(J['asked']); print(f'MOS of {run:%d %H} UTC: {len(J["rows"])} stations from our own storage', flush=True); return R, A
+    except Exception as e: print(f'::warning::MOS of {run:%d %H} UTC is not on our own storage ({type(e).__name__}: {str(e)[-100:]}); Iowa is asked', flush=True); return [], set()
 
 
 def use(folder, others=None):

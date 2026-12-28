@@ -38,11 +38,12 @@ Output in OUT_DIR, laid out as the keys in the R2 bucket (under corr/, so the bu
                                      the same for the highs and lows (*_hilo, 6 periods x stations, period starts in hilo_start)
 Nothing is written, and the exit code is 1, if the NBM or the official forecast is missing.
 """
-import sys, os, re, json, time, zlib, argparse, urllib.parse, datetime as dt
+import sys, os, re, json, time, itertools, zlib, argparse, urllib.parse, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, cv2, pygrib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
+import shelf
 
 TILE = 64
 SCALE = 10.0
@@ -57,6 +58,7 @@ KINDS = ('mx', 'mn')
 H0 = {'mx': 12, 'mn': 0}                   # periods: maximum 12 to 00 UTC, minimum 00 to 12 UTC
 IEM = 'https://mesonet.agron.iastate.edu/api/1/mos.json'
 MOS_COL = {'temp': 'tmp', 'dpt': 'dpt', 'wind': 'wsp'}
+MOS_MIN = 15                               # minutes for the MOS service, when the gatherer has not saved the run: 3 to 7 is usual
 WAIT_MIN = 40                              # wait for a late NBM file until T+40 min
 
 
@@ -155,21 +157,25 @@ def ndfd_hilo(T, slat, slon):
 
 
 def mos(model, run, ids, T):
-    """{var: array (leads, stations)} of one MOS run from the IEM service, six stations per request (its limit); NaN where missing"""
+    """{var: array (leads, stations)} of one MOS run: what the gatherer saved of it (pipeline/gather.py), and the stations it does not have from the IEM service, six per request (its limit); NaN where missing. The service is asked
+    for MOS_MIN minutes at most: on 2026-12-28 it was so slow that the job was cut off at 40, and there was no forecast at all. A station without MOS has no correction of its own"""
     out = {v: np.full((len(LEADS), len(ids)), np.nan, np.float32) for v in MOS_COL}
     nx = {}                                                # MOS maximum / minimum by valid time (00 UTC: maximum, 12 UTC: minimum)
     pos = {s: j for j, s in enumerate(ids)}
 
+    saved, known = shelf.mos(run, C.http); until = time.time() + MOS_MIN * 60; late = [0]
+
     def get(chunk):
+        if time.time() > until: late[0] += 1; return None
         q = '&'.join(f'station={s}' for s in chunk) + f'&model={model}&runtime={run:%Y-%m-%dT%H:%M}Z'
         try:
-            return json.loads(C.http(f'{IEM}?{q}', tries=3, timeout=60)).get('data', [])
+            return json.loads(C.http(f'{IEM}?{q}', tries=2, timeout=40)).get('data', [])
         except Exception as e:
             return [] if '404' in str(e) else None
-    chunks = [ids[a:a + 6] for a in range(0, len(ids), 6)]
+    ask = [i for i in ids if i not in known]; chunks = [ask[a:a + 6] for a in range(0, len(ask), 6)]
     bad = 0
     with ThreadPoolExecutor(3) as ex:
-        for rows in ex.map(get, chunks):
+        for rows in itertools.chain([saved], ex.map(get, chunks)):
             if rows is None:
                 bad += 1; continue
             for r in rows:
@@ -184,7 +190,7 @@ def mos(model, run, ids, T):
                         if x is not None and float(x) < 900:
                             out[v][LEADS.index(L), pos[r['station']]] = float(x)
     have = int(np.isfinite(out['temp']).any(0).sum())
-    log(model, 'MOS run', run, 'stations', have, 'of', len(ids), 'failed requests', bad)
+    log(model, 'MOS run', run, 'stations', have, 'of', len(ids), 'failed requests', bad, f'({late[0]} not asked: out of time)' if late[0] else '', 'asked of Iowa:', len(ask))
     return out, have, nx
 
 
