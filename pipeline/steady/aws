@@ -1,0 +1,16 @@
+#!/bin/bash
+# The storage's command line, with patience (put before the real one by .github/actions/pyenv). On 2026-12-28 at 21:36 our storage answered "internal error, please try again" to two uploads and the radar and Alaska jobs failed: the command itself gives up within seconds.
+# A read or a write that fails for a reason that passes is made again after 2, 4, 8, 15, 15 ... seconds, until $STEADY_S (75) seconds after the first such answer: one clock for all the calls of a job, set back when one gets through.
+# Said at once, as before: anything else (not there, a condition not met, no right to it). Deletions are never repeated: they come by the dozen and the next run makes them. What it prints comes only from the try that counts, so what reads it never sees half an answer.
+real=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -vxF "$(cd "$(dirname "$0")" && pwd)" | paste -sd:) command -v aws)
+case "$1 $2" in 's3 cp'|'s3 sync'|'s3 ls'|'s3api get-object'|'s3api put-object'|'s3api head-object') ;; *) exec "$real" "$@";; esac
+passes='InternalError|INTERNAL_ERROR|Internal ?Server ?Error|internal server error|ServiceUnavailable|Service Unavailable|SlowDown|SLOW_DOWN|TooManyRequests|RequestTimeout|\((500|502|503|504|429)\)|[Tt]imed? ?out|TIMEOUT|Connection (was closed|reset|refused|aborted)|SOCKET|Could not connect|EndpointConnectionError|connect timeout|Broken pipe|IncompleteRead'
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; clock="${RUNNER_TEMP:-/tmp}/steady_clock"; w=2; n=1
+while :; do
+  "$real" "$@" > "$t/out" 2> "$t/err"; code=$?
+  if [ $code = 0 ] || ! grep -qE "$passes" "$t/err"; then [ $code = 0 ] && [ $n -gt 1 ] && { rm -f "$clock"; echo "::notice::storage: went through at try $n: aws $1 $2" >&2; }; break; fi
+  now=$(date +%s); [ -s "$clock" ] || echo "$now" > "$clock"; since=$(cat "$clock" 2> /dev/null || echo "$now")
+  if [ $((now + w - since)) -gt "${STEADY_S:-75}" ]; then echo "::warning::storage: given up after $n tries: aws $1 $2" >&2; break; fi
+  sleep $w; n=$((n + 1)); w=$((w < 8 ? w * 2 : 15))
+done
+cat "$t/err" >&2; cat "$t/out"; exit $code
