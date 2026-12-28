@@ -45,7 +45,7 @@ jobs:
         if: steps.new.outputs.id != ''
         run: |
           aws configure set default.s3.max_concurrent_requests 24
-          aws s3 cp --endpoint-url "$R2" s3://ww-data/gather "$RUNNER_TEMP/shelf/gather" --recursive --exclude 'rejected/*' --exclude 'list/*' --only-show-errors ${{ matrix.what == 'days' && '--exclude "*.ak.*" --exclude "*.hi.*" --exclude "*.pr.*"' || '' }}
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/gather "$RUNNER_TEMP/shelf/gather" --recursive --exclude 'rejected/*' --exclude 'list/*' --only-show-errors ${{ matrix.what == 'days' && '--exclude "*.ak.*" --exclude "*.hi.*" --exclude "*.pr.*"' || '' }} || echo "some files were deleted while they were copied: old ones; a piece that is missing shows in the comparison"
           du -sh "$RUNNER_TEMP/shelf"; df -h "$RUNNER_TEMP" | tail -1
       - name: Make it again and compare
         if: steps.new.outputs.id != ''

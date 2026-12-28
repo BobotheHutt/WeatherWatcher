@@ -74,7 +74,7 @@ assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 20)), ['nowcast.yml', 'gat
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 21, 20)), ['nowcast.yml', 'gather.yml', 'days13.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 9, 25)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 20)), ['nowcast.yml', 'gather.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 50)), ['nowcast.yml', 'gather.yml', 'gathercheck.yml']); assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 7, 50)), ['nowcast.yml', 'gather.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 7, 45)), ['nowcast.yml', 'gathercheck.yml']); assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 45)), ['nowcast.yml']);
 const n0 = jobs().length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, wait);
 await Promise.all(waits); assert.deepEqual(jobs().slice(n0).map((c) => /workflows\/(\w+)\.yml\/dispatches$/.exec(c.url)[1]), ['nowcast', 'hourly', 'gather']);
 

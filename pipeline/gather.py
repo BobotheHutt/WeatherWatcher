@@ -129,7 +129,7 @@ def airports(R):
     R.shelf.put(G + 'airports/latest.csv', t.encode()); return {'newest': new, 'got': 1, 'source': 'aviationweather.gov', 'note': f'{len(L)} airports'}
 
 
-NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com/'; EL = {'temp': 'E', 'td': 'F', 'wx': 'J', 'maxt': 'G', 'mint': 'H', 'wspd': 'C'}; KINDS = {'U': ('98', '97'), 'R': ('98', '97'), 'S': ('98', '97'), 'A': ('88', '98', '97')}; KEEP = {'98': 8, '88': 8, '97': 2}      # as store.py DOMAINS and days13.py NDFD_FILES
+NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com/'; EL = {'temp': 'E', 'td': 'F', 'wx': 'J', 'maxt': 'G', 'mint': 'H', 'wspd': 'C'}; KINDS = {'U': ('98', '97'), 'R': ('98', '97'), 'S': ('98', '97'), 'A': ('88', '98', '97')}; GONE = 9      # the kinds as in store.py DOMAINS and days13.py NDFD_FILES; hours a file is kept
 NAME = re.compile(r'Y([A-Z])([URSA])Z(\d\d)_KWBN_(\d{12})$')
 
 
@@ -169,7 +169,8 @@ def official(R):
                 if why: R.reject('official', key.split('/')[-1], b, why); trouble = why; continue
                 have.setdefault(q, {})[t] = G + 'ndfd/' + key; got += 1
             D.shutdown(); R.shelf.up(tmp)
-    R.shelf.rm([k for (el, a, kd), H in have.items() for t, k in sorted(H.items())[:-KEEP[kd]]])
+    # by age, well after anything could still be reading it (2026-12-28: a copy of the shelf was being made while files of it were deleted), and never the last three of a kind
+    R.shelf.rm([k for H in have.values() for t, k in sorted(H.items())[:-3] if now - t > dt.timedelta(hours=GONE)])
     need = [(e, a, '98') for e in EL for a in 'URS'] + [(e, 'A', None) for e in EL]; new = lambda e, a, k: max([t for (q, b, c), H in have.items() if (q, b) == (e, a) and (c == k or k is None and c != '97') for t in H], default=None); T = {q: new(*q) for q in need}; miss = [f'{e} {a}' for (e, a, k), t in T.items() if t is None]
     if miss and trouble: raise RuntimeError(f'{trouble}; not there: {", ".join(miss)}')
     n = min((t for t in T.values() if t), default=None); return {'newest': n, 'got': got, 'source': 'Amazon', 'note': f'{sum(map(len, have.values()))} files kept' + (f'; {trouble}' if trouble else '') + (f'; not there: {", ".join(miss)}' if miss else '')}
