@@ -59,6 +59,7 @@ class Shelf:
             os.remove(os.path.join(s.d, k)) if s.d else s.aws('s3', 'rm', BUCKET + k, '--only-show-errors', ok=False)
 
 
+SLOW = [0]                                                    # how often somebody asked us to slow down
 def http(urls, rng=None, tries=3, timeout=30):
     """the bytes from the first of urls that has them -> (bytes, its host). 404 everywhere: NotOut"""
     urls = [urls] if isinstance(urls, str) else urls; e = None; gone = 0
@@ -70,6 +71,7 @@ def http(urls, rng=None, tries=3, timeout=30):
                 if n and int(n) != len(b): raise OSError(f'{len(b)} of {n} bytes')
                 return b, u.split('/')[2]
             except urllib.error.HTTPError as x:
+                if x.code == 429: SLOW[0] += 1
                 if x.code == 404: gone += 1
                 else: e = x
             except Exception as x: e = x
@@ -302,11 +304,13 @@ def stations(R, minutes=6, runs=None, ids=None):
             with lock:
                 bad[0] = 0; j['asked'] += c; got += len(c)
                 for x in D: j['rows'].setdefault(x['station'], []).append([x['ftime_utc'][:16], *(n(x.get(k)) for k in ('tmp', 'dpt', 'wsp', 'n_x'))])
+        n429 = SLOW[0]
         with cf.ThreadPoolExecutor(3) as ex: list(ex.map(one, C))
+        log(f'stations: {got} asked, told to slow down {SLOW[0] - n429} times')
         T = [v[1] for V in j['rows'].values() for v in V if v[1] is not None]
         if T and sum(-80 <= t <= 135 for t in T) < .995 * len(T): R.reject('stations', f'{q:%Y%m%d%H}.json', json.dumps(j).encode(), f'temperatures from {min(T)} to {max(T)} F'); raise Bad('temperatures that cannot be')
         if j['rows']: R.shelf.put(key(q), json.dumps(j, separators=(',', ':')).encode()); J[q] = j; H[key(q)] = 1
-        if whole(j): break
+        break                                                 # it is out: an older one is not asked for, and what is missing comes with the next runs of the gatherer
     W = [q for q in J if whole(J[q])] + [dt.datetime.strptime(k[-15:-5], '%Y%m%d%H') for k in H if dt.datetime.strptime(k[-15:-5], '%Y%m%d%H') not in J and dt.datetime.strptime(k[-15:-5], '%Y%m%d%H') < min(J)]; K = sorted(H)
     R.shelf.rm(K[:-4]); return {'newest': max(W, default=None), 'got': got, 'source': 'Iowa', 'note': ', '.join(f'run of {q:%H} UTC: ' + (f"{len(j['rows'])} of {len(ids)} stations" if j else 'not out yet') for q, j in J.items()) + (f'; {trouble}' if trouble else ''), **({'trouble': trouble} if trouble and not got else {})}
 
@@ -318,7 +322,7 @@ def main():
                    ('hrrr', 'Fast model (HRRR)', 3, lambda: newest_run(1, 6, lambda r: three('noaa-hrrr-bdp-pds', 'high-resolution-rapid-refresh', 'hrrr', f'hrrr.{r:%Y%m%d}/conus/hrrr.t{r:%H}z.wrfsfcf06.grib2.idx')), 'direct'), ('hrrr_ak', 'Fast model, Alaska', 7, lambda: newest_run(3, 12, lambda r: three('noaa-hrrr-bdp-pds', 'high-resolution-rapid-refresh', 'hrrr', f'hrrr.{r:%Y%m%d}/alaska/hrrr.t{r:%H}z.wrfsfcf06.ak.grib2.idx')), 'direct'),
                    ('gfs', 'Global model (GFS)', 12, lambda: newest_run(6, 18, lambda r: three('noaa-gfs-bdp-pds', 'global-forecast-system', 'gfs', f'gfs.{r:%Y%m%d}/{r:%H}/atmos/gfs.t{r:%H}z.pgrb2.0p25.f060.idx')), 'direct'),
                    ('depth', 'Snow on the ground', 54, lambda: own('depth'), 'own'), ('past', 'Past snowfall', 40, lambda: own('past'), 'own'), ('gauges_hi', 'Rain gauges, Hawaii', 3, lambda: own('hawaii'), 'own'), ('gauges_pr', 'Rain gauges, Puerto Rico', 3, lambda: own('puertorico'), 'own')],
-         'slow': [('stations', "Iowa's station statistics", 13, lambda: stations(R), 'saved'), ('model', 'Main weather model (NBM)', 11, lambda: model(R), 'saved')]}[a.kind]
+         'slow': [('model', 'Main weather model (NBM)', 11, lambda: model(R), 'saved'), ('stations', "Iowa's station statistics", 13, lambda: stations(R), 'saved')]}[a.kind]
     for k, t, lim, f, kd in I:
         if not only or k in only: R.do(k, t, lim, f, kd)
     R.write(); log(f'{a.kind}: {time.time() - R.t0:.0f} s, {R.shelf.n / 1e6:.0f} MB saved, late: {[k for k, v in R.items.items() if v["late"]] or "none"}')

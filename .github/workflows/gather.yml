@@ -40,3 +40,8 @@ jobs:
           aws configure set default.s3.max_concurrent_requests 24
           aws configure set default.s3.multipart_threshold 128MB
           python pipeline/gather.py ${{ matrix.part }} --minutes 11
+      - name: How fast our own storage gives a model run back (rehearsal only)
+        if: github.event_name == 'push' && matrix.part == 'slow'
+        run: |
+          k=$(aws s3 ls --endpoint-url "$R2" s3://ww-data/gather/nbm/ --recursive | grep -oE 'blend\.[0-9]{8}/[0-9]{2}' | sort | uniq -c | awk '$1 > 700 {print $2}' | tail -1)
+          t=$(date +%s); aws s3 cp --endpoint-url "$R2" "s3://ww-data/gather/nbm/$k" "$RUNNER_TEMP/m" --recursive --only-show-errors; echo "the whole run $k, $(du -sm "$RUNNER_TEMP/m" | cut -f1) MB, in $(( $(date +%s) - t )) s"
