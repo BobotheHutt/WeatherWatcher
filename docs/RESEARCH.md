@@ -4212,3 +4212,23 @@ The ratio held to 1 has a mean error 1 to 3% smaller by saying less than falls. 
 | held to 1 | 0.58 | 0.0549 [-0.0015, -0.0002] | 0.38, 0.31, 0.24 |
 
 The site's is 20 to 25% nearer than the NBM's and finds the wet hours better at every amount; in all it says less than falls, most of it from showers under a chance of 30%. **Nothing changed.**
+
+## 84. Every failed job since 2026-12-04, and the rule since (2026-12-28)
+
+The owner: "a failure is a bad design on our part. simple as that." All 92 runs that failed or were stopped, and the jobs that failed inside 1,624 runs shown as successful (292 of them: `continue-on-error`), by cause:
+
+| Cause | How often, last | Now |
+|---|---|---|
+| A check refused a good map ("storms jump", "not the map it stands for") | main map 82, Alaska 61, Hawaii 92, Puerto Rico 56; last 2026-12-28 02:43 | the motion never holds a map back (below); cell by cell limits have a second opinion over 5 km (section 81) for every map |
+| NOAA's files late or not answering | about 25; 12-24 | `pipeline/outside.py`: nothing written, a warning, the job ends well, the next run tries again |
+| The archive in Iowa slow or refusing | 7; 12-27 | sections 82; `outer.py` asks at its pace, 8 minutes at most |
+| A download from GitHub that hung | 5; 12-27 | given up after 15 s (`GIT_HTTP_LOW_SPEED_*`; tried on a server that takes a connection and says nothing: 15.0 s), and tried again |
+| GitHub Pages did not take a deploy | 6; 12-12 | asked once more after a minute |
+| The storage (R2): an upload, a copy of over 8 MB | 2; 12-28 | 5 tries; `--copy-props none`, for R2 has no tags |
+| The snow maps cut off at 6 minutes | 3; 12-24 | 12 minutes |
+| Faults of the code of that day (a missing module, a missing file, the retraining reading the scoring's files, checks since replaced) | the rest | each mended then |
+
+**The main map** was held back as Alaska's (section 80): the check took the middle of three or four boxes. Tonight's refused runs (10 looked at, 8 to 52 km "off"): moved along the motion the moments between are 0.36 to 0.40 times as far off as not moved, with the motion reversed 1.6, 2.5 times too fast 1.3. So `follows` now judges every map, and one over 1.15 goes out all the same, not moved after now.
+A refused run (01:04 UTC, "16 km") made whole: published, 0.4 to 0.6 dBZ from the map as drawn. Hawaii's moment of 1.30 (section 80) goes out too. Refused still: storms that vanish from one moment to the next, and a packed picture wrong over 5 km.
+
+**The rule:** a job fails for our own faults alone. Tried on nine jobs with everything outside answering 404, 503 and nothing at all: all end well and write nothing; with a fault of our own put in, all fail. What stays old is told by the alarm, which looks at the data.

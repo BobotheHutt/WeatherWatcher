@@ -28,6 +28,7 @@ import concurrent.futures as cf
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import present as P
+import outside
 
 HOURS = 10
 TILE = 64
@@ -60,7 +61,8 @@ def url_of(run, fh):
 def complete(run, fhs):
     try:
         return all(all(k in ranges(url_of(run, fh), WANT) for k in WANT) for fh in fhs)
-    except Exception:
+    except Exception as e:
+        if outside.ours(e): raise
         return False
 
 
@@ -150,12 +152,12 @@ def main():
         log('the model file has no snow_h or ice model; nothing written'); return 1
     run, fhs = pick_run(T, T + dt.timedelta(minutes=WAIT_MIN))
     if run is None:
-        log('no complete HRRR run (T-1h or T-2h); nothing written'); return 1
+        raise outside.Late('no complete HRRR run (T-1h or T-2h)')
     log('HRRR run', f'{run:%Y-%m-%d %H}Z', 'forecast hours', fhs)
     now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     rep = P.station_reports(min(now, T + dt.timedelta(minutes=55)), M['stations'])
     if rep is None:
-        log('no station reports; nothing written'); return 1
+        raise outside.Late('no station reports')
     base = P.neighbor_fields(rep)
     LO, LA = np.meshgrid(P.LON, P.LAT)
     base['lon'] = LO.astype(np.float32); base['lat'] = LA.astype(np.float32)
@@ -184,4 +186,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(outside.run(main))

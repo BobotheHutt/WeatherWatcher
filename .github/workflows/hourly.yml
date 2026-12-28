@@ -25,6 +25,11 @@ env:
   AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: auto
   R2: ${{ secrets.R2_ENDPOINT }}
+  # a download from GitHub that hangs is given up after 15 s, and the checkout tries again on a new connection (docs/RESEARCH.md 84)
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '15'
+  AWS_RETRY_MODE: standard      # storage that does not answer is asked again
+  AWS_MAX_ATTEMPTS: '8'
 
 jobs:
   hourly:
@@ -57,6 +62,7 @@ jobs:
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
+          if [ ! -f "$RUNNER_TEMP/out/corr/latest.json" ]; then echo "nothing new in this run; the last stays"; exit 0; fi
           cd "$RUNNER_TEMP/out"
           for f in $(find corr archive -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
@@ -99,6 +105,7 @@ jobs:
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
+          if [ ! -f "$RUNNER_TEMP/out/type/latest.json" ]; then echo "nothing new in this run; the last stays"; exit 0; fi
           cd "$RUNNER_TEMP/out"
           for f in $(find type -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
@@ -141,6 +148,7 @@ jobs:
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
+          if [ ! -f "$RUNNER_TEMP/out/nbm1h/latest.json" ]; then echo "nothing new in this run; the last stays"; exit 0; fi
           cd "$RUNNER_TEMP/out"
           for f in $(find nbm1h -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"

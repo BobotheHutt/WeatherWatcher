@@ -15,6 +15,7 @@ def get(url, tries=9):
         try: b = urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=120).read(); LAST[0] = time.time(); return b.decode()
         except Exception as e:
             LAST[0] = time.time()
+            if isinstance(e, (NameError, AttributeError, TypeError, KeyError)): raise      # a fault of our own
             if k == tries - 1 or isinstance(e, urllib.error.HTTPError) and e.code in (400, 404, 422): raise RuntimeError(f'station reports: {e}')
             time.sleep(min(3 * 2 ** k, 45))                   # asked to slow down (429), busy (503), or no answer
 

@@ -4,6 +4,7 @@ airports report now, and the radars, now and to 6 hours (alaska.json, the model 
 import concurrent.futures as cf, csv, datetime as dt, json, os, re, sys, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, region as G, metars
+import outside
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
 M = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'alaska.json'))); LEAD = (0, 1, 2, 3, 4, 6); RX, SN, RA, FZ = (re.compile(x) for x in ('RA|DZ|SN|SG|PL|IC|GS|GR|UP|SH', 'SN|SG|GS|IC', 'RA|DZ', 'FZRA|FZDZ|PL')); LAST = M['last']      # LAST: minutes after a report, how often it still falls there
 BAND = (53., 57., 61., 65., 69.)                              # latitudes at which a distance is turned into pixels; rows between are blended
@@ -19,7 +20,6 @@ def chance(L, X):                                             # the model tested
 
 
 class Alaska(G.Area):
-    still = None                                              # whether the picture is not moved after now: radarfield.follows tells, with the run
     def covered(s): return np.ones((V.H1, V.W1), bool)        # the estimate is everywhere, not only where the radars reach
     def model_(s, A):
         import pygrib, pyproj; g, t = s.grid, s.t0; back = lambda m: t - dt.timedelta(minutes=m)
@@ -35,7 +35,7 @@ class Alaska(G.Area):
         r0 = back(65 if s.past else 40).replace(minute=0, second=0, microsecond=0); r0 = r0.replace(hour=r0.hour // 3 * 3); n0 = back(72 if s.past else 40).replace(minute=0, second=0, microsecond=0)
         with cf.ThreadPoolExecutor(8) as ex:
             H = next((r for r in (r0 - dt.timedelta(hours=3 * k) for k in range(5)) if all(ex.map(lambda w: G.ok(hu(r, w) + '.idx'), W[:7]))), None); N = next((r for r in (min(n0, h - dt.timedelta(hours=1)) - dt.timedelta(hours=k) for k in range(8)) if all(ex.map(lambda w: G.ok(nu(r, w) + '.idx'), W[:7]))), None)
-            if H is None or N is None: raise RuntimeError('no model run')
+            if H is None or N is None: raise G.outside.Late('no model run')
             J = [(n, L) for L in LEAD for n in ('PRATE:surface', 'CSNOW:surface', 'CRAIN:surface', 'TMP:2 m above ground')]; idx = dict(zip(W, ex.map(lambda w: G.http(hu(H, w) + '.idx').decode().splitlines(), W[:7])))
             B = dict(zip(J, ex.map(lambda j: G.message(G.http, hu(H, W[j[1]]), f':{j[0]}:{int((W[j[1]] - H).total_seconds() // 3600)} hour fcst', idx[W[j[1]]]), J))); w_ = lambda L: W[max(L, 1)]; C = dict(zip(LEAD, ex.map(lambda L: G.message(G.http, nu(N, w_(L)), rf':APCP:surface:{int((w_(L) - N).total_seconds() // 3600) - 1}-{int((w_(L) - N).total_seconds() // 3600)} hour acc fcst:prob >0.254'), LEAD)))
         s.X, s.sn, s.tc, s.rate = {}, {}, {}, {}

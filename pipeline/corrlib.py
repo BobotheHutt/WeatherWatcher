@@ -16,6 +16,7 @@ cannot learn a bias tied to a station's location and is valid between stations.
 """
 import time, json, urllib.request, urllib.error
 import numpy as np, pygrib
+import outside
 from scipy.spatial import cKDTree
 
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
@@ -38,6 +39,7 @@ def http(url, rng=None, tries=6, timeout=180):
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
             return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
         except Exception as e:
+            if outside.ours(e): raise
             if k == tries - 1 or (isinstance(e, urllib.error.HTTPError) and e.code == 404):     # a missing file is reported at once
                 raise RuntimeError(f'{url[:100]}: {e}')
             time.sleep(2 * (k + 1))
@@ -148,7 +150,8 @@ def fetch_obs(stations, T, max_min=15):
              f'&date={(T + dt.timedelta(minutes=max_min)):%Y-%m-%dT%H:%M:00Z}&hours=1&format=json')
         try:
             reps = json.loads(http(q))
-        except Exception as e:                     # one failed request costs its 60 stations, not the hour (the caller checks the count)
+        except Exception as e:                     # not a fault of our own; one failed request costs its 60 stations, not the hour (the caller checks the count)
+            if outside.ours(e): raise
             print('observations: request failed,', str(e)[-80:], flush=True)
             continue
         for r in reps:

@@ -23,6 +23,11 @@ env:
   AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: auto
   R2: ${{ secrets.R2_ENDPOINT }}
+  # a download from GitHub that hangs is given up after 15 s, and the checkout tries again on a new connection (docs/RESEARCH.md 84)
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '15'
+  AWS_RETRY_MODE: standard      # storage that does not answer is asked again
+  AWS_MAX_ATTEMPTS: '8'
 
 jobs:
   places:

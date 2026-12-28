@@ -17,6 +17,7 @@ import argparse, concurrent.futures as cf, datetime as dt, gzip, json, os, re, s
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, radarfield as F, gauges, hail
+import outside
 
 # Puerto Rico, Mona, Vieques, Culebra, St. Thomas and St. John, St. Croix (longitude, latitude; a little wider than they are): near them the forecast is whole, and from there it thins out to where the NBM ends (Grid.within)
 ISLANDS = [[(-67.30, 18.38), (-67.17, 18.53), (-66.0, 18.52), (-65.55, 18.42), (-65.57, 18.20), (-65.80, 17.96), (-66.2, 17.89), (-67.22, 17.90), (-67.24, 18.12)], [(-67.97, 18.13), (-67.83, 18.13), (-67.83, 18.02), (-67.97, 18.02)], [(-65.60, 18.17), (-65.25, 18.17), (-65.25, 18.05), (-65.60, 18.05)], [(-65.40, 18.38), (-65.20, 18.38), (-65.20, 18.26), (-65.40, 18.26)], [(-65.10, 18.42), (-64.65, 18.39), (-64.65, 18.28), (-65.10, 18.28)], [(-64.92, 17.80), (-64.55, 17.80), (-64.42, 17.77), (-64.55, 17.68), (-64.92, 17.66)]]
@@ -90,7 +91,7 @@ def station_errors(A, area, met, sites, t0, out, base, same={}):
     import pygrib, pyproj; fit = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), area + '_now.json'))); g0 = t0.replace(minute=0, second=0, microsecond=0); H = [g0 + dt.timedelta(hours=k) for k in range(-1, 2)]; get = lambda q, h: f'{NBM}/blend.{q:%Y%m%d}/{q:%H}/core/blend.t{q:%H}z.core.f{int((h - q).total_seconds() // 3600):03d}.{A["nbm"]}.grib2'
     with cf.ThreadPoolExecutor(8) as ex:
         q = next((q for q in (g0 - dt.timedelta(hours=k) for k in range(2, 8)) if all(ex.map(lambda h: ok(get(q, h) + '.idx'), H))), None)
-        if q is None: raise RuntimeError('no NBM run for now')
+        if q is None: raise outside.Late('no NBM run for now')
         B = list(ex.map(lambda a: message(http, get(q, a[0]), a[1].format(int((a[0] - q).total_seconds() // 3600))), [(h, rx) for h in H for rx in (r':TMP:2 m above ground:{} hour fcst:$', r':DPT:2 m above ground:{} hour fcst:$', r':WIND:10 m above ground:{} hour fcst:$')]))
     ids = sorted(i for i in met if i in sites and 0 <= gauges.minute(t0) + 5 - met[i][0] <= 95 and not (i in same and met[i][0] - same[i][1] >= gauges.STUCK)); first = gauges.minute(H[0]); P = np.array([sites[i][:2] for i in ids], float); V_ = []      # not a sensor on one reading for 18 hours: it is stuck
     for k, b in enumerate(B):
@@ -109,7 +110,7 @@ class Area(V.Run):
     def __init__(s, A, at=None, models=True, rain=None):                  # models: False, the radar's part alone (research/hawaii/accuracy.py)
         s.G, s.grid, s.every = None, Grid(A), A.get('arrows', (.48, .48)); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
         now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); Z, FL = [{dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for d in {now.date(), (now - dt.timedelta(minutes=80)).date()} for k in re.findall(r'<Key>([^<]+)</Key>', http(f'{MRMS}?list-type=2&max-keys=1000&prefix={A["mrms"]}/{p}/{d:%Y%m%d}/').decode())} for p in ('MergedReflectivityQCComposite_00.50', 'PrecipFlag_00.00')]
-        s.t0 = max(t for t in Z if t <= now); mins = lambda t: (t - s.t0).total_seconds() / 60; use = [t for t in sorted(Z) if -66 <= mins(t) <= 0][::-1][::2][::-1]; assert (now - s.t0).total_seconds() < 1800 and len(use) >= 8, 'no radar'
+        s.fresh(any(t <= now for t in Z)); s.t0 = max(t for t in Z if t <= now); mins = lambda t: (t - s.t0).total_seconds() / 60; use = [t for t in sorted(Z) if -66 <= mins(t) <= 0][::-1][::2][::-1]; s.fresh((now - s.t0).total_seconds() < 1800 and len(use) >= 8)
         flag = lambda t: FL[min(FL, key=lambda u: abs(u - t))]
         with cf.ThreadPoolExecutor(8) as ex: raw = list(ex.map(lambda t: (http(MRMS + Z[t]), http(MRMS + flag(t))), use))
         s.ST = np.array([mins(t) for t in use]); s.S, s.P = [], []
@@ -122,6 +123,9 @@ class Area(V.Run):
         s.motion_(); s.seen = cv2.GaussianBlur(cv2.resize(s.cov.astype(np.float32), (V.W, V.H), interpolation=cv2.INTER_AREA), (0, 0), 6); s.seen = np.where(s.seen > .999, 1, s.seen).astype(np.float32); s.gx, s.gy = np.meshgrid(np.arange(V.W, dtype=np.float32), np.arange(V.H, dtype=np.float32)); s.fx, s.fy = np.meshgrid(np.arange(g.w, dtype=np.float32), np.arange(g.h, dtype=np.float32)); s.N0 = V.above(cv2.resize(s.S[-1], (V.W, V.H), interpolation=cv2.INTER_AREA), s.solid(0))
 
         if rain: s.rain_(gauges.Around(rain, s.t0))
+
+    def fresh(s, ok):
+        if not ok: raise outside.Late('no radar')
 
     def arrows(s):                                            # where the page draws the motion arrows: as the lower 48's (pipeline/nowcast.py motion_vectors, every 0.96 degrees), where there is an echo of 25 dBZ around; as far apart as suits the size of the area (A['arrows']: degrees of longitude and latitude)
         g = s.grid; z = s.S[-1]; o = []; dx, dy = s.every
@@ -156,7 +160,7 @@ class Area(V.Run):
                 q = first - dt.timedelta(hours=k * step); L = range(f_(q, h), f_(q, last) + 1)
                 with cf.ThreadPoolExecutor(8) as ex:
                     if all(ex.map(lambda f: f < 1 or ok(url(q, f) + '.idx'), L)): return q
-            raise RuntimeError('no model run')
+            raise outside.Late('no model run')
         a, b = (s.t0 - dt.timedelta(minutes=m if s.past else 0) for m in (72, 270))      # a past time (--at): only runs that were out by then
         n = newest(a.replace(minute=0, second=0), 1, nu, 9); q = newest(b.replace(hour=b.hour // 6 * 6, minute=0, second=0), 6, gu, 5); L = [f_(n, h) + i for i in range(1, END // 60 + 2)]; M = [f_(q, h) + i for i in range(0, END // 60 + 2)]
         X, Y = np.meshgrid(((g.lon % 360) / .25).astype(np.float32), ((90 - g.lat) / .25).astype(np.float32)); at = lambda b: np.sqrt(dn(cv2.remap(g.read(b)[1] * 3600, X, Y, cv2.INTER_LINEAR)).clip(0, 25))
@@ -231,7 +235,7 @@ class Area(V.Run):
 class Light(V.Run):
     """the same run at a quarter of the size, for a page that has the area at the edge of a wide view: what it can show there, at a tenth of the weight. The moments of the full one, made smaller, on a frame of whole blocks of 32"""
     def __init__(s, R, T):
-        if hasattr(R, 'still'): s.still = R.still      # as the full run was judged (radarfield.follows); these cells are too coarse to tell
+        s.still = getattr(R, 'still', None)      # as the full run was judged (radarfield.follows); these cells are too coarse to tell
         s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
     def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None if p.hail is None else f(p.hail))
     def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None if p.hail is None else pad(p.hail, V.H, V.W, 0)) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
@@ -262,4 +266,4 @@ def main():
     hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now, **(light(R, A, issued, a.out, stamp, base, lap) if a.area == 'alaska' else {})}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
 
 
-if __name__ == '__main__': main()
+if __name__ == '__main__': outside.run(main)

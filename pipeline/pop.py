@@ -18,6 +18,7 @@ import concurrent.futures as cf
 import numpy as np, pygrib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
+import outside
 
 TILE = 64
 FH_MAX = 174
@@ -34,7 +35,8 @@ def one(run, fh):
     url = f'{C.NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{fh:03d}.co.grib2'
     try:
         lines = C.http(url + '.idx').decode().splitlines()
-    except Exception:
+    except Exception as e:
+        if outside.ours(e): raise
         return {}, None
     starts = ([fh - 1] if fh <= H1_MAX else []) + ([fh - 6] if fh % 6 == 0 else []) + ([fh - 12] if fh % 6 == 0 and fh >= 12 else [])
     got, g = {}, None
@@ -64,7 +66,7 @@ def main():
         for got, g in ex.map(lambda fh: one(run, fh), range(1, FH_MAX + 1)):
             planes.update(got); g0 = g0 or g
     if not planes or g0 is None:
-        log('no NBM chances found for run', run); return 1
+        raise outside.Late(f'no NBM chances found for run {run}')
     keys = sorted(planes, key=lambda k: (k[1] - k[0], k[0]))       # the 1-hour windows, then the 6-hour, then the 12-hour, each in time order
     n6 = sum(1 for s, e in keys if e - s == 6)
     if n6 < 20:
@@ -104,4 +106,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(outside.run(main))

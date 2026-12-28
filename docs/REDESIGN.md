@@ -19,7 +19,7 @@ Do not propose work on these areas at the end of a message. A number that looks 
 | Amounts of the first 6 hours | Alaska its own rule; Hawaii and Puerto Rico the lower 48's, tested and kept: 11 others were no better | 76, 83 |
 | Amounts of the days | the NBM's; in Hawaii and Puerto Rico at least 0.01 in where the chance is 50% or more. Alaska's likely snow with no amount is a few flakes, not a fault | 79 |
 | Storm arrows, the map's edges, the tint | as they are | 77, HANDOFF |
-| The checks that may refuse a map | Alaska `follows`, Hawaii and Puerto Rico `alike`; the lower 48's refused good maps for hours. Do not put those back | 80, 81 |
+| The checks that may refuse a map | the motion never does (`follows`), for any map; a picture is refused only when it is wrong over 5 km (`alike`). "Storms jump" refused good maps for hours. Do not put it back | 80, 81, 84 |
 | The alarm and the daily scoring | live, the three areas in both. First hours scored about 2026-12-31, days about 2027-01-04 | 82 |
 | The Rainfall Atlas of Hawai'i | non-commercial use, its credit stays | 79 |
 

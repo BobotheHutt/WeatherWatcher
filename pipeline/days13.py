@@ -43,6 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np, cv2, pygrib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
+import outside
 
 TILE = 64
 SCALE = 10.0
@@ -82,6 +83,7 @@ def nbm(R, L, until, names=None):
         try:
             return C.messages(url, names or C.NBM_NAMES)
         except Exception as e:
+            if outside.ours(e): raise
             if time.time() > until:
                 log('NBM missing:', url.rsplit('/', 1)[-1], str(e)[-60:]); return None
             time.sleep(30)
@@ -165,6 +167,7 @@ def mos(model, run, ids, T):
         try:
             return json.loads(C.http(f'{IEM}?{q}', tries=3, timeout=60)).get('data', [])
         except Exception as e:
+            if outside.ours(e): raise
             return [] if '404' in str(e) else None
     chunks = [ids[a:a + 6] for a in range(0, len(ids), 6)]
     bad = 0
@@ -208,7 +211,7 @@ def main():
         fut = [ex.submit(nbm, R, L, until) for L in LEADS]
         msgs = [f.result() for f in fut]
     if any(m is None for m in msgs):
-        log('NBM incomplete; nothing written'); sys.exit(1)
+        raise outside.Late('NBM incomplete')
     g0 = msgs[0][0]
     nlat, nlon = g0.latlons(); shape = nlat.shape; npts = nlat.size
     nlon = np.where(nlon > 180, nlon - 360, nlon)
@@ -235,8 +238,9 @@ def main():
         try:
             ndfd_t[v], off_all[v] = ndfd_at(v, T, alat, alon)
         except Exception as e:
+            if outside.ours(e): raise
             if v != 'wind':
-                log('official forecast missing:', v, str(e)[-80:]); sys.exit(1)
+                raise outside.Late(f'official forecast missing: {v} {str(e)[-80:]}')
             log('official wind missing (scoring only):', str(e)[-80:]); off_all[v] = np.full((len(LEADS), len(st)), np.nan, np.float32)
     off = {v: off_all[v][:, m_idx] for v in ('temp', 'dpt')}
     log('official forecast files', {v: str(t) for v, t in ndfd_t.items()})
@@ -389,4 +393,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    outside.run(main)
