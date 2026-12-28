@@ -64,18 +64,18 @@ assert.equal(d.init.headers.Authorization, 'Bearer t'); assert.deepEqual(JSON.pa
 const waits = [], wait = { waitUntil: (p) => waits.push(p) }, jobs = () => calls.filter((c) => c.url.includes('/dispatches') && !c.url.includes('/alarm.yml/')); await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, wait);
 await Promise.all(waits); assert.deepEqual(await waits[0], [204]); assert.equal(waits.length, 2);      // the jobs, and the alarm's look on its own
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 5)), ['nowcast.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml']);   // a Monday
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml', 'gather.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml', 'gather.yml']);   // a Monday
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 15)), ['nowcast.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 20)), ['nowcast.yml', 'score.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 20)), ['nowcast.yml', 'gather.yml', 'score.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 13, 25)), ['nowcast.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 12, 20)), ['nowcast.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 20)), ['nowcast.yml', 'days13.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 21, 20)), ['nowcast.yml', 'days13.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 12, 20)), ['nowcast.yml', 'gather.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 20)), ['nowcast.yml', 'gather.yml', 'days13.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 21, 20)), ['nowcast.yml', 'gather.yml', 'days13.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 9, 25)), ['nowcast.yml']);
-assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 20)), ['nowcast.yml']);
+assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 6, 20)), ['nowcast.yml', 'gather.yml']);
 const n0 = jobs().length; await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 10) }, { GH_TOKEN: 't' }, wait);
-await Promise.all(waits); assert.match(jobs().at(-1).url, /workflows\/hourly\.yml\/dispatches$/); assert.equal(jobs().length - n0, 2);
+await Promise.all(waits); assert.deepEqual(jobs().slice(n0).map((c) => /workflows\/(\w+)\.yml\/dispatches$/.exec(c.url)[1]), ['nowcast', 'hourly', 'gather']);
 
 // /v1/forecast: the timeline and the alerts, one line each; a failed part has "err"; a station report too old is skipped for the next station
 {

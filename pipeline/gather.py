@@ -109,8 +109,10 @@ class Run:
         except Exception as e: why = f'{type(e).__name__}: {str(e)[:200]}'
         why = why or x.get('trouble'); new = x.get('newest'); new = iso(new) if new else w.get('newest'); late = new is None or (utc() - back(new)).total_seconds() / 3600 > limit
         if x.get('got') and not why: s.rej = [r for r in s.rej if r['item'] != item]      # good again: the count of refusals starts over
-        q = {'title': title, 'kind': kind, 'newest': new, 'limit_h': limit, 'late': late, 'seen': iso(utc()) if not why else w.get('seen'), 'got': x.get('got', 0), 'source': x.get('source') or w.get('source'), 'note': x.get('note') or ('' if why else w.get('note', '')), 'took_s': round(time.time() - t, 1)}
+        filling = new is None and x.get('got', 0) > 0 and not why      # the first time: it is coming in, and nothing is late yet
+        late = late and not filling; q = {'title': title, 'kind': kind, 'newest': new, 'limit_h': limit, 'late': late, 'seen': iso(utc()) if not why else w.get('seen'), 'got': x.get('got', 0), 'source': x.get('source') or w.get('source'), 'note': x.get('note') or ('' if why else w.get('note', '')), 'took_s': round(time.time() - t, 1)}
         if late: q['misses'] = w.get('misses', 0) + 1; q['since'] = w.get('since') or iso(utc())
+        if filling: q['filling'] = True
         if why: q['trouble'] = why; q['troubles'] = w.get('troubles', 0) + 1
         s.items[item] = q; log(f"{item}: newest {new}, {'LATE' if late else 'fine'}, {q['got']} came, {q['took_s']} s{'; ' + why if why else ''}{'; ' + q['note'] if q['note'] else ''}")
     def write(s):

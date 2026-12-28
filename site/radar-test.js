@@ -29,7 +29,7 @@ addEventListener('DOMContentLoaded', () => {
     for (const [k, t] of [['saved', 'Saved once on our storage'], ['direct', 'Read directly: where it is now'], ['own', 'Kept by our own jobs']]) {
       b.append(el('h4', '', t));
       for (const x of Object.values(I).filter((q) => q.kind === k)) {
-        const r = el('div', 'r' + (x.late ? ' late' : x.trouble ? ' try' : '')); r.append(el('i'), el('span', '', x.title), el('span', '', x.newest ? ago(x.newest) : 'none')); const n = [x.late ? `late: over ${x.limit_h} h${x.since ? `, since ${new Date(x.since).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}` : '', x.trouble ? `last try: ${x.trouble}` : '', k !== 'own' && x.source ? `from ${x.source}` : '', x.note].filter(Boolean).join('; '); if (n) r.append(el('small', '', n)); b.append(r);
+        const r = el('div', 'r' + (x.late ? ' late' : x.trouble || x.filling ? ' try' : '')); r.append(el('i'), el('span', '', x.title), el('span', '', x.newest ? ago(x.newest) : 'none')); const n = [x.filling ? 'still coming in' : '', x.late ? `late: over ${x.limit_h} h${x.since ? `, since ${new Date(x.since).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}` : '', x.trouble ? `last try: ${x.trouble}` : '', k !== 'own' && x.source ? `from ${x.source}` : '', x.note].filter(Boolean).join('; '); if (n) r.append(el('small', '', n)); b.append(r);
       }
     }
     const R = L.flatMap((x) => (x ? x.rejected : [])); if (R.length) { b.append(el('h4', '', 'Refused by a check, kept aside')); for (const x of R) b.append(el('p', '', `${x.name}: ${x.why} (${x.times} in a row, ${ago(x.time)} ago)`)); }
