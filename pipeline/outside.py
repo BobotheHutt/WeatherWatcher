@@ -27,7 +27,7 @@ def ours(e): return isinstance(e, (NameError, AttributeError, TypeError, ImportE
 # ---- a second source for everything that has one (docs/RESEARCH.md section 85). NOAA's files lie on Amazon, on Google and on NOAA's own servers, the same byte for byte (checked 2026-12-28)
 GOOGLE = {'noaa-hrrr-bdp-pds': 'high-resolution-rapid-refresh', 'noaa-nbm-grib2-pds': 'national-blend-of-models', 'noaa-gfs-bdp-pds': 'global-forecast-system', 'noaa-goes19': 'gcp-public-data-goes-19', 'noaa-goes18': 'gcp-public-data-goes-18'}
 NCEP = {'noaa-hrrr-bdp-pds': 'hrrr', 'noaa-nbm-grib2-pds': 'blend', 'noaa-gfs-bdp-pds': 'gfs'}; MRMS = 'https://mrms.ncep.noaa.gov/2D/'; NWS = 'https://tgftp.nws.noaa.gov/SL.us008001/ST.opnl/DF.gr2/DC.ndfd/'
-S3 = re.compile(r'https://([a-z0-9-]+)\.s3\.amazonaws\.com/(.*)$', re.S); QUICK, REST = 20, 300; _down, _told, _lock = {}, set(), threading.Lock()      # with another source to go to: seconds without a word before it is asked; seconds a host that did not answer is asked last
+S3 = re.compile(r'https://([a-z0-9-]+)\.s3\.amazonaws\.com/(.*)$', re.S); QUICK, REST = 5, 300; _down, _told, _lock = {}, set(), threading.Lock()      # with another source to go to: seconds without a word before it is asked; seconds a host that did not answer is asked last
 
 
 def others(url, gone=False):

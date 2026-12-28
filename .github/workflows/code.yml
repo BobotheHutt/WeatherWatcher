@@ -26,12 +26,31 @@ env:
 jobs:
   code:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: |
+      - uses: ./.github/actions/pyenv
+      - name: Every job has the same step to take the code
+        run: python pipeline/workflow_steps.py --check
+      - name: The copy, and the main radar job run from it
+        run: |
+          # what the jobs need and no more (0.7 MB; all of the repository is 8). It is kept only when the largest job runs from it whole: on 2026-12-28 a copy without one file stopped the main map for 20 minutes
+          set -e; t="$RUNNER_TEMP/try"; mkdir -p "$t"; git archive --format=tar.gz -o "$RUNNER_TEMP/code.tgz" HEAD pipeline worker site .github; tar xzf "$RUNNER_TEMP/code.tgz" -C "$t"; cd "$t"
+          curl -sf -A weatherwatcher.net -o "$RUNNER_TEMP/stations.json" https://data.weatherwatcher.net/config/stations.json
+          WW_STATIONS="$RUNNER_TEMP/stations.json" python pipeline/nowcast.py "$RUNNER_TEMP/o" --fine "$RUNNER_TEMP/d" --long "$RUNNER_TEMP/d"
+          if [ ! -f "$RUNNER_TEMP/o/meta.json" ]; then echo "::warning::no radar to try it with; the code is taken from GitHub until the next push"; echo "no=1" >> "$GITHUB_ENV"; exit 0; fi
+          python pipeline/mapcheck.py "$RUNNER_TEMP/o" "$RUNNER_TEMP/d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/mapcheck.json"
+          python - <<'P'      # and every other script finds what it imports
+          import glob, importlib, sys; sys.path.insert(0, 'pipeline'); bad = []
+          for f in ('region', 'alaska', 'radarfield', 'satellite', 'satarea', 'snowmap', 'snowarea', 'now', 'gauges', 'hail', 'soon', 'outside', 'metars'):
+              try: importlib.import_module(f)
+              except Exception as e: bad.append(f'{f}: {e!r}')
+          sys.exit('; '.join(bad))
+          P
+      - name: Keep it
+        if: env.no != '1'
+        run: |
           if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; exit 0; fi
-          git archive --format=tar.gz -o "$RUNNER_TEMP/code.tgz" HEAD      # all of it: the radar job reads a file in research/, and without it the main map stood still for 20 minutes (2026-12-28)
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/code.tgz" "s3://ww-data/code/$GITHUB_SHA.tgz" --only-show-errors --content-type application/gzip --cache-control "public, max-age=31536000, immutable"
           # copies older than 60 days, but never the newest 20
           aws s3api list-objects-v2 --endpoint-url "$R2" --bucket ww-data --prefix code/ --query 'sort_by(Contents,&LastModified)[:-20].[LastModified,Key]' --output text | awk -v d="$(date -u -d '60 days ago' +%Y-%m-%d)" '$1 != "None" && $1 < d {print $2}' | while read -r k; do aws s3 rm --endpoint-url "$R2" "s3://ww-data/$k" --only-show-errors; done

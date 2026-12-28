@@ -53,7 +53,7 @@ jobs:
     outputs:
       field: ${{ steps.publish.outputs.field }}
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         run: |
           if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
@@ -208,7 +208,7 @@ jobs:
       group: nowcast-field
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -247,7 +247,7 @@ jobs:
       group: nowcast-hawaii
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -289,7 +289,7 @@ jobs:
       group: nowcast-puertorico
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -331,7 +331,7 @@ jobs:
       group: nowcast-alaska
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -370,7 +370,7 @@ jobs:
       group: nowcast-now
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -421,7 +421,7 @@ jobs:
       group: nowcast-satellite
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -469,7 +469,7 @@ jobs:
       group: nowcast-satarea
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -506,7 +506,7 @@ jobs:
       group: nowcast-snowarea
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
@@ -534,7 +534,7 @@ jobs:
       group: nowcast-snow
       cancel-in-progress: false
     steps:
-      - name: Our code, from our own storage
+      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
         id: code
         if: env.R2 != ''
         run: |
