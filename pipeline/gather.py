@@ -70,11 +70,12 @@ def http(urls, rng=None, tries=3, timeout=30):
                 if n and int(n) != len(b): raise OSError(f'{len(b)} of {n} bytes')
                 return b, u.split('/')[2]
             except urllib.error.HTTPError as x:
-                e = e or x
                 if x.code == 404: gone += 1
+                else: e = x
             except Exception as x: e = x
         if gone == len(urls): raise NotOut(urls[0][-80:])
         time.sleep(1 + 2 * k)
+    if gone: raise NotOut(f'{urls[0][-80:]} (one says it is not there, the other: {str(e)[:60]})')
     raise e
 
 
@@ -104,7 +105,7 @@ class Run:
         try: x = f() or {}
         except NotOut as e: why = f'not out yet: {e}'
         except Exception as e: why = f'{type(e).__name__}: {str(e)[:200]}'
-        new = x.get('newest'); new = iso(new) if new else w.get('newest'); late = new is None or (utc() - back(new)).total_seconds() / 3600 > limit
+        why = why or x.get('trouble'); new = x.get('newest'); new = iso(new) if new else w.get('newest'); late = new is None or (utc() - back(new)).total_seconds() / 3600 > limit
         if x.get('got') and not why: s.rej = [r for r in s.rej if r['item'] != item]      # good again: the count of refusals starts over
         q = {'title': title, 'kind': kind, 'newest': new, 'limit_h': limit, 'late': late, 'seen': iso(utc()) if not why else w.get('seen'), 'got': x.get('got', 0), 'source': x.get('source') or w.get('source'), 'note': x.get('note') or ('' if why else w.get('note', '')), 'took_s': round(time.time() - t, 1)}
         if late: q['misses'] = w.get('misses', 0) + 1; q['since'] = w.get('since') or iso(utc())
@@ -165,7 +166,7 @@ def official(R):
     R.shelf.rm([k for (el, a, kd), H in have.items() for t, k in sorted(H.items())[:-KEEP[kd]]])
     need = [(e, a, '98') for e in EL for a in 'URS'] + [(e, 'A', None) for e in EL]; new = lambda e, a, k: max([t for (q, b, c), H in have.items() if (q, b) == (e, a) and (c == k or k is None and c != '97') for t in H], default=None); T = {q: new(*q) for q in need}; miss = [f'{e} {a}' for (e, a, k), t in T.items() if t is None]
     if miss and trouble: raise RuntimeError(f'{trouble}; not there: {", ".join(miss)}')
-    n = min((t for t in T.values() if t), default=None); return {'newest': n, 'got': got, 'source': 'Amazon', 'note': f'{sum(map(len, have.values()))} files, the oldest of the newest {min(T, key=lambda q: T[q] or dt.datetime.min)[:2]}' + (f'; {trouble}' if trouble else '') + (f'; not there: {", ".join(miss)}' if miss else '')}
+    n = min((t for t in T.values() if t), default=None); return {'newest': n, 'got': got, 'source': 'Amazon', 'note': f'{sum(map(len, have.values()))} files kept' + (f'; {trouble}' if trouble else '') + (f'; not there: {", ".join(miss)}' if miss else '')}
 
 
 def listing(bucket, prefix, google=None):
@@ -195,7 +196,10 @@ def newest_run(step, back_h, urls):
     now = utc().replace(minute=0, second=0, microsecond=0); now -= dt.timedelta(hours=now.hour % step)
     for k in range(back_h // step + 1):
         r = now - dt.timedelta(hours=k * step)
-        try: _, h = http(urls(r), (0, 9), tries=2, timeout=12); return {'newest': r, 'source': 'Google' if 'google' in h else 'Amazon' if 'amazon' in h else 'NOAA'}
+        try:
+            b, h = http(urls(r), (0, 9), tries=2, timeout=12)
+            if not re.match(rb'\d+:\d', b): raise Bad(f'an index that begins {b!r}')
+            return {'newest': r, 'source': 'Google' if 'google' in h else 'Amazon' if 'amazon' in h else 'NOAA'}
         except NotOut: pass
     raise NotOut('no run')
 
@@ -214,7 +218,7 @@ def own(what):                                                # our own kept dat
 
 # ---- slow -------------------------------------------------------------------------------------------------------------------------
 DOMS, LAST, ENOUGH = ('co', 'hi', 'pr', 'ak'), 204, 192      # the hours of a run: the store reads to 180 h after its version, which is up to 9 h after the run (12 to spare); a run counts as whole from ENOUGH on
-FHS = [f for f in range(1, LAST + 1) if f <= 48 or f % 3 == 0]
+FHS = [f for f in range(1, LAST + 1) if f <= 48 or f % (3 if f <= 192 else 6) == 0]      # hourly, 3-hourly, and from 192 on 6-hourly, as they come out
 nbm_key = lambda r, f, d: f'blend.{r:%Y%m%d}/{r:%H}/core/blend.t{r:%H}z.core.f{f:03d}.{d}.grib2'
 
 
@@ -222,7 +226,8 @@ def cut(r, f, d):
     """one file of the NBM: the messages nbm.py takes, and their .idx -> (bytes, idx)"""
     import nbm as N
     U = [f'https://noaa-nbm-grib2-pds.s3.amazonaws.com/{nbm_key(r, f, d)}', f'https://storage.googleapis.com/national-blend-of-models/{nbm_key(r, f, d)}']; L = http([u + '.idx' for u in U])[0].decode().splitlines(); W = sorted(w[3:] for w in N.wanted(L, f, N.ep(r))); at = {int(l.split(':')[1]): l.split(':') for l in L}
-    if len({w[0] for w in N.wanted(L, f, N.ep(r))}) < 8: raise Bad(f'{len(W)} fields in the index of {nbm_key(r, f, d)}')
+    miss = {'temp', 'td', 'wspd', 'wgust', 'wdir', 'sky'} - {w[0] for w in N.wanted(L, f, N.ep(r))}      # every file of every area has these; the others come at some hours only, and not in every area
+    if miss: raise Bad(f'{sorted(miss)} not in the index of {nbm_key(r, f, d)}, {len(L)} lines')
     P = []                                                    # neighbors in one request
     for a, b in W:
         if P and b != '' and P[-1][1] != '' and a - P[-1][1] < 50_000: P[-1][1] = b
@@ -262,11 +267,11 @@ def model(R, minutes=None, runs=None, doms=DOMS, fhs=FHS):
                 if what is None: H[k] = H[k + '.idx'] = 1; got += 1
                 elif what == 'not out': nf += 1
                 else: trouble = why; what == 'bad' and R.reject('model', os.path.basename(k), why.encode(), why)
-            if nf > len(batch) / 2: break                     # the run is still coming out
-    W = [q for q in runs if whole(q)]; note = '; '.join(f'{q:%d %H}Z {sum(has(q, f, d) for d in doms for f in fhs)} of {len(fhs) * len(doms)}' for q in runs)
+            if nf > len(batch) / 2 or nf + sum(w in ('trouble', 'bad') for _, w, _ in Z) == len(batch): break      # the run is still coming out, or nothing comes
+    W = [q for q in runs if whole(q)]; say = lambda q: (lambda n: 'not out yet' if not n else 'complete' if n == len(fhs) * len(doms) else f'{n} of {len(fhs) * len(doms)} files')(sum(has(q, f, d) for d in doms for f in fhs)); note = ', '.join(f'run of {q:%H} UTC: {say(q)}' for q in runs[:2])
     keep = {f'{q:%Y%m%d}/{q:%H}' for q in sorted(set(runs[:2]) | set(W[:2]))}; old = [k for k in H if not any(f'blend.{x}/' in k for x in keep)]
     if W: R.shelf.rm(old)                                     # the two newest and the last whole one stay
-    return {'newest': W[0] if W else None, 'got': got, 'source': src, 'note': note + (f'; {trouble}' if trouble else '')}
+    return {'newest': W[0] if W else None, 'got': got, 'source': src, 'note': note + (f'; {trouble}' if trouble else ''), **({'trouble': trouble} if trouble and not got else {})}
 
 
 IEM = 'https://mesonet.agron.iastate.edu/api/1/mos.json'
@@ -303,7 +308,7 @@ def stations(R, minutes=6, runs=None, ids=None):
         if j['rows']: R.shelf.put(key(q), json.dumps(j, separators=(',', ':')).encode()); J[q] = j; H[key(q)] = 1
         if whole(j): break
     W = [q for q in J if whole(J[q])] + [dt.datetime.strptime(k[-15:-5], '%Y%m%d%H') for k in H if dt.datetime.strptime(k[-15:-5], '%Y%m%d%H') not in J and dt.datetime.strptime(k[-15:-5], '%Y%m%d%H') < min(J)]; K = sorted(H)
-    R.shelf.rm(K[:-4]); return {'newest': max(W, default=None), 'got': got, 'source': 'Iowa', 'note': '; '.join(f'{q:%d %H}Z ' + (f"{len(j['rows'])} of {len(ids)} stations" if j else 'not out yet') for q, j in J.items()) + (f'; {trouble}' if trouble else '')}
+    R.shelf.rm(K[:-4]); return {'newest': max(W, default=None), 'got': got, 'source': 'Iowa', 'note': ', '.join(f'run of {q:%H} UTC: ' + (f"{len(j['rows'])} of {len(ids)} stations" if j else 'not out yet') for q, j in J.items()) + (f'; {trouble}' if trouble else ''), **({'trouble': trouble} if trouble and not got else {})}
 
 
 def main():

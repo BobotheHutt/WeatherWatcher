@@ -1,0 +1,42 @@
+name: Gather
+
+# The gatherer (pipeline/gather.py): what the forecast needs from outside, collected as soon as it is out, checked and saved once under gather/ on R2, with a list of how old each piece is (shown on /radar-test/).
+# Stage 1 (2026-12-28): nothing on the site reads any of it. Two parts that do not wait for each other; a source that is late or down is written in the list and is no failure of the run.
+on:
+  workflow_dispatch:
+  push:                                  # a rehearsal from the branch
+    branches: ['claude/relaxed-galileo-mmyzlf']
+    paths: ['pipeline/gather.py', '.github/workflows/gather.yml']
+
+permissions:
+  contents: read
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  AWS_RETRY_MODE: standard
+  AWS_MAX_ATTEMPTS: '5'
+  R2: ${{ secrets.R2_ENDPOINT }}
+
+jobs:
+  gather:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [quick, slow]
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    concurrency:
+      group: gather-${{ matrix.part }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/pyenv
+      - name: Gather
+        run: |
+          if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; exit 0; fi
+          aws configure set default.s3.max_concurrent_requests 24
+          aws configure set default.s3.multipart_threshold 128MB
+          python pipeline/gather.py ${{ matrix.part }} --minutes 11
