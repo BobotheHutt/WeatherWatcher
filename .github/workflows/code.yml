@@ -34,8 +34,8 @@ jobs:
         run: python pipeline/workflow_steps.py --check
       - name: The copy, and the main radar job run from it
         run: |
-          # what the jobs need and no more (0.7 MB; all of the repository is 8). It is kept only when the largest job runs from it whole: on 2026-12-28 a copy without one file stopped the main map for 20 minutes
-          set -e; t="$RUNNER_TEMP/try"; mkdir -p "$t"; git archive --format=tar.gz -o "$RUNNER_TEMP/code.tgz" HEAD pipeline worker site .github; tar xzf "$RUNNER_TEMP/code.tgz" -C "$t"; cd "$t"
+          # all of the repository (8 MB, half a second a job), never a list of what the jobs need: such a list was wrong twice on 2026-12-28 and stopped the main map both times (soon.py and radarref.py read research/)
+          set -e; t="$RUNNER_TEMP/try"; mkdir -p "$t"; git archive --format=tar.gz -o "$RUNNER_TEMP/code.tgz" HEAD; tar xzf "$RUNNER_TEMP/code.tgz" -C "$t"; cd "$t"
           curl -sf -A weatherwatcher.net -o "$RUNNER_TEMP/stations.json" https://data.weatherwatcher.net/config/stations.json
           WW_STATIONS="$RUNNER_TEMP/stations.json" python pipeline/nowcast.py "$RUNNER_TEMP/o" --fine "$RUNNER_TEMP/d" --long "$RUNNER_TEMP/d"
           if [ ! -f "$RUNNER_TEMP/o/meta.json" ]; then echo "::warning::no radar to try it with; the code is taken from GitHub until the next push"; echo "no=1" >> "$GITHUB_ENV"; exit 0; fi
@@ -43,7 +43,7 @@ jobs:
           node pipeline/mapcheck.mjs "$RUNNER_TEMP/mapcheck.json" "$RUNNER_TEMP/d/radar/soon/latest.json" "$RUNNER_TEMP/d"      # nowcast.py ends well without the radar part (soon.py): this is what notices
           python - <<'P'      # and every other script finds what it imports
           import glob, importlib, sys; sys.path.insert(0, 'pipeline'); bad = []
-          for f in ('region', 'alaska', 'radarfield', 'satellite', 'satarea', 'snowmap', 'snowarea', 'now', 'gauges', 'hail', 'soon', 'outside', 'metars'):
+          for f in ('region', 'alaska', 'radarfield', 'satellite', 'satarea', 'snowmap', 'snowarea', 'now', 'gauges', 'hail', 'soon', 'outside', 'metars', 'radarref'):
               try: importlib.import_module(f)
               except Exception as e: bad.append(f'{f}: {e!r}')
           sys.exit('; '.join(bad) or 0)
