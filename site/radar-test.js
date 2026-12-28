@@ -37,7 +37,7 @@ addEventListener('DOMContentLoaded', () => {
     if (C.length) {
       b.append(el('h4', '', `Made again from gathered data: ${C.filter((x) => x.same).length} of ${C.length} the same as the site showed`));
       for (const x of C.slice(0, 8)) {
-        const f = [...new Set(Object.values(x.fields || {}).flatMap(Object.keys))], r = el('div', 'r' + (x.trouble ? ' late' : x.same ? '' : ' try')), i = x.id || ''; r.append(el('i'), el('span', '', `${x.t} of ${i.slice(8, 10)}:${i.slice(10, 12) || '00'} UTC`), el('span', '', x.trouble ? 'not made' : x.same ? 'the same' : 'differs')); if (x.trouble || !x.same) r.append(el('small', '', x.trouble || `in ${f.join(', ')}`)); b.append(r);
+        const f = [...new Set(Object.values(x.fields || {}).flatMap(Object.keys))], r = el('div', 'r' + (x.trouble ? ' late' : x.same ? '' : ' try')), i = x.id || ''; r.append(el('i'), el('span', '', `${x.t} of ${i.slice(8, 10)}:${i.slice(10, 12) || '00'} UTC`), el('span', '', x.trouble ? 'not made' : x.same ? 'the same' : 'differs')); const n = [x.trouble || (x.same ? '' : `in ${f.join(', ')}`), x.late && x.late.n ? `${x.late.n} pieces were saved after the site's own was begun` : ''].filter(Boolean).join('; '); if (n) r.append(el('small', '', n)); b.append(r);
       }
     }
     const g = (x, n) => (x ? `${n}: ${ago(x.made)} ago, took ${x.runs[x.runs.length - 1].took_s} s` : `${n}: has not run`); b.append(el('h4', '', 'The gatherer itself'), el('p', '', g(L[0], 'Quick part')), el('p', '', g(L[1], 'Slow part')));

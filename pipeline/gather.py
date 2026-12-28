@@ -129,12 +129,12 @@ def airports(R):
     R.shelf.put(G + 'airports/latest.csv', t.encode()); return {'newest': new, 'got': 1, 'source': 'aviationweather.gov', 'note': f'{len(L)} airports'}
 
 
-NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com/'; EL = {'temp': 'E', 'td': 'F', 'wx': 'J', 'maxt': 'G', 'mint': 'H', 'wspd': 'C'}; KINDS = {'U': ('98', '97'), 'R': ('98', '97'), 'S': ('98', '97'), 'A': ('88', '98', '97')}; KEEP = {'98': 5, '88': 5, '97': 2}      # as store.py DOMAINS and days13.py NDFD_FILES
+NDFD = 'https://noaa-ndfd-pds.s3.amazonaws.com/'; EL = {'temp': 'E', 'td': 'F', 'wx': 'J', 'maxt': 'G', 'mint': 'H', 'wspd': 'C'}; KINDS = {'U': ('98', '97'), 'R': ('98', '97'), 'S': ('98', '97'), 'A': ('88', '98', '97')}; KEEP = {'98': 8, '88': 8, '97': 2}      # as store.py DOMAINS and days13.py NDFD_FILES
 NAME = re.compile(r'Y([A-Z])([URSA])Z(\d\d)_KWBN_(\d{12})$')
 
 
 def official(R):
-    """of every element, area and kind the newest file, one an hour (166 MB); the store also reads one that is two hours older"""
+    """of every element, area and kind the files of the last hours (the lower 48's: 166 MB every half hour)"""
     now = utc(); days = (now.date() - dt.timedelta(days=1), now.date()); have = {}; out = {}; every = {}
     for k, n in R.shelf.ls(G + 'ndfd/').items():
         m = NAME.search(k)
@@ -153,12 +153,8 @@ def official(R):
                 if t <= now: every.setdefault((el, a, k), {})[t] = key
                 if t <= now and t > out.get((el, a, k), (dt.datetime.min,))[0]: out[el, a, k] = t, key
         if not out: raise Bad('no file in the listings of two days')
-        last = lambda q: max(have.get(q, {}), default=dt.datetime.min); todo = [(q, t, k) for q, (t, k) in out.items() if t > last(q) and (t - last(q) >= dt.timedelta(minutes=70) or t.minute >= 30 and t.replace(minute=0) > last(q).replace(minute=0) or q[1:] != ('U', '98') and t.replace(minute=0) > last(q).replace(minute=0))]      # the lower 48's come at :16 and :46: the later one, which days 1 to 3 read at 03:20
-        two = dt.timedelta(hours=2)                               # the store also reads the newest that is at least two hours older: fetched when the gatherer did not run then
-        for q, E in every.items():
-            if q[2] != '97':
-                n = max(have.get(q, {}).keys() | {t for p, t, _ in todo if p == q}, default=None); w = max((t for t in E if n and t <= n - two), default=None)
-                if w and not any(w - dt.timedelta(minutes=40) <= t <= n - two for t in have.get(q, {})): todo.append((q, w, E[w]))
+        # every file of the last three and a half hours, and the newest of days 4 to 7: the store reads the newest and the newest that is two hours older, days 1 to 3 the newest. One an hour was tried on 2026-12-28 to spare 4 GB a day: the lower 48's come twice an hour, and the forecast was up to 8.5 F off
+        todo = [(q, t, k) for q, E in every.items() for t, k in E.items() if t not in have.get(q, {}) and (t == max(E) if q[2] == '97' else t >= max(E) - dt.timedelta(hours=3.5))]
 
         def one(x):
             q, t, key = x; b = http(NDFD + key, timeout=60)[0]

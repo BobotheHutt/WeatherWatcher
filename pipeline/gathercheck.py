@@ -47,7 +47,7 @@ def store(a, S):
                 x, y = p[i:i + H], q[i:i + H]; i += H; m = f['missing']
                 if f['uint16']: x, y = x.view(np.uint16).astype(np.int64), y.view(np.uint16).astype(np.int64)
                 if f['name'] == 'wx': x, y = ka[np.minimum(x, len(W))], kb[np.minimum(y, len(X))]; m = -1      # the table's order is each version's own; past its end: none
-                tally(o, f['name'], x, y, m, f['scale'])
+                tally(o, f['name'], x, y, m, 1e30 if f['name'] == 'wx' else f['scale'])      # of the weather's wording only how many differ
             tally(o, 'highs and lows', p[i:i + len(w['hilo'])], q[i:i + len(w['hilo'])], -32768, 100); tally(o, 'windows', p[i + len(w['hilo']):], q[i + len(w['hilo']):], -32768, 1)
         close({k: q for k, q in o.items() if isinstance(q, dict)}); same = same and not any(isinstance(q, dict) and q['differ'] for q in o.values())
     return v, same, F, used, s
@@ -62,9 +62,17 @@ def days(a, S):
     close(o); k = ('official_files', 'official_hilo_files', 'gfs_mos_run', 'nbm_run', 'mos_stations'); return v, not any(q['differ'] for q in o.values()), {'conus': o}, {**{x: [w[x], new[x]] for x in k if w[x] != new[x]}, 'made_in_s': round(took)}, s
 
 
+def composed(what, v): return dt.datetime.strptime(J(f'store/{v}/meta.json')['composed'] if what == 'store' else J('corr/days/latest.json')['written'][:16] + 'Z', '%Y-%m-%dT%H:%MZ')
+
+
+def late(s, T):
+    """the pieces read that were not on the shelf yet when the site's own was begun: {name: minutes after}. A copy made by the AWS command line has the time a file was saved"""
+    m = {p: (dt.datetime.fromtimestamp(os.path.getmtime(os.path.join(s.d, p)), dt.timezone.utc).replace(tzinfo=None) - T).total_seconds() / 60 for p in s.read if os.path.exists(os.path.join(s.d, p))}; o = {p: round(x) for p, x in m.items() if x > 0}; return {'n': len(o), 'worst': dict(sorted(o.items(), key=lambda q: -q[1])[:6])}
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('what', choices=('store', 'days')); ap.add_argument('shelf'); ap.add_argument('work'); ap.add_argument('report'); ap.add_argument('--domains'); ap.add_argument('--at'); a = ap.parse_args(); t = time.time(); R = {'what': a.what, 'time': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
-    try: v, same, F, used, s = (store if a.what == 'store' else days)(a, None); R.update(id=v, same=bool(same), fields={d: {k: q for k, q in o.items() if not isinstance(q, dict) or q['differ']} for d, o in F.items()}, used=used, read=len(s.read))
+    try: v, same, F, used, s = (store if a.what == 'store' else days)(a, None); R.update(id=v, same=bool(same), fields={d: {k: q for k, q in o.items() if not isinstance(q, dict) or q['differ']} for d, o in F.items()}, used=used, read=len(s.read), late=late(s, composed(a.what, v)))
     except BaseException as e:
         import traceback; traceback.print_exc(); R.update(same=False, trouble=f'{type(e).__name__}: {str(e)[:300]}')
     R['took_s'] = round(time.time() - t); json.dump(R, open(a.report, 'w'), separators=(',', ':')); print(json.dumps(R, indent=1)[:3500])
