@@ -15,10 +15,10 @@ KEEP, STUCK = 744, 18 * 60; HOUR = dt.timedelta(hours=1); F = '%Y-%m-%d %H'
 
 
 def get(u):
-    for k in range(3):
-        try: return outside.open(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher'}), timeout=40).read().decode(errors='replace')
+    for k in range(2):                                        # at most 45 s for a feed that says nothing: the job has 5 minutes, and the map is made without the gauges' newest hours
+        try: return outside.open(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher'}), timeout=20).read().decode(errors='replace')
         except Exception:
-            if k == 2: raise
+            if k == 1: raise
             time.sleep(2 + 3 * k)
 
 

@@ -18,7 +18,7 @@ def mos(ids, run, T, until):
     o = np.full((3, len(LEADS), len(ids)), np.nan); pos = {s: j for j, s in enumerate(ids)}; bad = 0
     def get(c):
         if time.time() > until: return None
-        try: return json.loads(iem.get(f"{IEM}?{'&'.join('station=' + s for s in c)}&model=GFS&runtime={run:%Y-%m-%dT%H:%M}Z", tries=4)).get('data', [])
+        try: return json.loads(iem.get(f"{IEM}?{'&'.join('station=' + s for s in c)}&model=GFS&runtime={run:%Y-%m-%dT%H:%M}Z", tries=5, timeout=25)).get('data', [])
         except Exception as e:
             if outside.ours(e): raise
             return [] if '404' in str(e) else None

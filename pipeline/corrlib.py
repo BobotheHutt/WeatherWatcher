@@ -144,15 +144,16 @@ def fetch_obs(stations, T, max_min=15):
     ids = [('K' + s['id']) if len(s['id']) == 3 else s['id'] for s in stations]
     pos = {k: i for i, k in enumerate(ids)}
     t0 = T.replace(tzinfo=dt.timezone.utc).timestamp()
-    best = {}
+    best, dumb = {}, 0
     for a in range(0, len(ids), 60):
+        if dumb >= 2: break                        # two in a row without an answer: it is down, and the second source has them all
         q = (f'https://aviationweather.gov/api/data/metar?ids={",".join(ids[a:a + 60])}'
              f'&date={(T + dt.timedelta(minutes=max_min)):%Y-%m-%dT%H:%M:00Z}&hours=1&format=json')
         try:
-            reps = json.loads(http(q))
+            reps = json.loads(http(q, tries=3, timeout=30)); dumb = 0
         except Exception as e:                     # not a fault of our own; one failed request costs its 60 stations, not the hour (the caller checks the count)
             if outside.ours(e): raise
-            print('observations: request failed,', str(e)[-80:], flush=True)
+            dumb += 1; print('observations: request failed,', str(e)[-80:], flush=True)
             continue
         for r in reps:
             off = abs(r['obsTime'] - t0)
@@ -162,7 +163,7 @@ def fetch_obs(stations, T, max_min=15):
             rank = (r.get('metarType') != 'METAR', off)
             if i not in best or rank < best[i][0]:
                 best[i] = (rank, r)
-    if len(best) < len(ids) // 2:                  # the service is down: the same reports from the Weather Service's own server (metars.raw)
+    if dumb >= 2 or len(best) < len(ids) // 2:      # the service is down: the same reports from the Weather Service's own server (metars.raw)
         import metars
         try:
             n = len(best); num = lambda x: float(x) if x != '' else None

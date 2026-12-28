@@ -251,4 +251,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    import outside; sys.exit(outside.run(main))

@@ -1,7 +1,7 @@
 """Every airport's newest report: aviationweather.gov's one file, checked before anything reads it (now.py, present.py, alaska.py).
 
 On 2026-12-26 and 27 it came once each without its line of names, so without any report. A copy without that line is never used. One with few airports is asked for again, and the best copy is used: part of the airports is better than none.
-At most about 20 seconds in all, for the radar's job has 5 minutes. What came in place of a good copy goes to the log. No good copy: the same reports as the airports sent them, from the Weather Service's own server (raw, below; docs/RESEARCH.md 85). Neither: Bad is raised, and each reader does what is right for it"""
+At most about 20 seconds of asking, for the radar's job has 5 minutes. What came in place of a good copy goes to the log. No good copy: the same reports as the airports sent them, from the Weather Service's own server (raw, below; docs/RESEARCH.md 85). Neither: Bad is raised, and each reader does what is right for it"""
 import csv, datetime as dt, gzip, io, json, os, re, time, urllib.request
 URL = 'https://aviationweather.gov/data/cache/metars.cache.csv.gz'
 NAMES, FEW, LONGEST, WAIT = ('station_id', 'observation_time'), 3000, 20., 3.      # about 5,000 reports is usual
@@ -94,12 +94,12 @@ def text(ask=ask, clock=time.monotonic, sleep=time.sleep, other=second):
             why = f'only {m} reports'
         except Exception as e: why = f'{e}' if isinstance(e, ValueError) else f'{type(e).__name__}: {str(e)[:120]}'
         print(f'::warning::airport reports, try {k}: {why}{f" (server: {said})" if said else ""}', flush=True)
+        if k == 2 and other:                                    # twice is enough to know: the second source, and only when that has nothing either the first again
+            try:
+                o, m = other()
+                if m > n: print(f'::warning::airport reports: from the second source, {m} reports', flush=True); return o
+            except Exception as e: print(f'::warning::airport reports, second source: {type(e).__name__}: {str(e)[:120]}', flush=True)
         if clock() - t0 + WAIT >= LONGEST - 1: break
         sleep(WAIT)
-    if other and n < FEW:
-        try:
-            t, m = other()
-            if m > n: print(f'::warning::airport reports: from the second source, {m} reports', flush=True); return t
-        except Exception as e: print(f'::warning::airport reports, second source: {type(e).__name__}: {str(e)[:120]}', flush=True)
     if best is None or n < 1: raise Bad(f'no good copy of the airport reports in {k} tries')
     print(f'::warning::airport reports: the best of {k} tries is used, {n} reports', flush=True); return best

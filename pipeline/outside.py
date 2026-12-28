@@ -50,6 +50,17 @@ class Answer(io.BytesIO):                                     # what urlopen giv
     def geturl(s): return s.url
 
 
+class Wrong(http.client.HTTPException): pass                    # it answers, but not with what was asked for: that counts as no answer
+
+
+def sane(url, b):
+    """is it a file of NOAA's, or a listing? An empty answer and a page of words that say "200 OK" are not"""
+    head = b[:300].lstrip().lower()
+    if '?' in url: return b'<listbucketresult' in head
+    if url.endswith('.idx'): return head[:2] == b'1:' or head[:1].isdigit() and b':' in head
+    return len(b) > 0 and not head.startswith((b'<html', b'<!doctype', b'<?xml', b'<error', b'{"'))
+
+
 def _get(url, q, timeout):
     base, _, prefix = url.partition('#'); r = urllib.request.Request(base, data=q.data, headers=dict(q.header_items()), method=q.get_method())
     with urllib.request.urlopen(r, timeout=timeout) as a: b = a.read(); n = a.headers.get('Content-Length')
@@ -58,6 +69,7 @@ def _get(url, q, timeout):
         d = prefix.rstrip('/').split('/')[-1]; K = sorted(set(re.findall(r'href="(MRMS_[^"]*_%s-\d{6}\.grib2\.gz)"' % d, b.decode())))
         b = ("<?xml version='1.0'?><ListBucketResult xmlns='http://s3.amazonaws.com/doc/2006-03-01/'>" + ''.join(f'<Contents><Key>{prefix}{k}</Key></Contents>' for k in K) + '</ListBucketResult>').encode()
     elif 'storage.googleapis.com' in base and '?' in base: b = b.replace(b'http://doc.s3.amazonaws.com/2006-03-01', b'http://s3.amazonaws.com/doc/2006-03-01/')
+    if S3.match(q.full_url) and q.get_method() == 'GET' and not sane(q.full_url, b): raise Wrong(f'{len(b)} bytes that are not the file: {b[:60]!r}')
     return Answer(b, a, base)
 
 

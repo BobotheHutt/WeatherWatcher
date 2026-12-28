@@ -168,13 +168,17 @@ def mos(model, run, ids, T):
     nx = {}                                                # MOS maximum / minimum by valid time (00 UTC: maximum, 12 UTC: minimum)
     pos = {s: j for j, s in enumerate(ids)}
 
+    until, dumb = time.time() + 900, [0]                    # the archive may take 15 minutes (3 to 6 is usual), and 12 requests in a row without an answer mean that it is down: the rest are not asked
+
     def get(chunk):
+        if time.time() > until or dumb[0] >= 12: return None
         q = '&'.join(f'station={s}' for s in chunk) + f'&model={model}&runtime={run:%Y-%m-%dT%H:%M}Z'
         try:
-            return json.loads(C.http(f'{IEM}?{q}', tries=3, timeout=60)).get('data', [])
+            r = json.loads(C.http(f'{IEM}?{q}', tries=3, timeout=25)).get('data', []); dumb[0] = 0; return r
         except Exception as e:
             if outside.ours(e): raise
-            return [] if '404' in str(e) else None
+            if '404' in str(e): return []
+            dumb[0] += 1; return None
     chunks = [ids[a:a + 6] for a in range(0, len(ids), 6)]
     bad = 0
     with ThreadPoolExecutor(3) as ex:
