@@ -142,14 +142,15 @@ def fetch_obs(stations, T, max_min=15):
     ids = [('K' + s['id']) if len(s['id']) == 3 else s['id'] for s in stations]
     pos = {k: i for i, k in enumerate(ids)}
     t0 = T.replace(tzinfo=dt.timezone.utc).timestamp()
-    best = {}
+    best, dumb = {}, 0
     for a in range(0, len(ids), 60):
+        if dumb >= 2: break                        # two in a row without an answer: the service is down, and our own copy has them all
         q = (f'https://aviationweather.gov/api/data/metar?ids={",".join(ids[a:a + 60])}'
              f'&date={(T + dt.timedelta(minutes=max_min)):%Y-%m-%dT%H:%M:00Z}&hours=1&format=json')
         try:
-            reps = json.loads(http(q))
+            reps = json.loads(http(q, tries=3, timeout=30)); dumb = 0
         except Exception as e:                     # one failed request costs its 60 stations, not the hour (the caller checks the count)
-            print('observations: request failed,', str(e)[-80:], flush=True)
+            dumb += 1; print('observations: request failed,', str(e)[-80:], flush=True)
             continue
         for r in reps:
             off = abs(r['obsTime'] - t0)
@@ -159,6 +160,16 @@ def fetch_obs(stations, T, max_min=15):
             rank = (r.get('metarType') != 'METAR', off)
             if i not in best or rank < best[i][0]:
                 best[i] = (rank, r)
+    if dumb >= 2 or len(best) < len(ids) // 2:      # the newest report of every airport as the gatherer saved it (metars.ours): this job runs about 10 minutes after T, and most stations report just before the hour
+        import csv, metars
+        try:
+            n = len(best); num = lambda x: None if x in ('', None) else float(x)
+            for r in csv.DictReader(metars.ours()[0].splitlines()):
+                i = pos.get(r['station_id'])
+                if i is None or i in best or not r.get('observation_time'): continue
+                if abs(dt.datetime.fromisoformat(r['observation_time'][:19]).replace(tzinfo=dt.timezone.utc).timestamp() - t0) <= max_min * 60: best[i] = (None, {'temp': num(r['temp_c']), 'dewp': num(r['dewpoint_c']), 'wspd': num(r['wind_speed_kt'])})
+            print(f'::warning::observations: {n} stations from aviationweather.gov, {len(best)} with our own copy', flush=True)
+        except Exception as e: print('observations: our own copy failed,', f'{type(e).__name__}: {str(e)[-80:]}', flush=True)
     out = {v: np.full(len(stations), np.nan, np.float32) for v in VARS}
     for i, (_, r) in best.items():
         tc, dc, ws = (np.nan if r.get(k) is None else float(r[k]) for k in ('temp', 'dewp', 'wspd'))

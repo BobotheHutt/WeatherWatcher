@@ -123,7 +123,7 @@ class Run:
 # ---- quick ------------------------------------------------------------------------------------------------------------------------
 def airports(R):
     import csv, metars
-    t = metars.text(); L = list(csv.DictReader(t.splitlines())); T = sorted(r['observation_time'][:19] for r in L if r.get('observation_time')); now = utc(); W = [float(r['temp_c']) for r in L if r.get('temp_c')]
+    t = metars.text(saved=None); L = list(csv.DictReader(t.splitlines())); T = sorted(r['observation_time'][:19] for r in L if r.get('observation_time')); now = utc(); W = [float(r['temp_c']) for r in L if r.get('temp_c')]
     new = next((q for q in (dt.datetime.fromisoformat(x) for x in reversed(T)) if q <= now + dt.timedelta(minutes=10)), None); why = 'no report has a time' if new is None else f'its newest report is of {new}' if now - new > dt.timedelta(minutes=45) else f'only {len(L)} reports' if len(L) < metars.FEW else f'{len(W)} temperatures, from {min(W, default=0)} to {max(W, default=0)} C' if len(W) < len(L) / 2 or sum(-75 <= x <= 58 for x in W) < .99 * len(W) else None
     if why: R.reject('airports', 'metars.csv', t.encode(), why); raise Bad(why)
     R.shelf.put(G + 'airports/latest.csv', t.encode()); return {'newest': new, 'got': 1, 'source': 'aviationweather.gov', 'note': f'{len(L)} airports'}
