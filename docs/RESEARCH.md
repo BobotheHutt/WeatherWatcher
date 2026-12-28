@@ -4235,7 +4235,7 @@ A refused run (01:04 UTC, "16 km") made whole: published, 0.4 to 0.6 dBZ from th
 
 ## 85. A second source for what the jobs read (2026-12-28)
 
-The owner: "I want a more reliable answer for ones that just try again." Every download now goes through `outside.open` (`pipeline/outside.py`): when a source does not answer within 20 s, answers with an error or stops in the middle, the same file comes from the next one at once, and the one that failed is asked last for 5 minutes. A file that is not out yet is looked for on Google too, but not on NOAA's own servers, which shut out who asks too often.
+The owner: "I want a more reliable answer for ones that just try again." Every download now goes through `outside.open` (`pipeline/outside.py`): when a source does not answer within 5 s, answers with an error or stops in the middle, the same file comes from the next one at once, and the one that failed is asked last for 5 minutes. A file that is not out yet is looked for on Google too, but not on NOAA's own servers, which shut out who asks too often.
 
 | What | First | Then |
 |---|---|---|
@@ -4253,3 +4253,7 @@ The owner: "I want a more reliable answer for ones that just try again." Every d
 It also found four places that would have waited past their job's time for a service that says nothing (MOS, scoring, the hourly job's reports, the gauges), and cut the wait: 7.5 minutes once a job for the archive in Iowa, 84 s for the gauges, two requests for the airports. The lower 48's radar (177 s) and the hourly correction (152 s) made whole with Amazon and aviationweather.gov both dead.
 
 **Without a second source, so the last good data stay:** station MOS for days 1 to 3 and the reports for scoring (Iowa; the Weather Service's own MOS files are closed to us), the river gauges (HADS), the snow analyses (NOHRSC, NSIDC), ACIS and SNOTEL. The snow ones come out once to four times a day. Our storage (R2) has none either: the site itself is served from it.
+
+**The copy of the code, made better (2026-12-28).** It went live without `research/results/t3.json.gz`, which `soon.py` reads, and the lower 48's map stood still for about 20 minutes; the quick repair copied all of the repository (8 MB). Now the file is also at `pipeline/t3.json.gz` (the research one stays; a new fit goes to both), the copy is 0.7 MB, and `code.yml` keeps it only after the main radar job and its map check have run from it.
+Tried with the workflow's own step: the whole copy passes (167 s), the copy without that file is refused (165 s). Until it is kept, about 4 minutes after a push, or when it is refused, the jobs take the code from GitHub. The step that takes the code is in 24 places, written by `pipeline/workflow_steps.py`; `code.yml` fails when one differs. The wait for a silent source went from 20 s to 5.
+The snow maps' job was not made slower by any of this: it takes 58 to 70 s, and 134 to 145 s at the top of the hour, before and after.

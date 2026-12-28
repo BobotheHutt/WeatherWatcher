@@ -40,12 +40,13 @@ jobs:
           WW_STATIONS="$RUNNER_TEMP/stations.json" python pipeline/nowcast.py "$RUNNER_TEMP/o" --fine "$RUNNER_TEMP/d" --long "$RUNNER_TEMP/d"
           if [ ! -f "$RUNNER_TEMP/o/meta.json" ]; then echo "::warning::no radar to try it with; the code is taken from GitHub until the next push"; echo "no=1" >> "$GITHUB_ENV"; exit 0; fi
           python pipeline/mapcheck.py "$RUNNER_TEMP/o" "$RUNNER_TEMP/d" "$RUNNER_TEMP/stations.json" "$RUNNER_TEMP/mapcheck.json"
+          node pipeline/mapcheck.mjs "$RUNNER_TEMP/mapcheck.json" "$RUNNER_TEMP/d/radar/soon/latest.json" "$RUNNER_TEMP/d"      # nowcast.py ends well without the radar part (soon.py): this is what notices
           python - <<'P'      # and every other script finds what it imports
           import glob, importlib, sys; sys.path.insert(0, 'pipeline'); bad = []
           for f in ('region', 'alaska', 'radarfield', 'satellite', 'satarea', 'snowmap', 'snowarea', 'now', 'gauges', 'hail', 'soon', 'outside', 'metars'):
               try: importlib.import_module(f)
               except Exception as e: bad.append(f'{f}: {e!r}')
-          sys.exit('; '.join(bad))
+          sys.exit('; '.join(bad) or 0)
           P
       - name: Keep it
         if: env.no != '1'

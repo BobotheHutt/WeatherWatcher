@@ -12,7 +12,7 @@ Hawaii (6 hours) and Puerto Rico (3 hours 40) were without theirs the same day b
 
 **The daily scoring (2026-12-27; live by the owner's word; RESEARCH 82).** It had not finished since 2026-12-25: the station reports are now fetched once a day of data (`pipeline/iem.py`). Alaska, Hawaii and Puerto Rico are in it (`worker/recordareas.mjs`, `pipeline/score_areas.py`): first hours 3 days after it goes live, first days and nights after 7, a verdict after 10 scored days.
 
-**Every failed job looked at, one rule for all (2026-12-28; live by the owner's word; RESEARCH 84).** The main map too was held back by the check that blanked Alaska. A job fails for our own faults alone: a new job that reads anything from outside runs in `outside.run` and raises `outside.Late`; it downloads with `outside.open`, which has a second source for NOAA's files (RESEARCH 85). The jobs take their code from our storage (`code.yml`).
+**Every failed job looked at, one rule for all (2026-12-28; live by the owner's word; RESEARCH 84).** The main map too was held back by the check that blanked Alaska. A job fails for our own faults alone: a new job that reads anything from outside runs in `outside.run` and raises `outside.Late`; it downloads with `outside.open`, which has a second source for NOAA's files (RESEARCH 85). The jobs take their code from our storage (`code.yml`, which first runs the main radar job from it; their step is written by `pipeline/workflow_steps.py`: change it there. The small tried copy is on the branch, not live, 2026-12-28).
 
 **The Week view's date of today (2026-12-27; live by the owner's word).** From noon it was tomorrow's, everywhere (12 hours after the hour in progress, `site/app.js`, since 2026-12-25 or before); now the date of the moment.
 
