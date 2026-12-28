@@ -1,0 +1,60 @@
+name: Gather check
+
+# Stage 2 of the gatherer (pipeline/gathercheck.py): the newest hourly forecast and days 1 to 3 that the site has shown, made again from what the gatherer saved and nothing else, and compared value by value.
+# The results are listed on /radar-test/ (gather/list/check-*.json). Nothing the site reads is touched, and a difference is a result, not a failure of the run.
+on:
+  workflow_dispatch:
+  push:                                  # a rehearsal from the branch
+    branches: ['claude/relaxed-galileo-mmyzlf']
+    paths: ['pipeline/gathercheck.py', 'pipeline/shelf.py', '.github/workflows/gathercheck.yml']
+
+permissions:
+  contents: read
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  AWS_RETRY_MODE: standard
+  AWS_MAX_ATTEMPTS: '5'
+  R2: ${{ secrets.R2_ENDPOINT }}
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [store, days]
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: gathercheck-${{ matrix.what }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/pyenv
+      - name: Is there a new one to compare
+        id: new
+        run: |
+          if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; exit 0; fi
+          L="$RUNNER_TEMP/list.json"; aws s3 cp --endpoint-url "$R2" "s3://ww-data/gather/list/check-${{ matrix.what }}.json" "$L" --only-show-errors 2>/dev/null || echo '[]' > "$L"
+          id=$(curl -sf -A weatherwatcher.net "https://data.weatherwatcher.net/manifest/latest.json?check=$GITHUB_RUN_ID" | python -c "import json,sys; print(json.load(sys.stdin)['parts']['${{ matrix.what }}']['path'].split('/')[-1])")
+          if [ "${{ github.event_name }}" != push ] && python -c "import json,sys; sys.exit(not any(x.get('id') == '$id' and not x.get('trouble') for x in json.load(open('$L'))))"; then echo "$id is compared already"; else echo "id=$id" >> "$GITHUB_OUTPUT"; fi
+      - name: What was gathered
+        if: steps.new.outputs.id != ''
+        run: |
+          aws configure set default.s3.max_concurrent_requests 24
+          aws s3 cp --endpoint-url "$R2" s3://ww-data/gather "$RUNNER_TEMP/shelf/gather" --recursive --exclude 'rejected/*' --exclude 'list/*' --only-show-errors ${{ matrix.what == 'days' && '--exclude "*.ak.*" --exclude "*.hi.*" --exclude "*.pr.*"' || '' }}
+          du -sh "$RUNNER_TEMP/shelf"; df -h "$RUNNER_TEMP" | tail -1
+      - name: Make it again and compare
+        if: steps.new.outputs.id != ''
+        env:
+          WW_TMP: ${{ runner.temp }}
+        run: |
+          python pipeline/gathercheck.py ${{ matrix.what }} "$RUNNER_TEMP/shelf" "$RUNNER_TEMP/work" "$RUNNER_TEMP/report.json" --at "${{ steps.new.outputs.id }}"
+          python - "$RUNNER_TEMP/list.json" "$RUNNER_TEMP/report.json" <<'P'
+          import json, sys
+          L = json.load(open(sys.argv[1])); L.append(json.load(open(sys.argv[2]))); json.dump(L[-60:], open(sys.argv[1], 'w'), separators=(',', ':'))
+          P
+          aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/list.json" "s3://ww-data/gather/list/check-${{ matrix.what }}.json" --only-show-errors --content-type application/json --cache-control no-cache

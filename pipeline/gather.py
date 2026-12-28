@@ -135,7 +135,7 @@ NAME = re.compile(r'Y([A-Z])([URSA])Z(\d\d)_KWBN_(\d{12})$')
 
 def official(R):
     """of every element, area and kind the newest file, one an hour (166 MB); the store also reads one that is two hours older"""
-    now = utc(); days = (now.date() - dt.timedelta(days=1), now.date()); have = {}; out = {}
+    now = utc(); days = (now.date() - dt.timedelta(days=1), now.date()); have = {}; out = {}; every = {}
     for k, n in R.shelf.ls(G + 'ndfd/').items():
         m = NAME.search(k)
         if m: have.setdefault((k.split('/')[3], m[2], m[3]), {})[dt.datetime.strptime(m[4], '%Y%m%d%H%M')] = k
@@ -150,9 +150,15 @@ def official(R):
     with cf.ThreadPoolExecutor(6) as ex:
         for o in ex.map(ls, [(e, d) for e in EL for d in days]):
             for el, a, k, t, key in o:
+                if t <= now: every.setdefault((el, a, k), {})[t] = key
                 if t <= now and t > out.get((el, a, k), (dt.datetime.min,))[0]: out[el, a, k] = t, key
         if not out: raise Bad('no file in the listings of two days')
         last = lambda q: max(have.get(q, {}), default=dt.datetime.min); todo = [(q, t, k) for q, (t, k) in out.items() if t > last(q) and (t - last(q) >= dt.timedelta(minutes=70) or t.minute >= 30 and t.replace(minute=0) > last(q).replace(minute=0) or q[1:] != ('U', '98') and t.replace(minute=0) > last(q).replace(minute=0))]      # the lower 48's come at :16 and :46: the later one, which days 1 to 3 read at 03:20
+        two = dt.timedelta(hours=2)                               # the store also reads the newest that is at least two hours older: fetched when the gatherer did not run then
+        for q, E in every.items():
+            if q[2] != '97':
+                n = max(have.get(q, {}).keys() | {t for p, t, _ in todo if p == q}, default=None); w = max((t for t in E if n and t <= n - two), default=None)
+                if w and not any(w - dt.timedelta(minutes=40) <= t <= n - two for t in have.get(q, {})): todo.append((q, w, E[w]))
 
         def one(x):
             q, t, key = x; b = http(NDFD + key, timeout=60)[0]

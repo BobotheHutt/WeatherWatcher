@@ -33,6 +33,13 @@ addEventListener('DOMContentLoaded', () => {
       }
     }
     const R = L.flatMap((x) => (x ? x.rejected : [])); if (R.length) { b.append(el('h4', '', 'Refused by a check, kept aside')); for (const x of R) b.append(el('p', '', `${x.name}: ${x.why} (${x.times} in a row, ${ago(x.time)} ago)`)); }
+    const K = await Promise.all([['store', 'Hourly forecast'], ['days', 'Days 1 to 3']].map(([k, t]) => fetch(`${D}check-${k}.json?t=${Date.now()}`).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((l) => l.map((x) => ({ ...x, t }))))), C = K.flat().sort((p, q) => (p.time < q.time ? 1 : -1));
+    if (C.length) {
+      b.append(el('h4', '', `Made again from gathered data: ${C.filter((x) => x.same).length} of ${C.length} the same as the site showed`));
+      for (const x of C.slice(0, 8)) {
+        const f = [...new Set(Object.values(x.fields || {}).flatMap(Object.keys))], r = el('div', 'r' + (x.trouble ? ' late' : x.same ? '' : ' try')), i = x.id || ''; r.append(el('i'), el('span', '', `${x.t} of ${i.slice(8, 10)}:${i.slice(10, 12) || '00'} UTC`), el('span', '', x.trouble ? 'not made' : x.same ? 'the same' : 'differs')); if (x.trouble || !x.same) r.append(el('small', '', x.trouble || `in ${f.join(', ')}`)); b.append(r);
+      }
+    }
     const g = (x, n) => (x ? `${n}: ${ago(x.made)} ago, took ${x.runs[x.runs.length - 1].took_s} s` : `${n}: has not run`); b.append(el('h4', '', 'The gatherer itself'), el('p', '', g(L[0], 'Quick part')), el('p', '', g(L[1], 'Slow part')));
   }
   show(); setInterval(show, 60000);
