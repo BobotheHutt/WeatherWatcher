@@ -37,7 +37,7 @@ def http(url, rng=None, tries=6, timeout=180):
             h = {'User-Agent': 'weatherwatcher'}
             if rng:
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
-            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
+            return outside.open(urllib.request.Request(url, headers=h), timeout=timeout).read()
         except Exception as e:
             if outside.ours(e): raise
             if k == tries - 1 or (isinstance(e, urllib.error.HTTPError) and e.code == 404):     # a missing file is reported at once
@@ -162,6 +162,17 @@ def fetch_obs(stations, T, max_min=15):
             rank = (r.get('metarType') != 'METAR', off)
             if i not in best or rank < best[i][0]:
                 best[i] = (rank, r)
+    if len(best) < len(ids) // 2:                  # the service is down: the same reports from the Weather Service's own server (metars.raw)
+        import metars
+        try:
+            n = len(best); num = lambda x: float(x) if x != '' else None
+            for r in metars.raw([T], now=T + dt.timedelta(minutes=45)):
+                i = pos.get(r['station_id']); t = dt.datetime.fromisoformat(r['observation_time'][:19]); off = abs(t.replace(tzinfo=dt.timezone.utc).timestamp() - t0); rank = (r['metar_type'] != 'METAR', off)
+                if i is not None and off <= max_min * 60 and (i not in best or rank < best[i][0]): best[i] = (rank, {'temp': num(r['temp_c']), 'dewp': num(r['dewpoint_c']), 'wspd': num(r['wind_speed_kt'])})
+            print(f'::warning::observations: {n} stations from aviationweather.gov, {len(best)} with the second source', flush=True)
+        except Exception as e:
+            if outside.ours(e): raise
+            print('observations: second source failed,', str(e)[-80:], flush=True)
     out = {v: np.full(len(stations), np.nan, np.float32) for v in VARS}
     for i, (_, r) in best.items():
         tc, dc, ws = (np.nan if r.get(k) is None else float(r[k]) for k in ('temp', 'dewp', 'wspd'))

@@ -4220,9 +4220,9 @@ The owner: "a failure is a bad design on our part. simple as that." All 92 runs 
 | Cause | How often, last | Now |
 |---|---|---|
 | A check refused a good map ("storms jump", "not the map it stands for") | main map 82, Alaska 61, Hawaii 92, Puerto Rico 56; last 2026-12-28 02:43 | the motion never holds a map back (below); cell by cell limits have a second opinion over 5 km (section 81) for every map |
-| NOAA's files late or not answering | about 25; 12-24 | `pipeline/outside.py`: nothing written, a warning, the job ends well, the next run tries again |
+| NOAA's files late or not answering | about 25; 12-24 | the same file from a second or third source in the same run (section 85); none has it: nothing written, a warning, the next run |
 | The archive in Iowa slow or refusing | 7; 12-27 | sections 82; `outer.py` asks at its pace, 8 minutes at most |
-| A download from GitHub that hung | 5; 12-27 | given up after 15 s (`GIT_HTTP_LOW_SPEED_*`; tried on a server that takes a connection and says nothing: 15.0 s), and tried again |
+| A download from GitHub that hung | 5; 12-27 | the code comes from our own storage (section 85); GitHub, when asked, is given up after 15 s (`GIT_HTTP_LOW_SPEED_*`; tried on a server that takes a connection and says nothing: 15.0 s), and tried again |
 | GitHub Pages did not take a deploy | 6; 12-12 | asked once more after a minute |
 | The storage (R2): an upload, a copy of over 8 MB | 2; 12-28 | 5 tries; `--copy-props none`, for R2 has no tags |
 | The snow maps cut off at 6 minutes | 3; 12-24 | 12 minutes |
@@ -4232,3 +4232,21 @@ The owner: "a failure is a bad design on our part. simple as that." All 92 runs 
 A refused run (01:04 UTC, "16 km") made whole: published, 0.4 to 0.6 dBZ from the map as drawn. Hawaii's moment of 1.30 (section 80) goes out too. Refused still: storms that vanish from one moment to the next, and a packed picture wrong over 5 km.
 
 **The rule:** a job fails for our own faults alone. Tried on nine jobs with everything outside answering 404, 503 and nothing at all: all end well and write nothing; with a fault of our own put in, all fail. What stays old is told by the alarm, which looks at the data.
+
+## 85. A second source for what the jobs read (2026-12-28)
+
+The owner: "I want a more reliable answer for ones that just try again." Every download now goes through `outside.open` (`pipeline/outside.py`): when a source does not answer within 20 s, answers with an error or stops in the middle, the same file comes from the next one at once, and the one that failed is asked last for 5 minutes. A file that is not out yet is looked for on Google too, but not on NOAA's own servers, which shut out who asks too often.
+
+| What | First | Then |
+|---|---|---|
+| HRRR, NBM, GFS | Amazon | Google, NOMADS |
+| Satellite (GOES-18, 19), its listings | Amazon | Google |
+| Radar (MRMS, all four areas), its listings | Amazon | NOAA's MRMS server |
+| Official forecast (temperature, dew point, wind) | Amazon | the newest by its fixed name, there or at the Weather Service |
+| Airport reports | aviationweather.gov | the Weather Service's raw reports, read by `metars.raw` (places: `airports.json`) |
+| Our own code | our storage, `code/<commit>.tgz` (`code.yml`) | GitHub |
+
+**Checked** (`pipeline/outside_test.py`): 12 files and 10 listings, every source the same byte for byte. Airport reports: 3,064 read both ways, 99.8% the same in temperature, wind and weather; the hourly job's 2,259 stations: 30 differ by over 0.1 deg F. Official temperatures by the fixed name: 0.1 deg F from the archive's in the mean.
+**Whole jobs with Amazon not answering at all:** Alaska's map (aviationweather.gov gone too), Hawaii's map, the clouds and the 1-hour chances all published, in 81, 43, 29 and 21 s.
+
+**Without a second source, so the last good data stay:** station MOS for days 1 to 3 and the reports for scoring (Iowa; the Weather Service's own MOS files are closed to us), the river gauges (HADS), the snow analyses (NOHRSC, NSIDC), ACIS and SNOTEL. The snow ones come out once to four times a day. Our storage (R2) has none either: the site itself is served from it.

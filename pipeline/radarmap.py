@@ -11,6 +11,7 @@ import collections, io, json, tarfile, time, datetime as dt, concurrent.futures 
 import numpy as np, cv2
 from PIL import Image
 import growth
+import outside
 
 Picture = collections.namedtuple('Picture', 'dbz solid snow ice hail')       # dbz: H1 x W1, 10 where dry; solid, snow, ice: H x W, 0 to 1; hail: about 2 km, 0 to 1, or None
 DATA = 'https://data.weatherwatcher.net/'
@@ -27,7 +28,7 @@ OX, OY, SC = X0 - TX * 512, Y0 - TY * 512, W / (X1 - X0)
 def http(url, tries=4):
     for k in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
+            return outside.open(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
         except Exception:
             if k == tries - 1:
                 raise

@@ -89,6 +89,9 @@ def nbm(R, L, until, names=None):
             time.sleep(30)
 
 
+NDFD_NOW = {'temp': 'temp', 'dpt': 'td', 'wind': 'wspd'}
+
+
 def ndfd_key(var, T):
     """the newest NDFD file of a variable named at least 10 minutes before T"""
     folder, wmo = NDFD_FILES[var]
@@ -112,7 +115,10 @@ def ndfd_key(var, T):
 
 def ndfd_at(var, T, slat, slon):
     """official forecast at the stations for each lead, deg F or kt (its own 2.5 km grid: the same size as the NBM's, but not the same points)"""
-    t, key = ndfd_key(var, T)
+    try: t, key = ndfd_key(var, T)
+    except Exception as e:                                  # the list of the archive does not answer: the newest file by its fixed name, there or on the Weather Service's own server (outside.others)
+        if not outside.late(e): raise
+        t, key = T, f'opnl/AR.conus/VP.001-003/ds.{NDFD_NOW[var]}.bin'; log('official forecast', var, 'by its fixed name:', str(e)[-60:])
     out = np.full((len(LEADS), len(slat)), np.nan, np.float32)
     idx = npts = None
     p = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), f'ndfd_{var}.grb')

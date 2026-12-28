@@ -11,6 +11,7 @@ import argparse, concurrent.futures as cf, datetime as dt, json, os, subprocess,
 import numpy as np, cv2, pyproj
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import now as Nw, region as G, satarea
+import outside
 from snowmap import png
 from satellite import R_EARTH
 HERE = os.path.dirname(os.path.abspath(__file__)); FIT = json.load(open(HERE + '/snowarea.json')); HR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
@@ -78,12 +79,12 @@ def onto(f, g, pr, box, W):
 
 def readings(day):
     """{station: [lon, lat, height m, depth in, {day: snowfall in}]} of the morning of `day` and the two before"""
-    d0 = day - dt.timedelta(days=2); q = json.dumps({'state': 'AK', 'sdate': str(d0), 'edate': str(day), 'elems': [{'name': 'snow'}, {'name': 'snwd'}], 'meta': 'll,elev,sids'}).encode(); A = json.loads(u.urlopen(u.Request('https://data.rcc-acis.org/MultiStnData', q, {'content-type': 'application/json'}), timeout=90).read())['data']
+    d0 = day - dt.timedelta(days=2); q = json.dumps({'state': 'AK', 'sdate': str(d0), 'edate': str(day), 'elems': [{'name': 'snow'}, {'name': 'snwd'}], 'meta': 'll,elev,sids'}).encode(); A = json.loads(outside.open(u.Request('https://data.rcc-acis.org/MultiStnData', q, {'content-type': 'application/json'}), timeout=90).read())['data']
     f = lambda v: .05 if v == 'T' else float(v) if v not in ('M', 'S', '') and v[-1] not in 'AS' else None; B = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/'; o, sn = {}, {}
     try:
-        L = json.loads(u.urlopen(B + 'stations?stationTriplets=*:AK:SNTL&elements=SNWD&activeOnly=true', timeout=60).read()); at = {x['stationTriplet']: x for x in L}
+        L = json.loads(outside.open(B + 'stations?stationTriplets=*:AK:SNTL&elements=SNWD&activeOnly=true', timeout=60).read()); at = {x['stationTriplet']: x for x in L}
         for i in range(0, len(L), 40):
-            for r in json.loads(u.urlopen(f"{B}data?stationTriplets={','.join(x['stationTriplet'] for x in L[i:i + 40])}&elements=SNWD&duration=DAILY&beginDate={day}&endDate={day}", timeout=90).read()):
+            for r in json.loads(outside.open(f"{B}data?stationTriplets={','.join(x['stationTriplet'] for x in L[i:i + 40])}&elements=SNWD&duration=DAILY&beginDate={day}&endDate={day}", timeout=90).read()):
                 v = [z.get('value') for e in r['data'] for z in e['values']]; x = at[r['stationTriplet']]
                 if v and v[-1] is not None and 0 <= v[-1] < 400: sn['S' + r['stationTriplet'].split(':')[0]] = [x['longitude'], x['latitude'], x['elevation'] * .3048, float(v[-1]), {}]
     except Exception as e: print('no mountain sensors this time:', type(e).__name__, str(e)[:80])

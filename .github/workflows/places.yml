@@ -34,7 +34,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v5
+      - name: Our code, from our own storage
+        id: code
+        run: |
+          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5                      # not there (yet): from GitHub
+        if: steps.code.outputs.ok != '1'
+        timeout-minutes: 3
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

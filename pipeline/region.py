@@ -31,7 +31,7 @@ lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
 
 def http(u, r=None):
     for k in range(4):
-        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher', **({'Range': f'bytes={r[0]}-{r[1]}'} if r else {})}), timeout=60).read()
+        try: return outside.open(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher', **({'Range': f'bytes={r[0]}-{r[1]}'} if r else {})}), timeout=60).read()
         except Exception:
             if k == 3: raise
             time.sleep(1 + 2 * k)

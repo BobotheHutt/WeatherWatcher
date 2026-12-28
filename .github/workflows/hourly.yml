@@ -36,7 +36,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v5
+      - name: Our code, from our own storage
+        id: code
+        run: |
+          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5                      # not there (yet): from GitHub
+        if: steps.code.outputs.ok != '1'
+        timeout-minutes: 3
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -81,7 +87,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - name: Our code, from our own storage
+        id: code
+        run: |
+          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5                      # not there (yet): from GitHub
+        if: steps.code.outputs.ok != '1'
+        timeout-minutes: 3
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -127,7 +139,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - name: Our code, from our own storage
+        id: code
+        run: |
+          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5                      # not there (yet): from GitHub
+        if: steps.code.outputs.ok != '1'
+        timeout-minutes: 3
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -173,8 +191,14 @@ jobs:
       - name: Is it one of the hours
         id: due
         run: h=$(date -u +%H); case "$h" in 02|08|14|20) [ -n "$R2" ] && echo "k=record/areas/$(date -u +%Y%m%d)$h.json" >> "$GITHUB_OUTPUT";; esac; true
-      - uses: actions/checkout@v5
+      - name: Our code, from our own storage
+        id: code
         if: steps.due.outputs.k != ''
+        run: |
+          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v5                      # not there (yet): from GitHub
+        if: steps.due.outputs.k != '' && steps.code.outputs.ok != '1'
+        timeout-minutes: 3
       - uses: actions/setup-node@v5
         if: steps.due.outputs.k != ''
         with:

@@ -37,6 +37,7 @@ import xml.etree.ElementTree as ET
 import multiprocessing as mp
 import concurrent.futures as cf
 import numpy as np, cv2
+import outside
 from PIL import Image
 
 BASE = 'https://noaa-mrms-pds.s3.amazonaws.com'
@@ -65,7 +66,7 @@ def http(url, tries=3, pauses=None):
     for k in range(len(pauses) + 1):
         try:
             # a named client: Cloudflare refuses the default Python one at data.weatherwatcher.net (the model download)
-            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher.net'}), timeout=60).read()
+            return outside.open(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher.net'}), timeout=60).read()
         except Exception as e:
             if k == len(pauses):
                 raise

@@ -8,6 +8,7 @@ loses only its own hours: the hours known stay, and an hour nobody knows counts 
 "now": {id: [minute of its newest report, 1 when 0.01 in or more fell in the hour to it]}, "wx": {airport: [[minute of a report, 1 when it reports rain], ...] of the last 3 hours}}, minutes since 1970; "met": {station: [minute of its newest report, temperature and dew point in deg F, wind in kt]} (hawaii_stations.json, RESEARCH 65), "same": {station: [temperature, since when it has read just that]}. A report stamped over 10 minutes ahead is a wrong clock and is left out"""
 import argparse, bisect, collections, datetime as dt, json, os, re, sys, time, urllib.request
 import numpy as np
+import outside
 HADS, METAR = 'https://hads.ncep.noaa.gov/nexhads2/servlet/DecodedData?sinceday={}&hsa=nil&state={}&nesdis_ids=nil&of=1', 'https://aviationweather.gov/api/data/metar?ids={}&format=json&hours=26'
 AREAS = {'hawaii': (('HI',), 'gauges.json', 'hawaii_stations.json'), 'puertorico': (('PR', 'VI'), 'puertorico_gauges.json', 'puertorico_stations.json')}      # the feed's states, the rain gauges, the thermometers
 KEEP, STUCK = 744, 18 * 60; HOUR = dt.timedelta(hours=1); F = '%Y-%m-%d %H'
@@ -15,7 +16,7 @@ KEEP, STUCK = 744, 18 * 60; HOUR = dt.timedelta(hours=1); F = '%Y-%m-%d %H'
 
 def get(u):
     for k in range(3):
-        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher'}), timeout=40).read().decode(errors='replace')
+        try: return outside.open(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher'}), timeout=40).read().decode(errors='replace')
         except Exception:
             if k == 2: raise
             time.sleep(2 + 3 * k)
