@@ -39,7 +39,7 @@ jobs:
           if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; exit 0; fi
           aws configure set default.s3.max_concurrent_requests 24
           aws configure set default.s3.multipart_threshold 128MB
-          python pipeline/gather.py ${{ matrix.part }} --minutes 11
+          python pipeline/gather.py ${{ matrix.part }} --minutes 8      # it is started every 10 minutes: done before the next
       - name: How fast our own storage gives a model run back (rehearsal only)
         if: github.event_name == 'push' && matrix.part == 'slow'
         run: |

@@ -279,7 +279,7 @@ def model(R, minutes=None, runs=None, doms=DOMS, fhs=FHS):
 IEM = 'https://mesonet.agron.iastate.edu/api/1/mos.json'
 
 
-def stations(R, minutes=6, runs=None, ids=None):
+def stations(R, minutes=5, runs=None, ids=None):
     """GFS MOS of a run at every station, a few at a time and at an easy pace: it is out about five hours before days 1 to 3 need it"""
     S = json.load(open(os.path.join(HERE, 'outer_stations.json'))); ids = ids or sorted({s[0] for s in json.load(open(os.path.join(HERE, 'days13.json')))['mos']['stations']} | {i for v in S.values() for i in v}); end = min(R.end, time.time() + minutes * 60); r = utc().replace(minute=0, second=0, microsecond=0); r -= dt.timedelta(hours=r.hour % 6); runs = runs or [r - dt.timedelta(hours=6 * k) for k in range(3)]; H = R.shelf.ls(G + 'mos/'); got = 0; J = {}; key = lambda q: f'{G}mos/{q:%Y%m%d%H}.json'
     whole = lambda j: j is not None and len(j['asked']) >= .97 * len(ids) and len(j['rows']) >= .85 * len(ids); trouble = None
