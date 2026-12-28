@@ -22,4 +22,6 @@ except urllib.error.HTTPError as e: print('a file that is nowhere:', e.code); ba
 dead.update({'amazonaws': 0, 'googleapis': 503, 'nomads': 0})
 try: get(F['NBM']); bad += 1
 except Exception as e: print('every source gone:', type(e).__name__, 'outside' if O.late(e) else 'OURS'); bad += not O.late(e)
+dead.clear()                                                  # one byte of a file, as nbm.exists asks: on 2026-12-28 it was taken for a wrong answer and the store stood still
+import nbm; one = nbm.exists(F['NBM'] + '.idx'), nbm.exists(F['NBM'].replace('f003', 'f999') + '.idx'); print('one byte, of a file that is there and one that is not:', one); bad += one != (True, False)
 print('FAIL' if bad else 'pass', bad)
