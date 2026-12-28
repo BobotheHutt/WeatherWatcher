@@ -99,5 +99,4 @@ def main():
     if worse: print('::error title=Alaska, Hawaii or Puerto Rico worse than the NBM, or not recorded::' + '; '.join(worse)); sys.exit(1)
 
 
-if __name__ == '__main__':
-    import outside; sys.exit(outside.run(main))
+if __name__ == '__main__': main()

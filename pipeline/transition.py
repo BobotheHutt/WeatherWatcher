@@ -26,7 +26,6 @@ Two pieces:
 import os, sys, json, zlib, time, argparse, datetime as dt
 import concurrent.futures as cf
 import numpy as np
-import outside
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -99,8 +98,8 @@ def newest_run(at):
         try:
             if f':APCP:surface:{max(FH) - 1}-{max(FH)} hour acc fcst:prob >0.254:' in C.http(url, tries=2).decode():
                 return run
-        except Exception as e:
-            if outside.ours(e): raise
+        except Exception:
+            pass
     return None
 
 
@@ -110,7 +109,7 @@ def nbm_job(out_dir, at):
     t1 = time.time()
     run = newest_run(at)
     if run is None:
-        raise outside.Late('no NBM run with the 1-hour chances found')
+        log('no NBM run with the 1-hour chances found'); return 1
     with cf.ThreadPoolExecutor(7) as ex:
         msgs = list(ex.map(lambda f: nbm_message(run, f), FH))
     la, lo = regional_latlon()
@@ -278,4 +277,4 @@ if __name__ == '__main__':
     ap.add_argument('--at')
     a = ap.parse_args()
     at = dt.datetime.strptime(a.at, '%Y%m%d%H') if a.at else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0)
-    sys.exit(outside.run(lambda: nbm_job(a.out, at)))
+    sys.exit(nbm_job(a.out, at))

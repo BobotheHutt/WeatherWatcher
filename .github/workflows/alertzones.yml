@@ -20,24 +20,13 @@ env:
   AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: auto
   R2: ${{ secrets.R2_ENDPOINT }}
-  # a download from GitHub that hangs is given up after 15 s, and the checkout tries again on a new connection (docs/RESEARCH.md 84)
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-  GIT_HTTP_LOW_SPEED_TIME: '15'
-  AWS_RETRY_MODE: standard      # storage that does not answer is asked again
-  AWS_MAX_ATTEMPTS: '8'
 
 jobs:
   zones:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
-        id: code
-        run: |
-          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v5                      # not there (yet): from GitHub
-        if: steps.code.outputs.ok != '1'
-        timeout-minutes: 3
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

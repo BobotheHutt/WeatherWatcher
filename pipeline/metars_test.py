@@ -12,7 +12,7 @@ def run(copies, slow=0.):                                     # copies: what eac
         if slow > timeout: raise TimeoutError('timed out')
         if isinstance(c, Exception): raise c
         return c, '200'
-    try: t = M.text(ask, lambda: now[0], lambda s: now.__setitem__(0, now[0] + s), other=None)
+    try: t = M.text(ask, lambda: now[0], lambda s: now.__setitem__(0, now[0] + s))
     except M.Bad: t = None
     return t, k[0], now[0]
 
@@ -23,17 +23,3 @@ for name, copies, slow, want, tries in (('right at once', [GOOD], 0, 5000, 1), (
         ('few, then right', [FEW, GOOD], 0, 5000, 2), ('few every time: they are used', [FEW], 0, 900, None), ('few, then empty for good: the few are used', [FEW, EMPTY], 0, 900, None), ('names and no airport', [file(0)], 0, None, None), ('empty for good', [EMPTY], 0, None, None), ('never an answer', [GOOD], 99, None, None)):
     t, k, s = run(copies, slow); assert rows(t) == want and (tries is None or k == tries) and s <= 21, (name, rows(t), k, s); assert t is None or t.startswith(HEAD); print(f'-- {name}: {rows(t)} reports, {k} tries, {s:.0f} s')
 print('metars tests pass')
-
-# the second source: reports as sent, against what the usual file says of them
-import datetime as dt_, metars as M_
-N_ = dt_.datetime(2026, 12, 28, 4, 5)
-for line, want in (('KNBC 280356Z AUTO 32011G20KT 10SM OVC006 07/06 A2999 RMK AO2 SLP155 T00670056', ('KNBC', '2026-12-28T03:56:00.000Z', '6.7', '5.6', '11', '')), ('SPECI PAIM 280355Z AUTO 00000KT 7SM -SN BLSN OVC044 M18/M19 A2913 RMK AO2 SNB0246 P0000', ('PAIM', '2026-12-28T03:55:00.000Z', '-18', '-19', '0', '-SN BLSN')),
-                   ('KEBA 280355Z AUTO 28004KT 10SM BKN005 03/ A3000 RMK AO2 T0033////', ('KEBA', '2026-12-28T03:55:00.000Z', '3.3', '', '4', '')), ('KXYZ 272359Z 05010MPS 2SM +TSRA VCSH BR SCT010 M01/M02 A3000', ('KXYZ', '2026-12-27T23:59:00.000Z', '-1', '-2', '19', '+TSRA VCSH BR'))):
-    r = M_.parse(line, N_); got = tuple(r[k] for k in ('station_id', 'observation_time', 'temp_c', 'dewpoint_c', 'wind_speed_kt', 'wx_string')); assert got == want, (got, want)
-assert M_.parse('2026/12/28 03:45', N_) is None and M_.parse('NIL', N_) is None and M_.parse('KABC 319999Z 00000KT', N_) is None
-said = []; t = M_.text(ask=lambda s: (b'', 'empty'), clock=iter(range(0, 1000, 5)).__next__, sleep=lambda s: None, other=lambda: (said.append(1), ('raw_text,station_id,observation_time\nx', 3200))[1]); assert said and t.startswith('raw_text')      # the usual one empty: the other is used
-def gone(): raise OSError('down')
-try: M_.text(ask=lambda s: (b'', 'empty'), clock=iter(range(0, 1000, 5)).__next__, sleep=lambda s: None, other=gone); raise SystemExit('should have said Bad')
-except M_.Bad: pass
-print('second source: pass')
-

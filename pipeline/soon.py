@@ -57,7 +57,7 @@ END = 330                                              # the radar part's last s
 AMT = 50                                               # an hour's amount scaling, stored value = AMT x scaling
 NHOURS = 5                                             # H+1 ... H+5
 RADII = (0, 2, 6, 12)                                  # research/t3.py RADII
-RES = os.path.dirname(os.path.abspath(__file__))      # t3.json.gz: a copy of research/results/t3.json.gz beside what reads it, so that the copy of the code (code.yml) needs no research/
+RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'research', 'results')
 
 
 def _read(path, mode):

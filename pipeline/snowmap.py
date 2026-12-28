@@ -33,7 +33,6 @@ from pyproj import Transformer
 
 sys.path.insert(0, os.path.dirname(__file__))
 import satellite as SAT
-import outside
 
 NOHRSC = 'https://www.nohrsc.noaa.gov/snowfall_v2/data'
 NSIDC = 'https://noaadata.apps.nsidc.org/NOAA/G02158/masked'
@@ -48,7 +47,7 @@ def http(url, head=False, tries=3, rng=None):
     for k in range(tries):
         try:
             req = urllib.request.Request(url, headers=UA | ({'Range': f'bytes={rng[0]}-{rng[1]}'} if rng else {}), method='HEAD' if head else 'GET')
-            with outside.open(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 if head:
                     return r.headers
                 b, n = r.read(), r.headers.get('Content-Length')

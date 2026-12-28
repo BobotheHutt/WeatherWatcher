@@ -27,7 +27,6 @@ is the field nearest to it (up to 30 minutes away). Outside the HRRR domain the 
 """
 import os, math, datetime as dt, urllib.request, concurrent.futures as cf
 import numpy as np, cv2
-import outside
 from PIL import Image
 
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
@@ -50,7 +49,7 @@ def http(url, rng=None, tries=3):
             h = {'User-Agent': 'weatherwatcher'}
             if rng:
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
-            return outside.open(urllib.request.Request(url, headers=h), timeout=60).read()
+            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60).read()
         except urllib.error.HTTPError as e:
             if e.code == 404 or k == tries - 1:
                 raise

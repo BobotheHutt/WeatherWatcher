@@ -16,7 +16,6 @@ cannot learn a bias tied to a station's location and is valid between stations.
 """
 import time, json, urllib.request, urllib.error
 import numpy as np, pygrib
-import outside
 from scipy.spatial import cKDTree
 
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
@@ -37,9 +36,8 @@ def http(url, rng=None, tries=6, timeout=180):
             h = {'User-Agent': 'weatherwatcher'}
             if rng:
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
-            return outside.open(urllib.request.Request(url, headers=h), timeout=timeout).read()
+            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
         except Exception as e:
-            if outside.ours(e): raise
             if k == tries - 1 or (isinstance(e, urllib.error.HTTPError) and e.code == 404):     # a missing file is reported at once
                 raise RuntimeError(f'{url[:100]}: {e}')
             time.sleep(2 * (k + 1))
@@ -144,16 +142,14 @@ def fetch_obs(stations, T, max_min=15):
     ids = [('K' + s['id']) if len(s['id']) == 3 else s['id'] for s in stations]
     pos = {k: i for i, k in enumerate(ids)}
     t0 = T.replace(tzinfo=dt.timezone.utc).timestamp()
-    best, dumb = {}, 0
+    best = {}
     for a in range(0, len(ids), 60):
-        if dumb >= 2: break                        # two in a row without an answer: it is down, and the second source has them all
         q = (f'https://aviationweather.gov/api/data/metar?ids={",".join(ids[a:a + 60])}'
              f'&date={(T + dt.timedelta(minutes=max_min)):%Y-%m-%dT%H:%M:00Z}&hours=1&format=json')
         try:
-            reps = json.loads(http(q, tries=3, timeout=30)); dumb = 0
-        except Exception as e:                     # not a fault of our own; one failed request costs its 60 stations, not the hour (the caller checks the count)
-            if outside.ours(e): raise
-            dumb += 1; print('observations: request failed,', str(e)[-80:], flush=True)
+            reps = json.loads(http(q))
+        except Exception as e:                     # one failed request costs its 60 stations, not the hour (the caller checks the count)
+            print('observations: request failed,', str(e)[-80:], flush=True)
             continue
         for r in reps:
             off = abs(r['obsTime'] - t0)
@@ -163,17 +159,6 @@ def fetch_obs(stations, T, max_min=15):
             rank = (r.get('metarType') != 'METAR', off)
             if i not in best or rank < best[i][0]:
                 best[i] = (rank, r)
-    if dumb >= 2 or len(best) < len(ids) // 2:      # the service is down: the same reports from the Weather Service's own server (metars.raw)
-        import metars
-        try:
-            n = len(best); num = lambda x: float(x) if x != '' else None
-            for r in metars.raw([T], now=T + dt.timedelta(minutes=45)):
-                i = pos.get(r['station_id']); t = dt.datetime.fromisoformat(r['observation_time'][:19]); off = abs(t.replace(tzinfo=dt.timezone.utc).timestamp() - t0); rank = (r['metar_type'] != 'METAR', off)
-                if i is not None and off <= max_min * 60 and (i not in best or rank < best[i][0]): best[i] = (rank, {'temp': num(r['temp_c']), 'dewp': num(r['dewpoint_c']), 'wspd': num(r['wind_speed_kt'])})
-            print(f'::warning::observations: {n} stations from aviationweather.gov, {len(best)} with the second source', flush=True)
-        except Exception as e:
-            if outside.ours(e): raise
-            print('observations: second source failed,', str(e)[-80:], flush=True)
     out = {v: np.full(len(stations), np.nan, np.float32) for v in VARS}
     for i, (_, r) in best.items():
         tc, dc, ws = (np.nan if r.get(k) is None else float(r[k]) for k in ('temp', 'dewp', 'wspd'))

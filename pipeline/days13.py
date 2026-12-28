@@ -43,7 +43,6 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np, cv2, pygrib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
-import outside
 
 TILE = 64
 SCALE = 10.0
@@ -83,13 +82,9 @@ def nbm(R, L, until, names=None):
         try:
             return C.messages(url, names or C.NBM_NAMES)
         except Exception as e:
-            if outside.ours(e): raise
             if time.time() > until:
                 log('NBM missing:', url.rsplit('/', 1)[-1], str(e)[-60:]); return None
             time.sleep(30)
-
-
-NDFD_NOW = {'temp': 'temp', 'dpt': 'td', 'wind': 'wspd'}
 
 
 def ndfd_key(var, T):
@@ -115,10 +110,7 @@ def ndfd_key(var, T):
 
 def ndfd_at(var, T, slat, slon):
     """official forecast at the stations for each lead, deg F or kt (its own 2.5 km grid: the same size as the NBM's, but not the same points)"""
-    try: t, key = ndfd_key(var, T)
-    except Exception as e:                                  # the list of the archive does not answer: the newest file by its fixed name, there or on the Weather Service's own server (outside.others)
-        if not outside.late(e): raise
-        t, key = T, f'opnl/AR.conus/VP.001-003/ds.{NDFD_NOW[var]}.bin'; log('official forecast', var, 'by its fixed name:', str(e)[-60:])
+    t, key = ndfd_key(var, T)
     out = np.full((len(LEADS), len(slat)), np.nan, np.float32)
     idx = npts = None
     p = os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), f'ndfd_{var}.grb')
@@ -168,17 +160,12 @@ def mos(model, run, ids, T):
     nx = {}                                                # MOS maximum / minimum by valid time (00 UTC: maximum, 12 UTC: minimum)
     pos = {s: j for j, s in enumerate(ids)}
 
-    until, dumb = time.time() + 900, [0]                    # the archive may take 15 minutes (3 to 6 is usual), and 12 requests in a row without an answer mean that it is down: the rest are not asked
-
     def get(chunk):
-        if time.time() > until or dumb[0] >= 12: return None
         q = '&'.join(f'station={s}' for s in chunk) + f'&model={model}&runtime={run:%Y-%m-%dT%H:%M}Z'
         try:
-            r = json.loads(C.http(f'{IEM}?{q}', tries=3, timeout=25)).get('data', []); dumb[0] = 0; return r
+            return json.loads(C.http(f'{IEM}?{q}', tries=3, timeout=60)).get('data', [])
         except Exception as e:
-            if outside.ours(e): raise
-            if '404' in str(e): return []
-            dumb[0] += 1; return None
+            return [] if '404' in str(e) else None
     chunks = [ids[a:a + 6] for a in range(0, len(ids), 6)]
     bad = 0
     with ThreadPoolExecutor(3) as ex:
@@ -221,7 +208,7 @@ def main():
         fut = [ex.submit(nbm, R, L, until) for L in LEADS]
         msgs = [f.result() for f in fut]
     if any(m is None for m in msgs):
-        raise outside.Late('NBM incomplete')
+        log('NBM incomplete; nothing written'); sys.exit(1)
     g0 = msgs[0][0]
     nlat, nlon = g0.latlons(); shape = nlat.shape; npts = nlat.size
     nlon = np.where(nlon > 180, nlon - 360, nlon)
@@ -248,9 +235,8 @@ def main():
         try:
             ndfd_t[v], off_all[v] = ndfd_at(v, T, alat, alon)
         except Exception as e:
-            if outside.ours(e): raise
             if v != 'wind':
-                raise outside.Late(f'official forecast missing: {v} {str(e)[-80:]}')
+                log('official forecast missing:', v, str(e)[-80:]); sys.exit(1)
             log('official wind missing (scoring only):', str(e)[-80:]); off_all[v] = np.full((len(LEADS), len(st)), np.nan, np.float32)
     off = {v: off_all[v][:, m_idx] for v in ('temp', 'dpt')}
     log('official forecast files', {v: str(t) for v, t in ndfd_t.items()})
@@ -403,4 +389,4 @@ def main():
 
 
 if __name__ == '__main__':
-    outside.run(main)
+    main()

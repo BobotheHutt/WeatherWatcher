@@ -6,7 +6,7 @@
 Issue times T: 03, 09, 15 and 21 UTC, with pipeline/days13.py. MOS: the run of T-9 h (Iowa Environmental Mesonet); NBM: the run of T-3 h, both every 3 hours from T+12 to T+78 h. After MOS ends, what it said beyond the NBM at the same hour the day before. The Worker spreads the differences to the place by the fits here and adds the share here
 to the hours it has, which are the NBM's, with what is left of the stations' errors of now (<area>_now.json). Stations: outer_stations.json, those the test had.
 Writes OUT_DIR/corr/days/outer/YYYYmmddHH.json (all areas) and OUT_DIR/outer.json, the manifest's part. Exit code 1 and nothing written when an input is missing: the hours then keep the correction of now alone."""
-import sys, os, re, json, time, argparse, datetime as dt, concurrent.futures as cf, numpy as np, pygrib, pyproj; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import corrlib as G, iem, outside
+import sys, os, re, json, argparse, datetime as dt, concurrent.futures as cf, numpy as np, pygrib, pyproj; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import corrlib as G
 HERE = os.path.dirname(os.path.abspath(__file__)); IEM = 'https://mesonet.agron.iastate.edu/api/1/mos.json'; LEADS = range(12, 79, 3); VAR = ('temp', 'dpt', 'wind'); COL = ('tmp', 'dpt', 'wsp'); TOP = (130, 130, 90)      # MOS writes 999, and 99 for wind, for missing
 
 
@@ -14,15 +14,12 @@ def message(url, rx, I):
     k = next(i for i, l in enumerate(I) if re.search(rx, l)); return G.http(url, (int(I[k].split(':')[1]), int(I[k + 1].split(':')[1]) - 1 if k + 1 < len(I) else ''))
 
 
-def mos(ids, run, T, until):
+def mos(ids, run, T):
     o = np.full((3, len(LEADS), len(ids)), np.nan); pos = {s: j for j, s in enumerate(ids)}; bad = 0
     def get(c):
-        if time.time() > until: return None
-        try: return json.loads(iem.get(f"{IEM}?{'&'.join('station=' + s for s in c)}&model=GFS&runtime={run:%Y-%m-%dT%H:%M}Z", tries=5, timeout=25)).get('data', [])
-        except Exception as e:
-            if outside.ours(e): raise
-            return [] if '404' in str(e) else None
-    with cf.ThreadPoolExecutor(1) as ex:                      # one at a time, at the pace the archive asks for (iem.get); what has not come in time is left out
+        try: return json.loads(G.http(f"{IEM}?{'&'.join('station=' + s for s in c)}&model=GFS&runtime={run:%Y-%m-%dT%H:%M}Z")).get('data', [])
+        except Exception as e: return [] if '404' in str(e) else None
+    with cf.ThreadPoolExecutor(2) as ex:
         for rows in ex.map(get, [ids[a:a + 6] for a in range(0, len(ids), 6)]):
             if rows is None: bad += 1; continue
             for r in rows:
@@ -56,16 +53,15 @@ def beyond(M, N):
 
 
 def main():
-    until = time.time() + 480
     a = argparse.ArgumentParser(); a.add_argument('out'); a.add_argument('--at'); a = a.parse_args(); now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0); T = dt.datetime.strptime(a.at, '%Y%m%d%H') if a.at else now - dt.timedelta(hours=(now.hour - 3) % 6); S, F = (json.load(open(f'{HERE}/{f}.json')) for f in ('outer_stations', 'outer')); J = {'issue': f'{T:%Y-%m-%dT%H:%M}Z', 'first': f'{T + dt.timedelta(hours=LEADS[0]):%Y-%m-%dT%H:%M}Z', 'step': 3, 'areas': {}}
     for area, nb in (('alaska', 'ak'), ('hawaii', 'hi'), ('puertorico', 'pr')):
-        ids = sorted(S[area]); X = np.array([S[area][i] for i in ids], float); M = mos(ids, T - dt.timedelta(hours=9), T, until)
+        ids = sorted(S[area]); X = np.array([S[area][i] for i in ids], float); M = mos(ids, T - dt.timedelta(hours=9), T)
         if np.isfinite(M[0]).any(0).sum() < len(ids) // 2: print(f'::warning::{area}: MOS is missing, left out'); continue
         D = beyond(M, nbm(nb, X, T - dt.timedelta(hours=3))); on = np.nonzero(np.isfinite(D[0]).any(0))[0]
         J['areas'][area] = {'fits': F[area]['fits'], 'share': F[area]['share'], 'near': 24, 'id': [ids[i] for i in on], 'lat': [round(X[i, 1], 4) for i in on], 'lon': [round(X[i, 0], 4) for i in on], 'elev': [round(X[i, 2]) for i in on], **{q: [[None if np.isnan(x) else int(round(x * 10)) for x in row] for row in D[v][:, on]] for v, q in enumerate(VAR)}}
         print(area, len(on), 'stations; middle size of the difference', [round(float(np.nanmedian(abs(D[v]))), 1) for v in range(3)])
-    if not J['areas']: raise outside.Late('MOS is missing')
+    if not J['areas']: raise RuntimeError('MOS is missing')
     p = f'corr/days/outer/{T:%Y%m%d%H}.json'; os.makedirs(os.path.join(a.out, 'corr/days/outer'), exist_ok=True); json.dump(J, open(os.path.join(a.out, p), 'w'), separators=(',', ':')); json.dump({'issue': J['issue'], 'path': p}, open(os.path.join(a.out, 'outer.json'), 'w')); print('made', p, os.path.getsize(os.path.join(a.out, p)))
 
 
-if __name__ == '__main__': outside.run(main)
+if __name__ == '__main__': main()

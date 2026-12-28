@@ -1,5 +1,7 @@
 # Handoff
 
+**Put back on 2026-12-28 (the owner's word).** The work on failing jobs (a second source for NOAA's files, jobs that end well when something outside is down, our own copy of the code) went live at 04:31 UTC and stopped the lower 48's map twice and the store once, all three by its own faults. The live code is again that of `b1526cb`. The work is commit `2975331`, with its notes (RESEARCH 84 and 85 there). It has six more known faults: Amazon is never asked when it was slow a moment ago and Google says 404; growth.py's list has no second source; junk from every source counts as our own fault; `ours()` stops days13.py without a wind file and ptype.py on an index cut short; store.py still fails when NOAA is down. Nothing of it goes live again before every job has run whole, the store and days 1 to 3 included.
+
 Written so a new session can continue without the earlier conversation. First written 2026-12-03; the updates below are newest first.
 
 **Start here (2026-12-26):** read `CLAUDE.md` ("What the owner wants" first), then `docs/REDESIGN.md` section 0, whose first list
@@ -11,8 +13,6 @@ Do not read every document first.
 Hawaii (6 hours) and Puerto Rico (3 hours 40) were without theirs the same day by another check, `against`: a fix (RESEARCH 81, `radarfield.alike`) is live by the owner's word. A failing area does not fail the run, so nobody is told.
 
 **The daily scoring (2026-12-27; live by the owner's word; RESEARCH 82).** It had not finished since 2026-12-25: the station reports are now fetched once a day of data (`pipeline/iem.py`). Alaska, Hawaii and Puerto Rico are in it (`worker/recordareas.mjs`, `pipeline/score_areas.py`): first hours 3 days after it goes live, first days and nights after 7, a verdict after 10 scored days.
-
-**Every failed job looked at, one rule for all (2026-12-28; live by the owner's word; RESEARCH 84).** The main map too was held back by the check that blanked Alaska. A job fails for our own faults alone: a new job that reads anything from outside runs in `outside.run` and raises `outside.Late`; it downloads with `outside.open`, which has a second source for NOAA's files (RESEARCH 85). The jobs take their code from our storage (`code.yml`, which first runs the main radar job from it; their step is written by `pipeline/workflow_steps.py`: change it there. Live since 2026-12-28).
 
 **The Week view's date of today (2026-12-27; live by the owner's word).** From noon it was tomorrow's, everywhere (12 hours after the hour in progress, `site/app.js`, since 2026-12-25 or before); now the date of the moment.
 

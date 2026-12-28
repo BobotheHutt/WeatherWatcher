@@ -23,7 +23,7 @@ Output in OUT_DIR, laid out as the keys in the R2 bucket:
                                 and the published forecast at the stations (the value of grid.bin at each station's nearest grid point, T+1h to
                                 T+12h, NaN where missing), and base.bin at the stations (base_*): the weekly training reads these, and score.py scores the published forecast with them
 A model file still missing at T+32 min (NOAA's copy to the bucket sometimes runs late) leaves only that forecast hour out: it is written as
-missing (the page then keeps the NWS value for that hour) and listed in meta.json. Nothing is written, and the last issue stays (outside.py), only without the
+missing (the page then keeps the NWS value for that hour) and listed in meta.json. Nothing is written, and the exit code is 1, only without the
 files for T itself, with fewer than 6 of the 12 hours, or with too few observations.
 """
 import sys, os, io, gzip, json, time, zlib, argparse, datetime as dt
@@ -31,7 +31,6 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np, cv2, joblib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
-import outside
 
 TILE = 64
 G_STEP, F_STEP = 2, 8                     # predictors every 2nd NBM point (5 km), station fields every 8th (20 km)
@@ -58,7 +57,6 @@ def patient(fun, urls, names, until):
                     log('from the second source:', url.split('/')[2], url.rsplit('/', 1)[-1])
                 return out
             except Exception as e:
-                if outside.ours(e): raise
                 err = e
         if time.time() > until:
             log('left out:', urls[0].rsplit('/', 1)[-1], '-', str(err)[-60:])
@@ -95,16 +93,16 @@ def main():
     nobs = {v: int(np.isfinite(obs[v]).sum()) for v in C.VARS}
     log('observations', nobs)
     if nobs['temp'] < 0.5 * len(st):
-        raise outside.Late('too few observations at T')
+        log('too few observations at T'); sys.exit(1)
 
     ni, hi, nmsg, hmsg = fetch_models(T)
     if nmsg[0] is None or hmsg[0] is None:
-        raise outside.Late('no model values at T')
+        log('no model values at T; nothing written'); sys.exit(1)
     have = [L for L in C.LEADS[1:] if nmsg[L] is not None and hmsg[L] is not None]
     missing = [L for L in C.LEADS[1:] if L not in have]
     log('models fetched: NBM', ni, 'HRRR', hi, '; hours left out:', missing or 'none')
     if len(have) < MIN_LEADS:
-        raise outside.Late('too few forecast hours')
+        log('too few forecast hours; nothing written'); sys.exit(1)
     g0 = nmsg[0][0]
     nlat, nlon = g0.latlons(); shape = nlat.shape
     hlat, hlon = hmsg[0][0].latlons()
@@ -212,4 +210,4 @@ def main():
 
 
 if __name__ == '__main__':
-    outside.run(main)
+    main()

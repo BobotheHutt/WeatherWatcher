@@ -16,7 +16,7 @@ station's report."""
 import argparse, csv, datetime as dt, glob, io, json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import metars, outside
+import metars
 
 VARS = ('temp', 'dpt', 'wind')
 QC = {'temp': 20.0, 'dpt': 20.0, 'wind': 25.0}
@@ -95,7 +95,7 @@ def run(a):
     v, t = reports(metars.check(open(a.csv, 'rb').read())[0] if a.csv else metars.text(), pos, n, nm)      # no good copy: the run fails and the last corrections stay
     z = np.load(a.archive); T = dt.datetime.strptime(str(z['issue']), '%Y%m%d%H').replace(tzinfo=dt.timezone.utc).timestamp() / 60
     if not 0 <= nm - T < 180:
-        raise outside.Late('the model hour is too old')
+        print('the model hour is too old'); sys.exit(1)
     b = np.load(a.before) if a.before and os.path.exists(a.before) else None
     G, err = {}, {}
     for k in VARS:
@@ -107,7 +107,7 @@ def run(a):
     use = np.nonzero(np.isfinite(err['temp']) | np.isfinite(err['dpt']) | np.isfinite(err['wind']))[0]
     print(f'{now:%Y-%m-%d %H:%M}Z: {len(use)} stations, reports {np.median(nm - t[use]):.0f} min old (median)')
     if len(use) < MIN_STATIONS:
-        raise outside.Late('too few stations')
+        print('too few stations; nothing written'); sys.exit(1)
     tenth = lambda x: [None if not np.isfinite(q) else int(round(q * 10)) for q in x]
     name = f'{now:%Y%m%d%H%M}'
     out = {'issue': now.strftime('%Y-%m-%dT%H:%M:00Z'), 'base': a.base, 'fits': FITS, 'near': NEAR, 'max_age': MAX_AGE,
@@ -184,4 +184,4 @@ if __name__ == '__main__':
     for k in ('before', 'prev', 'csv', 'at'):
         r.add_argument('--' + k)
     s = sub.add_parser('score'); s.add_argument('out'); s.add_argument('dst'); s.add_argument('--window', type=int, default=30)
-    a = ap.parse_args(); outside.run(lambda: run(a)) if a.cmd == 'run' else score(a)
+    a = ap.parse_args(); run(a) if a.cmd == 'run' else score(a)

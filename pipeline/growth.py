@@ -7,7 +7,6 @@ Only what the clues add is used, not the general fading toward the mean, and hal
 foreseen at these leads. Anything missing: no change."""
 import concurrent.futures as cf, datetime as dt, gzip, json, os, re, time, urllib.request
 import numpy as np
-import outside
 from scipy.ndimage import gaussian_filter
 
 S, C0 = 1.5, 100.                                             # degrees; area (0.01 degree cells) added to every sum before the logarithm
@@ -25,7 +24,7 @@ def clues(a0, a1, a2, c, h0, hl):
 def http(url, rng=None, tries=3):
     for k in range(tries):
         try:
-            return outside.open(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher', **({'Range': rng} if rng else {})}), timeout=20).read()
+            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher', **({'Range': rng} if rng else {})}), timeout=20).read()
         except Exception:
             if k == tries - 1: raise
             time.sleep(1 + k)

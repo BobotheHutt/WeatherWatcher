@@ -14,7 +14,6 @@ flag is a fault to look into, not a reason to change the page. The report goes t
 """
 import io, os, sys, json, datetime as dt, urllib.request
 import numpy as np, cv2
-import outside
 from PIL import Image
 
 DATA = os.environ.get('WW_DATA_URL', 'https://data.weatherwatcher.net')
@@ -26,7 +25,7 @@ TABLE = [[0.0, 3.5], [0.05, 15.3], [0.1, 19.5], [0.15, 22.1], [0.2, 25.5], [0.25
 
 
 def get(url):
-    return outside.open(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher-pipeline'}), timeout=60).read()
+    return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher-pipeline'}), timeout=60).read()
 
 
 def lcc_ij(g, lat, lon):

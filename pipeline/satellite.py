@@ -16,7 +16,6 @@ import os, io, json, re, time, argparse, datetime as dt, urllib.request, urllib.
 import numpy as np, cv2, h5py
 from pyproj import Transformer
 import cloudmotion
-import outside
 
 R_EARTH = 6378137.0
 LAT_TOP, LAT_BOT, LON_W, LON_E = 55.0, 20.0, -130.0, -60.0
@@ -40,7 +39,7 @@ def http(url, tries=3, pauses=None):
     pauses = list(pauses) if pauses else [1 + k for k in range(tries - 1)]
     for k in range(len(pauses) + 1):
         try:
-            return outside.open(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
+            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
         except Exception as e:
             if k == len(pauses):
                 raise

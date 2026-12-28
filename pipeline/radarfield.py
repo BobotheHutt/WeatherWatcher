@@ -19,7 +19,6 @@ import numpy as np, cv2
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import radarmap as V, growth, hail
-import outside
 
 W1, H1, LW, LH, YW, YH, MW, MH = V.W1, V.H1, 1592, 1040, 398, 260, 110, 72; SQ = 32      # SQ: the squares in which there can be weather (`wet`), pixels of 1 km
 KEPT = (6, 12, 21, 30, 45, 60, 75, 90, 102, 111, 120, 132, 150, 165, 180, 204, 228, 252, 279, 309, 339, 369)      # closer where the picture itself changes: just after now, and into the later field near 2 hours
@@ -31,9 +30,9 @@ def use(w1, h1):                                              # another area (pi
 LEV, NODES = np.arange(10, 75.01, .25), np.arange(10, 75.01, 2.5)
 STEPS, TILE = tuple(range(0, 121, 5)), 64
 Drawn = collections.namedtuple('Drawn', 'dbz solid low_dbz low_solid types storms'); RUN = None      # RUN: the run, seen by every process that draws
-LIMITS = {'dbz': 1.5, 'wet': .06, 'strong': (.8, 1.25), 'left': .6}         # the mean difference where drawn, the share of the wet area that is wet in one and dry in the other, the area of 40 dBZ against the map's; the share of the storms that must be left from one time to the next (on five runs at least 0.87)
+LIMITS = {'dbz': 1.5, 'wet': .06, 'strong': (.8, 1.25), 'jump': 8, 'left': .6}         # the mean difference where drawn, the share of the wet area that is wet in one and dry in the other, the area of 40 dBZ against the map's; km the storms may be from where the motion takes them, and the share of them that must be left, from one time to the next (on five runs at most 3 km and at least 0.87)
 AREA, ALIKE = False, {'dbz': 1.2, 'wet': .03}               # an area beside the lower 48: how far its packed picture may be from the map as drawn, over about 5 km (alike); cell by cell, LIMITS refused good maps of Hawaii and Puerto Rico for hours on 2026-12-27 (RESEARCH 81)
-CARRIED = 1.15      # how much further off the moments between may be when moved along the motion than when not (follows): the lower 48 0.36 to 0.39, the islands 0.4 to 0.7, Alaska 0.76 to 1.09; with the motion reversed 1.1 to 1.6 (RESEARCH 80, 84)
+CARRIED = 1.15      # Alaska: how much further off the moments between may be when moved along the motion than when not (follows). Most of that map is an estimate, not radar: a few soft patches, and `jump` refused good maps for hours on 2026-12-27 (RESEARCH 80)
 DRY, POSSIBLE, WET, NONE = 0, 1, 2, 255
 code = lambda z: np.rint((np.clip(z, 10, 75) - 10) / 65 * 255).astype(np.uint8)
 webp = lambda a, q: cv2.imencode('.webp', a, [cv2.IMWRITE_WEBP_QUALITY, q])[1].tobytes()
@@ -51,19 +50,19 @@ def draw(t):
 
 
 def steady(T, K, MO):
-    """storms that all but vanish from one kept time to the next: the run is not published and the last one stays. Where the motion does not carry them: the run goes out, not moved after now (follows). How far off they are, box by box, is printed only: it is the middle of three or four boxes, and refused good
-    maps of the lower 48 and of Alaska, 150 of them from 2026-12-25 to 28, the longest time for 50 minutes and for two hours (RESEARCH 80, 84)"""
+    """storms that all but vanish from one kept time to the next, or are not where the motion takes them: the run is not published and the last one stays"""
     Z = {t: cv2.resize((10 + K[t].dbz * np.float32(65 / 255)), (V.W, V.HD), interpolation=cv2.INTER_AREA) * (K[t].solid > 76) for t in T}; y, x = np.mgrid[:V.HD, :V.W].astype(np.float32); P = list(zip(T, T[1:]))
     def off(p):                                               # km the storms at b are from where the motion takes those at a
         a, b = p; v = cv2.resize(MO[min(MO, key=lambda u: abs(u - (a + b) / 2))], (V.W, V.HD), interpolation=cv2.INTER_CUBIC) * np.float32(V.SC * (b - a)); o = V.apart(cv2.remap(Z[a], x - v[..., 0], y - v[..., 1], cv2.INTER_LINEAR), Z[b]); return float(np.median(o)) if len(o) > 2 else 0.
     with cf.ThreadPoolExecutor(4) as ex: J = list(ex.map(off, P))
     left = [K[b].storms / K[a].storms if K[a].storms >= 400 else 1. for a, b in P]; i, j = int(np.argmax(J)), int(np.argmin(left)); print(f'  storms at most {J[i]:.0f} km from where the motion takes them (at {P[i][1]} minutes); at least {left[j]:.2f} of the strong ones kept from one time to the next (at {P[j][1]})')
-    if getattr(RUN, 'still', None) is None: RUN.still = follows(T, K, MO)
+    if hasattr(RUN, 'still'): RUN.still = follows(T, K, MO) if RUN.still is None else RUN.still
+    elif J[i] > LIMITS['jump']: raise RuntimeError(f'storms jump {J[i]:.0f} km at {P[i][1]} minutes')
     if left[j] < LIMITS['left']: raise RuntimeError(f'storms vanish at {P[j][1]} minutes: {left[j]:.2f} of them left')
 
 
 def follows(T, K, MO):
-    """does the motion carry what is drawn? Every kept time made again from the one before and the one after, moved along the motion and mixed, and only mixed; when over all of them the error with the motion is much more than without, the picture is
+    """Alaska: does the motion carry what is drawn? Every kept time made again from the one before and the one after, moved along the motion and mixed, and only mixed; when over all of them the error with the motion is much more than without, the picture is
     not moved after now (write; the run is published all the same: an area without its map loses all its precipitation). -> True then.
     (25 moments of Alaska: 0.76 to 1.06 times; with the motion reversed 1.11 to 1.38, 2.5 times too fast 1.10 to 1.86). Where the storms are, box by box (`steady`), tells little here: four soft patches that stand still"""
     Q = {t: cv2.resize(K[t].dbz * np.float32(65 / 255), (V.W, V.HD), interpolation=cv2.INTER_AREA) * K[t].solid / np.float32(255) for t in T}; y, x = np.mgrid[:V.HD, :V.W].astype(np.float32); at = lambda q, v, n: cv2.remap(q, x + np.float32(n) * v[..., 0], y + np.float32(n) * v[..., 1], cv2.INTER_LINEAR)
@@ -188,9 +187,7 @@ def against(z, s, K, t):                                      # the picture agai
     if on.sum() < 5000: return True
     if AREA: return alike(z, s, q, o / np.float32(255), on, t)
     e = float(np.abs(z - q)[on].mean()); w = float(((s > .5) != wet)[on].mean()); a, b = int(((z >= 40) & (s > .5)).sum()), int(((q >= 40) & wet).sum()); print(f'  against the map drawn at {t} minutes: {e:.2f} dBZ, wet or dry differs {w:.3f}, 40 dBZ area {a / max(b, 1):.2f}')
-    ok = e <= LIMITS['dbz'] and w <= LIMITS['wet'] and (b <= 3000 or LIMITS['strong'][0] <= a / b <= LIMITS['strong'][1])
-    if not ok: ok = alike(z, s, q, o / np.float32(255), on, t); ok and print(f'::warning::the picture at {t} minutes is outside the limits cell by cell and good over 5 km: it goes out')      # a hair over a limit is no wrong map (40 dBZ area 0.78 against 0.80, 2026-12-27)
-    return ok
+    return e <= LIMITS['dbz'] and w <= LIMITS['wet'] and (b <= 3000 or LIMITS['strong'][0] <= a / b <= LIMITS['strong'][1])
 
 
 def write(R, issued, out, base, coords, covered, lap):
@@ -237,4 +234,4 @@ def main():
     json.dump({'issue': m['issued'], 'base': ix['base'], 'index': ix['base'] + 'index.json', 'place': {'file': ix['base'] + 'place.bin', 'issue': m['issued'], **desc}, 'soon': p.get('soon'), 'rev': mf['id']}, open(os.path.join(a.out, 'entry.json'), 'w'), separators=(',', ':')); said(stamp)
 
 
-if __name__ == '__main__': outside.run(main)
+if __name__ == '__main__': main()

@@ -25,24 +25,13 @@ env:
   AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: auto
   R2: ${{ secrets.R2_ENDPOINT }}
-  # a download from GitHub that hangs is given up after 15 s, and the checkout tries again on a new connection (docs/RESEARCH.md 84)
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-  GIT_HTTP_LOW_SPEED_TIME: '15'
-  AWS_RETRY_MODE: standard      # storage that does not answer is asked again
-  AWS_MAX_ATTEMPTS: '8'
 
 jobs:
   hourly:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
-        id: code
-        run: |
-          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v5                      # not there (yet): from GitHub
-        if: steps.code.outputs.ok != '1'
-        timeout-minutes: 3
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -68,7 +57,6 @@ jobs:
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
-          if [ ! -f "$RUNNER_TEMP/out/corr/latest.json" ]; then echo "nothing new in this run; the last stays"; exit 0; fi
           cd "$RUNNER_TEMP/out"
           for f in $(find corr archive -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
@@ -87,13 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
-        id: code
-        run: |
-          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v5                      # not there (yet): from GitHub
-        if: steps.code.outputs.ok != '1'
-        timeout-minutes: 3
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -117,7 +99,6 @@ jobs:
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
-          if [ ! -f "$RUNNER_TEMP/out/type/latest.json" ]; then echo "nothing new in this run; the last stays"; exit 0; fi
           cd "$RUNNER_TEMP/out"
           for f in $(find type -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
@@ -139,13 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
-        id: code
-        run: |
-          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v5                      # not there (yet): from GitHub
-        if: steps.code.outputs.ok != '1'
-        timeout-minutes: 3
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -166,7 +141,6 @@ jobs:
         if: steps.done.outputs.skip != '1'
         run: |
           set -e
-          if [ ! -f "$RUNNER_TEMP/out/nbm1h/latest.json" ]; then echo "nothing new in this run; the last stays"; exit 0; fi
           cd "$RUNNER_TEMP/out"
           for f in $(find nbm1h -type f ! -name latest.json); do
             aws s3 cp --endpoint-url "$R2" "$f" "s3://ww-data/$f" --only-show-errors --cache-control "public, max-age=86400, immutable"
@@ -191,14 +165,8 @@ jobs:
       - name: Is it one of the hours
         id: due
         run: h=$(date -u +%H); case "$h" in 02|08|14|20) [ -n "$R2" ] && echo "k=record/areas/$(date -u +%Y%m%d)$h.json" >> "$GITHUB_OUTPUT";; esac; true
-      - name: Our code, from our own storage            # written by pipeline/workflow_steps.py
-        id: code
+      - uses: actions/checkout@v5
         if: steps.due.outputs.k != ''
-        run: |
-          if curl -sf -A weatherwatcher.net --connect-timeout 5 --max-time 30 --retry 2 -o "$RUNNER_TEMP/code.tgz" "https://data.weatherwatcher.net/code/$GITHUB_SHA.tgz" && tar xzf "$RUNNER_TEMP/code.tgz"; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/checkout@v5                      # not there (yet): from GitHub
-        if: steps.due.outputs.k != '' && steps.code.outputs.ok != '1'
-        timeout-minutes: 3
       - uses: actions/setup-node@v5
         if: steps.due.outputs.k != ''
         with:
