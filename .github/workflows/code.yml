@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: |
           if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; exit 0; fi
-          git archive --format=tar.gz -o "$RUNNER_TEMP/code.tgz" HEAD pipeline worker site .github
+          git archive --format=tar.gz -o "$RUNNER_TEMP/code.tgz" HEAD      # all of it: the radar job reads a file in research/, and without it the main map stood still for 20 minutes (2026-12-28)
           aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/code.tgz" "s3://ww-data/code/$GITHUB_SHA.tgz" --only-show-errors --content-type application/gzip --cache-control "public, max-age=31536000, immutable"
           # copies older than 60 days, but never the newest 20
           aws s3api list-objects-v2 --endpoint-url "$R2" --bucket ww-data --prefix code/ --query 'sort_by(Contents,&LastModified)[:-20].[LastModified,Key]' --output text | awk -v d="$(date -u -d '60 days ago' +%Y-%m-%d)" '$1 != "None" && $1 < d {print $2}' | while read -r k; do aws s3 rm --endpoint-url "$R2" "s3://ww-data/$k" --only-show-errors; done
