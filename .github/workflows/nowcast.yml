@@ -500,7 +500,7 @@ jobs:
 
   snow:
     runs-on: ubuntu-latest
-    timeout-minutes: 12      # usually 1.4 minutes, 4.6 when a new day's analysis is read; at 6 a slow download cut it off three times in a row (2026-12-24)
+    timeout-minutes: 12      # usually 1.4 minutes, at most 4.6 in 60 runs; at 6 it was cut off three times in a row (2026-12-24, why is not in the logs)
     concurrency:
       group: nowcast-snow
       cancel-in-progress: false

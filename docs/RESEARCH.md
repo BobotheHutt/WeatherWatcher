@@ -4215,7 +4215,7 @@ The site's is 20 to 25% nearer than the NBM's and finds the wet hours better at 
 
 ## 84. Every failed job since 2026-12-04, and the rule since (2026-12-28)
 
-The owner: "a failure is a bad design on our part. simple as that." All 92 runs that failed or were stopped, and the jobs that failed inside 1,624 runs shown as successful (292 of them: `continue-on-error`), by cause:
+The owner: "a failure is a bad design on our part. simple as that." All 92 runs that failed or were stopped, and the jobs that failed inside 1,624 runs shown as successful (291 of them: `continue-on-error`), by cause:
 
 | Cause | How often, last | Now |
 |---|---|---|
