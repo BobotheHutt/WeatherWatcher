@@ -12,7 +12,7 @@ def run(copies, slow=0.):                                     # copies: what eac
         if slow > timeout: raise TimeoutError('timed out')
         if isinstance(c, Exception): raise c
         return c, '200'
-    try: t = M.text(ask, lambda: now[0], lambda s: now.__setitem__(0, now[0] + s, other=None))
+    try: t = M.text(ask, lambda: now[0], lambda s: now.__setitem__(0, now[0] + s), other=None)
     except M.Bad: t = None
     return t, k[0], now[0]
 
