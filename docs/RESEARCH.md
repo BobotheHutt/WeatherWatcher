@@ -4212,3 +4212,17 @@ The ratio held to 1 has a mean error 1 to 3% smaller by saying less than falls. 
 | held to 1 | 0.58 | 0.0549 [-0.0015, -0.0002] | 0.38, 0.31, 0.24 |
 
 The site's is 20 to 25% nearer than the NBM's and finds the wet hours better at every amount; in all it says less than falls, most of it from showers under a chance of 30%. **Nothing changed.**
+
+## 86. A day's chance is its highest hour (2026-12-29; the owner's rule; 84 and 85 are in commit 2975331)
+
+The owner, of Richland WA: almost every day said rain or snow above, and the hours under it only on Tuesday. The day's chance was that of 0.01 in at some time in it (26%), each hour's the chance in that hour alone (9% at most), and both turn into words and icons at 15%. The rule: the day's chance is its highest hour, as a high is.
+The Weather Service carries the chance of 6 hours in each of them, so there the two always agree (its own forecast for the place, 14 periods). Which number should give way was measured: 35,840 station days, the NBM of 12 UTC on the 8th and 22nd of May, June, July, August, November and December 2026 (8 runs), days 1 and 4, against the airports' measured 0.01 in.
+
+| Of the days given about 23% | day 1, May to Aug | day 1, Nov and Dec | day 4, May to Aug | day 4, Nov and Dec |
+|---|---|---|---|---|
+| the day's chance as it is (section 25) | rain on 25% | 30% | 23% | 34% |
+| the highest hour, as the hours were | 41% | 36% | 59% | 79% |
+| the highest 6-hour chance | 25% | 29% | 26% | 38% |
+
+Brier score 0.1250, 0.0957, 0.1275, 0.1208; 0.1413, 0.0963, 0.1653, 0.1948; 0.1267, 0.0895, 0.1296, 0.1222. So the days keep their number and the hours come up to it (`hoursReach`, worker/timeline.js): all of a day by as much in odds, eased from one day to the next, none over the chance of its own day or night. Our own first hours, from the radar, stay as the map draws them, and a day or night with rain drawn at the place keeps the chance made for it (its hours show a state, no number).
+What an hour says is then no longer the chance in that hour alone. That one stays with it (`popHour`): "Coming up" and the scoring go by it. The site's checks now fail when a day or night is not its highest hour. 160,000 made-up days: none broke the rule.

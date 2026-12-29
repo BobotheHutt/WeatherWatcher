@@ -29,7 +29,7 @@ await Promise.all(Array.from({ length: 8 }, async () => {
       if (T.checks.length) { held++; if (bad.length < 3) bad.push(`${s}: ${T.checks[0]}`); continue; }
       const t0 = Math.floor(now / H1) * H1, of = (X) => new Map(X.hours.map((h) => [h.t, h])), x = of(T), y = of(B), row = (f) => Array.from({ length: 49 }, (_, k) => f(t0 + k * H1) ?? null), r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
       const d = []; for (const [n, X, Y] of [[0, T.days, B.days], [1, T.nights, B.nights]]) X.slice(0, 6).forEach((e) => { const b = Y.find((z) => z.k === e.k); if (e.pop != null && b && b.pop != null && !e.partial) d.push([e.t0 / H1, e.t1 / H1, n, e.pop, b.pop]); });
-      places.push({ a, s, t0: t0 / H1, p: row((t) => x.get(t)?.pop), pb: row((t) => y.get(t)?.pop), ...(air ? { t: row((t) => r1(x.get(t)?.temp)), tb: row((t) => r1(raw.get(t)?.temp)) } : {}), d });
+      places.push({ a, s, t0: t0 / H1, p: row((t) => x.get(t)?.popHour ?? x.get(t)?.pop), pb: row((t) => y.get(t)?.popHour ?? y.get(t)?.pop), ...(air ? { t: row((t) => r1(x.get(t)?.temp)), tb: row((t) => r1(raw.get(t)?.temp)) } : {}), d });
     } catch (e) { if (bad.length < 3) bad.push(`${s}: ${e}`); held++; }
   }
 }));
