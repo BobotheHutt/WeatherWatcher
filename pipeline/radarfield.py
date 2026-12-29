@@ -194,7 +194,7 @@ def write(R, issued, out, base, coords, covered, lap):
     """a run's picture into OUT/<stamp>/ -> (stamp, its index, the description of place.bin). R: what draws the map at any minute (radarmap.Run, or an area's own); base: the bucket's folder; coords: west, north, east,
     south; covered(): where the radars reach, at 1 km"""
     global RUN; RUN = R
-    end = R.TT[-1]; past = list(range(-60, 1, 6)); T = past + [t for t in KEPT if t < end - 9] + [end]; n0 = len(past) - 1
+    end = R.TT[-1]; past = list(range(-60, 1, 6)); T = past + [t for t in (*KEPT, *getattr(R, 'more', ())) if t < end - 9] + [end]; n0 = len(past) - 1
     with mp.get_context('fork').Pool(min(3, os.cpu_count() or 3)) as pool: K = dict(pool.imap_unordered(draw, T))
     lap(f'{len(T)} moments drawn'); steady(T, K, R.MO); MO = {t: v * np.float32(t <= 0) for t, v in R.MO.items()} if getattr(R, 'still', None) else R.MO; lap('storms followed'); L, O, Y = [{t: getattr(K[t], n) for t in T} for n in ('low_dbz', 'low_solid', 'types')]
     D = {0: np.zeros((V.GH, V.GW, 2), np.float32), **{t: R.moved(t) for t in range(3, end + 1, 3)}}; gx, gy = np.meshgrid(np.arange(W1, dtype=np.float32), np.arange(H1, dtype=np.float32)); up = lambda b: cv2.resize(b.astype(np.float32), (W1, H1), interpolation=cv2.INTER_CUBIC); det = K[0].dbz.astype(np.float32) - up(L[0]); gx, gy = gx[::3, ::2], gy[::3, ::2]

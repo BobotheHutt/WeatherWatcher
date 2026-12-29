@@ -24,7 +24,7 @@ AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (22
          'puertorico': {'mrms': 'CARIB', 'west': -69.1, 'north': 20.0, 'size': (544, 416), 'nbm': 'pr', 'land': ISLANDS},      # with the Virgin Islands; its north edge is the lower 48's south edge
          'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
 MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
-END, FIT = 420, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute; the weights
+END, FIT = 450, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute: the slider ends on a whole hour 6 to 7 hours ahead, and an area's run may be up to 30 minutes older than the lower 48's; the weights
 lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
 
 
@@ -107,6 +107,7 @@ def station_errors(A, area, met, sites, t0, out, base, same={}):
 
 
 class Area(V.Run):
+    more = (411,)                                             # a moment more than the lower 48's (radarfield.KEPT), which ends sooner
     sea = None                                                # where the NBM ends inside the map (model_; Puerto Rico)
     def __init__(s, A, at=None, models=True, rain=None):                  # models: False, the radar's part alone (research/hawaii/accuracy.py)
         s.name = next(k for k, a in AREAS.items() if a['nbm'] == A['nbm']); s.G, s.grid, s.every = None, Grid(A), A.get('arrows', (.48, .48)); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
@@ -248,14 +249,14 @@ class Light(V.Run):
     """the same run at a quarter of the size, for a page that has the area at the edge of a wide view: what it can show there, at a tenth of the weight. The moments of the full one, made smaller, on a frame of whole blocks of 32"""
     def __init__(s, R, T):
         if hasattr(R, 'still'): s.still = R.still      # as the full run was judged (radarfield.follows); these cells are too coarse to tell
-        s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
+        s.more = R.more; s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
     def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None if p.hail is None else f(p.hail))
     def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None if p.hail is None else pad(p.hail, V.H, V.W, 0)) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
     def picture(s, t): return s.P[t]
 
 
 def light(R, A, issued, out, stamp, base, lap):               # -> the manifest's part "lite"
-    end = R.TT[-1]; L = Light(R, [*range(-60, 1, 6), *(t for t in F.KEPT if t < end - 9), end]); w, h = (-(-n // 128) * 32 for n in A['size']); z = A.get('zoom', 1) * 4; c = Grid({**A, 'size': (w, h), 'zoom': z}).coords; F.use(w, h); L.fit(); tmp = os.path.join(out, 'lite'); st, ix, _ = F.write(L, issued, tmp, base, c, lambda: np.ones((V.H1, V.W1), bool), lap); d = os.path.join(out, stamp)
+    end = R.TT[-1]; L = Light(R, [*range(-60, 1, 6), *(t for t in (*F.KEPT, *R.more) if t < end - 9), end]); w, h = (-(-n // 128) * 32 for n in A['size']); z = A.get('zoom', 1) * 4; c = Grid({**A, 'size': (w, h), 'zoom': z}).coords; F.use(w, h); L.fit(); tmp = os.path.join(out, 'lite'); st, ix, _ = F.write(L, issued, tmp, base, c, lambda: np.ones((V.H1, V.W1), bool), lap); d = os.path.join(out, stamp)
     for n in ('soft.bin', 'sharp.bin'): os.replace(os.path.join(tmp, st, n), os.path.join(d, 'lite_' + n))
     ix['files'] = {'soft': 'lite_soft.bin', 'sharp': 'lite_sharp.bin'}; json.dump(ix, open(os.path.join(d, 'lite.json'), 'w'), separators=(',', ':')); return {'lite': {'base': ix['base'], 'index': ix['base'] + 'lite.json', 'coords': c}}
 
