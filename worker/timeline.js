@@ -321,11 +321,18 @@ function reach(hours, wins, notes) {
   for (const [k, v] of pins) hours[k].temp = v;
 }
 
-// Our own first hours, from the radar, are the chance in that very hour, as the map draws it, and stay. Every other hour is raised, all of a day by as much (in odds), eased from one day's middle to the next, until the day's highest hour has the day's chance: a day says 26% and so
+// Alaska, Hawaii and Puerto Rico (the lower 48 has `blocks`, below). Our own first hours, from the radar, are the chance in that very hour, as the map draws it, and stay. Every other hour is raised, all of a day by as much (in odds), eased from one day's middle to the next, until the day's highest hour has the day's chance: a day says 26% and so
 // do its likeliest hours. Before, each hour was the chance in that hour alone, 9% at most on such a day, and the day's icon rain over hours of sun. Of 8,485 station days of which about 24% was said, it rained on 24 to 26%; the highest single hour would have said it where it rained on 34 to 41% (RESEARCH 86).
 // The Weather Service does the same with the chance of 6 hours. popHour: the chance in the hour itself, for the scoring
-const inHour = (h) => h.popHour ?? h.pop;      // "Coming up" names a start and an end, so it goes by the chance in the hour itself
+const inHour = (h) => h.popSrc === 'nbm-block' ? h.pop : h.popHour ?? h.pop;      // "Coming up" names a start and an end: by the hours as shown where they are blocks, else by the chance in the hour itself
 const ours6 = (h) => /^radar/.test(h.popSrc || '');
+// The lower 48 after our own first hours (the owner, 2026-12-29: as the Weather Service does it): every hour has the chance of its block of 6 hours, the NBM's own, and the day is the highest of them. No single hour's chance is used: more than 36 hours ahead they contradict their own block (100% in one of 51%).
+// Of a block partly past or partly ours, only what is left for its other hours, by their number: the whole block's chance said 49% where it rained on 25% (RESEARCH 87). Alaska, Hawaii and Puerto Rico have their own fits (laterHours, hoursReach)
+export function blocks(hours, P, now) {
+  if (!P) return; const H6 = 6 * H1, B = new Map(), left = (h) => h.t + H1 > now && !ours6(h);
+  for (const h of hours) { const a = Math.floor(h.t / H6) * H6; if (!P[6].has(a)) continue; if (!B.has(a)) B.set(a, { hrs: [], used: 0 }); const b = B.get(a); if (left(h)) b.hrs.push(h); else b.used++; }
+  for (const [a, b] of B) { const v = P[6].get(a), p = Math.round(100 * (b.used ? 1 - (1 - v) ** ((6 - b.used) / 6) : v)); for (const h of b.hrs) { h.popNbm ??= h.pop; h.popHour = h.pop; h.pop = p; h.popSrc = 'nbm-block'; h.popBlock = [a, a + H6]; if (h.thunder > h.pop) h.thunder = h.pop; } }
+}
 // the one rule for which day an hour belongs to
 export function dayOf(C, h, now) { const k = C.day(h.t); return h.local >= 6 || (k === C.day(now) && C.hour(now) < 6) ? k : C.day(h.t - 12 * H1); }
 export function hoursReach(hours, C, chance, now) {      // chance(k, hrs, day) -> {v: the chance of the day k, or of the night that starts on it, as made for it; aim: what its hours are raised to, 0 not at all}
@@ -396,7 +403,8 @@ export function build(src, now = Date.now()) {
   const made = new Map(), periodOf = (x, day) => { const k = (day ? 'd' : 'n') + x.k; if (!made.has(k)) made.set(k, madeOf(x, day)); return made.get(k); };      // made once, of the hours as they were before they are raised
   // a day or night in which the radar draws precipitation here keeps the chance made for it (RESEARCH 37): such an hour is shown as a state, without a number
   const chanceOf = (x, day) => x.hrs.some((h) => h.wet) ? periodOf(x, day) : null;
-  hoursReach(hours.filter((h) => h.t + H1 > now), C, (k, hrs, day) => {
+  if (!['ak', 'hi', 'pr'].includes(area)) blocks(hours, P, now);
+  else hoursReach(hours.filter((h) => h.t + H1 > now), C, (k, hrs, day) => {
     // where some of its hours are our own first ones, the others have it only when they are the likelier ones; else the day's highest hour is ours
     const v = (periodOf({ k, hrs }, day) || {}).v, m = Math.max(0, ...hrs.filter(ours6).map((h) => h.pop || 0)); return v == null ? null : { v, aim: 100 * (1 - (1 - v / 100) / (1 - Math.min(m, 99) / 100)) >= m ? v : 0 };
   }, now);
