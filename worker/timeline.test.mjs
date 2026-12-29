@@ -97,7 +97,7 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   assert.equal(R.versions.type, T0 + 13 * H1);
 }
 
-// 10. the NBM's chances: an hour with a 1-hour window takes it; an hour beyond takes its 6-hour window's chance turned into one hour's. The day's and the night's chance is their highest hour, and no hour is changed to suit its day (the owner, 2026-12-29)
+// 10. the NBM's chances: an hour with a 1-hour window takes it; an hour beyond takes its 6-hour window's chance turned into one hour's. A whole day (6 AM to 6 AM) takes the fitted formula on its two 12-hour windows, never below its highest hour; a 12-hour night its own window; no hour is changed to suit its day
 {
   const lg = (p) => Math.log(p / (1 - p)), sig = (z) => 1 / (1 + Math.exp(-z));
   const pop = [];
@@ -110,17 +110,17 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   const h6 = Math.round(100 * sig(POP_FIT.h6.c * lg(0.4) + POP_FIT.h6.i));
   assert.deepEqual([at(40).pop, at(40).popSrc, at(40).popBlock], [h6, 'nbm-6h', [T0 + 36 * H1, T0 + 42 * H1]]);
   const d15 = R.days.find((d) => d.k === '2026-12-15');
-  const top = (T, a, b) => Math.max(...T.hours.filter((h) => !h.past && h.t >= T0 + a * H1 && h.t < T0 + b * H1).map((h) => h.pop)); assert.equal(d15.popSrc, 'highest-hour'); assert.equal(d15.pop, top(R, 36, 60)); assert.equal(d15.pop, h6);      // 6 AM to 6 AM
+  const top = (T, a, b) => Math.max(...T.hours.filter((h) => !h.past && h.t >= T0 + a * H1 && h.t < T0 + b * H1).map((h) => h.pop)); const f = POP_FIT.day, x = lg(0.6), z = f.c[0] * x + f.c[1] * x + f.c[2] * lg(0.4) + f.c[3] * lg(1 - 0.4 * 0.4) + f.c[4] * 2 + f.i; assert.equal(d15.popSrc, 'nbm-day'); assert.equal(d15.pop, Math.max(Math.round(100 * sig(z)), top(R, 36, 60))); assert.equal(top(R, 36, 60), h6);      // 6 AM to 6 AM
   const n14 = R.nights.find((n) => n.k === '2026-12-14');                                              // 6 PM to 6 AM: 00 to 12 UTC on Dec 15
-  assert.equal(n14.pop, top(R, 24, 36)); assert.equal(R.days.find((d) => d.k === '2026-12-14').pop, 55);
+  assert.deepEqual([n14.popSrc, n14.pop], ['nbm-12h', 60]);
   // no hour reaches 50% after the one at T0 + 20 h... here one does (55%), so the next spell starts there
   assert.equal(R.next.a, T0 + 20 * H1);
   // without it, the first period of 20% or more is named with its own chance, and "otherwise dry" only if it is alone
   // an hour over the chance of its 6 hours cannot be: it has theirs, and nothing else changes (possible)
   const X = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 && w.v === 55 ? { ...w, v: 100 } : w)) }, NOW), hx = X.hours.find((h) => h.t === T0 + 20 * H1); assert.deepEqual(X.checks, []); assert.equal(hx.pop, 60);
   const Z = Array.from({ length: 6 }, (_, k) => ({ t: T0 + (6 + k) * H1, pop: k === 2 ? 100 : 30, thunder: 70, popSrc: 'nbm-1h' })); possible(Z, nbmWindows(pop)); assert.deepEqual(Z.map((h) => h.pop), [30, 30, 40, 30, 30, 30]); assert.equal(Z[2].thunder, 40);
-  const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 ? { ...w, v: w.v === 55 ? 25 : 10 } : w)) }, NOW);
-  assert.equal(Q.next.pop, 25); assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, true);
+  const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 ? { ...w, v: 10 } : w)) }, NOW);
+  assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, false);
 }
 
 // 10b. a day is 6 AM to 6 AM (the owner's rule, settled): 3 AM belongs to the day before, except to today itself before 6 AM

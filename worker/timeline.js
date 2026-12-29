@@ -379,11 +379,9 @@ export function build(src, now = Date.now()) {
   if (!(src.store && ['ak', 'hi', 'pr'].includes(src.store.area))) possible(hours, P);
   const R = radarPart(hours, src.radar, now);
   laterHours(hours, src.store && src.store.area, P);
-  // the day's chance is its highest hour, as a high is (the owner, 2026-12-29): the hours are what they are, and the day is read off them. Nothing changes an hour to suit its day (tried, and wrong: RESEARCH 89)
+  // the period's own chance (popPeriod, areaPeriod, restOfToday), as fin states it, never below its highest hour. The hours are what they are: none is changed to suit its day (tried, and wrong: RESEARCH 89)
   const wetHere = src.store && src.store.area === 'hi' ? wetness(src.lat, src.lon) : null, todayK = C.day(now), area = src.store && src.store.area;
-  const firstOf = (x, day) => x.k === todayK || (!day && x.k === C.day(now - 12 * H1)), periodOf = (x, day) => { const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null); return areaPeriod(per, x.hrs, R, area, now, firstOf(x, day), wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per); };
-  // a day or night in which the radar draws precipitation here keeps the chance made for it (RESEARCH 37): such an hour is shown as a state, without a number
-  const chanceOf = (x, day) => x.hrs.some((h) => h.wet) ? periodOf(x, day) : null;
+  const firstOf = (x, day) => x.k === todayK || (!day && x.k === C.day(now - 12 * H1)), chanceOf = (x, day) => { const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null); return areaPeriod(per, x.hrs, R, area, now, firstOf(x, day), wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per); };
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
   // where an area's stations corrected the hours (withObs), the highs and lows shape the model's own curve and the correction goes on top of it, so it stays as smooth as it was made; a stated value is then the one of its corrected hours
@@ -422,7 +420,7 @@ export function build(src, now = Date.now()) {
   for (const x of days) x.ext = x.hrs.filter(inHigh);
   // Hawaii and Puerto Rico: a day or night as likely as not to have 0.01 in or more has at least that, spread over its hours by their chance (none is drawn wet, or it would have it): the chance is ours, the amount the NBM's, and "rain likely" with no amount is a contradiction (2026-12-27). In Alaska a chance is of a few flakes too
   if (src.store && ['hi', 'pr'].includes(src.store.area)) for (const [L, day] of [[days, true], [nights, false]]) for (const x of L) {
-    if (!x.hrs.length) continue; const c = chanceOf(x, day) || { v: 0 }, sum = x.hrs.reduce((q, h) => q + (h.qpf || 0), 0), all = x.hrs.reduce((q, h) => q + (h.pop || 0), 0); if (Math.max(c.v, ...x.hrs.map((h) => h.pop || 0)) < 50 || sum >= 0.01 || !all) continue;
+    if (!x.hrs.length) continue; const c = chanceOf(x, day), sum = x.hrs.reduce((q, h) => q + (h.qpf || 0), 0), all = x.hrs.reduce((q, h) => q + (h.pop || 0), 0); if (!c || Math.max(c.v, ...x.hrs.map((h) => h.pop || 0)) < 50 || sum >= 0.01 || !all) continue;
     for (const h of x.hrs) h.qpf = (h.qpf || 0) + (0.0100001 - sum) * (h.pop || 0) / all;
   }
   const fin = (x, day) => {
@@ -803,7 +801,6 @@ export function check(T) {
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
     if (over(d, hrs)) bad.push(`${d.k}: chance for the day ${d.pop} over all its hours together`);
     if (d.pop < mh) bad.push(`${d.k}: chance for the day ${d.pop} below the highest hourly chance ${mh}`);
-    if (d.pop > mh && !hrs.some((h) => h.wet)) bad.push(`${d.k}: chance for the day ${d.pop} is not its highest hour ${mh}`);
     if (Math.abs(d.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`${d.k}: amount is not the sum of its hours`);
     if (T.words && d.lv !== level(d, 'day')) bad.push(`${d.k}: light or heavy is not that of its amount`);
     if (d.word !== headline(d, true) || d.ic !== iconOf(d, true)) bad.push(`${d.k}: words do not match the numbers`);
@@ -825,7 +822,6 @@ export function check(T) {
     const mh = Math.max(0, ...hrs.map((h) => h.pop));
     if (over(n, hrs)) bad.push(`night ${n.k}: chance ${n.pop} over all its hours together`);
     if (n.pop < mh) bad.push(`night ${n.k}: chance ${n.pop} below the highest hourly chance ${mh}`);
-    if (n.pop > mh && !hrs.some((h) => h.wet)) bad.push(`night ${n.k}: chance ${n.pop} is not its highest hour ${mh}`);
     if (Math.abs(n.qpf - hrs.reduce((s, h) => s + h.qpf, 0)) > 1e-9) bad.push(`night ${n.k}: amount is not the sum of its hours`);
     if (T.words && n.lv !== level(n, 'day')) bad.push(`night ${n.k}: light or heavy is not that of its amount`);
     if (n.word !== headline(n, false) || n.ic !== iconOf(n, false)) bad.push(`night ${n.k}: words do not match the numbers`);

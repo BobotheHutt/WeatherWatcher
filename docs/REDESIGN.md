@@ -11,7 +11,7 @@ Do not propose work on these areas at the end of a message. A number that looks 
 
 | Settled | What it is | Where |
 |---|---|---|
-| **A day is 6 AM to 6 AM**, a night 6 PM to 6 AM | The owner's choice, to match the Weather Service. Never offer or build midnight days, and fix anything found that still counts from midnight. The day's chance is its highest hour, and no hour is changed to suit its day. | `dayOf` in `worker/timeline.js`, `dayAt` in `site/app.js`, SYSTEM 10.3, RESEARCH 86, 89 |
+| **A day is 6 AM to 6 AM**, a night 6 PM to 6 AM | The owner's choice, to match the Weather Service. Never offer or build midnight days, and fix anything found that still counts from midnight. The hours' chances and the day's (at some time in it) are each their own tested number: no hour is ever changed to suit its day. | `dayOf` in `worker/timeline.js`, `dayAt` in `site/app.js`, SYSTEM 10.3, RESEARCH 86, 89 |
 | The first 5 hours' chance | our own, from the map; not changed since 2026-12-26 | RESEARCH 63, 64, 66, 70 |
 | The hours after | the NBM's refitted in each area, starting where ours end | 74 Puerto Rico, 75 Alaska, 78 Hawaii |
 | Today and tonight | our hours in them, never over all their hours together | 73, 75, 78 |

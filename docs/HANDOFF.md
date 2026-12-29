@@ -2,7 +2,7 @@
 
 **No hour likelier than its own 6 hours (2026-12-29; live by the owner's word).** RESEARCH 87, `possible` in worker/timeline.js. Blocks of 6 hours for every hour were tried and refused.
 
-**A day's chance is its highest hour (2026-12-29, the owner's rule; live by the owner's word).** The hours are what they are and the day is read off them. For a day the hours were raised to the day instead (RESEARCH 86); that made them far worse and is out (RESEARCH 89). Never change an hour to suit its day.
+**The day's chance is again its own tested number, and the hours theirs (2026-12-29, the owner's word; live).** For a day the hours were raised to the day, then the day was its highest hour; both were worse and are out (RESEARCH 86, 89). Never change an hour to suit its day. Open: how to show it when a day has rain and none of its hours does; talk it over with the owner first.
 
 **A day is 6 AM to 6 AM everywhere (2026-12-29; live by the owner's word).** The owner had chosen this; the code and SYSTEM 10.3 still said midnight, and a session offered to change the page to match them. `dayOf` (Worker) and `dayAt` (page) are the one rule, `check` fails a forecast that breaks it.
 
