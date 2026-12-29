@@ -1,6 +1,6 @@
 # Handoff
 
-**No hour likelier than its own 6 hours (2026-12-29; on the branch, not live).** RESEARCH 87, `possible` in worker/timeline.js. Blocks of 6 hours for every hour were tried and refused.
+**No hour likelier than its own 6 hours (2026-12-29; live by the owner's word).** RESEARCH 87, `possible` in worker/timeline.js. Blocks of 6 hours for every hour were tried and refused.
 
 **A day's chance is its highest hour (2026-12-29, the owner's rule; live by the owner's word).** RESEARCH 86, `hoursReach` in worker/timeline.js: the hours come up to the day's proven chance.
 
