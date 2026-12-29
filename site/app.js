@@ -211,14 +211,14 @@ function fromTimeline(tl, alerts) {
   d.hours = tl.hours.map((h) => ({ ...h, past: h.t + H1 <= now, ours: h.src === 'ours' }));
   d.hz = hazards(d);
   for (const h of d.hours) h.hz = d.hz.find((z) => z.a < h.t + H1 && z.b > h.t) || null;
-  const todayK = dayKey(now);
-  d.days = tl.days.filter((x) => x.t1 > now).slice(0, 7).map((x) => {
+  const left = tl.days.filter((x) => x.t1 > now), todayK = left.length ? dayKey(left[0].t0) : null;      // a day runs 6 AM to 6 AM: a forecast made before midnight keeps its first day as today until it is made again
+  d.days = left.slice(0, 7).map((x) => {
     const k = dayKey(x.t0), hrs = d.hours.filter((h) => h.t >= x.t0 && h.t < x.t1);
     return { ...x, k, hrs, hz: d.hz.filter((z) => z.a < x.t1 && z.b > Math.max(x.t0, now)),
       dayP: d.periods.find((p) => p.day && dayKey(p.a) === k && p.b > now), nightP: d.periods.find((p) => !p.day && dayKey(p.a) === k && hourOf(p.a) >= 12),
       snowy: hrs.some((h) => h.pop >= 30 && snowy(h)),
       name: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'short' }), long: k === todayK ? 'Today' : fmt(x.t0 + 12 * H1, { weekday: 'long' }),
-      date: fmt(k === todayK ? now : x.t0 + 12 * H1, { month: 'short', day: 'numeric' }) };      // today begins at the hour in progress: 12 hours on is tomorrow from noon
+      date: fmt(k === todayK ? x.t0 : x.t0 + 12 * H1, { month: 'short', day: 'numeric' }) };      // today begins at the hour in progress: 12 hours on is tomorrow from noon
   });
   return d;
 }
@@ -247,14 +247,14 @@ function ahead(d) {
   const [td, tm] = d.days;
   if (td && tm && td.hi != null && tm.hi != null) {
     const diff = U.t(tm.hi) - U.t(td.hi);
-    out.push({ t: tm.t0 + 12 * H1, s: `Tomorrow: high ${deg(tm.hi)}, ` + (Math.abs(diff) < 3 ? 'about the same as today.' : `${Math.abs(diff)}&deg; ${diff > 0 ? 'warmer' : 'colder'} than today.`) });
+    out.push({ t: tm.t0 + 6 * H1, s: `Tomorrow: high ${deg(tm.hi)}, ` + (Math.abs(diff) < 3 ? 'about the same as today.' : `${Math.abs(diff)}&deg; ${diff > 0 ? 'warmer' : 'colder'} than today.`) });
   }
   // freezing or heat in the week, strong gusts in the next two days
   const fr = d.days.find((x) => x.lo != null && x.lo <= 32), was = d.days.slice(0, d.days.indexOf(fr)).some((x) => x.lo <= 32);
-  if (fr && !was && fr !== d.days[0]) out.push({ t: fr.t0 + 20 * H1, s: `Below freezing ${fr.long} night, low ${deg(fr.lo)}.` });
+  if (fr && !was && fr !== d.days[0]) out.push({ t: fr.t0 + 14 * H1, s: `Below freezing ${fr.long} night, low ${deg(fr.lo)}.` });
   else if (fr === d.days[0] && fr.lo <= 32) out.push({ t: fr.t0 + 20 * H1, s: `Below freezing tonight, low ${deg(fr.lo)}.` });
   const hot = d.days.find((x) => x.hi >= 95);
-  if (hot) out.push({ t: hot.t0 + 15 * H1, s: `Hot ${hot.long === 'Today' ? 'today' : hot.long}, high ${deg(hot.hi)}.` });
+  if (hot) out.push({ t: hot.t0 + 9 * H1, s: `Hot ${hot.long === 'Today' ? 'today' : hot.long}, high ${deg(hot.hi)}.` });
   const g = next48.reduce((a, h) => (h.gust || 0) > (a.gust || 0) ? h : a, { gust: 0 });
   if (g.gust >= 35) out.push({ t: g.t, s: `Wind gusts to ${U.w(g.gust)} ${U.wu()} ${when(g.t)}.` });
   return out;
@@ -894,7 +894,7 @@ function drawWeekChart(d) {
 function renderRail() {
   const days = F.data.days, sc = $('hours'), W = sc.scrollWidth, rw = $('rail').clientWidth; if (!W || !rw || !F.strip.length) return;
   const k = rw / W, edges = [];
-  F.strip.forEach((h, i) => { const dk = dayKey(h.t); if (!edges.length || edges[edges.length - 1].k !== dk) edges.push({ k: dk, a: i === 0 ? 0 : PAD + i * COL }); });
+  F.strip.forEach((h, i) => { const dk = dayAt(h.t); if (!edges.length || edges[edges.length - 1].k !== dk) edges.push({ k: dk, a: i === 0 ? 0 : PAD + i * COL }); });
   edges.forEach((e, i) => { e.b = i + 1 < edges.length ? edges[i + 1].a : W; });
   $('raildays').innerHTML = edges.map((e) => { const x = days.find((dd) => dd.k === e.k), z = x && x.hz[0], w = (e.b - e.a) * k;
     return `<div class="rd" data-k="${e.k}" style="left:${(e.a * k).toFixed(1)}px;width:${w.toFixed(1)}px">${z ? `<b style="--a:${hzColor(z.sig, z.name)}"></b>` : ''}${w > 30 && x ? x.name : ''}</div>`; }).join('');
@@ -949,12 +949,13 @@ function renderStrip(d) {
   sc.scrollLeft = keep; F.liveDay = null; renderRail(); onStripScroll(true);
 }
 // the day in view: the day of the first hour shown, or the next day when fewer than 3 of its hours are shown
+const dayAt = (t) => { const L = F.data.days, x = L.find((dd) => t >= dd.t0 && t < dd.t1); return (x || L[t < L[0].t0 ? 0 : L.length - 1]).k; };      // the day an hour belongs to: 6 AM to 6 AM, as the Worker makes the days (timeline.js dayOf)
 function dayInView() {
   const sc = $('hours'), a = Math.max(0, Math.floor((sc.scrollLeft - PAD + 8) / COL)), b = Math.min(F.strip.length, Math.floor((sc.scrollLeft + sc.clientWidth - PAD) / COL));
   if (!F.strip.length) return null;
-  const k = dayKey(F.strip[Math.min(a, F.strip.length - 1)].t), shown = F.strip.slice(a, b).filter((h) => dayKey(h.t) === k).length;
-  const nxt = F.strip.slice(a, b).find((h) => dayKey(h.t) !== k);
-  return shown < 3 && nxt ? dayKey(nxt.t) : k;
+  const k = dayAt(F.strip[Math.min(a, F.strip.length - 1)].t), shown = F.strip.slice(a, b).filter((h) => dayAt(h.t) === k).length;
+  const nxt = F.strip.slice(a, b).find((h) => dayAt(h.t) !== k);
+  return shown < 3 && nxt ? dayAt(nxt.t) : k;
 }
 function updateMarks() {
   const sel = $('wsel'); if (!F.strip || !F.strip.length || !F.wx) return;
@@ -967,7 +968,7 @@ function onStripScroll(now) {
   if (k && k !== F.liveDay) {
     F.liveDay = k;
     const x = F.data.days.find((dd) => dd.k === k);
-    if (x) $('dayTitle').textContent = x === F.data.days[0] ? 'Today' : `${x.long}, ${fmt(x.t0 + 12 * H1, { month: 'long', day: 'numeric' })}`;
+    if (x) $('dayTitle').textContent = x === F.data.days[0] ? 'Today' : `${x.long}, ${fmt(x.t0 + 6 * H1, { month: 'long', day: 'numeric' })}`;
     document.querySelectorAll('.wd, .chip, .wr').forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k));
     const c = document.querySelector(`.chip[data-k="${k}"]`), cs = $('chips');
     if (c && (c.offsetLeft < cs.scrollLeft || c.offsetLeft + c.offsetWidth > cs.scrollLeft + cs.clientWidth)) cs.scrollLeft = c.offsetLeft - 8;
@@ -984,10 +985,8 @@ function scrollStrip(left) {
   sc.scrollTo({ left: Math.max(0, left), behavior: reduceMotion ? 'auto' : 'smooth' });
 }
 function jumpTo(k) {
-  let i = F.strip.findIndex((h) => dayKey(h.t) === k && hourOf(h.t) === 6);
-  if (i < 0) i = F.strip.findIndex((h) => dayKey(h.t) === k);
+  const i = F.strip.findIndex((h) => dayAt(h.t) === k);      // its first hour: 6 AM, or for today the hour in progress
   if (i < 0) return;
-  if (k === dayKey(Date.now())) i = 0;
   scrollStrip(i === 0 ? 0 : i * COL + PAD);
 }
 // mouse: grab and drag, with a short coast on release (touch screens and trackpads scroll this way already)

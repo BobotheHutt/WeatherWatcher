@@ -195,7 +195,7 @@ def score_shown(D, stations, cache, rec):
         if i is None:
             continue
         for a, b, v in days:
-            k = round((a - days[0][0]) / 24 + 0.49) if a != days[0][0] else 0
+            k = 1 + round((a - days[0][1]) / 24) if a != days[0][0] else 0      # days from the end of the first one, which before 6 AM is up to 30 hours long
             H = P[a - h0:b - h0, i]; got = np.isfinite(H).sum(); o = off[(e_ - 12 < b) & (e_ > a), i]
             o = o[np.isfinite(o)]                              # the official chances end at 00 UTC of the seventh day, inside day 6
             if b - h0 > len(P) or not len(o) or got < 0.9 * (b - a):      # wet or dry, a day counts only when it was reported: else only its wet stations would be left

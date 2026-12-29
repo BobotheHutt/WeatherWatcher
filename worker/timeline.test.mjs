@@ -2,7 +2,7 @@
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
 import { nearby, errorAt } from './now.js';
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours, dayOf } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -121,6 +121,15 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   // without it, the first period of 20% or more is named with its own chance, and "otherwise dry" only if it is alone
   const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 ? { ...w, v: 10 } : w)) }, NOW);
   assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, false);
+}
+
+// 10b. a day is 6 AM to 6 AM (the owner's rule, settled): 3 AM belongs to the day before, except to today itself before 6 AM
+{
+  const Z = -6, C = { day: (t) => new Date(t + Z * H1).toISOString().slice(0, 10), hour: (t) => new Date(t + Z * H1).getUTCHours() }, L = (d, h) => Date.UTC(2026, 11, d, h) - Z * H1, of = (d, h, now) => dayOf(C, { t: L(d, h), local: h }, now);
+  assert.deepEqual([of(15, 5, L(14, 12)), of(15, 6, L(14, 12)), of(16, 3, L(14, 12))], ['2026-12-14', '2026-12-15', '2026-12-15']);
+  assert.deepEqual([of(15, 3, L(15, 2)), of(15, 9, L(15, 2)), of(16, 3, L(15, 2)), of(16, 6, L(15, 2))], ['2026-12-15', '2026-12-15', '2026-12-15', '2026-12-16']);
+  const R = build({ fc: fc() }, NOW); assert.deepEqual(R.checks, []); for (const d of R.days.slice(1)) assert.equal(C.hour(d.t0), 6);
+  const b = { ...R, days: R.days.map((d, i) => i === 1 ? { ...d, t0: d.t0 - 6 * H1 } : d) }; assert.ok(check(b).some((x) => /does not start at 6 AM/.test(x)));
 }
 
 // 11. wind, thunder and the nights' checks (docs/AUDIT2.md A1, A2, A7)

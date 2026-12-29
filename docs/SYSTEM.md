@@ -294,7 +294,8 @@ that is enforced, how day values are defined, and how the site gets there withou
 
 ### 10.3 Day and period values are defined once
 
-- **Today, tonight, a day.** One definition everywhere: a day is midnight to midnight local time; "today" is the rest of today from now;
+- **Today, tonight, a day.** One definition everywhere: a day is 6 AM to 6 AM local time, named by the date it starts on (the owner's rule, settled: the Weather Service's day and night together,
+  and what the page's day tabs show; the "midnight to midnight" written here before was wrong). "Today" is from now to the next 6 AM, and before 6 AM too by its calendar date;
   "tonight" is 6 PM to 6 AM. Quoted NWS periods (6 AM to 6 PM, 6 PM to 6 AM) appear only inside quoted NWS text.
 - **High and low.** The high is the highest temperature from 7 AM to 7 PM and the low the lowest from 7 PM to 8 AM, from the timeline
   (the NWS definitions, which the forecast highs and lows are made for; decided by the owner 2026-12-13: use what is normal). The hourly curve
@@ -387,7 +388,7 @@ What it does:
 - hours from the past hour to day 7; our day 1 to 3 and our next 12 hours replace the official values as on the page today, and where
   each ends its difference from the next source fades out over 6 and 3 hours (10.7); the current hour, before our first hour, leans
   halfway toward it; a station report less than 90 minutes old (the page's existing rule) sets the current hour and fades out over 3 hours;
-- days (midnight to midnight) and nights (6 PM to 6 AM), each with its high (7 AM to 7 PM) or low (7 PM to 8 AM), chance, amount, snow, types, sky and words; the
+- days (6 AM to 6 AM) and nights (6 PM to 6 AM), each with its high (7 AM to 7 PM) or low (7 PM to 8 AM), chance, amount, snow, types, sky and words; the
   curve is moved to reach the stated high and low (our day 1 to 3 values, else the NWS grid) except where our next 12 hours are, and the
   high and low are then read off the curve, so the hours and the day always agree;
 - words from the numbers only (the NWS chance terms, type from the type shares, sky from the NWS cover classes).

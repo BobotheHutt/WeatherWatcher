@@ -289,7 +289,8 @@ function statedFromStore(src, C) {
 }
 
 // ---- days and nights (10.3) ---------------------------------------------------------------------------------------------------------
-// A day is midnight to midnight local time and a night 6 PM to 6 AM; today and tonight are what is left of them from the current hour.
+// A day is 6 AM to 6 AM local time, as the Weather Service's day and night together and as the page's tabs show it, and a night 6 PM to 6 AM (settled by the owner; confirmed 2026-12-29: not to be reopened). Its name is the date it starts on. Today is from the current hour to the next day's 6 AM, and before 6 AM
+// too, by its calendar date; tonight is what is left of the night.
 // The stated high (low) comes from our day 1 to 3 forecast where it has one, else from the NWS grid. The hourly curve is moved toward it
 // with a weight that is 1 at the warmest (coldest) hour and falls to 0 at the edges of the stated period, so that it reaches the stated
 // value (reach). A period that includes our next 12 hours is not moved: there the hours are the better forecast. Afterwards the high and low are read off the curve, so no hour is ever above the high or below the low and the curve touches both.
@@ -325,9 +326,11 @@ function reach(hours, wins, notes) {
 // The Weather Service does the same with the chance of 6 hours. popHour: the chance in the hour itself, for the scoring
 const inHour = (h) => h.popHour ?? h.pop;      // "Coming up" names a start and an end, so it goes by the chance in the hour itself
 const ours6 = (h) => /^radar/.test(h.popSrc || '');
-export function hoursReach(hours, C, chance) {      // chance(k, hrs, day) -> {v: the chance of the day k, or of the night that starts on it, as made for it; aim: what its hours are raised to, 0 not at all}
+// the one rule for which day an hour belongs to
+export function dayOf(C, h, now) { const k = C.day(h.t); return h.local >= 6 || (k === C.day(now) && C.hour(now) < 6) ? k : C.day(h.t - 12 * H1); }
+export function hoursReach(hours, C, chance, now) {      // chance(k, hrs, day) -> {v: the chance of the day k, or of the night that starts on it, as made for it; aim: what its hours are raised to, 0 not at all}
   const lift = (h) => !ours6(h) && h.pop != null, group = (of) => { const m = new Map(); for (const h of hours) { const k = of(h); if (k == null) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(h); } return [...m].map(([k, all]) => ({ k, all, hrs: all.filter(lift) })).filter((x) => x.hrs.length); };
-  const D = group((h) => C.day(h.t)), N = group((h) => h.local >= 18 ? C.day(h.t) : h.local < 6 ? C.day(h.t - 12 * H1) : null), raw = new Map(D.flatMap((d) => d.hrs.map((h) => [h, h.pop]))), cap = new Map(), more = new Map();
+  const D = group((h) => dayOf(C, h, now)), N = group((h) => h.local >= 18 ? C.day(h.t) : h.local < 6 ? C.day(h.t - 12 * H1) : null), raw = new Map(D.flatMap((d) => d.hrs.map((h) => [h, h.pop]))), cap = new Map(), more = new Map();
   for (const [L, day] of [[D, true], [N, false]]) for (const x of L) { x.s = 0; const c = chance(x.k, x.all, day); x.v = c && c.v; x.aim = c && c.aim; x.mid = x.all[x.all.length - 1].t + H1 - 12 * H1; if (x.v != null) for (const h of x.hrs) cap.set(h, Math.min(cap.get(h) ?? 100, x.v)); }      // no hour over the chance of its own day or its own night
   const at = (t) => { const i = D.findIndex((d) => d.mid >= t); if (i <= 0) return D[i < 0 ? D.length - 1 : 0].s; const a = D[i - 1], b = D[i]; return a.s + (b.s - a.s) * (t - a.mid) / (b.mid - a.mid); };
   const up = (h) => { const r = raw.get(h); return r > 0 ? Math.max(r, Math.min(cap.get(h) ?? 100, 100 * sig(lg(r / 100) + at(h.t + H1 / 2) + (more.get(h) || 0)))) : 0; };
@@ -396,7 +399,7 @@ export function build(src, now = Date.now()) {
   hoursReach(hours.filter((h) => h.t + H1 > now), C, (k, hrs, day) => {
     // where some of its hours are our own first ones, the others have it only when they are the likelier ones; else the day's highest hour is ours
     const v = (periodOf({ k, hrs }, day) || {}).v, m = Math.max(0, ...hrs.filter(ours6).map((h) => h.pop || 0)); return v == null ? null : { v, aim: 100 * (1 - (1 - v / 100) / (1 - Math.min(m, 99) / 100)) >= m ? v : 0 };
-  });
+  }, now);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
   // where an area's stations corrected the hours (withObs), the highs and lows shape the model's own curve and the correction goes on top of it, so it stays as smooth as it was made; a stated value is then the one of its corrected hours
@@ -421,9 +424,9 @@ export function build(src, now = Date.now()) {
     h.past = h.t + H1 <= now;
   }
   const fut = hours.filter((h) => !h.past);
-  // days: midnight to midnight, from what is left of today
+  // days: 6 AM to 6 AM, from what is left of today
   const days = [], by = new Map();
-  for (const h of fut) { const k = C.day(h.t); if (!by.has(k)) { const x = { k, hrs: [] }; by.set(k, x); days.push(x); } by.get(k).hrs.push(h); }
+  for (const h of fut) { const k = dayOf(C, h, now); if (!by.has(k)) { const x = { k, hrs: [] }; by.set(k, x); days.push(x); } by.get(k).hrs.push(h); }
   // nights: 6 PM to 6 AM, named by the day they start on. The high and low use the NWS's periods (SYSTEM.md 10.3): the daytime high
   // from 7 AM to 7 PM (the hours starting 7 AM to 6 PM) and the overnight low from 7 PM to 8 AM (the hours starting 7 PM to 7 AM). The
   // stated high and low are forecast for those periods, so the value shown is the forecast high or low itself.
@@ -562,6 +565,7 @@ export function ourPop(hours, P) {
 export function popPeriod(P, hrs, lead) {
   if (!P || !hrs.length) return null;
   const H6 = 6 * H1, r6 = (t) => Math.round(t / H6) * H6, s = r6(hrs[0].t), e = r6(hrs[hrs.length - 1].t + H1), n = (e - s) / H1;
+  if (n === 30) return popPeriod(P, hrs.slice(hrs.findIndex((h) => h.t >= e - 24 * H1)), lead);      // today before 6 AM: its last 24 hours, the night before being nearly over
   const w = (a, len) => P[len] && P[len].get(a);
   if (n === 6 || n === 12) { const v = w(s, n); return v == null ? null : { v: Math.round(100 * v), src: `nbm-${n}h` }; }
   if (n !== 18 && n !== 24) return null;
@@ -806,8 +810,9 @@ export function check(T) {
   const fut = T.hours.filter((h) => !h.past);
   for (let i = 1; i < T.hours.length; i++) if (T.hours[i].t - T.hours[i - 1].t !== H1) bad.push(`hour step at ${new Date(T.hours[i].t).toISOString()}`);
   for (const h of T.hours) for (const k of ['temp', 'dpt', 'pop', 'qpf']) if (h[k] != null && !Number.isFinite(h[k])) bad.push(`${k} not a number at ${h.t}`);
+  T.days.forEach((d, i) => { if (i && C.hour(d.t0) !== 6) bad.push(`${d.k}: the day does not start at 6 AM`); if (i && T.days[i - 1].t1 !== d.t0) bad.push(`${d.k}: the day does not follow the one before`); });
   for (const d of T.days) {
-    const hrs = fut.filter((h) => C.day(h.t) === d.k), temps = hrs.filter(inHigh).map((h) => h.temp).filter((v) => v != null);
+    const hrs = fut.filter((h) => dayOf(C, h, T.built) === d.k), temps = hrs.filter(inHigh).map((h) => h.temp).filter((v) => v != null);
     if (!temps.length !== (d.hi == null)) bad.push(`${d.k}: a high without daytime hours, or none with them`);
     if (temps.some((v) => v > d.hi + eps)) bad.push(`${d.k}: an hour above the high`);
     if (temps.length && Math.abs(Math.max(...temps) - d.hi) > eps) bad.push(`${d.k}: the curve does not reach the high`);
