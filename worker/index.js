@@ -609,7 +609,8 @@ export async function regionPart(lat, lon, P, ctx, trial = false) {
     const r = await fetch(`${DATA}/${H.file}`, { headers: { Range: `bytes=${i * nb}-${i * nb + nb - 1}` } }); if (r.status !== 206) throw new Error('hours ' + r.status); return [Array.from(new Uint8Array(await r.arrayBuffer())), 3 * 3600];
   }, ctx)]);
   const steps = S.map(([c, m, hail], k) => { const st = c === 255 ? null : c >> 4 & 3; return { minutes: D.steps[0] + k * D.steps[1], kind: k ? 'fcst' : 'obs', src: 'radar', code: st == null ? 0 : SAID[st], near: m >> 7 ? 21 : st ? 6 : st == null ? 0 : 1, dbz: st == null ? null : st ? (c & 15) * 5 : 0, dbzNear: m & 127, psnow: H.snow && st ? +(c >> 6 === 1) : null, pice: H.snow && st ? +(c >> 6 === 2) : null, ...hail }; });
-  return { issue: E.issue, steps, hours: C.slice(0, H.n).map((c, k) => ({ t: Date.parse(H.start) + k * H1, fit: true, chance: c, amt: null, ...(H.snow ? { snow: C[H.n + k] / 100 } : {}) })), picture: E.issue, ground: true, area: E.area };
+  const hrs = C.slice(0, H.n).map((c, k) => ({ t: Date.parse(H.start) + k * H1, fit: true, chance: c, amt: null, ...(H.snow ? { snow: C[H.n + k] / 100 } : {}) }));      // to H+5 our own; after them, handed over to the NBM by the map's own job (region.py later_)
+  return { issue: E.issue, steps, hours: hrs.slice(0, 5), later: hrs.slice(5), picture: E.issue, ground: true, area: E.area };
 }
 // the radar part of a place: from the picture, unless there is none or it is more than 15 minutes behind the newest radar run
 export async function radarOf(lat, lon, P, ctx, pic = PICTURE, trial = false) {

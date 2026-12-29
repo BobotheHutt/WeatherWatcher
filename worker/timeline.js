@@ -325,7 +325,7 @@ function reach(hours, wins, notes) {
 // do its likeliest hours. Before, each hour was the chance in that hour alone, 9% at most on such a day, and the day's icon rain over hours of sun. Of 8,485 station days of which about 24% was said, it rained on 24 to 26%; the highest single hour would have said it where it rained on 34 to 41% (RESEARCH 86).
 // The Weather Service does the same with the chance of 6 hours. popHour: the chance in the hour itself, for the scoring
 const inHour = (h) => h.popHour ?? h.pop;      // "Coming up" names a start and an end, so it goes by the chance in the hour itself
-const ours6 = (h) => /^radar/.test(h.popSrc || '');
+const ours6 = (h) => /^radar/.test(h.popSrc || '');      // an hour the map draws: its number is the map's and is not raised
 // An hour cannot be likelier than the 6 hours it is part of. The NBM's 1-hour chances break that more than 36 hours ahead (100% in one hour of a 51% block, Richland 2026-12-30), never before; such an hour has its block's chance, every other hour stays as it is (RESEARCH 87). The lower 48's only: the areas beside it have their own fits
 export function possible(hours, P) {
   if (P) for (const h of hours) { const v = P[1].has(h.t) || h.popSrc === 'nbm-1h' ? P[6].get(Math.floor(h.t / (6 * H1)) * 6 * H1) : null; if (v != null && h.pop > Math.round(100 * v)) { h.pop = Math.round(100 * v); if (h.thunder > h.pop) h.thunder = h.pop; } }
@@ -394,7 +394,7 @@ export function build(src, now = Date.now()) {
   if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
   if (!(src.store && ['ak', 'hi', 'pr'].includes(src.store.area))) possible(hours, P);
   const R = radarPart(hours, src.radar, now);
-  laterHours(hours, src.store && src.store.area, P);
+  laterHours(hours, src.store && src.store.area, P, src.radar && src.radar.later);
   // the day's chance is its highest hour, as a high is (the owner, 2026-12-29): the hours come up to it (hoursReach); what each day's was made as is kept for the days that need it below
   const wetHere = src.store && src.store.area === 'hi' ? wetness(src.lat, src.lon) : null, todayK = C.day(now), area = src.store && src.store.area;
   const firstOf = (x, day) => x.k === todayK || (!day && x.k === C.day(now - 12 * H1)), madeOf = (x, day) => { const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null); return areaPeriod(per, x.hrs, R, area, now, firstOf(x, day), wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per); };
@@ -726,7 +726,8 @@ function nowAndSoon(out, R, src, cur, now) {
 }
 
 // the hours after ours in an area beside the lower 48 that has a fit for them (RESEARCH 74): the NBM's chance refitted to what is measured there, starting from where our last hour stands, so the row does not jump where ours ends
-export function laterHours(hours, area, P) {
+// drawn: the first of them as the area's map draws them (pipeline/region.py later_, the same rule), taken as they are, so the map and the hours are one
+export function laterHours(hours, area, P, drawn) {
   const F = RADAR_FIT.later[area]; if (!F || !P) return;
   const i5 = hours.findLastIndex((h) => h.popSrc === 'radar-ground'), o = i5 < 0 ? null : hours[i5], off = o ? lg(o.pop / 100) - lg(o.popNbm / 100) : 0, W = [...P[6].entries()].sort((a, b) => a[0] - b[0]).map(([a, v]) => [a + 3 * H1, lg(v)]); if (!W.length) return;
   const six = (t) => { const k = W.findIndex((w) => w[0] >= t); if (k <= 0) return W[k < 0 ? W.length - 1 : 0][1]; const [a, x] = W[k - 1], [b, y] = W[k]; return x + (y - x) * (t - a) / (b - a); };
@@ -734,7 +735,8 @@ export function laterHours(hours, area, P) {
   for (let i = i5 + 1; i < hours.length; i++) {
     const h = hours[i]; if (h.pop == null) continue;
     const g = o ? Math.exp(-(h.t - o.t) / H1 / F.keep) : 0, w = F.over, z = w ? (g ? g * (w[0] * lg(o.pop / 100) + w[1] * (nb(h.pop) - nb(o.popNbm)) + w[4]) : 0) + (1 - g) * (w[2] * nb(h.pop) + w[3] * six(h.t + H1 / 2) + w[5]) : F.w[0] * nb(h.pop) + F.w[1] * g * off + F.w[2] * six(h.t + H1 / 2) + F.w[3];
-    h.popNbm = h.pop; h.pop = Math.round(100 * sig(z)); h.popSrc = 'area-later'; h.popBlock = null; if (h.thunder > h.pop) h.thunder = h.pop;
+    const m = o && drawn && drawn.find((x) => x.t === h.t);
+    h.popNbm = h.pop; h.pop = m ? m.chance : Math.round(100 * sig(z)); h.popSrc = m ? 'radar-later' : 'area-later'; if (m && m.snow != null) { const i = h.types ? h.types.ice || 0 : 0; h.types = { rain: (1 - m.snow) * (1 - i), snow: m.snow * (1 - i), ice: i }; } h.popBlock = null; if (h.thunder > h.pop) h.thunder = h.pop;
     if (w && !h.types && h.temp != null) { const cold = h.temp <= 34; h.types = { rain: cold ? 0 : 1, snow: cold ? 1 : 0, ice: 0 }; }      // a chance raised here needs a name also where the NBM and the NWS name nothing: by the temperature (alone right 95% of the time, RESEARCH 67)
   }
 }
