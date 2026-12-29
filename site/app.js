@@ -813,8 +813,8 @@ function renderWeek(d) {
   el.innerHTML = (days.some((x) => x.hz.length) ? `<div class="wgrid wrow whz" ${g}>${hz}</div><div class="hzband" aria-hidden="true">${band}</div>` : '')
     + `<div class="wgrid" ${g}>${head}</div>`
     + `<svg class="wchart" id="wchart" role="img" aria-label="Temperature and chance of precipitation through the week"></svg>`
-    + `<div class="wcap">Precipitation</div><div class="wgrid wrow" ${g}>${pr}</div>`
-    + `<div class="wcap">Wind (${U.wu()})</div><div class="wgrid wrow" ${g}>${wind}</div>`;
+    + `<div class="wlow"><i id="wselb" aria-hidden="true" style="width:${100 / n}%"></i><div class="wcap">Precipitation</div><div class="wgrid wrow" ${g}>${pr}</div>`
+    + `<div class="wcap">Wind (${U.wu()})</div><div class="wgrid wrow" ${g}>${wind}</div></div>`;
   el.querySelectorAll('.wd').forEach((b) => b.onclick = () => goDay(b.dataset.k));
   $('chips').innerHTML = days.map((x) => { const z = x.hz[0];
     return `<button class="chip" type="button" data-k="${x.k}" aria-pressed="${x.k === S.day}">${x.k === days[0].k ? 'Today' : `${x.name} ${fmt(x.t0 + 12 * H1, { day: 'numeric' })}`}`
@@ -887,8 +887,8 @@ function drawWeekChart(d) {
   }
   s += `<line x1="0" x2="${W}" y1="${pb + 0.5}" y2="${pb + 0.5}" stroke="var(--line2)"/>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H); svg.innerHTML = s;
-  // a tap anywhere in a day's part of the chart does what a tap on its column does
-  svg.onclick = (e) => { const r = svg.getBoundingClientRect(), i = Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n)); goDay(days[i].k); };
+  // a tap anywhere in a day's column (chart, precipitation, wind, warnings) does what a tap on its name does
+  $('weekgrid').onclick = (e) => { if (e.target.closest('.wd')) return; const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); goDay(days[i].k); };
   updateMarks();
 }
 function renderRail() {
@@ -960,7 +960,7 @@ function dayInView() {
 function updateMarks() {
   const sel = $('wsel'); if (!F.strip || !F.strip.length || !F.wx) return;
   const i = F.data.days.findIndex((dd) => dd.k === (F.liveDay || S.day));
-  if (sel && i >= 0) sel.setAttribute('x', i * F.dw);
+  if (sel && i >= 0) { sel.setAttribute('x', i * F.dw); $('wselb').style.left = `${100 * i / F.data.days.length}%`; }
 }
 function onStripScroll(now) {
   const sc = $('hours'); if (!F.data || !F.strip) return;
