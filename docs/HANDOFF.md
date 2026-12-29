@@ -1,5 +1,8 @@
 # Handoff
 
+**The last day is whole, to 6 AM (2026-12-29; on the branch `claude/relaxed-johnson-7sdy68`, not live).** The store ended where the NWS temperature file ends (8 PM Pacific, 7 PM in Alaska), so the last day had no night, a wrong low (39 for 32 in Richland) or none (Alaska, Hawaii), and a click on it selected the day before. It now goes to 16 UTC (`day_end`, `last_night` in pipeline/store.py) with the NBM's values, and the Worker leaves out what follows a place's 6 AM (`wholeDays`). RESEARCH 90. The daily scoring keeps the days it had (`recordpop.mjs`).
+The Worker has to be live before the first such store: an older one would show a day of a few hours after the last.
+
 **No hour likelier than its own 6 hours (2026-12-29; live by the owner's word).** RESEARCH 87, `possible` in worker/timeline.js. Blocks of 6 hours for every hour were tried and refused.
 
 **The day's chance is again its own tested number, and the hours theirs (2026-12-29, the owner's word; live).** For a day the hours were raised to the day, then the day was its highest hour; both were worse and are out (RESEARCH 86, 89). Never change an hour to suit its day. Open: how to show it when a day has rain and none of its hours does; talk it over with the owner first.

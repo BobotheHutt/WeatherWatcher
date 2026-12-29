@@ -129,12 +129,16 @@ def dec(el, a):
     return np.where(a == -32768, np.nan, a / sc + off)
 
 
+def file_hour(need):
+    """the first forecast hour a run has a file for at or after need: hourly to 48, then 3-hourly, and from 192 on 6-hourly"""
+    return need if need <= 48 else -(-need // 3) * 3 if need <= 192 else -(-need // 6) * 6
+
+
 def fetch(run, dom, last_h, tmp, threads=8):
     """the messages of the run to the first file at or after last_h; the four type chances become the shares of snow and of ice (freezing
     rain and sleet) in percent, as T6 read them (rain is the rest)"""
     t0 = time.time(); rh = ep(run)
-    need = last_h - rh
-    fhs = [f for f in range(1, (need if need <= 48 else -(-need // 3) * 3) + 1) if f <= 48 or f % 3 == 0]
+    fhs = [f for f in range(1, file_hour(last_h - rh) + 1) if f == file_hour(f)]
     def inv(fh):
         try:
             return fh, C.http(url(run, fh, dom) + '.idx').decode().splitlines()

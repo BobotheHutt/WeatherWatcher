@@ -327,6 +327,11 @@ export function possible(hours, P) {
 }
 // the one rule for which day an hour belongs to
 export function dayOf(C, h, now) { const k = C.day(h.t); return h.local >= 6 || (k === C.day(now) && C.hour(now) < 6) ? k : C.day(h.t - 12 * H1); }
+// the store goes on to 16 UTC so that its last day is whole everywhere (pipeline/store.py day_end); at most places that is some hours past their 6 AM. A last day of less than half a day is such a rest and is left out: a forecast ends with a whole day
+export function wholeDays(hours, C, now) {
+  if (!hours.length) return hours; const k = dayOf(C, hours[hours.length - 1], now), n = hours.filter((h) => dayOf(C, h, now) === k).length;
+  return n < 12 && n < hours.length && k !== C.day(now) ? hours.slice(0, -n) : hours;
+}
 // the type shares of a period: its hours' shares weighted by their chances of precipitation; null when no hour has both
 export function typeShares(hrs) {
   const ty = { rain: 0, snow: 0, ice: 0 }; let wt = 0;
@@ -355,8 +360,9 @@ function summarize(hrs, day, period, words = false) {
 
 export function build(src, now = Date.now()) {
   const tz = src.fc.tz, C = clock(tz);
-  const hours = src.store ? hoursFromStore(src, now) : hoursFrom(src, now);
+  let hours = src.store ? hoursFromStore(src, now) : hoursFrom(src, now);
   for (const h of hours) h.local = C.hour(h.t);
+  if (src.store) hours = wholeDays(hours, C, now);
   // sunrise and sunset of each local day (at local noon), and whether the middle of each hour is in daylight
   const sunOf = new Map(), lat = src.lat, lon = src.lon;
   for (const h of hours) { const k = C.day(h.t); if (!sunOf.has(k) && h.local === 12) sunOf.set(k, lat == null ? null : sunTimes(h.t, lat, lon)); }

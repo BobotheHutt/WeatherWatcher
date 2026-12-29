@@ -4241,3 +4241,25 @@ Section 86 raised the hours until the highest had the day's chance, and scored o
 Hours raised by 20 points or more said 57% and had rain 16% of the time; the rain icon stood on 21% of the hours instead of 10%, and 14% of those had rain instead of 22%. It also set the page against the map (Easton MD: dry on the map, 66% on the page, 17% its own).
 **What stands (the owner, 2026-12-29).** For some hours the day was then the highest of the hours as they are: a day given about 20% that way had rain on 41 and 36% (day 1), 59 and 79% (day 4), and Hilo's days read under 10%. The owner had the day put back: its chance is of rain at some time in it, the tested number (section 86's table, first row), on days of 6 AM to 6 AM, never under its highest hour; the hours
 are each their own; no hour is ever changed to suit its day. Open, to be talked over with the owner before anything is built: how to show a day with rain whose hours each have little, without touching a number.
+
+## 90. The last day to 6 AM, with the NBM's values in its night (2026-12-29)
+
+The store ended at the end of the NWS temperature file, 04 UTC: the last day had 14 hours on the Pacific and 17 on the Atlantic coast. Its low was that of its evening, or none in Alaska and Hawaii, where 7 PM comes after 04 UTC; its chance left out the night; and on a computer a click on it selected the day before, for its hours do not fill the row.
+Now the hours go on to 16 UTC. The NWS files have no low for that night in any of the 7 issues looked at: it is the NBM's 12-hour minimum, as for the other nights after day 3. The NBM is fetched to 18 UTC, the end of the 6 hours the last hours' chances and amounts are of; from 192 hours after its run it has a file every 6 hours only (`file_hour`).
+
+**Tested** (`research/lastnight/`), nothing fitted: the farthest the site looks, the run of 18 UTC, the night 174 to 186 hours after it. The 15th of each month of 2025 and 2026 (24 dates) at 318 airports of the lower 48; in Alaska, Hawaii and Puerto Rico also the 1st, 8th and 22nd (95 dates; 177, 13 and 5 airports). Chances through the site's own code, in Alaska from the NBM's chance as NOAA gives it (not the snow-corrected one the store has, section 88 of the maps' branch). Intervals by date.
+
+| | Lower 48 | Alaska | Hawaii | Puerto Rico |
+|---|---|---|---|---|
+| Low, average miss, deg F: as it was | 8.99 | 9.58 where there was one | none given | 3.12 |
+| now, the same nights | 4.77 | 4.26 | | 1.43 |
+| difference | -4.21 [-4.96, -3.33] | -5.33 [-6.08, -4.38] | | -1.69 [-1.95, -1.41] |
+| now, all nights (the night before it) | 4.77 (4.41) | 5.45 (4.98) | 2.16 (2.15) | 1.43 (1.43) |
+| The day's chance, Brier score: cut off, whole | 0.1444, 0.1436 | 0.2217, 0.2245 | 0.1823, 0.1697 | 0.2369, 0.2441 |
+| difference | -0.0008 [-0.0039, +0.0017] | +0.0027 [-0.0003, +0.0064] | -0.0126 [-0.0249, -0.0029] | +0.0072 [+0.0033, +0.0110] |
+| The new hours' chance against the NBM's alone | is the NBM's | -0.0166 [-0.0239, -0.0093] | +0.0004 [-0.0013, +0.0022] | -0.0008 [-0.0027, +0.0012] |
+
+The temperatures of the new hours miss by as much as those of the day before them. The day's chance is of the whole day either way; cut off, it left out the night's rain. In the lower 48 it is as good as before and what it says is what falls (19 / 18, 38 / 38, 57 / 61).
+**Puerto Rico is worse there:** the NBM says too much rain that far ahead (60 / 38, 76 / 54), and a cut day hid some of that by leaving out hours. One day's 5 airports, 235 days. A refit of its days was tried in section 73 and gained nothing.
+In Hawaii the hours refitted (section 78, tested to 160 hours) are a little worse than the NBM's alone from 162 to 178 hours at the airports, +0.0020 [+0.0003, +0.0036]; those hours were shown before and are not changed.
+FSS is not given, the truth being points.

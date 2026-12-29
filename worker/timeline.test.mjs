@@ -2,7 +2,7 @@
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
 import { nearby, errorAt } from './now.js';
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours, dayOf, possible, nbmWindows } from './timeline.js';
+import { build, clock, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours, dayOf, possible, nbmWindows } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -130,6 +130,17 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   assert.deepEqual([of(15, 3, L(15, 2)), of(15, 9, L(15, 2)), of(16, 3, L(15, 2)), of(16, 6, L(15, 2))], ['2026-12-15', '2026-12-15', '2026-12-15', '2026-12-16']);
   const R = build({ fc: fc() }, NOW); assert.deepEqual(R.checks, []); for (const d of R.days.slice(1)) assert.equal(C.hour(d.t0), 6);
   const b = { ...R, days: R.days.map((d, i) => i === 1 ? { ...d, t0: d.t0 - 6 * H1 } : d) }; assert.ok(check(b).some((x) => /does not start at 6 AM/.test(x)));
+}
+
+// 10d. the last day is whole: the store goes on to 16 UTC (pipeline/store.py day_end), and the hours after a place's own 6 AM are no day of their own. A store that ends in the evening, as before, keeps its last day
+{
+  const now = Date.parse('2026-12-29T21:20:00Z'), a = Date.parse('2026-12-29T20:00:00Z'), go = (tz, area, end) => build({ fc: { tz, grid: {}, periods: [] }, store: { version: 'x', area, base: 'nbm', first: a, end,
+    hours: Array.from({ length: (end - a) / H1 }, (_, i) => ({ t: a + i * H1, temp: 40 + 8 * Math.sin(i * Math.PI / 12), dpt: 30, wind: 5, gust: null, wdir: 0, sky: 50, pop: 10, psrc: 1, src: 0, tcode: 0, qpf: 0, snow: 0, thunder: 0, tsnow: 0, tice: 0, fog: 0 })),
+    hilo: [{ kind: 'min', a: Date.parse('2027-01-06T00:00:00Z'), b: Date.parse('2027-01-06T12:00:00Z'), v: 25 }], windows: [] }, obs: null, words: true }, now);
+  for (const [tz, area] of [['America/New_York', 'conus'], ['America/Chicago', 'conus'], ['America/Denver', 'conus'], ['America/Los_Angeles', 'conus'], ['America/Anchorage', 'ak'], ['Pacific/Honolulu', 'hi'], ['America/Puerto_Rico', 'pr']]) {
+    const T = go(tz, area, Date.parse('2027-01-06T16:00:00Z')), C = clock(tz), d = T.days.at(-1); assert.deepEqual(T.checks, [], tz); assert.equal(d.k, '2027-01-05', tz); assert.equal(d.n, 24, tz); assert.equal(C.hour(d.t1), 6, tz); assert.equal(T.hours.at(-1).t + H1, d.t1, tz); assert.equal(d.lo, 25, tz); assert.ok(T.days.every((x) => !x.partial), tz);
+    const O = go(tz, area, Date.parse('2027-01-06T04:00:00Z')); assert.equal(O.days.at(-1).k, '2027-01-05', tz); assert.ok(O.days.at(-1).n >= 12 && O.days.at(-1).partial, tz);
+  }
 }
 
 // 11. wind, thunder and the nights' checks (docs/AUDIT2.md A1, A2, A7)

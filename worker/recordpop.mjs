@@ -24,7 +24,7 @@ const R = { version: path.basename(p), composed: meta.composed, ids: [], days: [
 for (const s of JSON.parse(fs.readFileSync(stations, 'utf8'))) {
   const st = await storePart(+s.lat, +s.lon, { path: p }, { waitUntil() {} }).catch(() => null); if (!st || st.area !== 'conus') continue;
   const T = build({ fc: { tz: tzOf(s), periods: [], rel: null, grid: null }, store: st, obs: null, lat: +s.lat, lon: +s.lon }, now);
-  const d = T.days.filter((x) => (x.today || !x.partial) && x.pop != null).slice(0, 7).map((x) => [x.t0 / H1, x.t1 / H1, x.pop]); if (d.length) { R.ids.push(s.id); R.days.push(d); }
+  const d = T.days.filter((x) => (x.today || !x.partial) && x.pop != null).slice(0, 6).map((x) => [x.t0 / H1, x.t1 / H1, x.pop]); if (d.length) { R.ids.push(s.id); R.days.push(d); }
 }
 if (R.ids.length < 1000) throw new Error('only ' + R.ids.length + ' stations');
 fs.writeFileSync(dest, JSON.stringify(R)); console.log(`chances shown at ${R.composed}: ${R.ids.length} stations, ${R.days.reduce((a, x) => a + x.length, 0)} days`);

@@ -604,10 +604,36 @@ def nbm_run(V, last_h, dom):
     h0 = (ep(V) - 3) // 6 * 6
     for k in range(4):
         R = dt.datetime(1970, 1, 1) + dt.timedelta(hours=h0 - 6 * k)
-        need = last_h - (h0 - 6 * k); fh = need if need <= 48 else -(-need // 3) * 3
+        fh = N.file_hour(last_h - (h0 - 6 * k))
         if N.exists(N.url(R, fh, dom) + '.idx'):
             return R
     raise RuntimeError(f'no NBM run of the last 24 hours reaches {iso(last_h)}')
+
+
+def day_end(e):
+    """the end of the store's hours where the NWS grid's end at the epoch hour e (about 8 PM Pacific on its last day): the next 16 UTC, by which that day is over (6 AM) everywhere from Puerto Rico to Hawaii. A day is 6 AM to 6 AM, the last one too
+    (the owner, 2026-12-29); the Worker leaves out what follows a place's own 6 AM (wholeDays, worker/timeline.js)"""
+    return e + (16 - e) % 24
+
+
+def nws_end(T, D, shape):
+    """the end of the area's newest day 4 to 7 temperature file, as ndfd() reads it: its last time and the step before it; None without one. Read before the NBM, so that the NBM is fetched as far as the store goes and no further"""
+    ks = sorted([k for d in (T.date() - dt.timedelta(days=1), T.date()) for k in ndfd_keys('temp', D['area'], d) if k[0] in D['far'].split() and k[1] <= T], key=lambda k: k[1])
+    for k in reversed(ks):
+        if grib_shape(k[2]) != tuple(shape):
+            continue
+        p = os.path.join(TMP, f'store_e_{D["area"]}.grb'); open(p, 'wb').write(C.http(f'{NDFD}/{k[2]}', timeout=600))
+        t = sorted({ep(m.validDate) for m in pygrib.open(p)}); os.remove(p)
+        return None if len(t) < 2 else 2 * t[-1] - t[-2]
+    return None
+
+
+def last_night(nd, win, end):
+    """the NWS grid has no low for the night its last day ends with (and a period of its own may be missing): the NBM's 12-hour periods of the same hours after the grid's last one are added to the list, without an NWS value, so that blend() and ref_place() take the NBM's"""
+    for el, h in (('maxt', 12), ('mint', 0)):
+        if nd[el]:
+            none = np.full_like(nd[el][-1][2], -32768); a = nd[el][-1][1]
+            nd[el] += [(s, e, none, el) for s, e in sorted(win[el]) if e - s == 12 and s % 24 == h and s >= a and e <= end]
 
 
 def lcc_grid(m):
@@ -624,10 +650,10 @@ def compose(dom, T, V, VID, M, places, out):
     and the parts used"""
     global NDFD_SHAPE, W
     t0 = time.time(); D = DOMAINS[dom]
-    # the NWS grid's newest temperature file: its grid, and the store's last hour (its last time)
+    # the NWS grid's newest temperature file: its grid
     m0 = newest_nws(T, D); nshape = m0.values.shape
-    # the NBM: one run for every field, to the store's last hour
-    end_guess = ep(V) + 7 * 24 + 12
+    # the NBM: one run for every field, to the store's last hour and the end of the 6 hours it is in (its chance and amount are of those: to 18 UTC)
+    e_ = nws_end(T, D, nshape); end_guess = -(-day_end(e_ if e_ else ep(V) + 7 * 24) // 6) * 6
     run = nbm_run(V, end_guess, D['nbm'])
     msgs, A, mg = N.fetch(run, D['nbm'], end_guess, TMP)
     S_nbm = {'A': A, 'inst': {}, 'win': {}, 'run_h': ep(run)}
@@ -710,10 +736,11 @@ def compose(dom, T, V, VID, M, places, out):
                 sn[L] = np.where(inside, v[0], np.nan); ic[L] = np.where(inside, v[1], np.nan)
             S['type'] = {'t': [ep(dt.datetime.strptime(s_, '%Y-%m-%dT%H:%MZ')) for s_ in typem['valid']], 'snow': sn, 'ice': ic}
         parts = {'corr': corrx, 'days': daysx, 'type': typex}
-    # the hours: from 2 hours before the version to the NWS grid's last time or the NBM's, whichever is first, ending on a 3-hour step
+    # the hours: from 2 hours before the version to the end of the NWS grid's last day (day_end), the NBM's values in the night the grid has not, or to the NBM's last time if that is first; ending on a 3-hour step
     last_nbm = max(t for t, a, k in S_nbm['inst']['temp'])
-    end = min(max(e for s_, e, v, el in nd['temp']), last_nbm + 1)
+    end = min(day_end(max(e for s_, e, v, el in nd['temp'])), last_nbm + 1)
     end = (end - 1) // 3 * 3 + 1
+    last_night(nd, S_nbm['win'], end)
     hours = list(range(ep(V) - 2, end))
     if S_nbm['inst']['temp'][0][0] > hours[0]:
         raise RuntimeError(f'the NBM run {run} starts after the store\'s first hour')

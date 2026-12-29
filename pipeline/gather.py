@@ -224,7 +224,7 @@ def own(what):                                                # our own kept dat
 
 
 # ---- slow -------------------------------------------------------------------------------------------------------------------------
-DOMS, LAST, ENOUGH = ('co', 'hi', 'pr', 'ak'), 204, 192      # the hours of a run: the store reads to 180 h after its version, which is up to 9 h after the run (12 to spare); a run counts as whole from ENOUGH on
+DOMS, LAST, ENOUGH = ('co', 'hi', 'pr', 'ak'), 204, 192      # the hours of a run: the store reads to 18 UTC after its last day (day_end), at most 198 h after the run; a run counts as whole from ENOUGH on
 FHS = [f for f in range(1, LAST + 1) if f <= 48 or f % (3 if f <= 192 else 6) == 0]      # hourly, 3-hourly, and from 192 on 6-hourly, as they come out
 nbm_key = lambda r, f, d: f'blend.{r:%Y%m%d}/{r:%H}/core/blend.t{r:%H}z.core.f{f:03d}.{d}.grib2'
 
