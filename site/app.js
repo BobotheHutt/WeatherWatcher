@@ -940,11 +940,11 @@ function renderStrip(d) {
   $('moreBtn').setAttribute('aria-pressed', S.more); $('moreBtn').textContent = S.more ? 'Fewer details' : 'More details';
   sc.innerHTML = hourChart(d, F.strip, rows);
   const anyOurs = F.strip.some((h) => h.ours);
-  const hoursInfo = '<p>Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Precipitation: the chance around that hour, then the amount expected (liquid, or snowfall for snow). A day\'s chance is its highest hour. Farther ahead the hour is not known, and the likeliest part of the day carries the chance. '
+  const hoursInfo = '<p>Feels-like temperatures are shown when they differ from the air temperature by 3 degrees or more. Precipitation: the chance in the hour, then the amount expected (liquid, or snowfall for snow). A day\'s chance is its highest hour. '
     + `Wind: the sustained speed, then the gust speed in blue when gusts exceed it by 5 ${U.wu()} or more, and every 3 hours the direction the wind comes from. Colored marks: watches, warnings and advisories in effect.</p>`
     + (anyOurs ? '<p>Hours underlined in blue: temperature, dew point and wind corrected every hour by WeatherWatcher from current station reports.</p>' : '');
   $('info').innerHTML = $('infoNext').innerHTML = hoursInfo;
-  $('infoWeek').innerHTML = '<p>The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line); the bars under it are the chance of precipitation around each hour, and a day\'s chance is its highest. Colored marks: watches, warnings and advisories in effect. '
+  $('infoWeek').innerHTML = '<p>The line is the hourly temperature, on a scale centered on the week\'s average (the dashed line); the bars under it are the chance of precipitation for each hour, and a day\'s chance is its highest. Colored marks: watches, warnings and advisories in effect. '
     + 'Wind: the direction it comes from and the range of sustained speeds over the day, then the highest gusts.</p>';
   sc.scrollLeft = keep; F.liveDay = null; renderRail(); onStripScroll(true);
 }

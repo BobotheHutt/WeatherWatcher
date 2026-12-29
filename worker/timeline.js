@@ -321,28 +321,12 @@ function reach(hours, wins, notes) {
   for (const [k, v] of pins) hours[k].temp = v;
 }
 
-// Our own first hours, from the radar, are the chance in that very hour, as the map draws it, and stay. Every other hour is raised, all of a day by as much (in odds), eased from one day's middle to the next, until the day's highest hour has the day's chance: a day says 26% and so
-// do its likeliest hours. Before, each hour was the chance in that hour alone, 9% at most on such a day, and the day's icon rain over hours of sun. Of 8,485 station days of which about 24% was said, it rained on 24 to 26%; the highest single hour would have said it where it rained on 34 to 41% (RESEARCH 86).
-// The Weather Service does the same with the chance of 6 hours. popHour: the chance in the hour itself, for the scoring
-const inHour = (h) => h.popHour ?? h.pop;      // "Coming up" names a start and an end, so it goes by the chance in the hour itself
-const ours6 = (h) => /^radar/.test(h.popSrc || '');
 // An hour cannot be likelier than the 6 hours it is part of. The NBM's 1-hour chances break that more than 36 hours ahead (100% in one hour of a 51% block, Richland 2026-12-30), never before; such an hour has its block's chance, every other hour stays as it is (RESEARCH 87). The lower 48's only: the areas beside it have their own fits
 export function possible(hours, P) {
   if (P) for (const h of hours) { const v = P[1].has(h.t) || h.popSrc === 'nbm-1h' ? P[6].get(Math.floor(h.t / (6 * H1)) * 6 * H1) : null; if (v != null && h.pop > Math.round(100 * v)) { h.pop = Math.round(100 * v); if (h.thunder > h.pop) h.thunder = h.pop; } }
 }
 // the one rule for which day an hour belongs to
 export function dayOf(C, h, now) { const k = C.day(h.t); return h.local >= 6 || (k === C.day(now) && C.hour(now) < 6) ? k : C.day(h.t - 12 * H1); }
-export function hoursReach(hours, C, chance, now) {      // chance(k, hrs, day) -> {v: the chance of the day k, or of the night that starts on it, as made for it; aim: what its hours are raised to, 0 not at all}
-  const lift = (h) => !ours6(h) && h.pop != null, group = (of) => { const m = new Map(); for (const h of hours) { const k = of(h); if (k == null) continue; if (!m.has(k)) m.set(k, []); m.get(k).push(h); } return [...m].map(([k, all]) => ({ k, all, hrs: all.filter(lift) })).filter((x) => x.hrs.length); };
-  const D = group((h) => dayOf(C, h, now)), N = group((h) => h.local >= 18 ? C.day(h.t) : h.local < 6 ? C.day(h.t - 12 * H1) : null), raw = new Map(D.flatMap((d) => d.hrs.map((h) => [h, h.pop]))), cap = new Map(), more = new Map();
-  for (const [L, day] of [[D, true], [N, false]]) for (const x of L) { x.s = 0; const c = chance(x.k, x.all, day); x.v = c && c.v; x.aim = c && c.aim; x.mid = x.all[x.all.length - 1].t + H1 - 12 * H1; if (x.v != null) for (const h of x.hrs) cap.set(h, Math.min(cap.get(h) ?? 100, x.v)); }      // no hour over the chance of its own day or its own night
-  const at = (t) => { const i = D.findIndex((d) => d.mid >= t); if (i <= 0) return D[i < 0 ? D.length - 1 : 0].s; const a = D[i - 1], b = D[i]; return a.s + (b.s - a.s) * (t - a.mid) / (b.mid - a.mid); };
-  const up = (h) => { const r = raw.get(h); return r > 0 ? Math.max(r, Math.min(cap.get(h) ?? 100, 100 * sig(lg(r / 100) + at(h.t + H1 / 2) + (more.get(h) || 0)))) : 0; };
-  const step = (x) => { if (!x.aim) return 0; const m = Math.max(...x.hrs.map(up)); return m > 0 && m < x.aim ? lg(x.aim / 100) - lg(m / 100) : 0; };
-  for (let n = 0; n < 12; n++) for (const d of D) d.s += Math.min(2, step(d));
-  for (let n = 0; n < 3; n++) for (const x of N) { const q = step(x); if (q) for (const h of x.hrs) more.set(h, (more.get(h) || 0) + q); }
-  for (const h of raw.keys()) { const v = Math.round(up(h)); if (v > raw.get(h)) { h.popHour = raw.get(h); h.pop = v; } }
-}
 // the type shares of a period: its hours' shares weighted by their chances of precipitation; null when no hour has both
 export function typeShares(hrs) {
   const ty = { rain: 0, snow: 0, ice: 0 }; let wt = 0;
@@ -395,16 +379,11 @@ export function build(src, now = Date.now()) {
   if (!(src.store && ['ak', 'hi', 'pr'].includes(src.store.area))) possible(hours, P);
   const R = radarPart(hours, src.radar, now);
   laterHours(hours, src.store && src.store.area, P);
-  // the day's chance is its highest hour, as a high is (the owner, 2026-12-29): the hours come up to it (hoursReach); what each day's was made as is kept for the days that need it below
+  // the day's chance is its highest hour, as a high is (the owner, 2026-12-29): the hours are what they are, and the day is read off them. Nothing changes an hour to suit its day (tried, and wrong: RESEARCH 89)
   const wetHere = src.store && src.store.area === 'hi' ? wetness(src.lat, src.lon) : null, todayK = C.day(now), area = src.store && src.store.area;
-  const firstOf = (x, day) => x.k === todayK || (!day && x.k === C.day(now - 12 * H1)), madeOf = (x, day) => { const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null); return areaPeriod(per, x.hrs, R, area, now, firstOf(x, day), wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per); };
-  const made = new Map(), periodOf = (x, day) => { const k = (day ? 'd' : 'n') + x.k; if (!made.has(k)) made.set(k, madeOf(x, day)); return made.get(k); };      // made once, of the hours as they were before they are raised
+  const firstOf = (x, day) => x.k === todayK || (!day && x.k === C.day(now - 12 * H1)), periodOf = (x, day) => { const per = popPeriod(P, x.hrs, day ? Math.round((Date.parse(x.k) - Date.parse(todayK)) / 864e5) : null); return areaPeriod(per, x.hrs, R, area, now, firstOf(x, day), wetHere) || (day && x.k === todayK ? restOfToday(per, x.hrs, R) : per); };
   // a day or night in which the radar draws precipitation here keeps the chance made for it (RESEARCH 37): such an hour is shown as a state, without a number
   const chanceOf = (x, day) => x.hrs.some((h) => h.wet) ? periodOf(x, day) : null;
-  hoursReach(hours.filter((h) => h.t + H1 > now), C, (k, hrs, day) => {
-    // where some of its hours are our own first ones, the others have it only when they are the likelier ones; else the day's highest hour is ours
-    const v = (periodOf({ k, hrs }, day) || {}).v, m = Math.max(0, ...hrs.filter(ours6).map((h) => h.pop || 0)); return v == null ? null : { v, aim: 100 * (1 - (1 - v / 100) / (1 - Math.min(m, 99) / 100)) >= m ? v : 0 };
-  }, now);
   // move the curve to the stated highs and lows whose period has not started yet (today's, once under way, is left as forecast)
   const h0 = Math.floor(now / H1) * H1;
   // where an area's stations corrected the hours (withObs), the highs and lows shape the model's own curve and the correction goes on top of it, so it stays as smooth as it was made; a stated value is then the one of its corrected hours
@@ -468,7 +447,7 @@ export function build(src, now = Date.now()) {
   // the next precipitation in the next 48 hours: the first spell of hours with a chance of 50% or more, until the chance falls below 30%;
   // without one, the hour with the highest chance (the summary line of the page says these in words)
   // an hour with a wet radar step is precipitation (REDESIGN section 3 rule 2), whatever its chance
-  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || inHour(h) >= 50);
+  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || h.pop >= 50);
   let next = null;
   // no likely spell: the first of today, tonight, tomorrow and tomorrow night with a chance of 20% or more, with that period's own chance
   // (the one the page shows for it), and whether every other one of them is below 20% ("otherwise dry")
@@ -480,7 +459,7 @@ export function build(src, now = Date.now()) {
       pop: hit.x.pop, single: true, alone: per.every((p) => p === hit || p.x.pop < 20) } : null;
   };
   if (i0 >= 0) {
-    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && inHour(h) < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true, null, src.words);
+    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true, null, src.words);
     next = { a: sp[0].t, b: e < 0 ? null : rest[e].t, word: nameOf(x), qpf: x.qpf, snow: x.snow, pop: x.pop };
   } else next = period();
   const o = src.obs && src.obs.obs, fresh = o && cur && cur.obs === o.t, est = src.est && cur && cur.obs != null ? src.est : null;
@@ -508,11 +487,11 @@ export function build(src, now = Date.now()) {
 export function comingUp(T, hours, period) {
   const t0 = Date.parse(T.soon.issue), M = 60e3, S = T.soon, wetIn = (h, from) => T.radar.steps.filter((s) => s.wet && s.t >= from && s.t >= h.t && s.t < h.t + H1), reach = Math.max(...T.radar.steps.map((s) => s.t)) + 5 * M;
   if (S.wet && S.end == null && T.next && !T.next.single && (T.next.b == null || T.next.b >= t0 + 90 * M)) return T.next;
-  const from = !S.wet ? t0 : t0 + (S.end ?? 95) * M, on = (h, p) => wetIn(h, from).length > 0 || (h.t >= from && inHour(h) >= p);
+  const from = !S.wet ? t0 : t0 + (S.end ?? 95) * M, on = (h, p) => wetIn(h, from).length > 0 || (h.t >= from && h.pop >= p);
   const i = hours.findIndex((h) => on(h, 50)); if (i < 0) return period();
   const rest = hours.slice(i), e = rest.findIndex((h) => !on(h, 30)), sp = e < 0 ? rest : rest.slice(0, e), x = summarize(sp, true, null, T.words), f = sp[0], l = sp[sp.length - 1], w = wetIn(l, from), five = (t) => Math.ceil(t / (5 * M)) * 5 * M;      // "about": to 5 minutes, never before the step
-  const a = f.t >= from && inHour(f) >= 50 ? f.t : five(wetIn(f, from)[0].t);
-  return { a, b: e < 0 ? null : Math.max(a + 5 * M, w.length && inHour(l) < 30 && reach >= l.t + H1 ? five(w[w.length - 1].t + 5 * M) : l.t + H1),      // a lone step in an hour's last minutes starts, rounded, where the hour ends
+  const a = f.t >= from && f.pop >= 50 ? f.t : five(wetIn(f, from)[0].t);
+  return { a, b: e < 0 ? null : Math.max(a + 5 * M, w.length && l.pop < 30 && reach >= l.t + H1 ? five(w[w.length - 1].t + 5 * M) : l.t + H1),      // a lone step in an hour's last minutes starts, rounded, where the hour ends
     word: nameOf(x), qpf: x.qpf, snow: x.snow, pop: x.pop };
 }
 // the two displays against each other: "Coming up" may not give what is falling another end than the main sentence does, nor call precipitation falling where it is dry
@@ -857,10 +836,10 @@ export function check(T) {
   // the next precipitation ("Coming up", the summary line): a spell starts at the first of the next 48 hours with a chance of 50% or more and
   // ends ("ending around") at the first hour after it with a chance below 30%, null when none is within the 48 hours; its word is that of its
   // own hours. A single period named instead carries that period's word.
-  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || inHour(h) >= 50), x = T.next;
+  const n48 = fut.slice(0, 48), i0 = n48.findIndex((h) => h.wet || h.pop >= 50), x = T.next;
   if (T.follows && !(x && x.single)) bad.push(...checkFollows(T));
   else if (!T.follows && i0 >= 0) {
-    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && inHour(h) < 30), sp = e < 0 ? rest : rest.slice(0, e);
+    const rest = n48.slice(i0), e = rest.findIndex((h) => !h.wet && h.pop < 30), sp = e < 0 ? rest : rest.slice(0, e);
     if (!x || x.single) bad.push('next: a likely spell is not named');
     else {
       if (x.a !== sp[0].t) bad.push('next: the spell does not start at the first likely hour');
