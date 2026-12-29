@@ -1,0 +1,30 @@
+name: Is the timer alive
+
+# Everything here is started by the Cloudflare Worker's timer (worker/index.js), the alarm too, so if that stops nobody would say so. GitHub's own timer, slow and separate, looks once an hour whether the Worker has started a map round lately.
+# If not, this run fails, and GitHub writes to the owner: at most once a day. When GitHub itself cannot be asked it says nothing.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  watch:
+    name: The timer has stopped
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: When the Worker last started a map round
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          w="repos/$GITHUB_REPOSITORY/actions/workflows"
+          last=$(gh api "$w/nowcast.yml/runs?event=workflow_dispatch&per_page=1" --jq '.workflow_runs[0].created_at // empty') || last=""
+          if [ -z "$last" ]; then echo "GitHub did not say; nothing is concluded"; exit 0; fi
+          m=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 )); echo "the last one was started $m minutes ago"
+          if [ "$m" -le 45 ]; then exit 0; fi
+          told=$(gh api "$w/watch.yml/runs?status=failure&per_page=1" --jq '.workflow_runs[0].created_at // empty') || told=""
+          if [ -n "$told" ] && [ $(( $(date +%s) - $(date -d "$told" +%s) )) -lt 86400 ]; then echo "told already today"; exit 0; fi
+          echo "::error title=The timer has stopped::The Cloudflare Worker has started nothing for $m minutes, so nothing on the site is being updated and the alarm cannot speak. Look at the Worker in the Cloudflare dashboard."; exit 1

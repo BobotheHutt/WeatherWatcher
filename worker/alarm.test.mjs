@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict'; import { late, alarm, letters, LIMIT } from './alarm.js';
+import assert from 'node:assert/strict'; import { late, alarm, letters, LIMIT, PIECES } from './alarm.js';
 const H = 3600e3, T0 = Date.parse('2026-12-27T12:00:00Z'), iso = (t) => new Date(t).toISOString(), six = (k, t) => Object.fromEntries([24, 48, 72].map((h) => [k + h, k === 'next' ? { start: iso(t) } : { start: iso(t - h * H), end: iso(t) }]));
 const fresh = (t) => ({ ...Object.fromEntries(Object.keys(LIMIT).map((k) => [k, { issue: iso(t) }])), snow: { issue: iso(t), products: { depth: { time: iso(t) }, ...six('past', t), ...six('next', t) } }, snowarea: { issue: iso(t), areas: { alaska: { products: { depth: { time: iso(t - 40 * H) }, ...six('past', t - 40 * H), ...six('next', t) } }, hawaii: { products: six('next', t) }, puertorico: { products: six('next', t) } } } });
 assert.deepEqual(late(fresh(T0), T0), []);
@@ -17,4 +17,21 @@ assert.equal((await play(72, (t) => fresh(t))).length, 0);                      
 { const S = await play(48, (t) => { const p = fresh(t), h = (t - T0) / H; if (h % 3 > 1.5) p.radar.issue = iso(t - 2 * H); if (h > 10) p.store.issue = iso(T0); return p; }); assert.ok(S.length >= 3 && S.length <= 4, String(S.length)); }      // coming and going, and a second thing later the same day: one for each, a day
 assert.equal((await play(30, () => null)).length, 2);                                          // the list itself unreadable
 for (const f of [500, 403, 'throw']) { fail = f; assert.equal((await play(24, () => fresh(T0 - 90 * H))).length, 0); } fail = null;       // it cannot be told whether it has spoken: silence
-assert.equal(await alarm({}, T0, async () => ({ parts: {} })), 'no token'); globalThis.fetch = real; console.log('alarm tests pass');
+assert.equal(await alarm({}, T0, async () => ({ parts: {} })), 'no token'); 
+
+// the pieces the forecast is made from, the gatherer itself, and a forecast made without a part
+const lists = (t, o = {}) => ({ quick: { made: iso(t), items: Object.fromEntries(['airports', 'official', 'hrrr', 'gauges_hi', 'gauges_pr'].map((k) => [k, { newest: iso(o[k] ?? t) }])) }, slow: { made: iso(t), items: Object.fromEntries(['stations', 'model'].map((k) => [k, { newest: iso(o[k] ?? t - 7 * H) }])) } }), made = { days: { issue: 'x' }, corr: { issue: 'x' }, type: { issue: 'x' } };
+assert.deepEqual(late(fresh(T0), T0, { lists: lists(T0), made }), []); assert.deepEqual(late(fresh(T0), T0, { lists: { quick: null, slow: null }, made: null }), []);      // what cannot be read says nothing
+assert.deepEqual(late(fresh(T0), T0, { lists: lists(T0, { stations: T0 - 15 * H, official: T0 - 4 * H }), made }), ['Official NWS forecast (4 hours old, limit 3)', 'Iowa station statistics (15 hours old, limit 14)']);
+assert.deepEqual(late(fresh(T0), T0, { lists: { ...lists(T0), slow: { ...lists(T0).slow, made: iso(T0 - H) } }, made }), ['Gatherer, slow part (1 hours old, limit 0.9)']);
+assert.deepEqual(late(fresh(T0), T0, { lists: lists(T0), made: { ...made, days: null } }), ['Hourly forecast without days 1 to 3 (made 12:00 UTC)']);
+{ const p = fresh(T0); p.days.issue = iso(T0 - 10 * H); assert.deepEqual(late(p, T0, { lists: lists(T0), made: { ...made, days: null } }), ['Days 1 to 3 (10 hours old, limit 8)']); }      // the part is late: said once, not twice
+const play2 = async (hours, f) => { runs = []; sent = []; for (let k = 0; k <= hours * 12; k++) { now = T0 + k * 5 * 60e3; await alarm(env, now, async () => f(now)); } return sent; };
+assert.equal((await play2(72, (t) => ({ parts: fresh(t), lists: lists(t), made }))).length, 0);
+{ // 2026-12-28 again: days 1 to 3 of 09 UTC is the last for good; T0 is 12 UTC. Told at 17, two hours before the site drops it, once, with what the site does; not again for the forecast made without it
+  const S = await play2(12, (t) => { const p = fresh(t); p.days.issue = iso(T0 - 3 * H); return { parts: p, lists: lists(t), made: t > T0 + 6 * H ? { ...made, days: null } : made }; }); assert.equal(S.length, 1); assert.ok(Math.abs(S[0][0] - (T0 + 5 * H)) <= 6 * 60e3, iso(S[0][0])); assert.match(S[0][1].what, /^Days 1 to 3 \(8[.\d]* hours old, limit 8\): the last one is used until it is 9 hours old/); assert.match(S[0][1].short, /^Days 1 to 3 \[l\]$/); }
+{ // everything made anew every hour from pieces that stand still: silent until 2026-12-29
+  const S = await play2(20, (t) => ({ parts: fresh(t), lists: lists(t, { model: T0 - 7 * H, stations: T0 - 7 * H }), made })); assert.deepEqual(S.map((x) => x[1].short.replace(/ \[.*/, '')), ['Main weather model', 'Iowa station statistics (still: Main weather model)']); assert.match(S[1][1].what, /ask Iowa themselves/); }
+assert.ok(LIMIT.days[1] < 9 && LIMIT.corr[1] < 3 && LIMIT.type[1] < 3 && LIMIT.store[1] < 6 && LIMIT.pop[1] < 12);      // before the site stops using them (index.js, pipeline/store.py)
+assert.equal(letters().slice(0, 14).join(''), 'abcdefghijklmn'); assert.ok(Object.keys(PIECES).length === 7);
+globalThis.fetch = real; console.log('alarm tests pass');

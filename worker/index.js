@@ -731,12 +731,19 @@ async function liveManifest() {
   for (let k = 0; ; k++) try { const r = await fetch(`${DATA}/manifest/latest.json?alarm=${Date.now()}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error('manifest ' + r.status); return await r.json(); } catch (e) { if (k >= 2) throw e; await new Promise((ok) => setTimeout(ok, 3000)); }
 }
 
+// for the alarm: the list of what is live, the gatherer's two lists, and what the newest hourly forecast was made with. Only the first has to be there
+export async function liveAll() {
+  const m = await liveManifest(), get = (p) => fetch(`${DATA}/${p}`, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null), t = Date.now();
+  const [quick, slow, store] = await Promise.all([get(`gather/list/quick.json?alarm=${t}`), get(`gather/list/slow.json?alarm=${t}`), m.parts && m.parts.store ? get(`${m.parts.store.path}/meta.json`) : null]);
+  return { ...m, lists: { quick, slow }, made: store && store.parts };
+}
+
 export default {
   fetch: (request, env, ctx) => handleFetch(request, env, ctx),
   scheduled: (event, env, ctx) => {
     const when = event && event.scheduledTime ? event.scheduledTime : Date.now();
     ctx.waitUntil(Promise.all(workflowsAt(when).map((w) => dispatch(env, w).catch((e) => console.log('dispatch error', w, String(e))))));
     // has anything stopped updating (alarm.js); on its own, so it can never hold up the jobs
-    ctx.waitUntil(alarm(env, when, liveManifest).then((x) => { if (x !== 'all fresh') console.log('alarm', x); }).catch((e) => console.log('alarm error', String(e))));
+    ctx.waitUntil(alarm(env, when, liveAll).then((x) => { if (x !== 'all fresh') console.log('alarm', x); }).catch((e) => console.log('alarm error', String(e))));
   },
 };

@@ -4,7 +4,7 @@
     python pipeline/gathercheck.py store|days SHELF WORK REPORT.json [--domains hi,pr] [--at ID]      SHELF: a copy of gather/. The newest published one, or the one of that id (store/<id>, corr/days/<id>)
 
 The store is made with the clock, the NWS files and our own parts (corr, days, type) of the published version, so that every difference is one of the gathered data. Days 1 to 3 likewise. Report: {"what", "id", "same", "fields": {domain: {field: {"n", "differ", "mean", "max"}}}, "used": what each was made from, "why"}"""
-import argparse, json, os, sys, time, zlib, datetime as dt, numpy as np
+import argparse, json, os, re, sys, time, zlib, datetime as dt, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C, shelf
 DATA = 'https://data.weatherwatcher.net/'; real = C.http; J = lambda p: json.loads(real(DATA + p))
@@ -30,7 +30,12 @@ def store(a, S):
     v = a.at or J('manifest/latest.json')['parts']['store']['path'].split('/')[1]; root = J(f'store/{v}/meta.json'); live = {d['name']: d for d in root['domains']}; parts = {k: p for k, p in root['parts'].items() if p}; doms = (a.domains or 'conus,ak,hi,pr').split(',')
     old = {d: J(f"{live[d]['path']}/meta.json") for d in doms}
     def others(u, rng=None, **k): return json.dumps({'parts': parts}).encode() if u == DATA + 'manifest/latest.json' else real(u, rng, **k)      # our own parts as they were then
-    s = shelf.use(a.shelf, others); T = dt.datetime.strptime(root['composed'], '%Y-%m-%dT%H:%MZ'); out = os.path.join(a.work, 'out'); os.makedirs(os.path.join(out, 'store', v), exist_ok=True); F, used, same = {}, {}, True; M.cloud_maps = lambda *x: {}
+    s = shelf.use(a.shelf, others)
+    # the same NWS files the site had: a file is named for a time some minutes before it is put up, so by its name alone the one of 19:16 looked there at 19:16 (2026-12-28; it came at 19:21). What was saved too late is told apart (late)
+    for d in doms:
+        for el, L in old[d]['sources']['nws_files'].items():
+            for m in (re.match(r'Y.([A-Z])Z(\d\d)_KWBN_(\d{12})$', n) for n in L): s.newest[el, m[1], m[2]] = max(m[3], s.newest.get((el, m[1], m[2]), ''))
+    T = dt.datetime.strptime(root['composed'], '%Y-%m-%dT%H:%MZ'); out = os.path.join(a.work, 'out'); os.makedirs(os.path.join(out, 'store', v), exist_ok=True); F, used, same = {}, {}, True; M.cloud_maps = lambda *x: {}
     for d in doms:
         e, *_ = M.compose(d, T, T.replace(minute=0), v, parts, [], out); M.W = None; new = json.load(open(os.path.join(out, e['path'], 'meta.json'))); w = old[d]; used[d] = {'nws_files': {k: {'shown': w['sources']['nws_files'][k], 'gathered': new['sources']['nws_files'].get(k)} for k in w['sources']['nws_files'] if w['sources']['nws_files'][k] != new['sources']['nws_files'].get(k)}, 'nbm_run': [w['sources']['nbm_run'], new['sources']['nbm_run']]}
         A, B = real(f'{DATA}{e["path"]}/grid.bin', timeout=600), open(os.path.join(out, e['path'], 'grid.bin'), 'rb').read(); o = F[d] = {}
@@ -55,7 +60,11 @@ def store(a, S):
 
 def days(a, S):
     import days13 as M
-    v = a.at or J('manifest/latest.json')['parts']['days']['path'].split('/')[-1]; w = J(f'corr/days/{v}/meta.json'); s = shelf.use(a.shelf); out = os.path.join(a.work, 'out'); os.makedirs(a.work, exist_ok=True); st = os.path.join(a.work, 'stations.json'); open(st, 'wb').write(real(DATA + 'config/stations.json')); sys.argv = ['days13.py', out, '--config', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'days13.json'), '--stations', st, '--at', v]
+    v = a.at or J('manifest/latest.json')['parts']['days']['path'].split('/')[-1]; w = J(f'corr/days/{v}/meta.json'); s = shelf.use(a.shelf)
+    for x, el, kd in (('temp', 'temp', '98'), ('dpt', 'td', '98'), ('wind', 'wspd', '98'), ('mx', 'maxt', '98'), ('mn', 'mint', '98'), ('mx97', 'maxt', '97'), ('mn97', 'mint', '97')):
+        t = {**w['official_files'], **w['official_hilo_files']}.get(x)
+        if t: s.newest[el, 'U', kd] = re.sub(r'\D', '', t)[:12]
+    out = os.path.join(a.work, 'out'); os.makedirs(a.work, exist_ok=True); st = os.path.join(a.work, 'stations.json'); open(st, 'wb').write(real(DATA + 'config/stations.json')); sys.argv = ['days13.py', out, '--config', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'days13.json'), '--stations', st, '--at', v]
     t = time.time(); M.main(); took = time.time() - t; new = json.load(open(f'{out}/corr/days/{v}/meta.json')); A, B = real(f'{DATA}corr/days/{v}/grid.bin', timeout=600), open(f'{out}/corr/days/{v}/grid.bin', 'rb').read(); o = {}; N, H = len(w['leads_h']), len(w['hilo'])
     for k in range(w['tiles_x'] * w['tiles_y']):
         p, q = (tiles(x, m['offsets'], k).reshape(-1, w['tile'], w['tile']) for x, m in ((A, w), (B, new))); [tally(o, n, p[i * N:i * N + N], q[i * N:i * N + N], -32768, 10) for i, n in enumerate(('temp', 'dpt', 'wind'))]; tally(o, 'highs and lows', p[3 * N:], q[3 * N:], -32768, 10)

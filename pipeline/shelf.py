@@ -8,18 +8,19 @@ COL = ('ftime_utc', 'tmp', 'dpt', 'wsp', 'n_x')
 
 
 class Shelf:
-    def __init__(s, folder): s.d = os.path.join(folder, 'gather'); s.mos = {}; s.read = {}
+    def __init__(s, folder): s.d = os.path.join(folder, 'gather'); s.mos = {}; s.read = {}; s.newest = {}      # newest: {(element, area letter, kind): name time}, for the comparison alone: later files are not shown (gathercheck.py)
     def file(s, p, rng):
         f = os.path.join(s.d, p); s.read[p] = s.read.get(p, 0) + 1
         if not os.path.exists(f): raise RuntimeError(f'{p}: HTTP Error 404: not on the shelf')
         with open(f, 'rb') as h:
             if not rng: return h.read()
             h.seek(int(rng[0])); return h.read() if rng[1] in ('', None) else h.read(int(rng[1]) - int(rng[0]) + 1)
+    def shown(s, el, f): m = re.match(r'Y.([A-Z])Z(\d\d)_KWBN_(\d{12})$', f); return not m or m[3] <= s.newest.get((el, m[1], m[2]), '9')
     def http(s, url, rng=None):
         if url.startswith(DATA + 'gather/'): return s.file(url[len(DATA) + 7:], rng)
         if url.startswith(NBM) and not url.startswith(NBM + '?'): return s.file('nbm/' + url[len(NBM):], rng)
         if url.startswith(NDFD + '?'):
-            p = urllib.parse.parse_qs(url.split('?', 1)[1])['prefix'][0]; d = os.path.join(s.d, 'ndfd', p); K = sorted(p + f for f in os.listdir(d)) if os.path.isdir(d) else []
+            p = urllib.parse.parse_qs(url.split('?', 1)[1])['prefix'][0]; d = os.path.join(s.d, 'ndfd', p); K = sorted(p + f for f in os.listdir(d) if s.shown(p.split('/')[1], f)) if os.path.isdir(d) else []
             return ('<ListBucketResult>' + ''.join(f'<Contents><Key>{k}</Key></Contents>' for k in K) + '</ListBucketResult>').encode()
         if url.startswith(NDFD): return s.file('ndfd/' + url[len(NDFD):], rng)
         if url.startswith(IEM):
