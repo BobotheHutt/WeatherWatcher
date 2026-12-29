@@ -291,8 +291,8 @@ def stations(R, minutes=5, runs=None, ids=None):
     ask = lambda q, c: json.loads(http(f"{IEM}?{'&'.join('station=' + s for s in c)}&model=GFS&runtime={q:%Y-%m-%dT%H:%M}Z", tries=3, timeout=30)[0])['data']
     for q in runs:
         J[q] = json.loads(R.shelf.get(key(q))) if key(q) in H else None
-        if whole(J[q]): break
-        j = J[q] or {'run': iso(q), 'asked': [], 'rows': {}}; todo = [i for i in ids if i not in set(j['asked'])]
+        if J[q] and not set(ids) - set(J[q]['asked']): break      # not at 97%, where it counts as whole: the last by name were never asked, all of Hawaii's and Puerto Rico's (2026-12-29)
+        j = J[q] or {'run': iso(q), 'asked': [], 'rows': {}}; todo = sorted((i for i in ids if i not in set(j['asked'])), key=lambda i: i[0] == 'K')      # the areas beside the lower 48 first: few stations, and half of them missing leaves an area without its days 1 to 3
         try: ask(q, ['KORD', 'KDEN', 'PANC'])
         except NotOut: continue                               # this run is not out: the one before
         lock = threading.Lock(); C = [todo[a:a + 6] for a in range(0, len(todo), 6)]; bad = [0]

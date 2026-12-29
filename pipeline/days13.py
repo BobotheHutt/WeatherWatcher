@@ -208,6 +208,7 @@ def main():
     R = T - dt.timedelta(hours=NBM_LAG)
     mav_run = T - dt.timedelta(hours=9)
     log('issue', T, 'NBM run', R, 'GFS MOS', mav_run)
+    saved = shelf.first()                                  # what the gatherer saved is read first, NOAA for the rest
 
     until = max((T + dt.timedelta(minutes=WAIT_MIN)).replace(tzinfo=dt.timezone.utc).timestamp(), time.time() + 60)
     with ThreadPoolExecutor(8) as ex:
@@ -379,7 +380,7 @@ def main():
                  'lad': float(g['LaDInDegrees']), 'radius_m': float(g.projparams.get('R', g.projparams.get('a', 6371229.0))),
                  'j_scans_positively': int(g['jScansPositively']), 'first_point_is_row_0': True},
         'tile': TILE, 'tiles_x': tx, 'tiles_y': ty, 'tile_dtype': 'int16 little-endian', 'tile_shape': [len(C.VARS) * len(LEADS) + len(P), TILE, TILE],
-        'offsets': offsets, 'stats': stats,
+        'offsets': offsets, 'stats': stats, 'read': {**saved.n, 'why': saved.why},
         'method': 'Days 1 to 3: NBM and official mean plus spread MOS correction, also for highs and lows; wind NBM plus fixed adjustment '
                   '(docs/RESEARCH.md 13d to 13g)',
     }
@@ -391,6 +392,7 @@ def main():
     np.savez_compressed(os.path.join(a.out, ak), issue=T.strftime('%Y%m%d%H'), leads=np.array(LEADS),
                         hilo_start=np.array([f'{kind} {s:%Y%m%d%H}' for kind, s in P]),
                         **{k: np.asarray(v, np.float32) for k, v in table.items()})
+    log(saved.said())
     log('written', key, 'grid.bin', round(pos / 1e6, 1), 'MB', ak)
 
 

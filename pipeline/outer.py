@@ -55,7 +55,7 @@ def beyond(M, N):
 
 
 def main():
-    until = time.time() + 480                                  # the job has 15 minutes
+    until = time.time() + 480; saved = shelf.first()           # the job has 15 minutes; what the gatherer saved is read first, NOAA for the rest
     a = argparse.ArgumentParser(); a.add_argument('out'); a.add_argument('--at'); a = a.parse_args(); now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, minute=0, second=0, microsecond=0); T = dt.datetime.strptime(a.at, '%Y%m%d%H') if a.at else now - dt.timedelta(hours=(now.hour - 3) % 6); S, F = (json.load(open(f'{HERE}/{f}.json')) for f in ('outer_stations', 'outer')); J = {'issue': f'{T:%Y-%m-%dT%H:%M}Z', 'first': f'{T + dt.timedelta(hours=LEADS[0]):%Y-%m-%dT%H:%M}Z', 'step': 3, 'areas': {}}
     for area, nb in (('alaska', 'ak'), ('hawaii', 'hi'), ('puertorico', 'pr')):
         ids = sorted(S[area]); X = np.array([S[area][i] for i in ids], float); M = mos(ids, T - dt.timedelta(hours=9), T, until)
@@ -64,7 +64,7 @@ def main():
         J['areas'][area] = {'fits': F[area]['fits'], 'share': F[area]['share'], 'near': 24, 'id': [ids[i] for i in on], 'lat': [round(X[i, 1], 4) for i in on], 'lon': [round(X[i, 0], 4) for i in on], 'elev': [round(X[i, 2]) for i in on], **{q: [[None if np.isnan(x) else int(round(x * 10)) for x in row] for row in D[v][:, on]] for v, q in enumerate(VAR)}}
         print(area, len(on), 'stations; middle size of the difference', [round(float(np.nanmedian(abs(D[v]))), 1) for v in range(3)])
     if not J['areas']: raise RuntimeError('MOS is missing')
-    p = f'corr/days/outer/{T:%Y%m%d%H}.json'; os.makedirs(os.path.join(a.out, 'corr/days/outer'), exist_ok=True); json.dump(J, open(os.path.join(a.out, p), 'w'), separators=(',', ':')); json.dump({'issue': J['issue'], 'path': p}, open(os.path.join(a.out, 'outer.json'), 'w')); print('made', p, os.path.getsize(os.path.join(a.out, p)))
+    p = f'corr/days/outer/{T:%Y%m%d%H}.json'; os.makedirs(os.path.join(a.out, 'corr/days/outer'), exist_ok=True); json.dump(J, open(os.path.join(a.out, p), 'w'), separators=(',', ':')); json.dump({'issue': J['issue'], 'path': p}, open(os.path.join(a.out, 'outer.json'), 'w')); print('made', p, os.path.getsize(os.path.join(a.out, p)), saved.said())
 
 
 if __name__ == '__main__': main()
