@@ -1,5 +1,7 @@
 # Handoff
 
+**A day missing from the NWS files for 13 minutes each afternoon (2026-12-29, the owner's word to fix it; on the branch, not live).** A store made between 21:33 and 21:46 UTC had no high or low for the day after tomorrow, on most afternoons: it now takes them from the day 4 to 7 file before (`ndfd`, pipeline/store.py; RESEARCH 91).
+
 **The last day is whole, to 6 AM (2026-12-29; on the branch `claude/relaxed-johnson-7sdy68`, not live).** The store ended where the NWS temperature file ends (8 PM Pacific, 7 PM in Alaska), so the last day had no night, a wrong low (39 for 32 in Richland) or none (Alaska, Hawaii), and a click on it selected the day before. It now goes to 16 UTC (`day_end`, `last_night` in pipeline/store.py) with the NBM's values, and the Worker leaves out what follows a place's 6 AM (`wholeDays`). RESEARCH 90. The daily scoring keeps the days it had (`recordpop.mjs`).
 The Worker has to be live before the first such store: an older one would show a day of a few hours after the last.
 

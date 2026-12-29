@@ -177,7 +177,9 @@ def ndfd(T, D, shape, remap=None, els=None):
     element)]}, the weather table, the files. With remap ((J, I) of the NWS point nearest each NBM cell, -1 outside), the planes are placed on
     the NBM grid.
     The newest day 1 to 3 file, then the day 4 to 7 file for later times, then an older day 1 to 3 file (at least 2 hours before the newest)
-    for times before the newest one's first; the values the API would serve for those earlier hours come from the forecast then in force."""
+    for times before the newest one's first; the values the API would serve for those earlier hours come from the forecast then in force.
+    Every afternoon the day 4 to 7 file moves on a day (21:33 UTC) some 13 minutes before the day 1 to 3 file does (21:46): in between, neither has the
+    day after tomorrow's night and the day around it. What lies between the two then comes from the day 4 to 7 file before, which has it (RESEARCH 91)."""
     out, files, table, tidx = {}, {}, [[]], {'[]': 0}
     for el in (els or ELEM):
         ks = [k for d in (T.date() - dt.timedelta(days=1), T.date()) for k in ndfd_keys(el, D['area'], d) if k[1] <= T]
@@ -192,8 +194,8 @@ def ndfd(T, D, shape, remap=None, els=None):
                 pick.append(o8)
         if not pick:
             out[el] = []; log('NWS grid', el, 'no file'); continue
-        got, lim = {}, {}
-        for fi, (kind, when, key) in enumerate(pick):
+        got, lim, hole = {}, {}, None
+        for fi, (kind, when, key) in enumerate(pick):            # the older day 4 to 7 file is put on the list below, when it is needed
             b = C.http(f'{NDFD}/{key}', timeout=600)
             p = os.path.join(TMP, f'store_{D["area"]}_{el}.grb'); open(p, 'wb').write(b)
             raws = wx_raw(b) if el == 'wx' else None
@@ -214,7 +216,7 @@ def ndfd(T, D, shape, remap=None, els=None):
                 else:
                     s, e = ep(m.validDate), None
                 # the newest day 1 to 3 file first; the day 4 to 7 file only after its end; the older day 1 to 3 file only before its start
-                if s in got:
+                if s in got or (hole and key == hole[2] and not hole[0] < s < hole[1]):
                     continue
                 if fi > 0 and lim and ((kind in D['far'].split() and s < lim['end']) or (kind in D['near'].split() and (e if e is not None else s + 1) > lim['start'])):
                     continue
@@ -238,6 +240,11 @@ def ndfd(T, D, shape, remap=None, els=None):
             if fi == 0 and got:
                 lim = {'start': min(got), 'end': max((v[0] if v[0] is not None else t + 1) for t, v in got.items())}
             files.setdefault(el, []).append(f'{key.split("/")[-1]}')
+            if n8 and n7 and key == n7[2] and lim and hole is None:
+                a, b = max(s for s in got if s < lim['end']), min((s for s in got if s >= lim['end']), default=None)
+                before = next((k for k in reversed(k7) if k[1] < n7[1] and on(k)), None)
+                if b is not None and b - a > (24 if el in SPAN else 6) and before:
+                    hole = (a, b, before[2]); pick.append(before); log('NWS grid', el, 'nothing between', iso(a), 'and', iso(b), '- from the file before,', before[2].split('/')[-1])
         ss = sorted(got)
         if el in SPAN:      # a period overlapped by one that starts later is dropped
             ss = [x for x in ss if not any(x < y < got[x][0] for y in ss)]

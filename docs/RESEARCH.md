@@ -4263,3 +4263,9 @@ The temperatures of the new hours miss by as much as those of the day before the
 **Puerto Rico is worse there:** the NBM says too much rain that far ahead (60 / 38, 76 / 54), and a cut day hid some of that by leaving out hours. One day's 5 airports, 235 days. A refit of its days was tried in section 73 and gained nothing.
 In Hawaii the hours refitted (section 78, tested to 160 hours) are a little worse than the NBM's alone from 162 to 178 hours at the airports, +0.0020 [+0.0003, +0.0036]; those hours were shown before and are not changed.
 FSS is not given, the truth being points.
+
+## 91. The day that is missing from the NWS files for 13 minutes each afternoon (2026-12-29)
+
+At 21:33 UTC the NWS's day 4 to 7 file moves on by a day; its day 1 to 3 file follows at 21:46. A store made in between had, for the day after tomorrow's night and the day around it, no low, no high and no weather, and one temperature held for 30 hours (which days 1 to 3 take at half its weight): the low was then the lowest hour of the curve, 37 for 29 in Richland.
+It happens every day (looked at: 2026-12-25 to 29), in all four areas, and the store made with the new days 1 to 3 falls in it more often than not (the live stores of 21:41, 21:41 and 21:45 on December 26, 27 and 28; that of 21:49 on the 29th did not).
+**Now** what lies between the two files is taken from the day 4 to 7 file before, 4 hours older, which has it (`ndfd`, pipeline/store.py). Read at 21:30, 21:40 and 21:50 UTC of 2026-12-28 (Hawaii, Alaska) and 12-29 (Puerto Rico): every high and low is there, and equal to the ones of 21:50 to 0.01 F; without the change the ones of one day are missing. At 21:30 and 21:50 nothing changes.
