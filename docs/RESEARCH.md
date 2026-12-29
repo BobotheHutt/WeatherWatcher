@@ -4229,16 +4229,8 @@ What an hour says is then no longer the chance in that hour alone. That one stay
 
 **Days of 6 AM to 6 AM (2026-12-29, the owner's rule).** The day's chance above was fitted on days from midnight. On the same runs and days from 6 AM (36,428 station days) it holds: Brier score 0.1239 and 0.0857 on day 1, 0.1354 and 0.1251 on day 4; of the days given about 23%, rain on 23%, 28%, 25% and 33%. Before 6 AM today is up to 30 hours long, and its chance is made from its last 24.
 
-## 87. The lower 48's chances in blocks of 6 hours (2026-12-29; the owner: as the Weather Service does it, not a design of our own)
+## 87. One hour cannot be likelier than its 6 hours (2026-12-29)
 
-**What was wrong.** Richland WA had 100% for Wednesday. The store takes the NBM's 1-hour chances to 48 hours, section 25 to 36 only. That hour, 40 hours after its run, had 100% inside a block of 6 hours of 51%, which cannot be. 664,091 station hours (the 8 runs of section 86): 37 to 48 hours ahead 9.2% of the 1-hour chances are over their own block's, none before 36 hours; of
-those of 95% or more, 51% had rain. The Weather Service gives every hour the chance of its block.
-
-**The design** (`blocks`, worker/timeline.js): after our own first hours, from the radar, every hour has the chance of its block of 6 hours, the NBM's own, and the day (6 AM to 6 AM) is its highest hour. It replaces, for the lower 48, the 1-hour chances, the hour made from the 6-hour chance, the fitted day and the raising of the hours (section 86). All of those stay in the code:
-Alaska, Hawaii and Puerto Rico use them, and so does a day with rain drawn at the place (section 37). The hour's own chance stays with it (`popHour`).
-
-**The day, against the airports** (18,275 and 18,153 station days, the same runs; every block that touches the day, five where its edges do not fall on 6 AM): Brier score 0.1123 against 0.1151 on day 1, -0.0029 [-0.0117, +0.0032] by date; 0.1318 against 0.1315 on day 4, +0.0004 [-0.0019, +0.0024]. No better and no worse than what was live: it is taken for agreeing with itself, not for
-skill. Of about 50% said, 51% and 55% had rain.
-
-**What is left of a block** (365,847 cases, 12 to 36 hours ahead, 1 to 5 of its hours left; is there rain in those hours?): the whole block's chance 0.0533, and 49% said where 25% had rain; by the number of hours left, 1 - (1 - p)^(n/6), 0.0416 (47%, 41%); by the 1-hour chances' share 0.0413; the highest 1-hour chance left 0.0408. The second is used: nearly as good as the best, and needs no single hour's chance.
-Not tested with our own radar hours beside it.
+Richland WA had 100% for Wednesday: one hour of the NBM's 1-hour chances, 40 hours after its run, inside a block of 6 hours of 51%. The store uses them to 48 hours. On the 8 runs of section 86 (664,091 station hours) none is over its own block's chance before 36 hours, and 9.2% are from 37 to 48 hours; of those of 95% or more, 51% had rain.
+**The rule** (`possible`, worker/timeline.js, the lower 48): such an hour has its block's chance; every other hour, the timing and the day's fitted chance stay. Hours 37 to 48: Brier score 0.0267 against 0.0310. The whole day 1 (18,275 station days): 0.1091 against 0.1151, -0.0060 [-0.0135, -0.0003] by date.
+**Tried and not taken: every hour with its block's chance, as the Weather Service's hourly forecast has it.** The day scored the same as before, the hours far worse: 0.0493 against 0.0265 at 13 to 24 hours. Where a block had 40% or more it rained in 2.0 of 12 hours; the blocks gave the rain icon to 10.2, the 1-hour chances to 6.7. The owner saw it at once (5 hours of rain became 12). Do not propose it again.

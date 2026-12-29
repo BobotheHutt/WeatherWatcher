@@ -82,8 +82,7 @@ for (const r of REF.places) {
   for (const h of B.hours.filter((x) => x.t >= hm && x.t <= hm + 42 * H1)) {
     const raw = st.hours.find((x) => x.t === h.t); if (!raw) { note('model hour', `${P} ${new Date(h.t).toISOString()}: no store hour`); continue; }
     nModel++; if ((raw.pop ?? 0) >= 50) nModel50++;
-    const own = h.popHour ?? h.pop;      // the hour's own chance, not its block's
-    if ((own >= 50) !== ((raw.pop ?? 0) >= 50)) note('model chance', `${P} ${new Date(h.t).toISOString()}: map ${raw.pop}%, place ${own}%`);
+    if ((h.pop >= 50) !== ((raw.pop ?? 0) >= 50)) note('model chance', `${P} ${new Date(h.t).toISOString()}: map ${raw.pop}%, place ${h.pop}%`);
     if ((h.sky ?? null) !== (raw.sky ?? null)) note('model cover', `${P} ${new Date(h.t).toISOString()}: map ${raw.sky}%, place ${h.sky}%`);
   }
   const A = build({ fc: { tz: tzOf(r.lon), periods: [], rel: null, grid: null }, store: st, obs: null, lat: r.lat, lon: r.lon }, now);

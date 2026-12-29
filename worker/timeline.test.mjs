@@ -2,7 +2,7 @@
 // Synthetic inputs test each rule of docs/SYSTEM.md 10.3, 10.4 and 10.7; a recorded /v1/forecast response (saved under data/, not
 // committed) can be passed to build a real timeline and run its checks.
 import { nearby, errorAt } from './now.js';
-import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours, dayOf, blocks, nbmWindows } from './timeline.js';
+import { build, check, checkSoon, chanceWord, headline, iconOf, H1, POP_FIT, radarPart, RADAR_FIT, areaPeriod, laterHours, dayOf, possible, nbmWindows } from './timeline.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
@@ -97,28 +97,33 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   assert.equal(R.versions.type, T0 + 13 * H1);
 }
 
-// 10. the lower 48's chances: every hour has the NBM's chance of its block of 6 hours (blocks), whatever a single hour's says, and the day and the night are the highest of their hours; without the blocks, the 1-hour chance
+// 10. the NBM's chances: an hour with a 1-hour window takes it; an hour beyond takes its 6-hour window's chance turned into one hour's (popHour); then the hours of a day are raised until the highest has the day's chance, made by the fitted formula on its two 12-hour windows (hoursReach): the day's
+// and the night's chance is its highest hour, and no hour is over the chance of its own day or night
 {
   const lg = (p) => Math.log(p / (1 - p)), sig = (z) => 1 / (1 + Math.exp(-z));
   const pop = [];
   for (let i = 0; i < 30; i++) pop.push({ a: T0 + i * H1, b: T0 + (i + 1) * H1, v: i === 20 ? 55 : 10 });       // 1-hour windows to T0 + 30 h
-  for (let i = 0; i < 12; i++) pop.push({ a: T0 + 6 * i * H1, b: T0 + 6 * (i + 1) * H1, v: 40 });            // 6-hour windows to T0 + 72 h
+  for (let i = 0; i < 12; i++) pop.push({ a: T0 + 6 * i * H1, b: T0 + 6 * (i + 1) * H1, v: i === 3 ? 60 : 40 });            // 6-hour windows to T0 + 72 h
   for (let i = 0; i < 11; i++) pop.push({ a: T0 + 6 * i * H1, b: T0 + 6 * (i + 2) * H1, v: 60 });           // 12-hour windows
   const R = build({ fc: fc(), pop }, NOW), at = (i) => R.hours.find((x) => x.t === T0 + i * H1);
   assert.deepEqual(R.checks, []);
-  assert.deepEqual([at(8).pop, at(8).popHour, at(8).popSrc, at(8).popBlock], [40, 10, 'nbm-block', [T0 + 6 * H1, T0 + 12 * H1]]); assert.equal(at(20).pop, 40);      // 55% in one hour of a 40% block is not shown
+  assert.deepEqual([at(5).popHour ?? at(5).pop, at(5).popSrc, at(5).popBlock], [10, 'nbm-1h', null]);
   const h6 = Math.round(100 * sig(POP_FIT.h6.c * lg(0.4) + POP_FIT.h6.i));
-  assert.deepEqual([at(40).pop, at(40).popHour, at(40).popSrc, at(40).popBlock], [40, h6, 'nbm-block', [T0 + 36 * H1, T0 + 42 * H1]]);
-  const top = (T, a, b) => Math.max(...T.hours.filter((h) => !h.past && h.t >= T0 + a * H1 && h.t < T0 + b * H1).map((h) => h.pop)), d15 = R.days.find((d) => d.k === '2026-12-15'), n14 = R.nights.find((n) => n.k === '2026-12-14');
-  assert.deepEqual([d15.popSrc, d15.pop, top(R, 36, 60), n14.pop], ['highest-hour', 40, 40, 40]);
-  // the block under way (T0 to T0 + 6 h; it is T0 + 1.5 h): one hour of it is past, 5 are left
-  assert.equal(at(3).pop, Math.round(100 * (1 - 0.6 ** (5 / 6))));
-  // no block of 50%: the first period of 20% or more is named with its own chance, and "otherwise dry" only if it is alone
-  assert.equal(R.next.single, true); assert.equal(R.next.pop, (R.next.night ? R.nights : R.days).find((n) => n.k === R.next.k).pop); assert.equal(R.next.alone, false);
-  // a block of 70%: "Coming up" starts and ends with it
-  const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === 6 * H1 && w.a >= T0 ? { ...w, v: w.a === T0 + 18 * H1 ? 70 : 10 } : w)) }, NOW); assert.deepEqual(Q.checks, []); assert.deepEqual([Q.next.a, Q.next.b, Q.next.pop], [T0 + 18 * H1, T0 + 24 * H1, 70]);
-  // our own first hours stay, and take their share of the block with them; Alaska, Hawaii and Puerto Rico do not pass here
-  const H = Array.from({ length: 12 }, (_, i) => ({ t: T0 + i * H1, pop: 5, thunder: 60, popSrc: i < 4 ? 'radar-fit' : 'nbm-1h' })); blocks(H, nbmWindows(pop), T0); assert.deepEqual(H.map((h) => h.pop), [5, 5, 5, 5, ...Array(2).fill(Math.round(100 * (1 - 0.6 ** (2 / 6)))), ...Array(6).fill(40)]); assert.ok(H.slice(4).every((h) => h.thunder <= h.pop));
+  assert.deepEqual([at(40).popHour, at(40).popSrc, at(40).popBlock], [h6, 'nbm-6h', [T0 + 36 * H1, T0 + 42 * H1]]);
+  // Dec 15 (6 AM is 12 UTC): two 12-hour windows of 60%, 6-hour windows of 40%, lead 2 days
+  const f = POP_FIT.day, x = lg(0.6), z = f.c[0] * x + f.c[1] * x + f.c[2] * lg(0.4) + f.c[3] * lg(1 - 0.4 * 0.4) + f.c[4] * 2 + f.i;
+  const d15 = R.days.find((d) => d.k === '2026-12-15');
+  const top = (T, a, b) => Math.max(...T.hours.filter((h) => !h.past && h.t >= T0 + a * H1 && h.t < T0 + b * H1).map((h) => h.pop)); assert.equal(d15.popSrc, 'highest-hour'); assert.equal(d15.pop, Math.round(100 * sig(z))); assert.equal(d15.pop, top(R, 36, 60));      // 6 AM to 6 AM
+  const n14 = R.nights.find((n) => n.k === '2026-12-14');                                              // 6 PM to 6 AM: 00 to 12 UTC on Dec 15
+  assert.ok(n14.pop <= 60 && n14.pop === top(R, 24, 36), String(n14.pop));
+  // no hour reaches 50% after the one at T0 + 20 h... here one does (55%), so the next spell starts there
+  assert.equal(R.next.a, T0 + 20 * H1);
+  // without it, the first period of 20% or more is named with its own chance, and "otherwise dry" only if it is alone
+  // an hour over the chance of its 6 hours cannot be: it has theirs, and nothing else changes (possible)
+  const X = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 && w.v === 55 ? { ...w, v: 100 } : w)) }, NOW), hx = X.hours.find((h) => h.t === T0 + 20 * H1); assert.deepEqual(X.checks, []); assert.equal(hx.popHour ?? hx.pop, 60);
+  const Z = Array.from({ length: 6 }, (_, k) => ({ t: T0 + (6 + k) * H1, pop: k === 2 ? 100 : 30, thunder: 70, popSrc: 'nbm-1h' })); possible(Z, nbmWindows(pop)); assert.deepEqual(Z.map((h) => h.pop), [30, 30, 40, 30, 30, 30]); assert.equal(Z[2].thunder, 40);
+  const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 ? { ...w, v: 10 } : w)) }, NOW);
+  assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, false);
 }
 
 // 10b. a day is 6 AM to 6 AM (the owner's rule, settled): 3 AM belongs to the day before, except to today itself before 6 AM

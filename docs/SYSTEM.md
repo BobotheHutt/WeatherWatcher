@@ -310,7 +310,7 @@ that is enforced, how day values are defined, and how the site gets there withou
     chance as its own value from a source that forecasts it (the NBM's 6- and 12-hour chances, later the learned blend of Part 4), and the
     check is that it is at least the highest hourly chance of that period. Correct, and consistent by an explicit rule rather than by
     looking equal.
-  - **Decided by the owner 2026-12-29: the day's chance is its highest hour, as a high is** (A's rule, without its label), and in the lower 48 every hour has the chance of its block of 6 hours (RESEARCH 86, 87). This replaces the decision below.
+  - **Decided by the owner 2026-12-29: the day's chance is its highest hour, as a high is** (RESEARCH 86). This replaces the decision below.
   - Decided 2026-12-13, replaced: B. It is what visitors expect (the NWS and the major apps show a period chance and hourly chances), and it
     answers the question they ask ("will it rain today?"). Unlike them, both are labeled, come from one build, and are checked: the
     period chance is never below the highest hourly chance of the period.
