@@ -42,6 +42,14 @@ class Alaska(G.Area):
         for L in LEAD:
             z, a = native(B['PRATE:surface', L]); z = z * 3600; wet = np.float32(z > .02); n, an = native(C[L]); s.X[L] = {'hp': on(disk(wet, 8, a[2]), a), 'hr': on(disk(z, 8, a[2]), a), 'hw': on(disk(wet, 30, a[2]), a), 'nb': on(disk(n, 4, an[2]), an) / 100}
             c = {k: on(disk(native(B[k + ':surface', L])[0], 8, a[2]), a) for k in ('CSNOW', 'CRAIN')}; s.sn[L], s.tc[L] = c['CSNOW'], on(native(B['TMP:2 m above ground', L])[0], a) - 273.15; s.rate[L] = s.X[L]['hr']; s.X[L]['ra'] = c['CRAIN']
+        def nbm_(b): z, a = native(b); return on(disk(z, 4, a[2]), a) / 100      # a chance of the NBM on our cells
+        def snow_(url, a_, b_):                               # an hour's chance as the hourly forecast has it (pipeline/store.py): toward snow, that snow is falling. The fit of section 75 was made on the NBM's own, but with this one it is right more often (RESEARCH 92)
+            import snowchance as SC; I = {f: G.http(url(f) + '.idx').decode().splitlines() for f in (a_, b_)}; get = lambda f, rx: native(G.message(G.http, url(f), rx, I[f])); w = rf'{a_}-{b_} hour acc fcst:'
+            (p, at), *x = [get(b_, r) for r in (rf':APCP:surface:{w}prob >0.254', rf':ASNOW:surface:{w}prob >0.00254', rf':APCP:surface:{w}$', rf':ASNOW:surface:{w}$', *(rf':{v}:{b_} hour fcst:$' for v in ('TMP:2 m above ground', 'DPT:2 m above ground', 'TCDC:surface')))]
+            psn, q, sn, t_, td, sky = (z for z, _ in x); r, z, n, i = (get(a_, rf':PTYPE:surface:{a_} hour fcst:prob >={v}')[0] for v in ('1 <2', '3 <4', '5 <7', '8 <9')); p = np.rint(p)
+            with np.errstate(all='ignore'): T = r + z + n + i; v = SC.shown(p, np.where(t_ < SC.MAX_K, SC.hour(p, np.rint(psn), q, sn, t_, td, np.rint(sky)), np.nan), np.where(T > 0, np.rint(100 * n / T) / 100, np.nan))
+            return on(disk(np.float32(v), 4, at[2]), at) / 100
+        s.nbm_, s.snow_ = nbm_, snow_
         print(f'radar {t:%Y-%m-%d %H:%M}, HRRR-Alaska {H:%d %H}Z, NBM {N:%d %H}Z', flush=True)
 
     def airports(s):                                          # {id: [lon, lat, minutes since the report, falls, snow share or nan, ice]} of the last 75 minutes
@@ -82,10 +90,10 @@ class Alaska(G.Area):
         lo, la = s.glon.ravel(), s.glat.ravel(); q = [s.near_(lo[i:i + 40000], la[i:i + 40000]) for i in range(0, len(lo), 40000)]; R.update({k: np.concatenate([x[0][k] for x in q]).reshape(s.gh, s.gw) for k in q[0][0]}); ns, nw = (np.concatenate([x[j] for x in q]).reshape(s.gh, s.gw) for j in (1, 2))
         s.C6 = {L: chance(L, {n: np.nan_to_num({**R, **s.X[L]}[n]) for n in M['inputs']}) for L in LEAD}; s.own_(); k = M['kind']
         s.sn = {L: 1 / (1 + np.exp(-(k['sn'] * s.sn[L] + k['ra'] * s.X[L]['ra'] + k['t'] * np.clip(s.tc[L], -8, 8) + k['ns'] * (ns - nw / 2) / (nw + .5) * 2 + k['c']))).astype(np.float32) for L in LEAD}
-        s.C = [s.at_(s.C6, m + 30) for m in s.hours_()]      # the hours' chance: what the map shows in the middle of each
+        s.C = [s.at_(s.C6, m + 30) for m in s.hours_()]; s.later_(G.LATER['ak'], s.nbm_, s.snow_)      # the hours' chance: what the map shows in the middle of each
 
-    def hours_file(s, path, base):                            # as Hawaii's, and after the five chances the share of snow in each hour (percent), so the hours name what the map draws
-        o = super().hours_file(path, base); S = [np.clip((s.at_(s.sn, m + 30) - .35) / .3, 0, 1) for m in s.hours_()]
+    def hours_file(s, path, base):                            # as Hawaii's, and after the chances the share of snow in each hour (percent), so the hours name what the map draws
+        o = super().hours_file(path, base); S = [np.clip((s.at_(s.sn, m + 30) - .35) / .3, 0, 1) for m in s.hours_(len(s.C))]
         np.rint(100 * np.stack(s.C + S, -1)).clip(0, 100).astype(np.uint8).tofile(path); o['hours'].update(width=s.gw, height=s.gh, n=len(s.C), snow=True); return o      # on the chance's own grid
 
     def extra(s, p, f):                                       # a radar product near the moment, on our cells; zeros where there is none
@@ -97,11 +105,14 @@ class Alaska(G.Area):
 
     def at_(s, D, t):                                         # a lead's fields at minute t, between the two nearest
         x = (t - s.base) / 60; i = int(np.clip(np.searchsorted(LEAD, x, side='right') - 1, 0, len(LEAD) - 2)); f = float(np.clip((x - LEAD[i]) / (LEAD[i + 1] - LEAD[i]), 0, 1)); return D[LEAD[i]] * (1 - f) + D[LEAD[i + 1]] * f
+    def now_(s, t):                                           # the chance at minute t: the model's to the middle of our fifth hour, then the hours', as the page has them
+        if t <= s.CT[4]: return s.at_(s.C6, t)
+        i = int(np.clip(np.searchsorted(s.CT, t, side='right') - 1, 4, len(s.C) - 2)); f = float(np.clip((t - s.CT[i]) / 60, 0, 1)); return (1 - f) * s.C[i] + f * s.C[i + 1]
     def big(s, a): return cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_CUBIC)
 
     def fill(s, t):                                           # the chance as the map draws it: faint at 10%, full at 50%; until half an hour from now never as solid as what is seen, and a little more where an airport says that it falls: enough to read as falling (radarfield.even), no more, for 5 to 15 km from such an airport another says so only two times in three (RESEARCH 67)
         if not hasattr(s, 'C6'): return np.float32(0)
-        k = float(V.ss(t, 0, 30)); c = .45 + .1 * np.clip(s.big(s.sure) * 1.6, 0, 1); return np.clip((s.big(s.at_(s.C6, t)) - .1) / .4, 0, 1) * np.float32(k + (1 - k) * c)
+        k = float(V.ss(t, 0, 30)); c = .45 + .1 * np.clip(s.big(s.sure) * 1.6, 0, 1); return np.clip((s.big(s.now_(t)) - .1) / .4, 0, 1) * np.float32(k + (1 - k) * c)
     def reported(s, t, ice=False):                            # what the airports report, strongest at each and gone by 40 km, fading as such weather does; ice: freezing rain or sleet alone
         o = np.zeros((V.H, V.W), np.float32); w, n, e, b = s.grid.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2))
         for lo, la, m, wet, _, fz in s.air.values():

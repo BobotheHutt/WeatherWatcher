@@ -143,6 +143,13 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   }
 }
 
+// 10e. the hours after ours in an area beside the lower 48: the map's job makes the first of them by the same fit (pipeline/later.json) and the page takes them as they are; the others stay by the rule here
+{
+  assert.deepEqual(JSON.parse(fs.readFileSync(new URL('../pipeline/later.json', import.meta.url))), RADAR_FIT.later);
+  const mk = () => Array.from({ length: 12 }, (_, i) => ({ t: T0 + i * H1, pop: 30, popNbm: 30, popSrc: i < 5 ? 'radar-ground' : 'nbm-1h', types: { rain: 1, snow: 0, ice: 0 } })), P = nbmWindows([0, 1, 2, 3].map((k) => ({ a: T0 + (k - 1) * 6 * H1, b: T0 + k * 6 * H1, v: 40 })));
+  for (const area of ['ak', 'hi', 'pr']) { const a = mk(), b = mk(); laterHours(a, area, P); laterHours(b, area, P, [5, 6, 7].map((i) => ({ t: T0 + i * H1, chance: 70 + i, snow: 1 }))); assert.deepEqual(b.slice(5, 8).map((h) => [h.pop, h.types.snow]), [[75, 1], [76, 1], [77, 1]]); assert.deepEqual(b.slice(8).map((h) => h.pop), a.slice(8).map((h) => h.pop)); assert.deepEqual(b.slice(0, 5), a.slice(0, 5)); assert.ok(b.slice(5, 8).every((h) => h.popSrc === 'radar-later')); }
+}
+
 // 11. wind, thunder and the nights' checks (docs/AUDIT2.md A1, A2, A7)
 {
   // our wind (5 mph) replaces the NWS grid's (10 km/h, gust 20 km/h): the gust moves by the same amount, so it stays 10 km/h above the wind

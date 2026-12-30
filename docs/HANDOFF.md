@@ -1,5 +1,7 @@
 # Handoff
 
+**The three areas' maps go on to the end of the slider (2026-12-29; on the branch, not live).** RESEARCH 88, `later_` in pipeline/region.py; the page reads hours 6 to 8 from the map's file. Left: Alaska's hours from the 9th on are fed the snow-corrected chance, not the one their fit was made on.
+
 **The gatherer, stage 4: days 1 to 3 read what is saved (2026-12-29; on the branch, not live).** `days13.py` and `outer.py` (`shelf.first`): a file of ours first, NOAA's for one that is not there or not whole, never the index of one with the messages of the other (ours hold only the messages we use). Which NWS file is the newest NOAA's listing says, for ours can be 12 minutes behind; without it, ours. After 3 failures our storage is left alone. The job writes what it read from where (`read` in corr/days/<id>/meta.json).
 Whole jobs, the issue of 2026-12-29 21 UTC, each source off in turn: our storage dead; NOAA dead; a third of our files missing, cut or junk, or their indexes junk; the NWS listing dead: all the same to the byte as the live files, the lower 48 and the areas. Our storage and NOAA both dead: nothing written, the forecast before stays. `pipeline/shelf_test.py` (run by hand). Not tried: a run on GitHub.
 **The saved MOS was never whole:** the gatherer stopped asking at 97% of the stations, by name, so all of Hawaii's and Puerto Rico's and part of Alaska's were left out (the run of 2026-12-29 12 UTC: 49 of 2,065), and with Iowa dead those two had no days 1 to 3. It now asks to the last, those areas first.
