@@ -13,6 +13,7 @@
 
 import { nearby, errorAt, weightsAt, km } from './now.js';
 import { alarm } from './alarm.js';
+import { restart } from './restart.js';
 import { build as buildTimeline } from './timeline.js';
 
 const GH_REPO = 'BobotheHutt/weatherwatcher';
@@ -709,7 +710,7 @@ export function workflowsAt(ms) {
     out.push('hourly.yml');
     if (t.getUTCDay() === 1 && h === 3) out.push('train.yml');
   }
-  if (m % 10 < 5) out.push('gather.yml');      // the gatherer (pipeline/gather.py), every 10 minutes; nothing on the site reads what it saves yet
+  if (m % 10 < 5) out.push('gather.yml');      // the gatherer (pipeline/gather.py), every 10 minutes: the forecast jobs read what it saves first
   if (m >= 45 && m < 50 && h % 3 === 1) out.push('gathercheck.yml');      // what the site showed, made again from what was gathered, and compared (stage 2)
   if (m >= 20 && m < 25 && h === 13) out.push('score.yml');
   if (m >= 20 && m < 25 && h % 6 === 3) out.push('days13.yml');
@@ -744,6 +745,8 @@ export default {
   scheduled: (event, env, ctx) => {
     const when = event && event.scheduledTime ? event.scheduledTime : Date.now();
     ctx.waitUntil(Promise.all(workflowsAt(when).map((w) => dispatch(env, w).catch((e) => console.log('dispatch error', w, String(e))))));
+    // what has not come is started again, within a limit (restart.js); on its own, as the alarm
+    ctx.waitUntil(restart(env, when, liveManifest, dispatch).then((x) => x.forEach((l) => console.log('restart', l))).catch((e) => console.log('restart error', String(e))));
     // has anything stopped updating (alarm.js); on its own, so it can never hold up the jobs
     ctx.waitUntil(alarm(env, when, liveAll).then((x) => { if (x !== 'all fresh') console.log('alarm', x); }).catch((e) => console.log('alarm error', String(e))));
   },

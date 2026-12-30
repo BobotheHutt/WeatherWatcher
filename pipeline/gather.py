@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The gatherer (docs/HANDOFF.md, 2026-12-28; the owner's design): what the forecast jobs need from outside, collected as soon as it is out, checked, and saved once on our storage, with a list of what is there, how old it is and what is missing.
-Stage 1: nothing on the site reads any of it yet. The list is shown on /radar-test/ (site/radar-test.js).
+The hourly forecast, days 1 to 3 and the rain chances read it first, NOAA for the rest (shelf.py First). The list is shown on /radar-test/ (site/radar-test.js).
 
     python pipeline/gather.py quick|slow [--dir FOLDER] [--minutes 8] [--only ITEM,..]      without --dir: the bucket, by the AWS command line and $R2; with it a folder on this machine, for tests
 

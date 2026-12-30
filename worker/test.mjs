@@ -62,7 +62,7 @@ assert.equal(await dispatch({ GH_TOKEN: 't' }), 204);
 const d = calls.at(-1); assert.match(d.url, /BobotheHutt\/weatherwatcher\/actions\/workflows\/nowcast\.yml\/dispatches$/);
 assert.equal(d.init.headers.Authorization, 'Bearer t'); assert.deepEqual(JSON.parse(d.init.body), { ref: 'main' });
 const waits = [], wait = { waitUntil: (p) => waits.push(p) }, jobs = () => calls.filter((c) => c.url.includes('/dispatches') && !c.url.includes('/alarm.yml/')); await worker.scheduled({ scheduledTime: Date.UTC(2026, 11, 4, 6, 5) }, { GH_TOKEN: 't' }, wait);
-await Promise.all(waits); assert.deepEqual(await waits[0], [204]); assert.equal(waits.length, 2);      // the jobs, and the alarm's look on its own
+await Promise.all(waits); assert.deepEqual(await waits[0], [204]); assert.equal(waits.length, 3);      // the jobs, and on their own what is started again and the alarm's look
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 5)), ['nowcast.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 4, 6, 10)), ['nowcast.yml', 'hourly.yml', 'gather.yml']);
 assert.deepEqual(workflowsAt(Date.UTC(2026, 11, 7, 3, 10)), ['nowcast.yml', 'hourly.yml', 'train.yml', 'gather.yml']);   // a Monday
