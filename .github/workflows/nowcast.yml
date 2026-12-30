@@ -491,7 +491,7 @@ jobs:
           if ls "$RUNNER_TEMP"/sn/snow/area/*/*.png > /dev/null 2>&1; then aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sn/snow/area" "$b" --recursive --exclude '*' --include '*.png' $q --content-type image/png --cache-control "public, max-age=86400, immutable"; fi
           if [ -s "$RUNNER_TEMP/snowarea.json" ]; then python pipeline/manifest.py snowarea "$RUNNER_TEMP/snowarea.json"; fi
           # what is older than two days and named no more (Puerto Rico's blank ones stay)
-          old=$(date -u -d '2 days ago' +%Y-%m-%d); aws s3 ls --endpoint-url "$R2" "$b/" --recursive | awk -v o="$old" '$1 < o && $4 !~ /-none-/ {print $4}' | while read -r f; do aws s3 rm --endpoint-url "$R2" "s3://ww-data/$f" $q || true; done
+          old=$(date -u -d '2 days ago' +%Y-%m-%d); aws s3 ls --endpoint-url "$R2" "$b/" --recursive | awk -v o="$old" '$1 < o && $4 !~ /-none-/ {print $4}' | sed 's#^#s3://ww-data/#' | timeout 120 xargs -r -P 16 -n 1 aws s3 rm --endpoint-url "$R2" $q || true      # 16 at a time and two minutes at most, the rest with the next run: one after the other they took the job's 8 minutes at 00 UTC (2026-12-30)
 
   snow:
     runs-on: ubuntu-latest
@@ -517,7 +517,7 @@ jobs:
           echo '{}' > "$RUNNER_TEMP/meta_snow.json"
           # the forecast maps are written only when they are the stations' hourly snowfall summed (worker/snowcheck.mjs, run by snowmap.py)
           aws s3 cp --endpoint-url "$R2" s3://ww-data/config/stations.json "$RUNNER_TEMP/stations.json" --only-show-errors
-          python pipeline/snowmap.py "$RUNNER_TEMP/snowmap" --meta "$RUNNER_TEMP/meta_snow.json" --gate "$RUNNER_TEMP/stations.json"
+          python -u pipeline/snowmap.py "$RUNNER_TEMP/snowmap" --meta "$RUNNER_TEMP/meta_snow.json" --gate "$RUNNER_TEMP/stations.json"
           d="$RUNNER_TEMP/snowmap/snow"
           if ls "$d"/*.png > /dev/null 2>&1; then
             aws s3 cp --endpoint-url "$R2" "$d" s3://ww-data/snow --recursive --exclude '*' --include '*.png' --only-show-errors \

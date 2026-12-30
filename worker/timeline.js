@@ -322,8 +322,9 @@ function reach(hours, wins, notes) {
 }
 
 // An hour cannot be likelier than the 6 hours it is part of. The NBM's 1-hour chances break that more than 36 hours ahead (100% in one hour of a 51% block, Richland 2026-12-30), never before; such an hour has its block's chance, every other hour stays as it is (RESEARCH 87). The lower 48's only: the areas beside it have their own fits
-export function possible(hours, P) {
-  if (P) for (const h of hours) { const v = P[1].has(h.t) || h.popSrc === 'nbm-1h' ? P[6].get(Math.floor(h.t / (6 * H1)) * 6 * H1) : null; if (v != null && h.pop > Math.round(100 * v)) { h.pop = Math.round(100 * v); if (h.thunder > h.pop) h.thunder = h.pop; } }
+// from: hours before it are left as they are, 36 hours after the NBM's run. Toward snow the hour's chance is that snow is falling and the 6 hours' is of 0.01 in: the rule lowered 7 snow hours of 10 there, and the page and the snow maps came apart (RESEARCH 93)
+export function possible(hours, P, from = -Infinity) {
+  if (P) for (const h of hours) if (h.t >= from) { const v = P[1].has(h.t) || h.popSrc === 'nbm-1h' ? P[6].get(Math.floor(h.t / (6 * H1)) * 6 * H1) : null; if (v != null && h.pop > Math.round(100 * v)) { h.pop = Math.round(100 * v); if (h.thunder > h.pop) h.thunder = h.pop; } }
 }
 // the one rule for which day an hour belongs to
 export function dayOf(C, h, now) { const k = C.day(h.t); return h.local >= 6 || (k === C.day(now) && C.hour(now) < 6) ? k : C.day(h.t - 12 * H1); }
@@ -382,7 +383,7 @@ export function build(src, now = Date.now()) {
   if (src.store && ['ak', 'hi'].includes(src.store.area)) for (const [L, of, first] of [[S.hi, (h) => inHigh(h) ? C.day(h.t) : null, 7], [S.lo, (h) => lowK(C, h), 19]]) for (const s of L) { const w = hours.filter((h) => of(h) === s.k); if (w.length) { s.a = w[0].local === first ? w[0].t : w[0].t - 12 * H1; s.b = w[w.length - 1].t + H1; } }
   // the inputs of the shared steps below, as they are now (the check of the store compares them: worker/storecheck.mjs)
   if (src.inputs) src.inputs({ hours: hours.map((h) => ({ ...h, types: h.types && { ...h.types } })), P, S });
-  if (!(src.store && ['ak', 'hi', 'pr'].includes(src.store.area))) possible(hours, P);
+  if (!(src.store && ['ak', 'hi', 'pr'].includes(src.store.area))) possible(hours, P, src.store && src.store.run ? src.store.run + 36 * H1 : undefined);
   const R = radarPart(hours, src.radar, now);
   laterHours(hours, src.store && src.store.area, P, src.radar && src.radar.later);
   // the period's own chance (popPeriod, areaPeriod, restOfToday), as fin states it, never below its highest hour. The hours are what they are: none is changed to suit its day (tried, and wrong: RESEARCH 89)

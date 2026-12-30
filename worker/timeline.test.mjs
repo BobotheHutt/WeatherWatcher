@@ -119,6 +119,7 @@ assert.ok(bad((c) => { c.hours.splice(5, 1); }).some((x) => x.includes('hour ste
   // an hour over the chance of its 6 hours cannot be: it has theirs, and nothing else changes (possible)
   const X = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 && w.v === 55 ? { ...w, v: 100 } : w)) }, NOW), hx = X.hours.find((h) => h.t === T0 + 20 * H1); assert.deepEqual(X.checks, []); assert.equal(hx.pop, 60);
   const Z = Array.from({ length: 6 }, (_, k) => ({ t: T0 + (6 + k) * H1, pop: k === 2 ? 100 : 30, thunder: 70, popSrc: 'nbm-1h' })); possible(Z, nbmWindows(pop)); assert.deepEqual(Z.map((h) => h.pop), [30, 30, 40, 30, 30, 30]); assert.equal(Z[2].thunder, 40);
+  const Y = Array.from({ length: 6 }, (_, k) => ({ t: T0 + (6 + k) * H1, pop: 100, thunder: 0, popSrc: 'nbm-1h' })); possible(Y, nbmWindows(pop), T0 + 9 * H1); assert.deepEqual(Y.map((h) => h.pop === 100), [true, true, true, false, false, false]);      // not before 36 hours after the run
   const Q = build({ fc: fc(), pop: pop.map((w) => (w.b - w.a === H1 ? { ...w, v: 10 } : w)) }, NOW);
   assert.equal(Q.next.single, true); assert.equal(Q.next.pop, (Q.next.night ? Q.nights : Q.days).find((n) => n.k === Q.next.k).pop); assert.equal(Q.next.alone, false);
 }

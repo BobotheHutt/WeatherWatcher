@@ -26,7 +26,7 @@ Output, under snow/ in the R2 bucket, for each product and image size (n: 975 px
     snow/skiareas.json                      the list of ski areas, rebuilt weekly from OpenSkiMap (OpenStreetMap data): the operating
                                             downhill areas with at least one lift in the 48 states
 """
-import os, io, re, sys, gzip, json, zlib, tarfile, tempfile, argparse, datetime as dt, urllib.request
+import os, io, re, sys, gzip, json, zlib, tarfile, tempfile, argparse, time, datetime as dt, urllib.request
 import numpy as np, cv2
 from PIL import Image
 from pyproj import Transformer
@@ -43,14 +43,29 @@ M_IN = 39.3701
 UA = {'User-Agent': 'weatherwatcher-pipeline'}
 
 
+OUTSIDE_S, OWN = 170, 'https://data.weatherwatcher.net'      # seconds in all for what comes from others (NOHRSC, NSIDC, the HRRR, the ski areas): after that the maps stored are kept, and the forecast maps, made from our own data, still have their time. Until 2026-12-30 a slow source took the job's 6 minutes and nothing came out
+_first = []                         # when the first of them was asked: they all come before the forecast maps
+
+
 def http(url, head=False, tries=3, rng=None):
+    if url.startswith(OWN) or not url.startswith('https://'): return _http(url, head, tries, rng, time.time() + 90)
+    _first or _first.append(time.time())
+    return _http(url, head, tries, rng, _first[0] + OUTSIDE_S)
+
+
+def _http(url, head, tries, rng, end):
     for k in range(tries):
+        if time.time() > end: raise IOError(f'out of time: {url[:80]}')
         try:
             req = urllib.request.Request(url, headers=UA | ({'Range': f'bytes={rng[0]}-{rng[1]}'} if rng else {}), method='HEAD' if head else 'GET')
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=max(1, min(30, end - time.time()))) as r:
                 if head:
                     return r.headers
-                b, n = r.read(), r.headers.get('Content-Length')
+                b, n = [], r.headers.get('Content-Length')
+                while x := r.read(1 << 20):               # a source that trickles is given up at the end of its time too
+                    b.append(x)
+                    if time.time() > end: raise IOError('out of time')
+                b = b''.join(b)
                 if n is not None and len(b) != int(n):           # a transfer cut short: read again
                     raise IOError(f'{len(b)} of {n} bytes')
                 return b
