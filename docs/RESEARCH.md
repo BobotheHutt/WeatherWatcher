@@ -4240,7 +4240,7 @@ Richland WA had 100% for Wednesday: one hour of the NBM's 1-hour chances, 40 hou
 The owner saw them stand still at the end. Their chances were made for five hours; the slider runs 6 to 7. Hawaii's and Puerto Rico's picture stopped changing in the middle of the fifth hour, 1 to 2 hours before its end; Alaska's, whose own model reaches 6 hours, for about the last half hour.
 **Now** the area's job makes the hours H+6 to H+8 too (`later_`, pipeline/region.py): the page's own rule for them (`laterHours`, sections 74, 75 and 78; the weights once, in pipeline/later.json, held to timeline.js by a test), on the map's grid, and the map is drawn from them to 7.5 hours (the slider ends on a whole hour 6 to 7 hours ahead, and an area's run may be older than the lower 48's). The page reads them from the same file (hours.bin, eight hours), so the map and the hours are one number.
 Checked by making all three whole, old and new code on one moment: the first five hours and the place forecast are the same to the byte; the pages' hours 6 to 8 are the map's at all of 59 places (177 hours). Against the rule as the page had it: within 2 points in Hawaii and Puerto Rico; in Alaska the median is 1, 10% differ by more than 13, the most 29.
-**Why Alaska differs, and what is left.** The fit of section 75 was made on the NBM's chance as NOAA gives it; the page gave it the store's, which toward snow is already our chance of snow falling (section 53), so 15% in H+5 became 41% in H+6. The map's hours use the NBM's own, as tested. From H+9 on the page still takes the store's: not changed, for the owner to decide.
+**Alaska, on the branch at first:** the map's hours used the NBM's own chance, as section 75 was fitted, and the page's from H+9 on the store's, which toward snow is the chance of snow falling (section 53). Section 92 tested which is right: the store's. The map's hours now use it too (`snow_`, pipeline/alaska.py): page and map one number at all of 423 hours at 141 places, no step from the map's hours to the next, the first five hours and the place forecast the same to the byte, every other hour on the page unchanged.
 
 ## 89. The hours are not raised to their day (2026-12-29): the rule of section 86 fails and is out
 
@@ -4276,3 +4276,16 @@ FSS is not given, the truth being points.
 At 21:33 UTC the NWS's day 4 to 7 file moves on by a day; its day 1 to 3 file follows at 21:46. A store made in between had, for the day after tomorrow's night and the day around it, no low, no high and no weather, and one temperature held for 30 hours (which days 1 to 3 take at half its weight): the low was then the lowest hour of the curve, 37 for 29 in Richland.
 It happens every day (looked at: 2026-12-25 to 29), in all four areas, and the store made with the new days 1 to 3 falls in it more often than not (the live stores of 21:41, 21:41 and 21:45 on December 26, 27 and 28; that of 21:49 on the 29th did not).
 **Now** what lies between the two files is taken from the day 4 to 7 file before, 4 hours older, which has it (`ndfd`, pipeline/store.py). Read at 21:30, 21:40 and 21:50 UTC of 2026-12-28 (Hawaii, Alaska) and 12-29 (Puerto Rico): every high and low is there, and equal to the ones of 21:50 to 0.01 F; without the change the ones of one day are missing. At 21:30 and 21:50 nothing changes.
+
+## 92. Alaska's later hours: from the chance corrected toward snow, not from the NBM's own (2026-12-30): the live site is right
+
+The fits of sections 75 and 76 were made on the NBM's chance as NOAA gives it; the site feeds them the store's, which toward snow is the chance that snow is falling (section 53). It was noted as a fault to be put right. `research/alaska_plain/`, nothing fitted: the NBM run of 18 UTC before 40 dates (the 1st and 15th of 2025 and 2026, less 6), hours 6 to 36 (to 48 since May 2026) after it, 177 airports, through the site's own code; truth as in section 75. Intervals by date.
+
+| | Fell | Brier score, corrected (live) | The NBM's own | Difference | Said and fell, corrected | The NBM's own |
+|---|---|---|---|---|---|---|
+| All hours (178,920) | 20% | 0.1173 | 0.1206 | +0.0034 [+0.0018, +0.0051] | 5 / 4, 18 / 14, 38 / 35, 58 / 59, 81 / 79 | 5 / 5, 18 / 15, 38 / 35, 58 / 58, 81 / 79 |
+| Mostly snow (47,438) | 33% | 0.1840 | 0.1969 | +0.0129 [+0.0085, +0.0167] | 18 / 24, 39 / 49, 58 / 68 | 17 / 29, 38 / 54, 58 / 70 |
+| 5 points or more apart (18,984) | 47% | 0.2439 | 0.2716 | +0.0278 [+0.0192, +0.0342] | 22 / 33, 39 / 54, 57 / 69 | 18 / 38, 38 / 61, 56 / 72 |
+| Days (1,110; 8 dates) | 64% | 0.1347 | 0.1366 | +0.0019 [0.0000, +0.0040] | 40 / 25, 60 / 60, 86 / 88 | 40 / 25, 60 / 61, 86 / 88 |
+
+**The corrected one stays. Do not change it to the NBM's own.** In snow the chances are, if anything, too low (39 said, 49 fell); a refit on the corrected chance could gain more and was not tried. The amounts (section 76) were not tested here. FSS is not given, the truth being points.
