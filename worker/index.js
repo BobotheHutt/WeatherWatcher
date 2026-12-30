@@ -513,7 +513,7 @@ async function storeCell(path, j, i, ctx) {
     const hilo = m.hilo.map((x) => { const v = a[p]; p += T * T; return { kind: x.kind, a: Date.parse(x.start), b: Date.parse(x.end), v: v === -32768 ? null : v / 100 }; });
     const windows = [];
     for (const [s, e] of m.windows) { const v = a[p]; p += T * T; if (v !== -32768) windows.push({ a: Date.parse(s), b: Date.parse(e), v }); }
-    return [{ version: m.version, area: m.domain || 'conus', base: m.interp ? 'nbm' : null, nws: m.sources && m.sources.nws_files ? m.sources.nws_files.temp[0] : null, first, end, hours, hilo, windows }, 6 * 3600];
+    return [{ version: m.version, run: (m.sources && Date.parse(m.sources.nbm_run)) || null, area: m.domain || 'conus', base: m.interp ? 'nbm' : null, nws: m.sources && m.sources.nws_files ? m.sources.nws_files.temp[0] : null, first, end, hours, hilo, windows }, 6 * 3600];
   }, ctx);
 }
 // ---- /v1/soon?lat=&lon=[&m=] ----------------------------------------------------------------------------------------------
