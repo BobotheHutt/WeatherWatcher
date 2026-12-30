@@ -1,5 +1,8 @@
 # Handoff
 
+**The snow maps' job and the storage's patience (2026-12-30; on the branch, not live).** RESEARCH 93. The check of the snow maps reads the pieces it needs, not 1 GB; sources outside have a time in all; old files are deleted 16 at a time. The hourly, days 1 to 3 and store jobs have the storage's patience too (`.github/actions/steady`), and it now covers `manifest.py`, which it had passed by in every job.
+**Open, for the owner:** the rule "no hour likelier than its 6 hours" (RESEARCH 87) lowers snow chances it should not, and makes the snow check refuse one run's maps in three.
+
 **The gatherer, the rest of stage 4: the hourly forecast and the rain chances read what is saved (2026-12-30; on the branch, not live).** `store.py` and `pop.py`, by `shelf.first` as days 1 to 3; the store's `meta.json` has `read` (how many from where). The hourly correction, the type, the maps and their NBM runs of every hour are not gathered and go on reading NOAA themselves: they change too often.
 Each source off in turn (our storage dead, NOAA dead, a third of ours missing, a third cut or junk) against the old way: the inputs of all four areas (every NBM field, the NWS grid) and the rain chances the same to the byte in every case. The lower 48 made whole with NOAA dead: made, its checks passed. `pipeline/shelf_test.py`.
 

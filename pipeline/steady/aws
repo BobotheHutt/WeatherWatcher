@@ -3,7 +3,8 @@
 # A read or a write that fails for a reason that passes is made again after 2, 4, 8, 15, 15 ... seconds, until $STEADY_S (75) seconds after the first such answer: one clock for all the calls of a job, set back when one gets through.
 # Said at once, as before: anything else (not there, a condition not met, no right to it). Deletions are never repeated: they come by the dozen and the next run makes them. What it prints comes only from the try that counts, so what reads it never sees half an answer.
 real=$(PATH=$(echo "$PATH" | tr ':' '\n' | grep -vxF "$(cd "$(dirname "$0")" && pwd)" | paste -sd:) command -v aws)
-case "$1 $2" in 's3 cp'|'s3 sync'|'s3 ls'|'s3api get-object'|'s3api put-object'|'s3api head-object') ;; *) exec "$real" "$@";; esac
+cmd="$2"; [ "$2" = --endpoint-url ] && cmd="$4"      # manifest.py names the address first: until 2026-12-30 its reads and writes went by without patience
+case "$1 $cmd" in 's3 cp'|'s3 sync'|'s3 ls'|'s3api get-object'|'s3api put-object'|'s3api head-object') ;; *) exec "$real" "$@";; esac
 passes='InternalError|INTERNAL_ERROR|Internal ?Server ?Error|internal server error|ServiceUnavailable|Service Unavailable|SlowDown|SLOW_DOWN|TooManyRequests|RequestTimeout|\((500|502|503|504|429)\)|[Tt]imed? ?out|TIMEOUT|Connection (was closed|reset|refused|aborted)|SOCKET|Could not connect|EndpointConnectionError|connect timeout|Broken pipe|IncompleteRead'
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; clock="${RUNNER_TEMP:-/tmp}/steady_clock"; w=2; n=1
 while :; do

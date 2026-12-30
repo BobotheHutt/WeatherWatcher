@@ -30,6 +30,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/steady
       - name: Skip if R2 is not configured yet
         id: done
         run: if [ -z "$R2" ]; then echo "R2 secrets not set; nothing to do"; echo "skip=1" >> "$GITHUB_OUTPUT"; fi

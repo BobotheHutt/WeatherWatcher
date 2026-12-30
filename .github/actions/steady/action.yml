@@ -1,0 +1,9 @@
+name: Patient storage
+description: >
+  Puts the storage's command line with patience (pipeline/steady/aws) before the real one, for the jobs that do not use pyenv, which does the same: a read or a write that fails for a reason that passes is made again for up to
+  75 seconds (docs/HANDOFF.md, 2026-12-28). After the checkout, before the first use of aws.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: mkdir -p "$HOME/steady" && cp pipeline/steady/aws "$HOME/steady/aws" && chmod +x "$HOME/steady/aws" && echo "$HOME/steady" >> "$GITHUB_PATH"
