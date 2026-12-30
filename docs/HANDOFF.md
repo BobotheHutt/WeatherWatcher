@@ -1,5 +1,11 @@
 # Handoff
 
+**The gatherer, the rest of stage 4: the hourly forecast and the rain chances read what is saved (2026-12-30; on the branch, not live).** `store.py` and `pop.py`, by `shelf.first` as days 1 to 3; the store's `meta.json` has `read` (how many from where). The hourly correction, the type, the maps and their NBM runs of every hour are not gathered and go on reading NOAA themselves: they change too often.
+Each source off in turn (our storage dead, NOAA dead, a third of ours missing, a third cut or junk) against the old way: see the numbers in the commit's message. `pipeline/shelf_test.py`.
+
+**Stage 5: the Worker starts what is missing (2026-12-30; on the branch, not live).** `worker/restart.js`, every 5 minutes beside the clock: a correction or type over 1.75 hours old starts `hourly.yml`, the hourly forecast alone over 2.25 `store.yml`, days 1 to 3, the rain chances or the areas' part not there an hour and a half after their time `days13.yml`; the alarm still writes at its own, later limits.
+Never while a run of it goes, not within 20 minutes of the last start, at most 4 runs in 2 hours (hourly), 2 in 2 (store), 3 in 4 (days 1 to 3), the clock's own among them, read from GitHub's list; without the list nothing is started. The radar's jobs and the gatherer are started every 5 and 10 minutes as it is. `worker/restart.test.mjs` plays whole days: all well or all slow, nothing extra; a lost start is made good in the same hour; everything failing, 66 runs in a day of which 28 are the clock's.
+
 **The three areas' maps go on to the end of the slider (2026-12-30; live by the owner's word).** They stopped 1 to 2 hours before it. RESEARCH 88, `later_` in pipeline/region.py; the page reads hours 6 to 8 from the map's file. Merged with main as it is now; the older branch `claude/relaxed-galileo-mmyzlf` is in it whole.
 
 **Alaska's later hours are right as they are (2026-12-30).** They use the chance corrected toward snow while their fit was made on the NBM's own; tested, the NBM's own is worse (RESEARCH 92). Not a fault: do not change it.
@@ -7,7 +13,6 @@
 **The gatherer, stage 4: days 1 to 3 read what is saved (2026-12-30; live by the owner's word).** `days13.py` and `outer.py` (`shelf.first`): a file of ours first, NOAA's for one that is not there or not whole, never the index of one with the messages of the other (ours hold only the messages we use). Which NWS file is the newest NOAA's listing says, for ours can be 12 minutes behind; without it, ours. After 3 failures our storage is left alone. The job writes what it read from where (`read` in corr/days/<id>/meta.json).
 Whole jobs, the issue of 2026-12-29 21 UTC, each source off in turn: our storage dead; NOAA dead; a third of our files missing, cut or junk, or their indexes junk; the NWS listing dead: all the same to the byte as the live files, the lower 48 and the areas. Our storage and NOAA both dead: nothing written, the forecast before stays. `pipeline/shelf_test.py` (run by hand). The issue of 2026-12-30 03 UTC made from ours alone: the same to the byte in all four areas, Iowa not asked. The first run on GitHub: 2026-12-30 09:20 UTC.
 **The saved MOS was never whole:** the gatherer stopped asking at 97% of the stations, by name, so all of Hawaii's and Puerto Rico's and part of Alaska's were left out (the run of 2026-12-29 12 UTC: 49 of 2,065), and with Iowa dead those two had no days 1 to 3. It now asks to the last, those areas first.
-Not moved yet: the NBM's chances (`pop.py`, in the same workflow) and the store.
 
 **A day missing from the NWS files for 13 minutes each afternoon (2026-12-29; live by the owner's word).** A store made between 21:33 and 21:46 UTC had no high or low for the day after tomorrow, on most afternoons: it now takes them from the day 4 to 7 file before (`ndfd`, pipeline/store.py; RESEARCH 91).
 

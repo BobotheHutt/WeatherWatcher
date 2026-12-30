@@ -18,6 +18,8 @@ import concurrent.futures as cf
 import numpy as np, pygrib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
+import nbm as N
+import shelf
 
 TILE = 64
 FH_MAX = 174
@@ -52,7 +54,7 @@ def one(run, fh):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--at')
     a = ap.parse_args()
-    t0 = time.time()
+    t0 = time.time(); saved = shelf.first()                   # what the gatherer saved is read first, NOAA for the rest
     if a.at:
         T = dt.datetime.strptime(a.at, '%Y%m%d%H')
     else:
@@ -61,7 +63,7 @@ def main():
     run = T - dt.timedelta(hours=3)
     planes, g0 = {}, None
     with cf.ThreadPoolExecutor(8) as ex:
-        for got, g in ex.map(lambda fh: one(run, fh), range(1, FH_MAX + 1)):
+        for got, g in ex.map(lambda fh: one(run, fh), [f for f in range(1, FH_MAX + 1) if f == N.file_hour(f)]):
             planes.update(got); g0 = g0 or g
     if not planes or g0 is None:
         log('no NBM chances found for run', run); return 1
@@ -99,6 +101,7 @@ def main():
     json.dump(meta, open(os.path.join(a.out, key, 'meta.json'), 'w'), separators=(',', ':'))
     json.dump({'issue': meta['issue'], 'path': key}, open(os.path.join(a.out, 'pop', 'latest.json'), 'w'))
     n1 = sum(1 for s, e in keys if e - s == 1)
+    log(saved.said())
     log(f'written {key}: {len(keys)} windows ({n1} of 1 hour, {n6} of 6 hours), {pos / 1e6:.1f} MB in {time.time() - t0:.0f} s')
     return 0
 
