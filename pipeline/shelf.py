@@ -69,10 +69,10 @@ class First:
         with s.lock:
             if k: s.n[k] += 1
             if why and len(s.why) < 12: s.why.append(why)
-    def ours(s, p, rng=None):
+    def ours(s, p, rng=None, timeout=30):
         """from our storage, or None"""
         if s.bad >= 3: return None
-        try: return s.real(f'{DATA}gather/{p}', rng, tries=2, timeout=30)
+        try: return s.real(f'{DATA}gather/{p}', rng, tries=2, timeout=timeout)
         except Exception as e:
             if '404' in str(e): s.note(None, f'{p.split("/")[-1]}: not there'); return None
             with s.lock: s.bad += 1
@@ -87,8 +87,10 @@ class First:
                     return b
                 except Exception as e: s.nolist = True; s.note(None, f'the NWS listing: {str(e)[-60:]}; ours from here on')
             return ('<ListBucketResult>' + ''.join(f'<Contents><Key>{x}</Key></Contents>' for x in listed(q['prefix'][0])) + '</ListBucketResult>').encode()
-        if url.startswith(NDFD) and not rng:
-            b = s.ours('ndfd/' + url[len(NDFD):])
+        if url.startswith(NDFD) and rng:                      # the first piece of a file, for its grid: ours is NOAA's file whole, so any piece is the same
+            b = s.ours('ndfd/' + url[len(NDFD):], rng); return b if b and (rng[0] or b'GRIB' in b[:400]) else s.real(url, rng, **k)
+        if url.startswith(NDFD):
+            b = s.ours('ndfd/' + url[len(NDFD):], timeout=120)
             if b is not None and whole(b): s.note('saved'); return b
             if b is not None: s.note(None, f'{url.split("/")[-1]}: ours is not whole')
             s.note('noaa'); return s.real(url, rng, **k)
@@ -96,7 +98,7 @@ class First:
             p = 'nbm/' + url[len(NBM):]
             if url.endswith('.idx'):
                 b = s.ours(p); L = b.decode('latin1').splitlines() if b else []
-                if L and all(re.match(r'\d+:\d+:d=\d{10}:[^:]+:[^:]+:', l) for l in L): s.idx[url[:-4]] = L; return b
+                if L and all(re.match(r'\d+:\d+:d=\d{10}:[^:]+:[^:]+:', l) for l in L): s.idx[url[:-4]] = L; return b[int(rng[0]):int(rng[1]) + 1] if rng and rng[1] != '' else b      # a look at whether it is there asks for one byte
                 if b is not None: s.note(None, f'{p.split("/")[-1]}: ours is no index')
                 s.idx.pop(url[:-4], None); return s.real(url, rng, **k)
             L = s.idx.get(url)

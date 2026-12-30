@@ -26,6 +26,8 @@ f, _ = job({**both, O + '.idx': b'<html>'}); assert f(U + '.idx') == noaa[U + '.
 f, _ = job({**both, G: both[G][:-5]}); assert f(F) == noaa[F]
 f, log = job(both, [S.DATA]); [f(F) for _ in range(6)]; assert sum(u.startswith(S.DATA) for u in log) == 3                                                                               # our storage is not waited for again and again
 f, log = job({k: v for k, v in both.items()}, [S.NBM, S.NDFD]); assert f(U + '.idx') and f(U, T) == A and f(F)
+f, log = job(both); assert f(U + '.idx', (0, 0)) == b'1' and f(F, (0, 19)) == ours[G][:20] and not any(u.startswith((S.NBM, S.NDFD)) for u in log)                                          # a look whether it is there, and the first piece of an NWS file (store.py): ours
+f, _ = job(noaa); assert f(U + '.idx', (0, 0)) == b'1' and f(F, (0, 19)) == noaa[F][:20]
 with tempfile.TemporaryDirectory() as d:                      # the listing, by the command line
     a = os.path.join(d, 'aws'); open(a, 'w').write('#!/bin/sh\necho "$3" > "$0.asked"\necho "2026-12-29 20:50:01   21000000 YEUZ98_KWBN_202612292047"\n'); os.chmod(a, os.stat(a).st_mode | stat.S_IEXEC); os.environ.update(PATH=d + ':' + os.environ['PATH'], R2='x')
     q = S.NDFD + '?list-type=2&prefix=wmo/temp/2026/12/29/&max-keys=1000'; assert b'<Key>wmo/temp/2026/12/29/YEUZ98_KWBN_202612292047</Key>' in f(q) and f.nolist; assert open(a + '.asked').read().strip() == 's3://ww-data/gather/ndfd/wmo/temp/2026/12/29/'

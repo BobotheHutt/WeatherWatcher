@@ -39,6 +39,7 @@ import numpy as np, pygrib, pyproj
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corrlib as C
 import nbm as N
+import shelf
 import snowchance as SC
 
 DATA = 'https://data.weatherwatcher.net'
@@ -871,7 +872,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--places', nargs=2)
     ap.add_argument('--domains', default='conus,ak,hi,pr')
     a = ap.parse_args()
-    t0 = time.time()
+    t0 = time.time(); saved = shelf.first()                   # what the gatherer saved is read first, NOAA for the rest
     T = dt.datetime.strptime(a.at, '%Y%m%d%H%M') if a.at else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
     V = T.replace(minute=0); VID = f'{T:%Y%m%d%H%M}'
     M = json.loads(C.http(f'{DATA}/manifest/latest.json'))['parts']
@@ -891,12 +892,13 @@ def main():
     try: rg and rg.update(cloud_maps(doms, VID, a.out))
     except Exception as e: log(f'::warning::no cloud cover beyond the store in this version: {type(e).__name__}: {str(e)[:160]}')
     for d in doms: d.pop('cloud', None)
-    root = {'version': VID, 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'), 'parts': parts, 'domains': doms,
+    root = {'version': VID, 'issue': V.strftime('%Y-%m-%dT%H:00Z'), 'composed': T.strftime('%Y-%m-%dT%H:%MZ'), 'parts': parts, 'domains': doms, 'read': {**saved.n, 'why': saved.why},
             **({'map': rg} if rg else {})}
     json.dump(root, open(os.path.join(a.out, 'store', VID, 'meta.json'), 'w'), separators=(',', ':'))
     json.dump({'issue': T.strftime('%Y-%m-%dT%H:%MZ'), 'path': f'store/{VID}'}, open(os.path.join(a.out, 'store', 'latest.json'), 'w'))
     if a.places:
         json.dump({'meta': {k: root[k] for k in ('version', 'composed')}, 'places': [refs.get(q) for q in range(len(places))]}, open(a.places[1], 'w'))
+    log(saved.said())
     log('written', f'store/{VID}', round(size / 1e6, 1), 'MB in all,', round(time.time() - t0), 's')
     return 0
 
