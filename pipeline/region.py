@@ -24,7 +24,7 @@ AREAS = {'alaska': {'mrms': 'ALASKA', 'west': -176.0, 'north': 72.0, 'size': (22
          'puertorico': {'mrms': 'CARIB', 'west': -69.1, 'north': 20.0, 'size': (544, 416), 'nbm': 'pr', 'land': ISLANDS},      # with the Virgin Islands; its north edge is the lower 48's south edge
          'hawaii': {'mrms': 'HAWAII', 'west': -163.5, 'north': 25.0, 'size': (1088, 896), 'nbm': 'hi'}}      # size: multiples of 32 pixels as fine as the lower 48's (about 1.2 km at the equator)
 MRMS, NBM, GFS = 'https://noaa-mrms-pds.s3.amazonaws.com/', 'https://noaa-nbm-grib2-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com'
-END, FIT = 360, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute; the weights
+END, FIT = 450, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'region.json')))      # the last minute: the slider ends on a whole hour 6 to 7 hours ahead, and an area's run may be up to 30 minutes older than the lower 48's; the weights
 lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
 
 
@@ -37,6 +37,7 @@ def http(u, r=None):
 
 
 RAINS = ((0, 1.), (20, .87), (45, .65), (60, .49), (90, .3), (120, 0))      # rain at an airport: minutes after its newest report, how often it still rains there (RESEARCH 64), brought to nothing by 2 hours
+LATER = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'later.json')))      # the hours after our fifth: RADAR_FIT.later of worker/timeline.js (worker/timeline.test.mjs holds the two together)
 GROUND = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ground.json')))
 def use(area):                                                # the area's own weights, where it has them: puertorico_region.json, puertorico_ground.json (RESEARCH 70)
     global FIT, GROUND; f = lambda n: os.path.join(os.path.dirname(os.path.abspath(__file__)), n); own = lambda n: json.load(open(f(f'{area}_{n}'))) if os.path.exists(f(f'{area}_{n}')) else json.load(open(f(n))); FIT, GROUND = {**json.load(open(f('region.json'))), **own('region.json')}, own('ground.json')
@@ -106,8 +107,10 @@ def station_errors(A, area, met, sites, t0, out, base, same={}):
 
 
 class Area(V.Run):
+    more = (411,)                                             # a moment more than the lower 48's (radarfield.KEPT), which ends sooner
+    sea = None                                                # where the NBM ends inside the map (model_; Puerto Rico)
     def __init__(s, A, at=None, models=True, rain=None):                  # models: False, the radar's part alone (research/hawaii/accuracy.py)
-        s.G, s.grid, s.every = None, Grid(A), A.get('arrows', (.48, .48)); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
+        s.name = next(k for k, a in AREAS.items() if a['nbm'] == A['nbm']); s.G, s.grid, s.every = None, Grid(A), A.get('arrows', (.48, .48)); g = s.grid; s.km = V.SC / (40075 / V.WORLD * A.get('zoom', 1) * np.cos(np.radians(g.lat.mean())));     # coarse pixels a km
         now = at or dt.datetime.now(dt.timezone.utc).replace(tzinfo=None); Z, FL = [{dt.datetime.strptime(k[-24:-9], '%Y%m%d-%H%M%S'): k for d in {now.date(), (now - dt.timedelta(minutes=80)).date()} for k in re.findall(r'<Key>([^<]+)</Key>', http(f'{MRMS}?list-type=2&max-keys=1000&prefix={A["mrms"]}/{p}/{d:%Y%m%d}/').decode())} for p in ('MergedReflectivityQCComposite_00.50', 'PrecipFlag_00.00')]
         s.t0 = max(t for t in Z if t <= now); mins = lambda t: (t - s.t0).total_seconds() / 60; use = [t for t in sorted(Z) if -66 <= mins(t) <= 0][::-1][::2][::-1]; assert (now - s.t0).total_seconds() < 1800 and len(use) >= 8, 'no radar'
         flag = lambda t: FL[min(FL, key=lambda u: abs(u - t))]
@@ -132,9 +135,23 @@ class Area(V.Run):
         return o
 
     def covered(s): return s.cov                              # where the words may read the picture
-    def hours_(s): h = s.t0.replace(minute=0, second=0) + dt.timedelta(hours=1); return [((h + dt.timedelta(hours=k)) - s.t0).total_seconds() / 60 for k in range(5)]
+    def hours_(s, n=5): h = s.t0.replace(minute=0, second=0) + dt.timedelta(hours=1); return [((h + dt.timedelta(hours=k)) - s.t0).total_seconds() / 60 for k in range(n)]
+    def later_(s, F, read, one=None):
+        """the hours H+6 to H+8, so the map has the page's own chances to the end of the lower 48's and does not stand still (the owner, 2026-12-29): laterHours of worker/timeline.js, term by term (RESEARCH 74, 75, 78), from our fifth hour and the NBM run the hourly forecast reads (00, 06, 12 or 18 UTC, 3 hours old or more). The page reads them from here. F: the fit; read: a message -> its chance on the grid of s; one: where the hourly forecast has another chance for an hour than the NBM's own (Alaska, toward snow), (address of a file by its hour, first hour, last) -> that chance on the grid of s.C"""
+        h0 = s.t0.replace(minute=0, second=0, microsecond=0); a = h0 - dt.timedelta(hours=3); run = a.replace(hour=a.hour // 6 * 6); f0 = int((h0 - run).total_seconds() // 3600) + 1      # f0: the start of H+1, in hours after the run
+        b0 = (f0 + 4) // 6 * 6; W = [b0 - 6, b0, b0 + 6]; J = [(f0 + k, f0 + k + 1) for k in range(4, 8)] + [(b, b + 6) for b in W if b >= 0]; url = lambda f: f'{NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{f:03d}.{AREAS[s.name]["nbm"]}.grib2'
+        with cf.ThreadPoolExecutor(8) as ex: P = dict(zip(J, ex.map(lambda j: message(http, url(j[1]), rf':APCP:surface:{j[0]}-{j[1]} hour acc fcst:prob >0.254'), J)))
+        P = {j: one(url, *j) if one and j[1] - j[0] == 1 else read(b) for j, b in P.items()}; l = lambda p: np.log(np.clip(p, .005, .995) / (1 - np.clip(p, .005, .995))); nb = lambda k: l(np.minimum(P[f0 + k, f0 + k + 1], F['cap'])); W = [b for b in W if b >= 0]
+        def six(x): i = int(np.clip(np.searchsorted([b + 3 for b in W], x, side='right') - 1, 0, len(W) - 2)); f = float(np.clip((x - W[i] - 3) / 6, 0, 1)); return (1 - f) * l(P[W[i], W[i] + 6]) + f * l(P[W[i + 1], W[i + 1] + 6])
+        o = l(s.C[4]); n5 = l(P[f0 + 4, f0 + 5])
+        for k in (5, 6, 7):
+            g = np.exp(-(k - 4) / F['keep']); q = six(f0 + k + .5); w = F.get('over')
+            z = g * (w[0] * o + w[1] * (nb(k) - nb(4)) + w[4]) + (1 - g) * (w[2] * nb(k) + w[3] * q + w[5]) if w else F['w'][0] * nb(k) + F['w'][1] * g * (o - n5) + F['w'][2] * q + F['w'][3]
+            s.C.append(s.offshore(np.float32(1 / (1 + np.exp(-z)))))
+        s.CT = [m + 30 for m in s.hours_(len(s.C))]; print(f'hours 6 to 8: NBM {run:%d %H}Z', flush=True)
+
     def inputs(s, G, pick=lambda a: a.ravel()):               # for each hour H+1 to H+5: the inputs of GROUND, a row a place; G: the gauges' eight at the places
-        T = range(0, END + 1, 10); P = np.stack([pick(s.chance(max(t, 1))) for t in T]); o = []
+        T = range(0, 361, 10); P = np.stack([pick(s.chance(max(t, 1))) for t in T]); o = []
         for m in s.hours_(): q = [i for i, t in enumerate(T) if m - 5 <= t <= m + 65]; o.append(np.column_stack([pick(s.NP[int(np.argmin(abs(s.NT - m - 30)))]), P[q].mean(0), P[q].max(0), G]))
         return o
 
@@ -146,7 +163,7 @@ class Area(V.Run):
         return o
 
     def rain_(s, around):                                     # the chance of rain at the ground in each hour, on the grid: what the map after 2 hours is drawn from and the hours are read from
-        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [s.offshore(ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W)) for k, X in enumerate(s.inputs(G_))]; s.CT = [m + 30 for m in s.hours_()]
+        g = s.grid; lo, la = (cv2.resize(np.float32(a), (V.W, V.H), interpolation=cv2.INTER_AREA).ravel() for a in np.meshgrid(g.lon, g.lat)); G_ = np.concatenate([around.at(lo[i:i + 20000], la[i:i + 20000]) for i in range(0, len(lo), 20000)]); w, n, e, b = g.coords; my = lambda a: np.log(np.tan(np.pi / 4 + np.radians(a) / 2)); s.wx = [((p[0] - w) / (e - w) * V.W, (my(n) - my(p[1])) / (my(n) - my(b)) * V.H, v) for p, v in around.rain.values()]; s.C = [s.offshore(ground(k, X, (s.t0.hour + 1 + k) % 24).reshape(V.H, V.W)) for k, X in enumerate(s.inputs(G_))]; s.later_(LATER[AREAS[s.name]['nbm']], lambda b: cv2.resize(g.model(b, 0.), (V.W, V.H), interpolation=cv2.INTER_AREA) / 100)
 
     def model_(s, A):                                         # the newest runs that are there for the last hour needed: the NBM's hourly chance, and GFS (its rate as a square root, as fitted)
         g = s.grid; h = s.t0.replace(minute=0, second=0); last = h + dt.timedelta(hours=END // 60 + 1); dn = lambda a: cv2.resize(a, (V.W, V.H), interpolation=cv2.INTER_AREA); f_ = lambda q, t: int((t - q).total_seconds() // 3600)
@@ -197,12 +214,12 @@ class Area(V.Run):
             i = min(int(np.searchsorted(T, m, side='right')) - 1, len(T) - 2); f = (m - T[i]) / (T[i + 1] - T[i]); a, b = FIT['to2h'][i:i + 2]; w = (1 - f) * np.array(a[2]) + f * np.array(b[2]); o = (1 - k) * g(w[0] * lg(sp(p, (1 - f) * a[1] + f * b[1])) + w[1] * near + w[2])
         if not s.models: return np.float32(o)
         def at(Z, U): i = int(np.clip(np.searchsorted(U, t, side='right') - 1, 0, len(U) - 2)); f = np.clip((t - U[i]) / (U[i + 1] - U[i]), 0, 1); return (1 - f) * Z[i] + f * Z[i + 1]
-        n, r = lg(at(s.NP, s.NT)), at(s.GR, s.GT); u = max(t - 150, 0) / 210; f = lambda X, w: g(sum((w[i] + u * w[len(X) + i]) * x for i, x in enumerate(X)) + u * w[2 * len(X)] + w[-1])
+        n, r = lg(at(s.NP, s.NT)), at(s.GR, s.GT); u = min(max(t - 150, 0) / 210, 1); f = lambda X, w: g(sum((w[i] + u * w[len(X) + i]) * x for i, x in enumerate(X)) + u * w[2 * len(X)] + w[-1])
         if k > 0: o = o + k * s.offshore(f([near, lg(sp(p, 90.)), n, r], FIT['later']['all']))
         if s.seen.min() < 1: o = s.seen * o + (1 - s.seen) * s.offshore(f([n, r], FIT['later']['models']))
         return np.float32(o)
 
-    def hours_file(s, path, base):                            # hours.bin: for each place of the grid the chance (percent) of the hours H+1 to H+5, five bytes together, so the Worker reads one place with one short request -> the manifest's part "hours"
+    def hours_file(s, path, base):                            # hours.bin: for each place of the grid the chance (percent) of the hours H+1 to H+8, a byte each and together (to H+5 our own; then handed over to the NBM, later_), so the Worker reads one place with one short request -> the manifest's part "hours"
         if s.C is None: return {}
         np.rint(100 * np.stack(s.C, -1)).clip(0, 100).astype(np.uint8).tofile(path); h = s.t0.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1); return {'hours': {'file': base + 'hours.bin', 'width': V.W, 'height': V.H, 'start': h.isoformat() + 'Z', 'n': len(s.C)}}
 
@@ -217,7 +234,7 @@ class Area(V.Run):
     def fill(s, t):
         """the chance of rain at the ground as the map draws it (RESEARCH 63): faint at 10%, full at 50%. After 2 hours it is the map. Until then the radar's showers are drawn too, and this fills in what the radars miss; now and before, never as solid as rain that is falling, but where an airport reports it"""
         if s.C is None: return np.float32(0)
-        i = int(np.clip(np.searchsorted(s.CT, t, side='right') - 1, 0, 3)); f = float(np.clip((t - s.CT[i]) / 60, 0, 1)); o = np.clip(((1 - f) * s.C[i] + f * s.C[i + 1] - .1) / .4, 0, 1); k = float(V.ss(t, 0, 30)); return np.maximum(np.float32(o * (k + (1 - k) * .45)), np.clip((s.reported(t) - .1) / .4, 0, 1))
+        i = int(np.clip(np.searchsorted(s.CT, t, side='right') - 1, 0, len(s.C) - 2)); f = float(np.clip((t - s.CT[i]) / 60, 0, 1)); o = np.clip(((1 - f) * s.C[i] + f * s.C[i + 1] - .1) / .4, 0, 1); k = float(V.ss(t, 0, 30)); return np.maximum(np.float32(o * (k + (1 - k) * .45)), np.clip((s.reported(t) - .1) / .4, 0, 1))
 
     def picture(s, t):
         so = s.solid(t); kf = float(V.ss(t, 105, 135)); big = lambda a: cv2.resize(a, (V.W1, V.H1), interpolation=cv2.INTER_CUBIC); z = s.near(s.S, s.ST, t, 1) if t <= 0 else cv2.remap(s.S[-1], *s.back(min(t, 120), 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=10)
@@ -232,14 +249,14 @@ class Light(V.Run):
     """the same run at a quarter of the size, for a page that has the area at the edge of a wide view: what it can show there, at a tenth of the weight. The moments of the full one, made smaller, on a frame of whole blocks of 32"""
     def __init__(s, R, T):
         if hasattr(R, 'still'): s.still = R.still      # as the full run was judged (radarfield.follows); these cells are too coarse to tell
-        s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
+        s.more = R.more; s.TT, s.w0, s.h0 = R.TT, V.W1, V.H1; s.P = {t: s.small(R.picture(t)) for t in T}; s.MO0 = R.MO; s.arrows = R.arrows
     def small(s, p): f = lambda a: cv2.resize(np.float32(a), (a.shape[1] // 4, a.shape[0] // 4), interpolation=cv2.INTER_AREA); return V.Picture(f(p.dbz), f(p.solid), f(p.snow), f(p.ice), None if p.hail is None else f(p.hail))
     def fit(s): pad = lambda a, h, w, v: np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1])), constant_values=v); s.P = {t: V.Picture(pad(p.dbz, V.H1, V.W1, 10), *(pad(a, V.H, V.W, 0) for a in (p.solid, p.snow, p.ice)), None if p.hail is None else pad(p.hail, V.H, V.W, 0)) for t, p in s.P.items()}; s.MO = {t: cv2.resize(m, (V.GW, V.GH), interpolation=cv2.INTER_AREA) / 4 for t, m in s.MO0.items()}
     def picture(s, t): return s.P[t]
 
 
 def light(R, A, issued, out, stamp, base, lap):               # -> the manifest's part "lite"
-    end = R.TT[-1]; L = Light(R, [*range(-60, 1, 6), *(t for t in F.KEPT if t < end - 9), end]); w, h = (-(-n // 128) * 32 for n in A['size']); z = A.get('zoom', 1) * 4; c = Grid({**A, 'size': (w, h), 'zoom': z}).coords; F.use(w, h); L.fit(); tmp = os.path.join(out, 'lite'); st, ix, _ = F.write(L, issued, tmp, base, c, lambda: np.ones((V.H1, V.W1), bool), lap); d = os.path.join(out, stamp)
+    end = R.TT[-1]; L = Light(R, [*range(-60, 1, 6), *(t for t in (*F.KEPT, *R.more) if t < end - 9), end]); w, h = (-(-n // 128) * 32 for n in A['size']); z = A.get('zoom', 1) * 4; c = Grid({**A, 'size': (w, h), 'zoom': z}).coords; F.use(w, h); L.fit(); tmp = os.path.join(out, 'lite'); st, ix, _ = F.write(L, issued, tmp, base, c, lambda: np.ones((V.H1, V.W1), bool), lap); d = os.path.join(out, stamp)
     for n in ('soft.bin', 'sharp.bin'): os.replace(os.path.join(tmp, st, n), os.path.join(d, 'lite_' + n))
     ix['files'] = {'soft': 'lite_soft.bin', 'sharp': 'lite_sharp.bin'}; json.dump(ix, open(os.path.join(d, 'lite.json'), 'w'), separators=(',', ':')); return {'lite': {'base': ix['base'], 'index': ix['base'] + 'lite.json', 'coords': c}}
 

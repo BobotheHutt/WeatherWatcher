@@ -1,5 +1,9 @@
 # Handoff
 
+**The three areas' maps go on to the end of the slider (2026-12-30; live by the owner's word).** They stopped 1 to 2 hours before it. RESEARCH 88, `later_` in pipeline/region.py; the page reads hours 6 to 8 from the map's file. Merged with main as it is now; the older branch `claude/relaxed-galileo-mmyzlf` is in it whole.
+
+**Alaska's later hours are right as they are (2026-12-30).** They use the chance corrected toward snow while their fit was made on the NBM's own; tested, the NBM's own is worse (RESEARCH 92). Not a fault: do not change it.
+
 **A day missing from the NWS files for 13 minutes each afternoon (2026-12-29; live by the owner's word).** A store made between 21:33 and 21:46 UTC had no high or low for the day after tomorrow, on most afternoons: it now takes them from the day 4 to 7 file before (`ndfd`, pipeline/store.py; RESEARCH 91).
 
 **The last day is whole, to 6 AM (2026-12-29; live by the owner's word).** The store ended where the NWS temperature file ends (8 PM Pacific, 7 PM in Alaska), so the last day had no night, a wrong low (39 for 32 in Richland) or none (Alaska, Hawaii), and a click on it selected the day before. It now goes to 16 UTC (`day_end`, `last_night` in pipeline/store.py) with the NBM's values, and the Worker leaves out what follows a place's 6 AM (`wholeDays`). RESEARCH 90. The daily scoring keeps the days it had (`recordpop.mjs`).
