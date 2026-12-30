@@ -1,6 +1,6 @@
 # Handoff
 
-**The three areas' maps go on to the end of the slider (2026-12-30; on the branch `claude/relaxed-johnson-7sdy68`, not live).** They stopped 1 to 2 hours before it. RESEARCH 88, `later_` in pipeline/region.py; the page reads hours 6 to 8 from the map's file. Merged with main as it is now; the older branch `claude/relaxed-galileo-mmyzlf` is in it whole.
+**The three areas' maps go on to the end of the slider (2026-12-30; live by the owner's word).** They stopped 1 to 2 hours before it. RESEARCH 88, `later_` in pipeline/region.py; the page reads hours 6 to 8 from the map's file. Merged with main as it is now; the older branch `claude/relaxed-galileo-mmyzlf` is in it whole.
 
 **Alaska's later hours are right as they are (2026-12-30).** They use the chance corrected toward snow while their fit was made on the NBM's own; tested, the NBM's own is worse (RESEARCH 92). Not a fault: do not change it.
 
