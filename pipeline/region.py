@@ -28,11 +28,11 @@ END, FIT = 450, json.load(open(os.path.join(os.path.dirname(os.path.abspath(__fi
 lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
 
 
-def http(u, r=None):
-    for k in range(4):
-        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher', **({'Range': f'bytes={r[0]}-{r[1]}'} if r else {})}), timeout=60).read()
-        except Exception:
-            if k == 3: raise
+def http(u, r=None, tries=4, timeout=60):
+    for k in range(tries):
+        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher', **({'Range': f'bytes={r[0]}-{r[1]}'} if r else {})}), timeout=timeout).read()
+        except Exception as e:
+            if k == tries - 1 or (tries < 4 and getattr(e, 'code', 0) == 404): raise      # not among what we saved (shelf.First asks twice at most): NOAA is asked at once
             time.sleep(1 + 2 * k)
 
 
@@ -82,7 +82,10 @@ class Grid:
 
 
 def message(get, url, rx, idx=None):
-    L = idx or get(url + '.idx').decode().splitlines(); k = next(i for i, l in enumerate(L) if re.search(rx, l)); return get(url, (int(L[k].split(':')[1]), int(L[k + 1].split(':')[1]) - 1 if k + 1 < len(L) else ''))
+    L = idx or get(url + '.idx').decode().splitlines(); k = next((i for i, l in enumerate(L) if re.search(rx, l)), None)
+    if k is None and hasattr(get, 'real'): get.note('noaa', f'{url.split("/")[-1]}: ours has no {rx[:40]}'); return message(get.real, url, rx)      # a field the gatherer does not save
+    if k is None: raise RuntimeError(f'{url.split("/")[-1]}: no {rx[:60]}')
+    return get(url, (int(L[k].split(':')[1]), int(L[k + 1].split(':')[1]) - 1 if k + 1 < len(L) else ''))
 
 
 def station_errors(A, area, met, sites, t0, out, base, same={}):
@@ -268,7 +271,8 @@ def ok(u):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('area'); ap.add_argument('out'); ap.add_argument('--at'); ap.add_argument('--base'); ap.add_argument('--have', default=''); ap.add_argument('--gauges'); a = ap.parse_args(); A = AREAS[a.area]; use(a.area); t = time.time(); cv2.setNumThreads(1); lap = lambda x: print(f'{time.time() - t:5.0f} s  {x}', flush=True); F.use(*A['size']); at = a.at and dt.datetime.strptime(a.at, '%Y%m%d%H%M')
-    if a.area == 'alaska': import alaska; R = alaska.Alaska(A, at)
+    if a.area == 'alaska':                                    # the NBM's runs of 00, 06, 12 and 18 UTC as the gatherer saved them, NOAA for what is not there; the other runs, the radar and the HRRR as before
+        import alaska, shelf; global http; saved = http = alaska.G.http = shelf.First(http); R = alaska.Alaska(A, at)
     else: R = Area(A, at, rain=json.load(open(a.gauges)) if a.gauges else None)
     lap('radar and models read')
     if R.t0.isoformat() + 'Z' == a.have: print('already made:', a.have); return
@@ -276,7 +280,7 @@ def main():
     met, st, same = (getattr(R, 'met', {}), getattr(R, 'sites', {}), {}) if a.area == 'alaska' else (S.get('met', {}), gauges.STATIONS, S.get('same', {}))
     try: now = station_errors(A, a.area, met, st, R.t0, os.path.join(a.out, stamp), ix['base'], same) if met else {}
     except Exception as e: now = {}; print('now: none', type(e).__name__, str(e)[:120])      # the words then take the nearest report, as before
-    hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now, **(light(R, A, issued, a.out, stamp, base, lap) if a.area == 'alaska' else {})}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
+    hours = R.hours_file(os.path.join(a.out, stamp, 'hours.bin'), ix['base']); json.dump({'issue': issued, 'base': ix['base'], 'index': ix['base'] + 'index.json', 'area': a.area, 'coords': ix['coords'], 'end': R.TT[-1], 'place': {'file': ix['base'] + 'place.bin', 'issue': issued, **desc}, **hours, **now, **(light(R, A, issued, a.out, stamp, base, lap) if a.area == 'alaska' else {})}, open(os.path.join(a.out, 'entry.json'), 'w')); print('made', stamp, saved.said() if a.area == 'alaska' else ''); os.environ.get('GITHUB_OUTPUT') and open(os.environ['GITHUB_OUTPUT'], 'a').write(f'made={stamp}\n')
 
 
 if __name__ == '__main__': main()
