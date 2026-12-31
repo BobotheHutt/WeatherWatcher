@@ -32,3 +32,16 @@ with tempfile.TemporaryDirectory() as d:                      # the listing, by 
     a = os.path.join(d, 'aws'); open(a, 'w').write('#!/bin/sh\necho "$3" > "$0.asked"\necho "2026-12-29 20:50:01   21000000 YEUZ98_KWBN_202612292047"\n'); os.chmod(a, os.stat(a).st_mode | stat.S_IEXEC); os.environ.update(PATH=d + ':' + os.environ['PATH'], R2='x')
     q = S.NDFD + '?list-type=2&prefix=wmo/temp/2026/12/29/&max-keys=1000'; assert b'<Key>wmo/temp/2026/12/29/YEUZ98_KWBN_202612292047</Key>' in f(q) and f.nolist; assert open(a + '.asked').read().strip() == 's3://ww-data/gather/ndfd/wmo/temp/2026/12/29/'
 print('shelf tests pass')
+
+
+def region():
+    """the Alaska map's reader (region.message): ours, and NOAA for a field we do not save"""
+    try: import region as R
+    except ImportError as e: print('region.py not tried:', e); return
+    q = {**noaa, U: X + A + B}; f, log = job({**q, **ours}); assert R.message(f, U, ':TMP:') == A and f.n == {'saved': 1, 'noaa': 0}
+    assert R.message(f, U, ':APTMP:') == X and f.n['noaa'] == 1 and 'ours has no' in f.why[-1]
+    try: R.message(f, U, ':NONE:'); raise SystemExit('a field nobody has was found')
+    except RuntimeError as e: assert 'no :NONE:' in str(e)
+
+
+region(); print('region.message: as it should be')
