@@ -363,6 +363,8 @@ jobs:
         run: |
           set -e
           have=$(aws s3 cp --endpoint-url "$R2" s3://ww-data/manifest/latest.json - --only-show-errors | python -c "import json,sys; print((json.load(sys.stdin)['parts'].get('alaska') or {}).get('issue') or '')" || true)
+          timeout 30 aws s3 cp --endpoint-url "$R2" s3://ww-data/kept/alaska.zip "$RUNNER_TEMP/kept.zip" --only-show-errors || true      # what the run before fetched and this one needs again (pipeline/kept.py)
+          export WW_KEPT="$RUNNER_TEMP/kept"; python pipeline/kept.py open "$RUNNER_TEMP/kept.zip" "$WW_KEPT" || true
           python pipeline/region.py alaska "$RUNNER_TEMP/alaska" --have "$have"
       - name: Upload it, name it in the manifest, and delete the sets past their time
         if: steps.make.outputs.made != ''
@@ -376,6 +378,14 @@ jobs:
           for d in $(aws s3 ls --endpoint-url "$R2" "$b/" | grep -oE 'PRE [0-9]{14}/' | grep -oE '[0-9]{14}'); do
             if [ "$d" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "$b/$d/" --recursive $q || true; fi
           done
+      - name: What this run fetched and the next needs again
+        if: steps.make.outputs.made != ''
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python pipeline/kept.py save "$RUNNER_TEMP/kept" "$RUNNER_TEMP/kept.zip" && timeout 60 aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/kept.zip" s3://ww-data/kept/alaska.zip --only-show-errors --cache-control no-store
+      - name: Nothing a failed run fetched is used again
+        if: ${{ env.R2 != '' && (failure() || cancelled()) }}
+        run: aws s3 rm --endpoint-url "$R2" s3://ww-data/kept/alaska.zip --only-show-errors || true
 
   # The stations' errors now, for the temperature, dew point and wind at a place at this moment (pipeline/now.py; docs/RESEARCH.md section 52). On its
   # own, so that it neither waits for the radar nor holds it up; a run that fails leaves the last file, whose reports count until 90 minutes old.
