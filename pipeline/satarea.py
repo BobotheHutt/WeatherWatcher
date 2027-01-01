@@ -61,13 +61,14 @@ def make(area, a, now, have):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--have'); ap.add_argument('--entry', required=True); ap.add_argument('--data', default='https://data.weatherwatcher.net'); ap.add_argument('--now'); a = ap.parse_args(); t0 = time.time()
+    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--have'); ap.add_argument('--entry', required=True); ap.add_argument('--data', default='https://data.weatherwatcher.net'); ap.add_argument('--now'); ap.add_argument('--disk'); ap.add_argument('--disk-keep'); a = ap.parse_args(); t0 = time.time(); S.disks(a.disk, a.disk_keep)
     now = (dt.datetime.strptime(a.now, '%Y-%m-%dT%H:%M') if a.now else dt.datetime.now(dt.timezone.utc)).replace(tzinfo=dt.timezone.utc); have = set(re.findall(r'sat/v2/area/(\S+)', open(a.have).read())) if a.have and os.path.exists(a.have) else set(); o = {}
     for k in AREAS:
         try: x = make(k, a, now, have)
         except Exception as e: x = None; print(f'::warning::the clouds of {k} are not made in this run: {type(e).__name__}: {str(e)[:160]}')
         if x: o[k] = x
         print(k, len(x['frames']) if x else 0, 'images,', f'{time.time() - t0:.0f} s')
+    print('full disk files from our own storage', S.DISK['read'])
     if o: json.dump({'issue': max(x['frames'][-1]['time'] for x in o.values()), 'areas': o}, open(a.entry, 'w'), separators=(',', ':'))
 
 

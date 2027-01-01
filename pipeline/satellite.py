@@ -132,13 +132,35 @@ class Geo:
         return self.col, self.row
 
 
+DISK = {'ours': set(), 'keep': None, 'read': 0}
+
+
+def disks(listing, keep):
+    """the full disks come every 10 minutes and the runs every 5, each on a new machine: the run that fetches one puts it into the folder keep, which the
+    workflow saves to sat/disk/ (kept an hour), and the next reads it there. listing: aws s3 ls of sat/disk/"""
+    DISK['ours'] = set(re.findall(r'(\S+\.nc)$', open(listing).read(), re.M)) if listing and os.path.exists(listing) else set(); DISK['keep'] = keep
+
+
+def opened(bucket, key, name):
+    """(the file, the values of its field name as stored); a full disk from our own storage when it is there and whole, else from NOAA"""
+    n = os.path.basename(key); full = re.search(r'L2-(ACMF|CMIPF)-', n)
+    if full and n in DISK['ours']:
+        try:
+            f = h5py.File(io.BytesIO(http(f'https://data.weatherwatcher.net/sat/disk/{n}', tries=2)), 'r'); v = f[name][:]; DISK['read'] += 1; return f, v
+        except Exception as e:
+            print('satellite: our copy of', n, 'not used:', repr(e)[:120])
+    b = http(f'https://{bucket}.s3.amazonaws.com/{key}'); f = h5py.File(io.BytesIO(b), 'r'); v = f[name][:]
+    if full and DISK['keep']:
+        os.makedirs(DISK['keep'], exist_ok=True); open(os.path.join(DISK['keep'], n), 'wb').write(b)
+    return f, v
+
+
 def read_pair(sat, acm_key, c13_key):
     bucket = SATS[sat]
-    a = h5py.File(io.BytesIO(http(f'https://{bucket}.s3.amazonaws.com/{acm_key}')), 'r')
-    c = h5py.File(io.BytesIO(http(f'https://{bucket}.s3.amazonaws.com/{c13_key}')), 'r')
-    p = a['Cloud_Probabilities']; pr = p[:].astype(np.float32)
+    (a, pr), (c, bt) = opened(bucket, acm_key, 'Cloud_Probabilities'), opened(bucket, c13_key, 'CMI')
+    p = a['Cloud_Probabilities']; pr = pr.astype(np.float32)
     pr = np.where(pr == p.attrs['_FillValue'][0], np.nan, pr * p.attrs['scale_factor'][0] + p.attrs['add_offset'][0])
-    b = c['CMI']; bt = b[:].astype(np.float32)
+    b = c['CMI']; bt = bt.astype(np.float32)
     bt = np.where(bt == b.attrs['_FillValue'][0], np.nan, bt * b.attrs['scale_factor'][0] + b.attrs['add_offset'][0])
     return a, pr.astype(np.float32), bt.astype(np.float32)
 
@@ -191,7 +213,8 @@ def main():
     ap.add_argument('--have-mo', help='listing of sat/v2/mo/ in the bucket (aws s3 ls)')
     ap.add_argument('--data', default='https://data.weatherwatcher.net', help='where stored frames are read from')
     ap.add_argument('--now', help='UTC time, for tests (YYYY-mm-ddTHH:MM)')
-    a = ap.parse_args()
+    ap.add_argument('--disk', help='listing of sat/disk/ in the bucket (aws s3 ls)'); ap.add_argument('--disk-keep', help='folder for the full disks fetched from NOAA')
+    a = ap.parse_args(); disks(a.disk, a.disk_keep)
     now = dt.datetime.strptime(a.now, '%Y-%m-%dT%H:%M').replace(tzinfo=dt.timezone.utc) if a.now else dt.datetime.now(dt.timezone.utc)
     have = set(re.findall(r'(\d{12})-r\.webp', open(a.have).read())) if a.have and os.path.exists(a.have) else set()
     SRC = {'G19': ('G19', 'C'), 'G18': ('G18', 'C'), 'G19F': ('G19', 'F')}
@@ -235,7 +258,7 @@ def main():
             open(os.path.join(a.out, f'sat/v2/{name}-{lv}.webp'), 'wb').write(b)
         frames.append(name); made += 1; imgs[name] = (op, sh)
         print('satellite', name, ' '.join(sorted(parts)))
-    print('satellite frames made', made, 'listed', len(frames))
+    print('satellite frames made', made, 'listed', len(frames), 'full disk files from our own storage', DISK['read'])
     # the motion between every two frames of the list, and the phones' size of frames made before it was; one that fails is left out (the page then fades those two), and tried again in the next run
     frames.sort(); moves, t1 = {}, time.time(); listed = lambda f: open(f).read() if f and os.path.exists(f) else ''; havem, havemo = set(re.findall(r'(\d{12})-m\.webp', listed(a.have))), set(re.findall(r'\d{12}_\d{12}a?\.bin', listed(a.have_mo)))
     img = lambda n: imgs[n] if n in imgs else imgs.setdefault(n, stored(a, n)); put = lambda f, b: (os.makedirs(os.path.dirname(os.path.join(a.out, f)), exist_ok=True), open(os.path.join(a.out, f), 'wb').write(b))
