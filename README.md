@@ -14,17 +14,15 @@ Observation-first weather for the United States, at [weatherwatcher.net](https:/
 | `docs/HANDOFF.md` | Current state, decisions, next steps and pitfalls, for a new session |
 | `research/results/` | Small result files that reproduce the tables in RESEARCH.md |
 | `research/` | The scripts behind that research (Python) |
-| `pipeline/` | The nowcast pipeline (Python): MRMS and GOES in, small images and JSON out |
-| `worker/` | The Cloudflare Worker: starts the pipeline every 5 minutes and serves its files |
-| `site/` | The static site: the forecast and radar page (`index.html`) and the About page (`about/`) |
-| `.github/workflows/` | Site deploy and the nowcast job |
-| `site/` | The static site (GitHub Pages) |
-| `.github/workflows/pages.yml` | Deploys `site/` |
+| `pipeline/` | The pipelines (Python): NOAA's radar, satellite and model data and station reports in, small files out |
+| `worker/` | The Cloudflare Worker: starts the jobs on time and again when a forecast job is missing, and puts together the forecast of a place |
+| `site/` | The static site: the forecast and radar page (`index.html`) and the About page (`about/`), on GitHub Pages |
+| `.github/workflows/` | The jobs: radar and maps every 5 minutes, the forecast every hour, days 1 to 3 four times a day, the gatherer, scoring, weekly retraining, and the deploys |
 
 ## Where it stands
 
-A radar-only nowcast was tested on 36 dates across 2025 (24 for development, 12 held out). Motion tracking clearly beats "no motion", and a small learned correction improved it further on the held-out dates.
-The gains in neighborhood skill are smaller than the gains in exact-pixel skill, and the learned model has only been trained on one time-of-day window, so the next step is broader training and supplementary sensors. See `docs/RESEARCH.md`.
+Everything described at the top is live, for the lower 48, Alaska, Hawaii, Puerto Rico and the U.S. Virgin Islands. A new method goes on the site only when it beats what it would replace on dates it was not built on, and the live forecasts are scored every day.
+`docs/HANDOFF.md` has the current state, newest first; `docs/RESEARCH.md` has every test, also those that failed.
 
 ## Running the research code
 

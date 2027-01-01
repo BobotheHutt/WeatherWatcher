@@ -186,6 +186,11 @@ try { var p = localStorage.getItem('ww.theme'); var d = p === 'dark' || ((!p || 
       <p>A flag appears on the Today page when the forecast is close to a record for the date: a high within 3&deg; of the record, a low within 3&deg; of the coldest or 2&deg; of the warmest low, or at least 80% of the record rain or snow. Small amounts do not count: it takes at least 0.5 in of rain or 1 in of snow.</p>
       <div class="fx-tags"><span class="fx-tag ours">our calculation</span></div></details>
 
+    <details class="fx"><summary><span class="fx-ic" aria-hidden="true">🛡️</span><span class="fx-name">Always on</span><span class="fx-short">The forecast keeps coming</span></summary>
+      <p>We keep our own checked copies of the national forecast data. If a source goes down, the site switches over by itself, and a forecast job that goes missing is started again automatically.</p>
+      <p><strong>The method:</strong> automated job recovery, multi-source failover and checksum-verified caching of NOAA model data.</p>
+    </details>
+
     <details class="fx"><summary><span class="fx-ic" aria-hidden="true">⚙️</span><span class="fx-name">Place and display</span><span class="fx-short">Make it yours</span></summary>
       <p>Search for any place in the United States or use your location. Keep up to five favorites, and your last five other places are remembered too. Double-click anywhere on the map for the weather at that spot.</p>
       <p>Choose US or metric units and a light, dark or automatic theme. On the map, choose precipitation, clouds or snow, and add satellite imagery, motion arrows or color-vision-safe radar colors. Every page has its own address, so you can share exactly what you see.</p>
