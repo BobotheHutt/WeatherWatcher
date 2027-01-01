@@ -26,6 +26,7 @@ L is the time after t0 in hours. In the research, t0 was a whole hour; here it i
 is the field nearest to it (up to 30 minutes away). Outside the HRRR domain the model frames show no coverage.
 """
 import os, math, datetime as dt, urllib.request, concurrent.futures as cf
+import kept
 import numpy as np, cv2
 from PIL import Image
 
@@ -49,7 +50,7 @@ def http(url, rng=None, tries=3):
             h = {'User-Agent': 'weatherwatcher'}
             if rng:
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
-            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60).read()
+            return kept.read(urllib.request.Request(url, headers=h), 60)
         except urllib.error.HTTPError as e:
             if e.code == 404 or k == tries - 1:
                 raise

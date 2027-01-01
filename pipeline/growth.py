@@ -6,6 +6,7 @@ only moved. Clues: the change over the last 1 and 2 hours there and in the count
 Only what the clues add is used, not the general fading toward the mean, and half of it (chosen on development dates). It moves strength between regions; the country's total is left as it is, since that could not be
 foreseen at these leads. Anything missing: no change."""
 import concurrent.futures as cf, datetime as dt, gzip, json, os, re, time, urllib.request
+import kept
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
@@ -24,7 +25,7 @@ def clues(a0, a1, a2, c, h0, hl):
 def http(url, rng=None, tries=3):
     for k in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher', **({'Range': rng} if rng else {})}), timeout=20).read()
+            return kept.read(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher', **({'Range': rng} if rng else {})}), 20)
         except Exception:
             if k == tries - 1: raise
             time.sleep(1 + k)
