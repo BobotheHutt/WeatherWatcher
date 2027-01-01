@@ -414,9 +414,10 @@ jobs:
           aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/ > "$RUNNER_TEMP/haves.txt" || : > "$RUNNER_TEMP/haves.txt" &
           aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/v2/mo/ > "$RUNNER_TEMP/havesm.txt" || : > "$RUNNER_TEMP/havesm.txt" &
           wait
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/disk/ > "$RUNNER_TEMP/disk.txt" || : > "$RUNNER_TEMP/disk.txt"
           echo '{}' > "$RUNNER_TEMP/meta_sat.json"
           python pipeline/satellite.py "$RUNNER_TEMP/sat" --have "$RUNNER_TEMP/haves.txt" --have-mo "$RUNNER_TEMP/havesm.txt" \
-            --meta "$RUNNER_TEMP/meta_sat.json"
+            --meta "$RUNNER_TEMP/meta_sat.json" --disk "$RUNNER_TEMP/disk.txt" --disk-keep "$RUNNER_TEMP/disk"
           if [ -d "$RUNNER_TEMP/sat/sat/v2" ]; then
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sat/sat/v2" s3://ww-data/sat/v2 --recursive --exclude 'mo/*' --only-show-errors \
               --content-type image/webp --cache-control "public, max-age=86400, immutable" &
@@ -428,6 +429,10 @@ jobs:
           python -c "import json,sys; m=json.load(open(sys.argv[1])); s=m.get('sat'); (s and s.get('frames')) or sys.exit(0); json.dump({**s, 'issue': s['frames'][-1]['time']}, open(sys.argv[2],'w'), separators=(',',':'))" \
             "$RUNNER_TEMP/meta_sat.json" "$RUNNER_TEMP/sat_entry.json"
           if [ -f "$RUNNER_TEMP/sat_entry.json" ]; then python pipeline/manifest.py sat "$RUNNER_TEMP/sat_entry.json"; fi
+          # the full disks this run fetched, for the next one, which needs the same (kept an hour); after the images, so they do not wait for it
+          if ls "$RUNNER_TEMP"/disk/*.nc > /dev/null 2>&1; then timeout 60 aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/disk" s3://ww-data/sat/disk --recursive --only-show-errors --content-type application/x-netcdf --cache-control "public, max-age=3600, immutable" || true; fi
+          old=$(date -u -d '1 hour ago' '+%Y-%m-%d %H:%M:%S')
+          for n in $(awk -v o="$old" '$1 " " $2 < o && $4 ~ /_G19_/ {print $4}' "$RUNNER_TEMP/disk.txt"); do aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/disk/$n" --only-show-errors || true; done
           old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
           for n in $(grep -oE '[0-9]{12}-[nmr]\.webp' "$RUNNER_TEMP/haves.txt"); do
             if [ "${n%%-*}" \< "$old" ]; then aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/v2/$n" --only-show-errors || true; fi
@@ -456,12 +461,17 @@ jobs:
           set -e
           q="--only-show-errors"; imm="public, max-age=86400, immutable"; b=s3://ww-data/sat/v2/area
           aws s3 ls --endpoint-url "$R2" "$b/" --recursive > "$RUNNER_TEMP/have.txt" || : > "$RUNNER_TEMP/have.txt"
-          python pipeline/satarea.py "$RUNNER_TEMP/sa" --have "$RUNNER_TEMP/have.txt" --entry "$RUNNER_TEMP/satarea.json"
+          aws s3 ls --endpoint-url "$R2" s3://ww-data/sat/disk/ > "$RUNNER_TEMP/disk.txt" || : > "$RUNNER_TEMP/disk.txt"
+          python pipeline/satarea.py "$RUNNER_TEMP/sa" --have "$RUNNER_TEMP/have.txt" --entry "$RUNNER_TEMP/satarea.json" --disk "$RUNNER_TEMP/disk.txt" --disk-keep "$RUNNER_TEMP/disk"
           if [ -d "$RUNNER_TEMP/sa/sat/v2/area" ]; then
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sa/sat/v2/area" "$b" --recursive --exclude '*' --include '*.webp' $q --content-type image/webp --cache-control "$imm"
             aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/sa/sat/v2/area" "$b" --recursive --exclude '*' --include '*.bin' $q --content-type application/octet-stream --cache-control "$imm"
           fi
           if [ -s "$RUNNER_TEMP/satarea.json" ]; then python pipeline/manifest.py satarea "$RUNNER_TEMP/satarea.json"; fi
+          # the full disks this run fetched, for the next one, which needs the same (kept an hour); after the images, so they do not wait for it
+          if ls "$RUNNER_TEMP"/disk/*.nc > /dev/null 2>&1; then timeout 60 aws s3 cp --endpoint-url "$R2" "$RUNNER_TEMP/disk" s3://ww-data/sat/disk --recursive --only-show-errors --content-type application/x-netcdf --cache-control "public, max-age=3600, immutable" || true; fi
+          old=$(date -u -d '1 hour ago' '+%Y-%m-%d %H:%M:%S')
+          for n in $(awk -v o="$old" '$1 " " $2 < o && $4 ~ /_G18_/ {print $4}' "$RUNNER_TEMP/disk.txt"); do aws s3 rm --endpoint-url "$R2" "s3://ww-data/sat/disk/$n" --only-show-errors || true; done
           old=$(date -u -d '3 hours ago' +%Y%m%d%H%M)
           for f in $(awk '{print $4}' "$RUNNER_TEMP/have.txt"); do
             t=$(basename "$f" | grep -oE '^[0-9]{12}' || true)
