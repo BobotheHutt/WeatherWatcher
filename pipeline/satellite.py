@@ -220,6 +220,7 @@ def main():
     SRC = {'G19': ('G19', 'C'), 'G18': ('G18', 'C'), 'G19F': ('G19', 'F')}
     acm = {k: scans(sat, 'ABI-L2-ACM' + sec, now, LOOP_MIN + 15) for k, (sat, sec) in SRC.items()}
     c13 = {k: scans(sat, 'ABI-L2-CMIP' + sec, now, LOOP_MIN + 15, 'C13_') for k, (sat, sec) in SRC.items()}
+    acm['G19F'] = {t: k for t, k in acm['G19F'].items() if nearest(c13['G19F'], t, 60)}       # a full disk counts once both its files are out
     W = SIZES['r']; XX, YY = target_grid(W); lon = np.degrees(XX / R_EARTH)
     geo, cache = {}, {}
     frames, made, imgs, seen = [], 0, {}, {}
@@ -236,8 +237,8 @@ def main():
             if k == 'G19':
                 ka, kc = acm[k].get(t), nearest(c13[k], t, 30)
             else:
-                tol = 150 if sec == 'C' else 900      # the full disk comes every 10 minutes, about 10 minutes late
-                ka, kc = nearest(acm[k], t, tol), nearest(c13[k], t, tol)
+                tol = 150 if sec == 'C' else 1320     # the full disk comes every 10 minutes, about 10 minutes late: the newest one out is up to 21 minutes before the image. At 15 every other image had none, and the clouds over Canada and the far Atlantic went on and off
+                ka = nearest(acm[k], t, tol); kc = ka and nearest(c13[k], start_of(ka) if sec == 'F' else t, tol)
             if not ka or not kc:
                 continue
             if (ka, kc) not in cache:

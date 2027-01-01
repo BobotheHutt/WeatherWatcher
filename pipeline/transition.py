@@ -90,13 +90,16 @@ def snow_planes(run, fh, pop, nb, shape):
 
 
 def newest_run(at):
-    """the newest hourly NBM run at or before the hour `at` whose last kept forecast hour has its 1-hour chance"""
+    """the newest hourly NBM run at or before the hour `at` whose kept forecast hours are all out (they do not come in order), the last
+    with its 1-hour chance"""
     import corrlib as C
     for back in range(1, 5):
         run = at - dt.timedelta(hours=back)
-        url = f'{NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{max(FH):03d}.co.grib2.idx'
+        u = lambda f: f'{NBM}/blend.{run:%Y%m%d}/{run:%H}/core/blend.t{run:%H}z.core.f{f:03d}.co.grib2.idx'; url = u(max(FH))
         try:
             if f':APCP:surface:{max(FH) - 1}-{max(FH)} hour acc fcst:prob >0.254:' in C.http(url, tries=2).decode():
+                with cf.ThreadPoolExecutor(7) as ex:
+                    list(ex.map(lambda f: C.http(u(f), (0, 9), tries=2), FH))      # one that is not there: the run before
                 return run
         except Exception:
             pass
