@@ -16,7 +16,7 @@ The weights are pipeline/region.json. NOAA's RRFS (2.5 km, every hour) is not us
 import argparse, concurrent.futures as cf, datetime as dt, gzip, json, os, re, sys, time, urllib.request
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import radarmap as V, radarfield as F, gauges, hail
+import radarmap as V, radarfield as F, gauges, hail, kept
 
 # Puerto Rico, Mona, Vieques, Culebra, St. Thomas and St. John, St. Croix (longitude, latitude; a little wider than they are): near them the forecast is whole, and from there it thins out to where the NBM ends (Grid.within)
 ISLANDS = [[(-67.30, 18.38), (-67.17, 18.53), (-66.0, 18.52), (-65.55, 18.42), (-65.57, 18.20), (-65.80, 17.96), (-66.2, 17.89), (-67.22, 17.90), (-67.24, 18.12)], [(-67.97, 18.13), (-67.83, 18.13), (-67.83, 18.02), (-67.97, 18.02)], [(-65.60, 18.17), (-65.25, 18.17), (-65.25, 18.05), (-65.60, 18.05)], [(-65.40, 18.38), (-65.20, 18.38), (-65.20, 18.26), (-65.40, 18.26)], [(-65.10, 18.42), (-64.65, 18.39), (-64.65, 18.28), (-65.10, 18.28)], [(-64.92, 17.80), (-64.55, 17.80), (-64.42, 17.77), (-64.55, 17.68), (-64.92, 17.66)]]
@@ -30,7 +30,7 @@ lg = lambda p: np.log(np.clip(p, .002, .998) / (1 - np.clip(p, .002, .998)))
 
 def http(u, r=None, tries=4, timeout=60):
     for k in range(tries):
-        try: return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher', **({'Range': f'bytes={r[0]}-{r[1]}'} if r else {})}), timeout=timeout).read()
+        try: return kept.read(urllib.request.Request(u, headers={'User-Agent': 'weatherwatcher', **({'Range': f'bytes={r[0]}-{r[1]}'} if r else {})}), timeout)
         except Exception as e:
             if k == tries - 1 or (tries < 4 and getattr(e, 'code', 0) == 404): raise      # not among what we saved (shelf.First asks twice at most): NOAA is asked at once
             time.sleep(1 + 2 * k)

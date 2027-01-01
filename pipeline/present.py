@@ -26,7 +26,7 @@ import os, io, re, gzip, csv, math, json, sys, time, pickle, datetime as dt, url
 import concurrent.futures as cf
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import metars
+import kept, metars
 
 MRMS = 'https://noaa-mrms-pds.s3.amazonaws.com'
 HRRR = 'https://noaa-hrrr-bdp-pds.s3.amazonaws.com'
@@ -54,7 +54,7 @@ def http(url, rng=None, tries=3, timeout=60):
             h = {'User-Agent': 'weatherwatcher'}
             if rng:
                 h['Range'] = f'bytes={rng[0]}-{rng[1]}'
-            return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout).read()
+            return kept.read(urllib.request.Request(url, headers=h), timeout)
         except urllib.error.HTTPError as e:
             if e.code == 404 or k == tries - 1:
                 raise

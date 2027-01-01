@@ -8,6 +8,7 @@ A picture is not one scan but the scans around its time (about 8 minutes of them
 played one after another the storms shake. The first two hours carry the newest scan's own detail (below) and grow and fade by region (pipeline/growth.py). From 106 to 126 minutes the 1 km forecast passes into the
 map's later field; both are moved to the picture's own time. When the later field has the storms far from where the 1 km forecast has them (handover), the loop is to end before it."""
 import collections, io, json, tarfile, time, datetime as dt, concurrent.futures as cf, urllib.request
+import kept
 import numpy as np, cv2
 from PIL import Image
 import growth
@@ -27,7 +28,7 @@ OX, OY, SC = X0 - TX * 512, Y0 - TY * 512, W / (X1 - X0)
 def http(url, tries=4):
     for k in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), timeout=60).read()
+            return kept.read(urllib.request.Request(url, headers={'User-Agent': 'weatherwatcher'}), 60)
         except Exception:
             if k == tries - 1:
                 raise
