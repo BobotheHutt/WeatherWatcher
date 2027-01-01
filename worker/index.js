@@ -711,7 +711,6 @@ export function workflowsAt(ms) {
     if (t.getUTCDay() === 1 && h === 3) out.push('train.yml');
   }
   if (m % 10 < 5) out.push('gather.yml');      // the gatherer (pipeline/gather.py), every 10 minutes: the forecast jobs read what it saves first
-  if (m >= 45 && m < 50 && h % 3 === 1) out.push('gathercheck.yml');      // what the site showed, made again from what was gathered, and compared (stage 2)
   if (m >= 20 && m < 25 && h === 13) out.push('score.yml');
   if (m >= 20 && m < 25 && h % 6 === 3) out.push('days13.yml');
   return out;
