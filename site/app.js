@@ -150,6 +150,15 @@ async function nwsAlerts(lat, lon) {
   const al = await getJSON(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`);
   return al.features.map((x) => x.properties).filter((a) => a.status !== 'Test');
 }
+// The NWS sends some statements again word for word without saying that the new one replaces the old: of those with the same title, office, wording, end
+// and (when still ahead) start, the newest alone is shown. One that differs in anything stays.
+const alertKey = (a) => JSON.stringify([a.event, a.senderName, String(a.description || '').replace(/\s+/g, ' ').trim(), String(a.instruction || '').replace(/\s+/g, ' ').trim(), Date.parse(a.ends || a.expires) || 0,
+  Date.parse(a.onset) > Date.parse(a.sent) + 60e3 ? Date.parse(a.onset) : 0]);
+function newestAlerts(list) {
+  const by = new Map();
+  for (const a of list) { const k = alertKey(a), b = by.get(k); if (!b || Date.parse(a.sent) > Date.parse(b.sent)) by.set(k, a); }
+  return list.filter((a) => by.get(alertKey(a)) === a);
+}
 // Watches, warnings and advisories: the NWS grid lists them hour by hour ahead (VTEC codes); the active alerts add the official name and text.
 const SIGW = { W: 'Warning', A: 'Watch', Y: 'Advisory', S: 'Statement' };
 const HZN = { 'WI.Y': 'Wind Advisory', HW: 'High Wind', WS: 'Winter Storm', 'WW.Y': 'Winter Weather Advisory', BZ: 'Blizzard', IS: 'Ice Storm', LE: 'Lake Effect Snow',
@@ -204,7 +213,7 @@ const hourLabel = (t) => fmt(t, { hour: 'numeric' }).replace(' ', ' ');
 // the timeline as the page draws it: hours and days in the place's time zone, with the hazards of each and the NWS text quoted per day
 function fromTimeline(tl, alerts) {
   const now = Date.now();
-  const d = { tz: tl.tz, rel: tl.rel, updated: tl.updated, alerts: alerts || [], now: tl.now, obsWhy: tl.obsWhy, next: tl.next, soon: tl.soon || null, radar: tl.radar || null,
+  const d = { tz: tl.tz, rel: tl.rel, updated: tl.updated, alerts: newestAlerts(alerts || []), now: tl.now, obsWhy: tl.obsWhy, next: tl.next, soon: tl.soon || null, radar: tl.radar || null,
     periods: (tl.quoted && tl.quoted.periods) || [], hzGrid: (tl.quoted && tl.quoted.hazards) || [] };
   F.data = d; fmtCache = {};
   d.obs = tl.now && tl.now.src === 'station' ? { t: tl.now.t, station: tl.now.station, temp: tl.now.temp, text: tl.now.word, dp3: tl.now.dp3 } : null;
@@ -316,9 +325,14 @@ function renderNext(d) {
 function renderAlerts(d) {
   const col = (e) => hzColor(sigOf(e), e);
   const TRI = '<svg class="atri" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2L22 20.5H2Z" fill="currentColor"/><path d="M12 9.5v5.2" stroke="var(--card)" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.25" fill="var(--card)"/></svg>';
-  $('alerts').innerHTML = d.alerts.map((a) => `<details class="alert" data-id="${esc(a.id)}" style="--a:${col(a.event)};--s:${SEV[sigOf(a.event)]}"><summary>${TRI}<b>${esc(a.event)}<i></i></b>`
+  // drawn again only when something changed (the page refreshes every few minutes), and what is being read stays open
+  const el = $('alerts'), was = el.drawn || {}, open = new Set(was.place === P.key ? [...el.children].flatMap((x, i) => x.open ? [was.keys[i]] : []) : []), keys = d.alerts.map(alertKey);
+  const html = d.alerts.map((a) => `<details class="alert" data-id="${esc(a.id)}" style="--a:${col(a.event)};--s:${SEV[sigOf(a.event)]}"><summary>${TRI}<b>${esc(a.event)}<i></i></b>`
     + `<span>${a.ends || a.expires ? 'Until ' + esc(fmt(Date.parse(a.ends || a.expires), { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : ''}${a.senderName ? ' &middot; ' + esc(a.senderName) : ''}</span></summary>`
     + `<p>${esc(a.description)}</p>${a.instruction ? `<p><strong>What to do:</strong> ${esc(a.instruction)}</p>` : ''}</details>`).join('');
+  if (was.html === html && was.place === P.key && el.children.length === keys.length) return;
+  el.innerHTML = html; el.drawn = { html, keys, place: P.key };
+  keys.forEach((k, i) => { if (open.has(k)) el.children[i].open = true; });
 }
 function compass16(dg) { return dg == null ? '' : ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'][Math.round(dg / 22.5) % 16]; }
 // what is ahead: the radar at this place first, when it shows precipitation here or approaching; then the forecast's changes
