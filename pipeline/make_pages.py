@@ -124,7 +124,7 @@ def trial(d):
     s = (d / 'index.html').read_text()
     s = sub1(s, r'<script id="toPlace">.*?</script>\n', '')
     s = sub1(s, r'<link rel="canonical"', '<meta name="robots" content="noindex, nofollow">\n<link rel="canonical"')
-    s = sub1(s, r'<script src="/radar-field\.js', '<script src="/radar-test.js?v=8"></script>\n<script src="/radar-field.js')
+    s = sub1(s, r'<script src="/radar-field\.js', '<script src="/radar-test.js?v=9"></script>\n<script src="/radar-field.js')
     (d / 'radar-test').mkdir(exist_ok=True)
     (d / 'radar-test' / 'index.html').write_text(s)
 

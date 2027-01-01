@@ -51,7 +51,7 @@ Known and accepted: tomorrow in Alaska's and Hawaii's driest places reads a litt
 
 **Alaska, Hawaii, Puerto Rico and the Virgin Islands (2026-12-26, live):** the same map, words, temperatures by stations, days 1 to 3, storm arrows, hail, clouds and snow as the lower 48, but for the gaps in the list below. How each is made and tested: the top of `docs/HANDOFF.md`, RESEARCH 59 to 72.
 
-**Where the last session stopped (2026-12-27).** Nothing is half done and nothing waits: the branch `claude/relaxed-galileo-mmyzlf` is on main whole. The next step is whatever the owner asks for.
+**Where the last session stopped (2027-01-01).** Nothing is half done and nothing waits. The forecast jobs and Alaska's map read what the gatherer saved first, and the Worker starts a forecast job that is missing (top of `docs/HANDOFF.md`). The next step is whatever the owner asks for.
 
 **To do, the newest (2026-12-26). One at a time, and only when the owner says so: they asked not to be drawn away by side work.**
 - **a.** Done: the snow forecast maps of the three areas and the cloud forecast of Alaska and Hawaii are out.

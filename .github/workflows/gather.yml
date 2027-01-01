@@ -1,12 +1,9 @@
 name: Gather
 
 # The gatherer (pipeline/gather.py): what the forecast needs from outside, collected as soon as it is out, checked and saved once under gather/ on R2, with a list of how old each piece is (shown on /radar-test/).
-# Stage 1 (2026-12-28): nothing on the site reads any of it. Two parts that do not wait for each other; a source that is late or down is written in the list and is no failure of the run.
+# The hourly forecast, days 1 to 3, the rain chances and Alaska's map read it first, NOAA for the rest (pipeline/shelf.py First). Two parts that do not wait for each other; a source that is late or down is written in the list and is no failure of the run.
 on:
   workflow_dispatch:
-  push:                                  # a rehearsal from the branch
-    branches: ['claude/relaxed-galileo-mmyzlf']
-    paths: ['pipeline/gather.py', '.github/workflows/gather.yml']
 
 permissions:
   contents: read
@@ -40,8 +37,3 @@ jobs:
           aws configure set default.s3.max_concurrent_requests 24
           aws configure set default.s3.multipart_threshold 128MB
           python pipeline/gather.py ${{ matrix.part }} --minutes 8      # it is started every 10 minutes: done before the next
-      - name: How fast our own storage gives a model run back (rehearsal only)
-        if: github.event_name == 'push' && matrix.part == 'slow'
-        run: |
-          k=$(aws s3 ls --endpoint-url "$R2" s3://ww-data/gather/nbm/ --recursive | grep -oE 'blend\.[0-9]{8}/[0-9]{2}' | sort | uniq -c | awk '$1 > 700 {print $2}' | tail -1)
-          t=$(date +%s); aws s3 cp --endpoint-url "$R2" "s3://ww-data/gather/nbm/$k" "$RUNNER_TEMP/m" --recursive --only-show-errors; echo "the whole run $k, $(du -sm "$RUNNER_TEMP/m" | cut -f1) MB, in $(( $(date +%s) - t )) s"
